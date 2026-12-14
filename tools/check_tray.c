@@ -307,6 +307,28 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     fixture_recorder = NULL;
     tray_check(tray_rec_state(NULL) == REC_IDLE, "Missing recorder must be idle");
     check_record_controls();
+    {
+        bool saved_once = D.once;
+        Config tc = D.cfg;
+        D.once = false;
+        tc.tray = true;
+        tc.open_capture = false;
+        tc.open_capture_hotkeys = true;
+        tray_check(tray_wanted(&tc), "Tray icon should be wanted when open_capture is off");
+        tc.open_capture = true;
+        tc.open_capture_hotkeys = false;
+        tray_check(tray_wanted(&tc), "Tray icon should be wanted when background hotkeys are off");
+        tc.open_capture_hotkeys = true;
+        tray_check(!tray_wanted(&tc), "Tray icon must be hidden when open_capture and background hotkeys are both on");
+        tc.tray = false;
+        tc.open_capture = false;
+        tray_check(!tray_wanted(&tc), "Tray icon must be hidden when tray switch is off");
+        D.once = true;
+        tc.tray = true;
+        tc.open_capture_hotkeys = false;
+        tray_check(!tray_wanted(&tc), "Tray icon must be hidden in single-capture mode");
+        D.once = saved_once;
+    }
     char result[96]; DWORD n;
     int length = wsprintfA(result, "%d checks, %d failures\r\n", checks, failures);
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), result, length, &n, NULL);

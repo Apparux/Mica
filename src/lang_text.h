@@ -1660,20 +1660,14 @@ X(G_OPEN_CAPTURE,
   "실행하면 캡처하고 끝나면 종료", "Capturer à l'ouverture, puis quitter", "Beim Öffnen aufnehmen, danach beenden",
   "Capturar al abrir y luego salir")
 X(G_OPEN_CAPTURE_NOTE,
-  "打开 Mica 就直接截图，截完（贴图也都关掉后）自动退出。\n开机启动的 Mica 仍然驻留托盘。\n按住 Shift 打开 Mica 进入首选项。",
-  "開啟 Mica 就直接截圖，截完（貼圖也都關閉後）自動結束。\n開機啟動的 Mica 仍然常駐系統匣。\n按住 Shift 開啟 Mica 進入偏好設定。",
-  "Opening Mica now starts a capture; it quits when the capture is done and its pins are closed.\n"
-  "Started with Windows, it still stays in the tray.\nHold Shift while opening Mica for Settings.",
-  "Mica を起動するとすぐキャプチャし、終わると（ピンもすべて閉じたら）終了します。\n"
-  "Windows 起動時に実行された Mica はトレイに残ります。\nShift を押しながら起動すると設定が開きます。",
-  "Mica를 실행하면 바로 캡처하고, 끝나면(고정 이미지도 모두 닫으면) 종료합니다.\n"
-  "Windows 시작 시 실행된 Mica는 트레이에 남습니다.\nShift를 누른 채 실행하면 설정이 열립니다.",
-  "Ouvrir Mica lance une capture ; il se ferme une fois la capture finie et ses épingles fermées.\n"
-  "Lancé au démarrage, il reste dans la zone de notification.\nMaintenez Maj en ouvrant Mica pour les préférences.",
-  "Beim Öffnen nimmt Mica gleich auf und beendet sich, wenn die Aufnahme fertig und ihre Pins geschlossen sind.\n"
-  "Mit Windows gestartet, bleibt es im Tray.\nUmschalt beim Öffnen gedrückt halten: Einstellungen.",
-  "Abrir Mica inicia una captura; se cierra al terminarla y cerrar sus imágenes fijadas.\n"
-  "Iniciado con Windows, sigue en la bandeja.\nMantén Mayús al abrir Mica para los ajustes.")
+  "打开 Mica 就直接截图；关闭下方“后台监听快捷键”时，截完（贴图也都关掉后）自动退出，开机启动仍驻留托盘。\n按住 Shift 打开 Mica 进入首选项。",
+  "開啟 Mica 就直接截圖；關閉下方「背景監聽快速鍵」時，截完（貼圖也都關閉後）自動結束，開機啟動仍常駐系統匣。\n按住 Shift 開啟 Mica 進入偏好設定。",
+  "Opening Mica immediately starts a capture. With \"Listen for shortcuts in the background\" off, it quits once captures and pins close, while startup still stays in the tray.\nHold Shift while opening Mica for Settings.",
+  "Mica を起動するとすぐキャプチャします。下の「バックグラウンドでショートカットを待機」がオフの場合、終了時（ピンもすべて閉じた後）に完全終了し、Windows 起動時はトレイに残ります。\nShift を押しながら起動すると設定が開きます。",
+  "Mica를 실행하면 바로 캡처합니다. 아래 '백그라운드에서 단축키 대기'가 꺼져 있으면 캡처와 고정 이미지를 닫은 뒤 완전히 종료되며, Windows 시작 시에는 트레이에 남습니다.\nShift를 누른 채 실행하면 설정이 열립니다.",
+  "Ouvrir Mica lance immédiatement une capture. Si « Écouter les raccourcis en arrière-plan » est désactivé, il quitte après la capture et les épingles, tout en restant dans la zone de notification au démarrage.\nMaintenez Maj en ouvrant Mica pour les préférences.",
+  "Beim Öffnen startet Mica sofort eine Aufnahme. Ist „Tastenkürzel im Hintergrund überwachen“ aus, beendet es sich nach Aufnahme und Pins, bleibt beim Windows-Start aber im Tray.\nUmschalt beim Öffnen gedrückt halten: Einstellungen.",
+  "Abrir Mica inicia una captura al instante. Con «Escuchar atajos en segundo plano» desactivado, se cierra al terminar y cerrar las imágenes fijadas, pero sigue en la bandeja al iniciar con Windows.\nMantén Mayús al abrir Mica para los ajustes.")
 X(DELAY_TIP,
   "左键立即截图 · 右键 / Esc 取消", "左鍵立即截圖 · 右鍵 / Esc 取消",
   "Left-click: capture now · Right-click / Esc: cancel",
@@ -1937,6 +1931,19 @@ X(TR_KEY_WILL_CLEAR,
   "저장 시 키가 삭제됩니다", "Clé supprimée à l’enregistrement", "Schlüssel wird beim Speichern gelöscht", "Se borrará al guardar")
 X(TR_KEEP_KEY_BTN,
   "保留密钥", "保留金鑰", "Keep key", "キーを保持", "키 유지", "Conserver la clé", "Schlüssel behalten", "Conservar clave")
+X(G_OPEN_CAPTURE_HOTKEYS,
+  "后台监听快捷键", "背景監聽快速鍵", "Listen for shortcuts in the background", "バックグラウンドでショートカットを待機",
+  "백그라운드에서 단축키 대기", "Écouter les raccourcis en arrière-plan", "Tastenkürzel im Hintergrund überwachen",
+  "Escuchar atajos en segundo plano")
+X(G_OPEN_CAPTURE_HOTKEYS_NOTE,
+  "开启后不显示任务栏和托盘图标（含开机启动），仅在后台静默监听 F1 截图、Alt+F3 贴图架等全局快捷键；手动打开 Mica 仍直接截图，按住 Shift 打开进入首选项。\n关闭后，截完并关掉贴图即彻底退出进程，不再监听快捷键。",
+  "開啟後不顯示工作列與系統匣圖示（含開機啟動），僅在背景靜默監聽 F1 截圖、Alt+F3 貼圖架等全域快速鍵；手動開啟 Mica 仍直接截圖，按住 Shift 開啟進入偏好設定。\n關閉後，截完並關掉貼圖即徹底結束程序，不再監聽快速鍵。",
+  "Hides the tray icon (including at Windows startup) and silently listens for global shortcuts such as F1 and Alt+F3 in the background. Opening Mica manually still starts a capture; hold Shift while opening for Settings.\nTurn off to exit completely once captures and pins close.",
+  "トレイアイコンを表示せず（Windows 起動時を含む）、バックグラウンドで F1 や Alt+F3 などのグローバルショートカットを待機します。手動起動時はすぐキャプチャし、Shift を押しながら起動すると設定が開きます。\nオフにするとキャプチャとピンを閉じた後に完全終了します。",
+  "트레이 아이콘을 표시하지 않고(Windows 시작 시 포함) 백그라운드에서 F1, Alt+F3 같은 전역 단축키를 조용히 대기합니다. 수동 실행 시 바로 캡처하며, Shift를 누른 채 실행하면 설정이 열립니다.\n끄면 캡처와 고정 이미지를 닫은 뒤 프로세스가 완전히 종료됩니다.",
+  "Masque l'icône de la zone de notification (y compris au démarrage) et écoute silencieusement les raccourcis globaux (F1, Alt+F3…) en arrière-plan. Ouvrir Mica manuellement lance toujours une capture ; maintenez Maj pour les préférences.\nDésactivez pour quitter complètement après la capture et les épingles.",
+  "Blendet das Tray-Symbol aus (auch beim Windows-Start) und überwacht globale Tastenkürzel wie F1 und Alt+F3 still im Hintergrund. Manuelles Öffnen startet weiter sofort eine Aufnahme; mit gedrückter Umschalttaste öffnen sich die Einstellungen.\nAusschalten, um nach Aufnahme und Pins vollständig zu beenden.",
+  "Oculta el icono de la bandeja (incluso al iniciar con Windows) y escucha en silencio atajos globales como F1 y Alt+F3 en segundo plano. Abrir Mica manualmente sigue capturando al instante; mantén Mayús al abrir para los ajustes.\nDesactívalo para salir por completo al cerrar capturas e imágenes fijadas.")
 
 #endif
 

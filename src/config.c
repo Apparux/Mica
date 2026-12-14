@@ -296,6 +296,7 @@ void config_defaults(Config *c)
     c->skip_update[0] = 0;
     c->exit_ask = true;
     c->cli_capture = true;
+    c->open_capture_hotkeys = true;
     c->color_hex = true;
     c->cross_color = 0x00D6F5;
     c->detect = DETECT_ELEMENTS;
@@ -753,6 +754,7 @@ bool config_load(Config *c)
     c->app_name = GetPrivateProfileIntW(L"Mica", L"app_name", 0, path) != 0;
     c->app_title = GetPrivateProfileIntW(L"Mica", L"app_title", 0, path) != 0;
     c->open_capture = GetPrivateProfileIntW(L"Mica", L"open_capture", 0, path) != 0;
+    c->open_capture_hotkeys = GetPrivateProfileIntW(L"Mica", L"open_capture_hotkeys", 1, path) != 0;
     c->debug_log = GetPrivateProfileIntW(L"Mica", L"debug_log", 0, path) != 0;
     c->rec_format = ini_pick(path, L"rec_format", kRecFormats, COUNTOF(kRecFormats), REC_FMT_MP4);
     int rfps = (int)GetPrivateProfileIntW(L"Mica", L"rec_fps", 30, path);
@@ -839,11 +841,11 @@ bool config_save(const Config *c)
     wsprintfW(cross, L"%06X", (unsigned)c->cross_color);
     str_addf(&s,
              L"exit_ask=%d\r\ncli_capture=%d\r\ntheme=%s\r\ndetect=%s\r\ncapture_delay=%d\r\nalso_save=%d\r\ncolor_hex=%d\r\ncross_color=%s\r\n"
-             L"file_name=%s\r\napp_name=%d\r\napp_title=%d\r\nopen_capture=%d\r\ndebug_log=%d\r\nsave_dir=",
+             L"file_name=%s\r\napp_name=%d\r\napp_title=%d\r\nopen_capture=%d\r\nopen_capture_hotkeys=%d\r\ndebug_log=%d\r\nsave_dir=",
              c->exit_ask ? 1 : 0, c->cli_capture ? 1 : 0, kThemes[c->theme], kDetects[c->detect],
              CLAMPI(c->capture_delay, 1, 60), c->also_save ? 1 : 0, c->color_hex ? 1 : 0,
              cross, kNames[c->name], c->app_name ? 1 : 0, c->app_title ? 1 : 0, c->open_capture ? 1 : 0,
-             c->debug_log ? 1 : 0);
+             c->open_capture_hotkeys ? 1 : 0, c->debug_log ? 1 : 0);
     str_add(&s, c->save_dir); /* by itself: str_addf stops at 1024 characters */
     str_add(&s, L"\r\nrec_dir=");
     str_add(&s, c->rec_dir);

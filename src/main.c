@@ -83,6 +83,8 @@ static struct {
     int aside;           /* the hotkeys are released for it: 1 its program is listed, 2 it fills its screen */
     bool hk_disabled;    /* user paused all global hotkeys from the tray menu */
     bool once;           /* opened for one capture: no hotkeys, no tray icon, and it quits when all is done (once_check) */
+    bool cli_once;       /* started with --once: always quits when done, regardless of config */
+    bool opened_capture; /* started manually under open_capture (or Shift+open): D.once tracks open_capture && !open_capture_hotkeys */
     volatile LONG helpers; /* files of also_save whose helper process is not started yet */
 } D;
 
@@ -692,6 +694,11 @@ static void tray_tip(WCHAR *tip, int cap)
     lstrcpynW(tip, t, cap);
 }
 
+static bool tray_wanted(const Config *c)
+{
+    return !D.once && c->tray && !(c->open_capture && c->open_capture_hotkeys);
+}
+
 static void tray_add(void)
 {
     if (D.tray_on)
@@ -812,8 +819,8 @@ static void log_sync(bool on)
 static void apply_config(const Config *in, bool force_keys)
 {
     log_sync(in->debug_log);
-    LOGF("cfg", "apply once=%d gdi=%d open_cap=%d tray=%d fold=%d ocr=%d", D.once, in->gdi, in->open_capture, in->tray,
-         in->toolbar.fold, ocr_there);
+    LOGF("cfg", "apply once=%d gdi=%d open_cap=%d open_hk=%d tray=%d fold=%d ocr=%d", D.once, in->gdi,
+         in->open_capture, in->open_capture_hotkeys, in->tray, in->toolbar.fold, ocr_there);
     Config one;
     const Config *c = in;
     if (D.once) { /* no hotkeys and no tray icon, so nothing to watch for them nor an update check */
@@ -845,7 +852,7 @@ static void apply_config(const Config *in, bool force_keys)
         gpu_stop();
     else if (!c->gdi && !gpu_enabled())
         gpu_start(D.hwnd);
-    if (c->tray)
+    if (tray_wanted(c))
         tray_add();
     else
         tray_remove();
@@ -966,6 +973,8 @@ static void reload(void)
     lang_init(NULL);
     Config c;
     config_load(&c);
+    if (D.opened_capture && !D.cli_once)
+        D.once = c.open_capture && !c.open_capture_hotkeys;
     ocr_refresh(D.hwnd); /* the module may have been installed or removed there: its buttons and hotkeys follow */
     apply_config(&c, true);
 }
@@ -3898,7 +3907,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     if (m == D.wm_taskbar && m) { /* Explorer restarted: the icon is gone */
         D.tray_on = false;
-        if (D.cfg.tray)
+        if (tray_wanted(&D.cfg))
             tray_add();
         return 0;
     }
@@ -4038,8 +4047,17 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 watch_apply();
             }
             if (id == IDC_TRAY) {
-                if (on) tray_add();
+                if (tray_wanted(&D.cfg)) tray_add();
                 else tray_remove();
+            }
+            if (id == IDC_OPEN_CAPTURE || id == IDC_OPEN_CAPTURE_HOTKEYS) {
+                if (D.opened_capture && !D.cli_once && D.once != (D.cfg.open_capture && !D.cfg.open_capture_hotkeys)) {
+                    reload();
+                } else {
+                    if (tray_wanted(&D.cfg)) tray_add();
+                    else tray_remove();
+                    update_schedule(&D.cfg);
+                }
             }
             if (id == IDC_TRAY || id == IDC_U_AUTO || id == IDC_U_AUTO_INSTALL)
                 update_schedule(&D.cfg);
@@ -4396,11 +4414,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
      * keeps it in the tray), or with --once alone: a capture right away, by the Mica that runs or by this one,
      * which then quits when it is done. Shift held: the preferences instead. */
     int open = 0;
+    bool open_hotkeys = false;
     if (!ac && !from_cli) {
         Config c;
         config_load(&c);
-        if (once || (c.open_capture && !from_startup()))
+        if (once || (c.open_capture && !from_startup())) {
             open = GetAsyncKeyState(VK_SHIFT) < 0 ? 2 : 1;
+            open_hotkeys = !once && c.open_capture && c.open_capture_hotkeys;
+        }
     }
 
     HANDLE mutex = CreateMutexW(NULL, FALSE, DAEMON_MUTEX);
@@ -4423,7 +4444,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
         str_free(&reply);
         return code < 0 ? EXIT_FAIL : code;
     }
-    D.once = once || open;
+    D.cli_once = once;
+    D.opened_capture = !once && open != 0;
+    D.once = once || (open != 0 && !open_hotkeys);
     int rc = daemon_main(inst, ac, av, from_cli, open);
     if (mutex)
         CloseHandle(mutex);

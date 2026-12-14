@@ -91,6 +91,7 @@ typedef struct {
     bool app_name;                    /* the program whose window was captured goes in front of the file's name */
     int app_title;                    /* and by what: 0 the program's name, 1 the window's title */
     bool open_capture;                /* Mica opened by hand starts a capture, and quits when it is done */
+    bool open_capture_hotkeys;        /* keep silent background hotkey listener (no tray icon) when open_capture is enabled */
     bool debug_log;                   /* write diagnostic log to Mica.log next to the INI file */
     WCHAR save_dir[MAX_PATH];         /* default save location; empty: config_default_dir */
     WCHAR rec_dir[MAX_PATH];          /* where recordings go; empty: save_dir, then config_default_dir */

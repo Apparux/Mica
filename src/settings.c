@@ -1793,6 +1793,7 @@ bool settings_set_switch(Config *cfg, int id, bool on)
     switch (id) {
     case IDC_TRAY: cfg->tray = on; break;
     case IDC_OPEN_CAPTURE: cfg->open_capture = on; break;
+    case IDC_OPEN_CAPTURE_HOTKEYS: cfg->open_capture_hotkeys = on; break;
     case IDC_DEBUG_LOG: cfg->debug_log = on; break;
     case IDC_PIN_TOP: cfg->pin_top = on; break;
     case IDC_PIN_FRAME: cfg->pin_frame = on; break;
@@ -1890,6 +1891,8 @@ static void page_command(HWND page, int id, int code, HWND ctl)
     if (ctl && ((DWORD)GetWindowLongPtrW(ctl, GWL_STYLE) & BS_TYPEMASK) == BS_AUTOCHECKBOX) {
         bool on = IsDlgButtonChecked(page, id) == BST_CHECKED;
         if (settings_set_switch(&S.cfg, id, on)) {
+            if (id == IDC_OPEN_CAPTURE)
+                EnableWindow(GetDlgItem(page, IDC_OPEN_CAPTURE_HOTKEYS), on);
             if (id == IDC_APP_NAME)
                 EnableWindow(GetDlgItem(page, IDC_APP_TITLE), on);
             if (id == IDC_SHELF_ENABLED) {
@@ -2113,6 +2116,9 @@ static void page_command(HWND page, int id, int code, HWND ctl)
             CheckDlgButton(page, IDC_TRAY, d.tray ? BST_CHECKED : BST_UNCHECKED);
             S.cfg.open_capture = d.open_capture;
             CheckDlgButton(page, IDC_OPEN_CAPTURE, d.open_capture ? BST_CHECKED : BST_UNCHECKED);
+            S.cfg.open_capture_hotkeys = d.open_capture_hotkeys;
+            CheckDlgButton(page, IDC_OPEN_CAPTURE_HOTKEYS, d.open_capture_hotkeys ? BST_CHECKED : BST_UNCHECKED);
+            EnableWindow(GetDlgItem(page, IDC_OPEN_CAPTURE_HOTKEYS), d.open_capture);
             S.cfg.debug_log = d.debug_log;
             CheckDlgButton(page, IDC_DEBUG_LOG, d.debug_log ? BST_CHECKED : BST_UNCHECKED);
             S.cfg.theme = d.theme;
@@ -5604,6 +5610,8 @@ static void populate_page(int i)
         CheckDlgButton(p, IDC_AUTOSTART, autostart_on());
         CheckDlgButton(p, IDC_TRAY, S.cfg.tray);
         CheckDlgButton(p, IDC_OPEN_CAPTURE, S.cfg.open_capture);
+        CheckDlgButton(p, IDC_OPEN_CAPTURE_HOTKEYS, S.cfg.open_capture_hotkeys);
+        EnableWindow(GetDlgItem(p, IDC_OPEN_CAPTURE_HOTKEYS), S.cfg.open_capture);
         CheckDlgButton(p, IDC_DEBUG_LOG, S.cfg.debug_log);
         break;
     case PG_CAPTURE:

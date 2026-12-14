@@ -442,7 +442,7 @@ static void check_toolbar(void)
 /* Hold the receiver outside its message loop until the actual switch has returned.
  * The timeout lets a regressed synchronous call finish and report the failure. */
 static HANDLE daemon_ready, allow_reload;
-static bool daemon_open_capture, daemon_exit_ask_off, daemon_debug_log;
+static bool daemon_open_capture, daemon_open_capture_hotkeys_off, daemon_exit_ask_off, daemon_debug_log;
 static ToolbarLayout daemon_toolbar;
 static LRESULT CALLBACK test_daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
@@ -458,6 +458,11 @@ static LRESULT CALLBACK test_daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         Config cfg;
         daemon_open_capture = lp && config_load(&cfg) && cfg.open_capture;
         return 1; /* first key registered */
+    }
+    if (m == WM_APP_PREFERENCES && wp == IDC_OPEN_CAPTURE_HOTKEYS) {
+        Config cfg;
+        daemon_open_capture_hotkeys_off = !lp && config_load(&cfg) && !cfg.open_capture_hotkeys;
+        return 1;
     }
     if (m == WM_APP_PREFERENCES && wp == IDC_DEBUG_LOG) {
         Config cfg;
@@ -498,10 +503,18 @@ static void check_switch_latency(void)
     allow_reload = CreateEventW(NULL, TRUE, FALSE, NULL);
     HANDLE thread = CreateThread(NULL, 0, slow_daemon, NULL, 0, NULL);
     if (thread && WaitForSingleObject(daemon_ready, 5000) == WAIT_OBJECT_0 && test_daemon) {
+        select_page(PG_GENERAL);
+        check(!S.cfg.open_capture && S.cfg.open_capture_hotkeys &&
+                  IsDlgButtonChecked(S.page[PG_GENERAL], IDC_OPEN_CAPTURE_HOTKEYS) == BST_CHECKED &&
+                  !IsWindowEnabled(GetDlgItem(S.page[PG_GENERAL], IDC_OPEN_CAPTURE_HOTKEYS)),
+              "Background hotkeys sub-switch should default to on and disabled while open_capture is off");
         S.state[HK_CAPTURE] = 2;
         double start = now_ms();
         click(PG_GENERAL, IDC_OPEN_CAPTURE);
         double elapsed = now_ms() - start;
+        check(IsWindowEnabled(GetDlgItem(S.page[PG_GENERAL], IDC_OPEN_CAPTURE_HOTKEYS)),
+              "Enabling open_capture did not enable background hotkeys sub-switch");
+        click(PG_GENERAL, IDC_OPEN_CAPTURE_HOTKEYS);
         click(PG_GENERAL, IDC_DEBUG_LOG);
         click(PG_CAPTURE, IDC_EXIT_ASK);
         select_page(PG_TOOLBAR);
@@ -553,9 +566,11 @@ static void check_switch_latency(void)
           daemon_toolbar.action_key[TB_ACT_TRANSLATE].vk == 'T',
           "Daemon missed the saved toolbar or action edits");
     check(daemon_open_capture, "Daemon did not read the saved switch");
+    check(daemon_open_capture_hotkeys_off, "Daemon did not receive open_capture_hotkeys switch off");
     check(daemon_debug_log, "Daemon did not receive debug_log switch on");
     check(daemon_exit_ask_off, "Daemon did not receive exit_ask switch off");
     test_daemon = NULL;
+    click(PG_GENERAL, IDC_OPEN_CAPTURE_HOTKEYS); /* restore open_capture_hotkeys default */
     click(PG_GENERAL, IDC_DEBUG_LOG); /* restore debug_log default */
     click(PG_CAPTURE, IDC_EXIT_ASK); /* restore exit_ask default */
     select_page(PG_TOOLBAR);
@@ -1092,6 +1107,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
           S.cfg.open_capture == previous && S.saved.open_capture == previous && config_load(&disk) && disk.open_capture == previous,
           "Clicking a read-only switch did not roll back the control and preserve the INI");
     check(SetFileAttributesW(ini, attributes), "Could not restore test INI attributes");
+    click(PG_GENERAL, IDC_OPEN_CAPTURE_HOTKEYS);
+    config_load(&disk);
+    check(disk.open_capture && !disk.open_capture_hotkeys,
+          "Background hotkeys sub-switch did not persist disabled state");
+    lang_choose(LG_AUTO);
+    click(PG_GENERAL, IDC_DEFAULTS);
+    config_load(&disk);
+    check(!disk.open_capture && disk.open_capture_hotkeys &&
+              IsDlgButtonChecked(S.page[PG_GENERAL], IDC_OPEN_CAPTURE) == BST_UNCHECKED &&
+              IsDlgButtonChecked(S.page[PG_GENERAL], IDC_OPEN_CAPTURE_HOTKEYS) == BST_CHECKED &&
+              !IsWindowEnabled(GetDlgItem(S.page[PG_GENERAL], IDC_OPEN_CAPTURE_HOTKEYS)),
+          "General defaults reset did not restore open_capture and background hotkeys sub-switch");
     DestroyWindow(window);
     pump();
     char result[96]; DWORD n;

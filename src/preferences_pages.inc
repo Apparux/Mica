@@ -732,6 +732,7 @@ static int compose_page(int which, int width, bool create)
         line_switch(f, IDC_TRAY, T(G_TRAY), S_G_TRAY_HIDDEN);
         line_switch(f, IDC_AUTOSTART, T(G_AUTOSTART), 0);
         line_switch(f, IDC_OPEN_CAPTURE, T(G_OPEN_CAPTURE), S_G_OPEN_CAPTURE_NOTE);
+        line_switch(f, IDC_OPEN_CAPTURE_HOTKEYS, T(G_OPEN_CAPTURE_HOTKEYS), S_G_OPEN_CAPTURE_HOTKEYS_NOTE);
         card_close(f);
         head(f, T(G_INI_GROUP));
         card_open(f);
