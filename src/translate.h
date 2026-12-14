@@ -12,7 +12,7 @@ enum { TR_OK, TR_CANCEL, TR_NETWORK, TR_STATUS, TR_JSON, TR_CONFIG, TR_EMPTY, TR
 #define TR_MICROSOFT_ID (TR_INDEX_ID + 3)
 #define TR_LAST_ID TR_MICROSOFT_ID
 #define TR_TEXT_LIMIT 16000
-#define TRANSLATE_CLASS L"CapGo.translate"
+#define TRANSLATE_CLASS L"Mica.translate"
 typedef struct {
     int id, type, auth, timeout;
     WCHAR account[128]; /* Azure region, or provider application ID */

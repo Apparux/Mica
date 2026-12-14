@@ -530,7 +530,7 @@ HWND win_make_frame(const WCHAR *cls, RECT rc, int t, DWORD extra_ex)
     int w = rc.right - rc.left, h = rc.bottom - rc.top;
     if (w <= 0 || h <= 0 || t <= 0)
         return NULL;
-    HWND wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | extra_ex, cls, L"CapGo",
+    HWND wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | extra_ex, cls, L"Mica",
                                WS_POPUP, rc.left - t, rc.top - t, w + 2 * t, h + 2 * t, NULL, NULL,
                                GetModuleHandleW(NULL), NULL);
     if (!wnd)

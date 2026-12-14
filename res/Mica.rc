@@ -2,18 +2,18 @@
 #include <windows.h>
 #include "resource.h"
 
-#ifdef CAPGO_CLI
+#ifdef MICA_CLI
 1 RT_MANIFEST "cli.manifest"
-#define FILE_DESC "CapGo command line"
-#define FILE_NAME "CapGo.com"
+#define FILE_DESC "Mica command line"
+#define FILE_NAME "Mica.com"
 #else
-1 RT_MANIFEST "CapGo.manifest"
-#define FILE_DESC "CapGo screenshot tool"
-#define FILE_NAME "CapGo.exe"
+1 RT_MANIFEST "Mica.manifest"
+#define FILE_DESC "Mica screenshot tool"
+#define FILE_NAME "Mica.exe"
 
-IDI_APP ICON "CapGo.ico"
+IDI_APP ICON "Mica.ico"
 IDR_LINE2PARA_LICENSE RCDATA "line2para-license.txt"
-IDR_AGENT_SKILL RCDATA "../skills/capgo/SKILL.md"
+IDR_AGENT_SKILL RCDATA "../skills/mica/SKILL.md"
 
 /* The dialogs give the places and sizes only. Every text is set when a dialog opens,
  * from src/lang_text.h, and the font named here is replaced by the font of the
@@ -24,7 +24,7 @@ IDR_AGENT_SKILL RCDATA "../skills/capgo/SKILL.md"
 IDD_SETTINGS DIALOGEX 0, 0, 408, 300
 STYLE DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_CLIPCHILDREN
 EXSTYLE WS_EX_APPWINDOW
-CAPTION "CapGo"
+CAPTION "Mica"
 FONT 9, "Microsoft YaHei UI", 400, 0, 0x86
 BEGIN
 END
@@ -38,7 +38,7 @@ END
 /* Asked before a capture with a selection is left: where the mouse is. */
 IDD_LEAVE DIALOGEX 0, 0, 176, 64
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTERMOUSE | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "CapGo"
+CAPTION "Mica"
 FONT 9, "Microsoft YaHei UI", 400, 0, 0x86
 BEGIN
     LTEXT           "", IDC_L_TEXT, 10, 10, 156, 10
@@ -50,7 +50,7 @@ END
 /* The selection's position and size, typed in or picked from the presets: where the mouse is. */
 IDD_SIZE DIALOGEX 0, 0, 176, 88
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTERMOUSE | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "CapGo"
+CAPTION "Mica"
 FONT 9, "Microsoft YaHei UI", 400, 0, 0x86
 BEGIN
     LTEXT           "", IDC_SZ_POS, 10, 12, 54, 10
@@ -70,7 +70,7 @@ END
 IDD_SHORTCUTS DIALOGEX 0, 0, 252, 250
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_APPWINDOW
-CAPTION "CapGo"
+CAPTION "Mica"
 FONT 9, "Microsoft YaHei UI", 400, 0, 0x86
 BEGIN
     CONTROL         "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_NOCOLUMNHEADER | WS_BORDER | WS_TABSTOP, 7, 7, 238, 216
@@ -79,7 +79,7 @@ END
 
 IDD_APPS DIALOGEX 0, 0, 256, 170
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "CapGo"
+CAPTION "Mica"
 FONT 9, "Microsoft YaHei UI", 400, 0, 0x86
 BEGIN
     CONTROL         "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER |
@@ -95,7 +95,7 @@ END
 
 IDD_APPS_TEXT DIALOGEX 0, 0, 256, 62
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "CapGo"
+CAPTION "Mica"
 FONT 9, "Microsoft YaHei UI", 400, 0, 0x86
 BEGIN
     LTEXT           "", IDC_APPS_TEXT_LABEL, 7, 8, 242, 10
@@ -155,7 +155,7 @@ BEGIN
     BEGIN
       VALUE "FileDescription", FILE_DESC
       VALUE "FileVersion", "2.1.2"
-      VALUE "ProductName", "CapGo"
+      VALUE "ProductName", "Mica"
       VALUE "ProductVersion", "2.1.2"
       VALUE "OriginalFilename", FILE_NAME
       VALUE "LegalCopyright", "MIT License"

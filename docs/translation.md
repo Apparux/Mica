@@ -15,13 +15,13 @@
 
 ## 本地 OCR 与模型
 
-在“首选项 → OCR”中可下载 Small（检测与识别文件共约 30 MiB），或切回 Tiny；两者共用已安装的 ONNX Runtime。Small 适用于包含日文假名的截图。隐私截图使用 PP-OCR 的字符定位。普通截图识字、贴图和 CLI 图片翻译也可以使用 Windows 已安装的 OCR 语言，系统支持情况由同一个 CapGo 辅助程序实际探测。
+在“首选项 → OCR”中可下载 Small（检测与识别文件共约 30 MiB），或切回 Tiny；两者共用已安装的 ONNX Runtime。Small 适用于包含日文假名的截图。隐私截图使用 PP-OCR 的字符定位。普通截图识字、贴图和 CLI 图片翻译也可以使用 Windows 已安装的 OCR 语言，系统支持情况由同一个 Mica 辅助程序实际探测。
 
-系统 OCR、模型分档、方向排版与翻译服务选型参考了 SnowAir Lite；实现沿用 CapGo 的 C11、离线执行和凭据管理。[SnowAir 源码版本](https://github.com/CM-idea/SnowAir/tree/85eb0868a492ccbf667ec1cc116fd59e71ea3a0c/Native/Src) · [微软桌面 OCR 支持范围](https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr)
+系统 OCR、模型分档、方向排版与翻译服务选型参考了 SnowAir Lite；实现沿用 Mica 的 C11、离线执行和凭据管理。[SnowAir 源码版本](https://github.com/CM-idea/SnowAir/tree/85eb0868a492ccbf667ec1cc116fd59e71ea3a0c/Native/Src) · [微软桌面 OCR 支持范围](https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr)
 
 ## 配置服务
 
-打开“首选项 → 翻译 → 翻译服务”，或者使用翻译窗口里的“翻译服务”按钮。也可运行 `CapGo settings translate` 打开设置页。
+打开“首选项 → 翻译 → 翻译服务”，或者使用翻译窗口里的“翻译服务”按钮。也可运行 `Mica settings translate` 打开设置页。
 
 Google 和 B 站 Index-Translate-2B 是内置免密钥服务，需要网络能访问所选接口。还可以添加最多 16 个自定义服务。服务失败会保留原文，用户自行重试或切换服务；程序不会自动将原文转发给其他服务。
 
@@ -29,7 +29,7 @@ Google 和 B 站 Index-Translate-2B 是内置免密钥服务，需要网络能�
 
 ### 微软、有道和百度
 
-直接从服务列表选中内置服务，填入自己的凭据，点击“保存服务”。如需为同一平台配置另一个账号，可使用“添加服务…”另建配置。Azure Translator 使用订阅密钥，区域资源另填订阅所属区域。有道智云的应用 ID（appKey）和应用密钥是两个不同的值，两栏都要填写；百度通用翻译需要填写 APPID 和密钥，由 CapGo 在本地为每次请求签名。三个内置服务均有固定 ID，另建的账号配置占用自定义服务名额，配额和收费取决于用户自己的账号。[Azure 文档](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/how-to/use-rest-api) · [有道文档](https://ai.youdao.com/DOCSIRMA/html/trans/api/wbfy/index.html) · [百度文档](https://api.fanyi.baidu.com/doc/21)
+直接从服务列表选中内置服务，填入自己的凭据，点击“保存服务”。如需为同一平台配置另一个账号，可使用“添加服务…”另建配置。Azure Translator 使用订阅密钥，区域资源另填订阅所属区域。有道智云的应用 ID（appKey）和应用密钥是两个不同的值，两栏都要填写；百度通用翻译需要填写 APPID 和密钥，由 Mica 在本地为每次请求签名。三个内置服务均有固定 ID，另建的账号配置占用自定义服务名额，配额和收费取决于用户自己的账号。[Azure 文档](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/how-to/use-rest-api) · [有道文档](https://ai.youdao.com/DOCSIRMA/html/trans/api/wbfy/index.html) · [百度文档](https://api.fanyi.baidu.com/doc/21)
 
 ### OpenAI 兼容 Chat Completions
 
@@ -71,7 +71,7 @@ Google 和 B 站 Index-Translate-2B 是内置免密钥服务，需要网络能�
   "result": "/translatedText",
   "error": "/error",
   "headers": {
-    "X-Client": "CapGo"
+    "X-Client": "Mica"
   },
   "languages": {
     "zh-CN": "zh",
@@ -90,7 +90,7 @@ Google 和 B 站 Index-Translate-2B 是内置免密钥服务，需要网络能�
 
 ## 配置保存与边界
 
-- 非密钥配置和加密后的密钥保存在程序目录的 `translate.ini`，不改变现有 `CapGo.ini` 格式。需要程序目录可写。
+- 非密钥配置和加密后的密钥保存在程序目录的 `translate.ini`，不改变现有 `Mica.ini` 格式。需要程序目录可写。
 - 密钥由 Windows DPAPI 绑定当前用户保护。把便携目录移到其他电脑或账号后，需要重新输入密钥；界面留空保留已有密钥，勾选“清除已保存的密钥”后保存可删除它。
 - 远程服务要求 HTTPS；本机 `localhost`、`127.0.0.1`、`::1` 可使用 HTTP。请求不自动跟随重定向，出现 HTTP 3xx 时请填写服务的最终地址。
 - 原文仅在用户主动执行翻译动作时发送（包括剪贴板/截图快捷入口与 CLI），截图只在本地进行 OCR；不上传原图，不自动保存翻译历史，不自动重试。
@@ -101,25 +101,25 @@ Google 和 B 站 Index-Translate-2B 是内置免密钥服务，需要网络能�
 
 “首选项 → 控制”可配置“翻译”“翻译剪贴板”“截图翻译”，默认不占用任何按键。前两项不要求 OCR，截图翻译键在 PP-OCR 或 Windows OCR 可用时注册；同样遵守全屏避让、应用排除与暂停热键设置。
 
-INI 键名分别为 `translate_hotkey`、`translate_clipboard_hotkey`、`translate_capture_hotkey`。启动时可用 `--translate-hotkey`、`--translate-clipboard-hotkey`、`--translate-capture-hotkey` 临时覆盖，例如 `CapGo start --translate-hotkey Ctrl+Alt+T`。
+INI 键名分别为 `translate_hotkey`、`translate_clipboard_hotkey`、`translate_capture_hotkey`。启动时可用 `--translate-hotkey`、`--translate-clipboard-hotkey`、`--translate-capture-hotkey` 临时覆盖，例如 `Mica start --translate-hotkey Ctrl+Alt+T`。
 
 ## 命令行
 
 在 PowerShell 中显式使用 `.com`，以等待结果并取得退出码：
 
 ```powershell
-.\CapGo.com translate --text "Hello" --from en --to zh-CN
-.\CapGo.com translate --clipboard --to en --json
-.\CapGo.com translate --list --json
-.\CapGo.com translate --text "Hello" --service 1 --to ja --json
-.\CapGo.com translate --image "C:\Pictures\sample.png" --to zh-CN --json
+.\Mica.com translate --text "Hello" --from en --to zh-CN
+.\Mica.com translate --clipboard --to en --json
+.\Mica.com translate --list --json
+.\Mica.com translate --text "Hello" --service 1 --to ja --json
+.\Mica.com translate --image "C:\Pictures\sample.png" --to zh-CN --json
 
 # 标准输入要求 UTF-8；Windows PowerShell 5.1 需设置输出编码。
 $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-"Hello 世界" | .\CapGo.com translate --stdin --to en --json
+"Hello 世界" | .\Mica.com translate --stdin --to en --json
 
-.\CapGo.com translate --window
-.\CapGo.com translate --capture
+.\Mica.com translate --window
+.\Mica.com translate --capture
 ```
 
 - `--text`、`--clipboard`、`--stdin`、`--image` 必须四选一；`--stdin` 读取到管道/文件结束，等待上游输入时也可取消。支持 UTF-8 BOM，拒绝无效 UTF-8、嵌入 NUL 和超过 16000 个 UTF-16 代码单元的输入；Google 仍有 4000 的独立限制。图片内容只发送给本地 OCR；在线服务仅收到识别文字。CLI `--image` 返回文本，生成/导出译图请使用 GUI 的截图翻译或 OCR 图片翻译。
@@ -156,7 +156,7 @@ $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 - 截图翻译、工具栏“文/A”和 OCR 面板“翻译”在本地 OCR 完成后翻译行框内的文字，排版成功后译图原位覆盖在选区上（贴图的 OCR 面板则显示在贴图旁）。手工修改 OCR 文字会禁用面板的“翻译”，重新识别后恢复，避免文字与行框错配。
 - 同列、相近且左侧对齐的行合并为段落，再按原文字框取背景色遮盖、换行、调整字号。图片最多 256 个 OCR 行框，超限明确提示。Azure 每批最多提交 25 段、5000 个 UTF-16 代码单元，按原顺序对应结果。Index 同时翻译最多两个段落。其他在线服务按段提交；百度单次最多 6000 个 UTF-8 字节。多段翻译按各服务的计费规则计算；离线模式整图合计上限 16000 个 UTF-16 代码单元，整次任务复用同一个引擎子进程。
 - 译文缩小到最小字号仍放不下时，保留右侧完整文本并提示，不生成截断译图。任何段落失败或取消均不导出部分译图。
-- 卡片的“原图 / 译图”切换覆盖在选区上的图片；复制图片、保存、贴图都作用于**当前显示的那张图**，保持原始像素分辨率，贴图放在选区原位置。切换不改变原图；“复制译文”复制卡片中的文字。贴图交给正在运行的 CapGo 主进程，继续受托盘菜单和既有贴图快捷键管理。
+- 卡片的“原图 / 译图”切换覆盖在选区上的图片；复制图片、保存、贴图都作用于**当前显示的那张图**，保持原始像素分辨率，贴图放在选区原位置。切换不改变原图；“复制译文”复制卡片中的文字。贴图交给正在运行的 Mica 主进程，继续受托盘菜单和既有贴图快捷键管理。
 - PP-OCR 的水平文字使用 line2para 分段，斜排文字按四角校正并沿原角度覆盖，竖排文字按从右到左的列序绘制。系统 OCR 只需系统 OCR 语言包，使用其返回的行框逐行排版。遮底取样适合纯色背景。多显示器坐标仅用于放置窗口，译图始终使用原始图片像素坐标。
 
 ## 可选离线翻译（第三阶段）
@@ -170,10 +170,10 @@ $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
 ```powershell
 # 首次安装需要联网，成功后无需网络即可翻译。
-.\CapGo.com translate --install-offline --from en --to zh-CN --json
-.\CapGo.com translate --service offline --from en --to zh-CN --text "Hello, world!" --json
+.\Mica.com translate --install-offline --from en --to zh-CN --json
+.\Mica.com translate --service offline --from en --to zh-CN --text "Hello, world!" --json
 # 中→法会安装中→英和英→法两个方向。
-.\CapGo.com translate --install-offline --from zh-CN --to fr --json
+.\Mica.com translate --install-offline --from zh-CN --to fr --json
 ```
 
 `--install-offline` 必须同时指定 `--from`、`--to`，不能与文本/剪贴板/图片/标准输入、`--list` 或 `--service` 混用。成功 JSON 为 `{"ok":true,"installed":true}`；离线错误分类为 `offline_language`、`offline_missing`、`offline_failed`、`offline_install`。Ctrl+C 取消仍返回 6。

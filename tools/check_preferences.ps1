@@ -5,7 +5,7 @@ try {
     $flags = @('-Isrc', '-Ires', '-std=c11', '-Os', '-Wall', '-Wextra', '-Wno-unused-parameter',
         '-Wno-missing-field-initializers', '-D_WIN32_WINNT=0x0A00', '-DWINVER=0x0A00',
         '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-fno-ident')
-    & windres --input-format=rc -O coff -I res res/CapGo.rc build/preferences-check/app.res
+    & windres --input-format=rc -O coff -I res res/Mica.rc build/preferences-check/app.res
     if ($LASTEXITCODE -ne 0) { throw 'Preferences resources failed.' }
     & gcc @flags '-Wl,--subsystem,console' -o build/preferences-check/check.exe `
         src/start.S tools/check_preferences.c src/config.c src/ripple.c src/lang.c src/util.c src/ipc.c `

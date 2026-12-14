@@ -1,4 +1,4 @@
-/* CapGo.exe: the background process (hotkeys, tray icon, capture overlay, pins, IPC),
+/* Mica.exe: the background process (hotkeys, tray icon, capture overlay, pins, IPC),
  * plus the internal helper modes (--save-dialog, --settings, --shortcuts,
  * --update-check, --ocr, --quick-save, --record, --record-test, --uninstall), each its own
  * short-lived process. */
@@ -561,7 +561,7 @@ static void status_text(Str *out)
         [HK_TRANSLATE] = S_TR_TRANSLATE, [HK_TRANSLATE_CLIP] = S_TR_CLIPBOARD,
         [HK_TRANSLATE_CAPTURE] = S_TR_CAPTURE, [HK_SHELF_TOGGLE] = S_ST_HK_SHELF_TOGGLE,
         [HK_SHELF_ADD] = S_ST_HK_SHELF_ADD};
-    str_addf(out, T(ST_RUNNING), CAPGO_VERSION, GetCurrentProcessId());
+    str_addf(out, T(ST_RUNNING), MICA_VERSION, GetCurrentProcessId());
     for (int id = 1; id < HK_COUNT; id++) {
         const Hotkey *k = &D.hk[id];
         add_label(out, g_tr[labels[id]]);
@@ -613,7 +613,7 @@ static void status_json(Str *out)
     str_addf(out,
              L"{\"running\":true,\"version\":\"%s\",\"pid\":%lu,\"backend\":\"%s\",\"capturing\":%s,"
              L"\"pins\":%d,\"ocr_installed\":%s,\"cli_capture\":%s,\"exe\":",
-             CAPGO_VERSION, GetCurrentProcessId(), shot_backend(), ov_active() ? L"true" : L"false", pin_count(),
+             MICA_VERSION, GetCurrentProcessId(), shot_backend(), ov_active() ? L"true" : L"false", pin_count(),
              ocr_there ? L"true" : L"false", D.cfg.cli_capture ? L"true" : L"false");
     str_add_json(out, exen && exen < COUNTOF(exe) ? exe : L"");
     str_add(out, L",\"hotkeys\":{");
@@ -642,7 +642,7 @@ static void status_json(Str *out)
 static void tray_tip(WCHAR *tip, int cap)
 {
     WCHAR t[256];
-    lstrcpyW(t, L"CapGo");
+    lstrcpyW(t, L"Mica");
     if (D.hk_disabled) {
         wsprintfW(t + lstrlenW(t), L"\n%s", T(M_DISABLE_HK));
     } else {
@@ -863,7 +863,7 @@ static DWORD WINAPI settings_wait(void *proc)
     return 0;
 }
 
-/* Start CapGo.exe with a helper switch (its own short-lived process). quiet: a
+/* Start Mica.exe with a helper switch (its own short-lived process). quiet: a
  * background job, so no busy cursor while it starts. */
 static bool run_helper(const WCHAR *args, bool quiet)
 {
@@ -931,7 +931,7 @@ bool settings_open(const WCHAR *page)
     return true;
 }
 
-/* CapGo.ini again: the preferences window saves every change, the language too. */
+/* Mica.ini again: the preferences window saves every change, the language too. */
 static void reload(void)
 {
     lang_init(NULL);
@@ -1027,7 +1027,7 @@ static bool make_temp_png(WCHAR *out, int cap)
     if (!n || n + 48 >= (DWORD)cap)
         return false;
     WCHAR dir[MAX_PATH + 16];
-    wsprintfW(dir, L"%sCapGo", tmp);
+    wsprintfW(dir, L"%sMica", tmp);
     CreateDirectoryW(dir, NULL);
     SYSTEMTIME st;
     GetLocalTime(&st);
@@ -1396,7 +1396,7 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
     return capture_now(sr, has_out ? path : NULL, folder, clip, pin, max_w, json, out);
 }
 
-/* CapGo opened by hand with the setting on: the capture of `capture`, unless one is on the screen */
+/* Mica opened by hand with the setting on: the capture of `capture`, unless one is on the screen */
 static void open_capture(void)
 {
     WCHAR *argv[1] = {L"capture"};
@@ -1726,7 +1726,7 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
             update_notify(argv[1]);
         return EXIT_OK;
     }
-    if (arg_eq(c, L"_open")) { /* CapGo was opened by hand while it runs, with the setting on */
+    if (arg_eq(c, L"_open")) { /* Mica was opened by hand while it runs, with the setting on */
         open_capture();
         return EXIT_OK;
     }
@@ -1736,7 +1736,7 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
         once_check();
         return EXIT_OK;
     }
-    /* CapGo was started while it runs (_again), or `settings`; `settings update`, `settings ocr`,
+    /* Mica was started while it runs (_again), or `settings`; `settings update`, `settings ocr`,
      * `settings about`: on that tab */
     if (arg_eq(c, L"_again") || arg_eq(c, L"settings")) {
         static const WCHAR *pages[] = {L"update", L"ocr", L"about", L"hotkeys", L"capture", L"toolbar", L"pin", L"record", L"picker", L"translate", L"agent"};
@@ -1751,7 +1751,7 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
         return EXIT_OK;
     }
     if (arg_eq(c, L"version") || arg_eq(c, L"--version")) {
-        str_addf(out, L"CapGo %s\n", CAPGO_VERSION);
+        str_addf(out, L"Mica %s\n", MICA_VERSION);
         return EXIT_OK;
     }
     str_addf(out, T(ERR_UNKNOWN_CMD), c);
@@ -1846,7 +1846,7 @@ static void pin_clipboard(void)
 /* The file name of the program whose window the user saw at that point of the screen (path: MAX_PATH characters);
  * NULL for the desktop, the taskbar, or none. With title (MAX_PATH characters), that window's title instead, unless
  * nothing of it would be left in a file's name. What cannot be seen there (hidden, cloaked, click-through or wholly
- * transparent windows) is looked through, and so is CapGo's own: a pin lies where its selection was, a capture
+ * transparent windows) is looked through, and so is Mica's own: a pin lies where its selection was, a capture
  * that has just ended may still be there. A Store app is a window of ApplicationFrameHost.exe with the app's own
  * window inside; its title is the frame's. Asked only when a file is named, so a capture never waits for it. */
 static const WCHAR *app_at(POINT at, WCHAR *path, WCHAR *title)
@@ -1868,7 +1868,7 @@ static const WCHAR *app_at(POINT at, WCHAR *path, WCHAR *title)
             continue;
         if (GetWindowThreadProcessId(w, &pid) && pid != me) {
             GetClassNameW(w, cls, COUNTOF(cls));
-            if (!wcsncmp(cls, L"CapGo.shelf", 11))
+            if (!wcsncmp(cls, L"Mica.shelf", 10))
                 continue;
             break;
         }
@@ -1964,7 +1964,7 @@ void save_dialog_file(int argc, WCHAR **argv, WCHAR *file)
         n = lstrlenW(file);
     if (n && file[n - 1] != L'\\')
         file[n++] = L'\\';
-    lstrcpynW(file + n, argc > 2 ? argv[2] : L"CapGo.png", 2 * MAX_PATH - n);
+    lstrcpynW(file + n, argc > 2 ? argv[2] : L"Mica.png", 2 * MAX_PATH - n);
 }
 
 /* ---- the quick capture: the screen the mouse is on, into a file, at once and without a window ---- */
@@ -2006,7 +2006,7 @@ static void quick_close(HANDLE give[2])
             CloseHandle(give[i]);
 }
 
-/* CapGo.exe --quick-save <mapping>,<event>, with those two handles inherited and no
+/* Mica.exe --quick-save <mapping>,<event>, with those two handles inherited and no
  * other. A thread: it takes some milliseconds, and the pixels are copied meanwhile. */
 static DWORD WINAPI quick_helper(void *give)
 {
@@ -2693,7 +2693,7 @@ static INT_PTR CALLBACK leave_fallback_proc(HWND h, UINT m, WPARAM wp, LPARAM lp
 }
 
 /* Themed modal confirmation matching preferences' alert card (light, dark, high contrast). */
-#define LEAVE_CLASS L"CapGo.leave"
+#define LEAVE_CLASS L"Mica.leave"
 enum { LV_OK = 0, LV_CANCEL = 1, LV_CHECK = 2 };
 
 static struct {
@@ -3099,7 +3099,7 @@ static int leave_popup(HWND owner)
     int x = CLAMPI(pt.x - width / 2, work.left + margin, MAXI(work.left + margin, work.right - width - margin));
     int y = CLAMPI(pt.y - height / 2, work.top + margin, MAXI(work.top + margin, work.bottom - height - margin));
 
-    HWND w = CreateWindowExW(WS_EX_TOOLWINDOW, LEAVE_CLASS, L"CapGo", WS_POPUP, x, y, width, height, owner, NULL, D.inst, NULL);
+    HWND w = CreateWindowExW(WS_EX_TOOLWINDOW, LEAVE_CLASS, L"Mica", WS_POPUP, x, y, width, height, owner, NULL, D.inst, NULL);
     if (!w) {
         if (lv.body) DeleteObject(lv.body);
         if (lv.bold) DeleteObject(lv.bold);
@@ -3797,7 +3797,7 @@ static int daemon_main(HINSTANCE inst, int argc, WCHAR **argv, bool from_cli, in
             SetCurrentDirectoryW(exe_dir);
             /* left by an update that had to move running files aside */
             WIN32_FIND_DATAW fd;
-            HANDLE fh = FindFirstFileW(L"CapGo.*.old", &fd);
+            HANDLE fh = FindFirstFileW(L"Mica.*.old", &fd);
             if (fh != INVALID_HANDLE_VALUE) {
                 do
                     if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
@@ -3814,11 +3814,11 @@ static int daemon_main(HINSTANCE inst, int argc, WCHAR **argv, bool from_cli, in
     wc.lpszClassName = DAEMON_CLASS;
     if (!RegisterClassW(&wc))
         return EXIT_FAIL;
-    D.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, DAEMON_CLASS, L"CapGo", WS_POPUP, 0, 0, 0, 0, NULL, NULL, inst, NULL);
+    D.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, DAEMON_CLASS, L"Mica", WS_POPUP, 0, 0, 0, 0, NULL, NULL, inst, NULL);
     if (!D.hwnd)
         return EXIT_FAIL;
     /* Commands from programs with fewer rights only when this one runs as administrator, so that the user's
-     * own programs, CapGo.com among them, still reach it. Else Windows keeps those programs out. */
+     * own programs, Mica.com among them, still reach it. Else Windows keeps those programs out. */
     if (elevated()) {
         ChangeWindowMessageFilterEx(D.hwnd, WM_COPYDATA, MSGFLT_ALLOW, NULL);
         ChangeWindowMessageFilterEx(D.hwnd, WM_APP_PREFERENCES, MSGFLT_ALLOW, NULL);
@@ -3829,7 +3829,7 @@ static int daemon_main(HINSTANCE inst, int argc, WCHAR **argv, bool from_cli, in
     if (!ov_init(inst, D.hwnd) || !pin_init(inst, D.hwnd))
         return EXIT_FAIL;
 
-    /* Settings: defaults, then CapGo.ini, then command-line start options
+    /* Settings: defaults, then Mica.ini, then command-line start options
      * (lenient here: invalid ones are reported by the CLI's own start call). */
     bool start = argc == 0 || arg_eq(argv[0], L"start") || argv[0][0] == L'-';
     StartOpts so = {0};
@@ -3859,21 +3859,21 @@ static int daemon_main(HINSTANCE inst, int argc, WCHAR **argv, bool from_cli, in
         str_add(&msg, T(HK_WARN_1));
         status_text(&msg);
         str_add(&msg, T(HK_WARN_2));
-        MessageBoxW(NULL, msg.p, L"CapGo", MB_OK | MB_ICONWARNING);
+        MessageBoxW(NULL, msg.p, L"Mica", MB_OK | MB_ICONWARNING);
         str_free(&msg);
     }
     if (open == 1)
         open_capture();
     else if (open == 2)
         settings_open(NULL);
-    if (!start) { /* e.g. `CapGo.exe capture` or `CapGo.exe pin a.png` */
+    if (!start) { /* e.g. `Mica.exe capture` or `Mica.exe pin a.png` */
         Str out = {0};
         int code = cmd_run(argc, argv, cwd, &out);
         if (code && out.n && !from_cli)
-            MessageBoxW(NULL, out.p, L"CapGo", MB_OK | MB_ICONWARNING);
+            MessageBoxW(NULL, out.p, L"Mica", MB_OK | MB_ICONWARNING);
         str_free(&out);
     }
-    if (!from_cli) /* CapGo.com's command is on its way */
+    if (!from_cli) /* Mica.com's command is on its way */
         once_check();
 
     MSG msg;
@@ -3938,7 +3938,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
             av[ac++] = argv[i];
     }
     /* Opened by hand, without arguments, while the settings say so (not by the Startup folder's shortcut, which
-     * keeps it in the tray), or with --once alone: a capture right away, by the CapGo that runs or by this one,
+     * keeps it in the tray), or with --once alone: a capture right away, by the Mica that runs or by this one,
      * which then quits when it is done. Shift held: the preferences instead. */
     int open = 0;
     if (!ac && !from_cli) {
@@ -3964,7 +3964,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
         Str reply = {0};
         int code = ac ? ipc_call(d, ac, av, &reply) : ipc_call(d, 1, again, &reply);
         if (code != 0 && reply.n)
-            MessageBoxW(NULL, reply.p, L"CapGo", MB_OK | MB_ICONWARNING);
+            MessageBoxW(NULL, reply.p, L"Mica", MB_OK | MB_ICONWARNING);
         str_free(&reply);
         return code < 0 ? EXIT_FAIL : code;
     }

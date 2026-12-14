@@ -24,7 +24,7 @@ extern void on_button(int id);
 extern void ensure_ui_font(void);
 
 #define MORE_MAX (T_LAST + TB_ACT_COUNT + 1)
-#define MORE_CLASS L"CapGo.more"
+#define MORE_CLASS L"Mica.more"
 
 typedef struct {
     int id;

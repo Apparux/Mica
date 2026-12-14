@@ -50,7 +50,7 @@ bool ipc_close(HWND w)
     return told;
 }
 
-/* The answer comes when the capture is over: messages are handled until it does, or until CapGo is gone. Its
+/* The answer comes when the capture is over: messages are handled until it does, or until Mica is gone. Its
  * process is waited for when it may be, else its window is looked for each second. */
 static int ipc_wait(HWND daemon, DWORD pid, DWORD timeout_ms)
 {
@@ -93,7 +93,7 @@ int ipc_call(HWND daemon, int argc, WCHAR **argv, Str *reply)
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = reply_proc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"CapGo.reply";
+    wc.lpszClassName = L"Mica.reply";
     RegisterClassW(&wc); /* fails harmlessly when already registered */
     HWND rw = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
     if (rw)

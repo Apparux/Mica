@@ -1,5 +1,5 @@
 /* Settings file and hotkey names.
- * CapGo.ini lives next to the exe and is only written from the preferences window;
+ * Mica.ini lives next to the exe and is only written from the preferences window;
  * without it everything uses the defaults. */
 #include "config.h"
 #include "lang.h"
@@ -224,7 +224,7 @@ static WCHAR *trim_ws(WCHAR *s)
 static void load_anno_sizes(AnnoStyle *a, const WCHAR *path)
 {
     WCHAR buf[128];
-    DWORD n = GetPrivateProfileStringW(L"CapGo", L"anno_sizes", L"", buf, COUNTOF(buf), path);
+    DWORD n = GetPrivateProfileStringW(L"Mica", L"anno_sizes", L"", buf, COUNTOF(buf), path);
     if (!n || n == COUNTOF(buf) - 1)
         return;
     int i = 0;
@@ -315,7 +315,7 @@ void config_log_path(WCHAR *out, int cap)
     if (!out[0])
         return;
     WCHAR *sl = wcsrchr(out, L'\\');
-    static const WCHAR kLogName[] = L"CapGo.log";
+    static const WCHAR kLogName[] = L"Mica.log";
     int base = sl ? (int)(sl - out + 1) : 0;
     if (base + COUNTOF(kLogName) > cap) {
         out[0] = 0;
@@ -339,7 +339,7 @@ bool config_default_dir(bool record, bool make, WCHAR *dir)
     int n = lstrlenW(known);
     bool ok = n + 32 < MAX_PATH;
     if (ok) {
-        wsprintfW(dir, L"%s\\CapGo", known);
+        wsprintfW(dir, L"%s\\Mica", known);
         if (make)
             CreateDirectoryW(dir, NULL);
         lstrcatW(dir, record ? L"\\Recordings" : L"\\Screenshots");
@@ -360,7 +360,7 @@ static const WCHAR *kDetects[] = {L"controls", L"windows", L"elements"}; /* by D
 static const WCHAR *kRecFormats[] = {L"mp4", L"gif"}; /* by REC_FMT_* */
 static const WCHAR *kRecAudios[] = {L"off", L"system", L"mic", L"both"}; /* by REC_AUD_* */
 /* the file names: two or more of y M d H m s in a row stand for that part of the time */
-static const WCHAR *kNames[NAME_COUNT] = {L"CapGo_yyyy-MM-dd_HH-mm-ss",   L"CapGo_yyyyMMdd_HHmmss",
+static const WCHAR *kNames[NAME_COUNT] = {L"Mica_yyyy-MM-dd_HH-mm-ss",   L"Mica_yyyyMMdd_HHmmss",
                                           L"Screenshot_yyyy-MM-dd_HH-mm-ss", L"Screenshot_yyyyMMdd_HHmmss",
                                           L"yyyy-MM-dd_HH-mm-ss",            L"yyyyMMdd_HHmmss",
                                           L"yyyyMMddHHmmss"};
@@ -462,7 +462,7 @@ static void ini_utf8(const char *text, const char *key, WCHAR *out, int cap)
 static int ini_pick(const WCHAR *path, const WCHAR *key, const WCHAR *const *k, int n, int dflt)
 {
     WCHAR v[64];
-    GetPrivateProfileStringW(L"CapGo", key, k[dflt], v, COUNTOF(v), path);
+    GetPrivateProfileStringW(L"Mica", key, k[dflt], v, COUNTOF(v), path);
     for (int i = 0; i < n; i++)
         if (arg_eq(v, k[i]))
             return i;
@@ -514,7 +514,7 @@ _Static_assert(COUNTOF(toolbar_names) == T_COUNT, "toolbar names");
 static void load_toolbar(ToolbarLayout *layout, const WCHAR *path)
 {
     WCHAR list[256];
-    DWORD n = GetPrivateProfileStringW(L"CapGo", L"toolbar_tools", L"", list, COUNTOF(list), path);
+    DWORD n = GetPrivateProfileStringW(L"Mica", L"toolbar_tools", L"", list, COUNTOF(list), path);
     if (!n || n == COUNTOF(list) - 1)
         return;
     unsigned seen = 0;
@@ -549,7 +549,7 @@ static const WCHAR *const toolbar_action_names[TB_ACT_COUNT] = {
 static void load_toolbar_actions(ToolbarLayout *layout, const WCHAR *path)
 {
     WCHAR list[256];
-    DWORD n = GetPrivateProfileStringW(L"CapGo", L"toolbar_actions", L"", list, COUNTOF(list), path);
+    DWORD n = GetPrivateProfileStringW(L"Mica", L"toolbar_actions", L"", list, COUNTOF(list), path);
     if (!n || n == COUNTOF(list) - 1)
         return;
     unsigned seen = 0;
@@ -579,7 +579,7 @@ static void load_toolbar_more(unsigned *mask, const WCHAR *key, const WCHAR *con
                               const WCHAR *path)
 {
     WCHAR list[256];
-    DWORD n = GetPrivateProfileStringW(L"CapGo", key, L"\x1F", list, COUNTOF(list), path);
+    DWORD n = GetPrivateProfileStringW(L"Mica", key, L"\x1F", list, COUNTOF(list), path);
     if (list[0] == 0x1F || n == COUNTOF(list) - 1)
         return;
     *mask = 0;
@@ -616,7 +616,7 @@ static void load_toolbar_keys(TbKey *keys, unsigned *custom_mask, const WCHAR *k
                               int first, int last, const WCHAR *path)
 {
     WCHAR list[512];
-    DWORD n = GetPrivateProfileStringW(L"CapGo", key, L"", list, COUNTOF(list), path);
+    DWORD n = GetPrivateProfileStringW(L"Mica", key, L"", list, COUNTOF(list), path);
     if (!n || n == COUNTOF(list) - 1)
         return;
     for (WCHAR *entry = list, *next; entry; entry = next) {
@@ -672,65 +672,65 @@ bool config_load(Config *c)
     WCHAR v[64];
     for (int id = 1; id < HK_COUNT; id++) {
         UINT mod, vk;
-        GetPrivateProfileStringW(L"CapGo", kHkKeys[id], L"\x1F", v, COUNTOF(v), path);
+        GetPrivateProfileStringW(L"Mica", kHkKeys[id], L"\x1F", v, COUNTOF(v), path);
         if (v[0] != 0x1F && hotkey_parse(v, &mod, &vk)) { /* a bad value keeps the default */
             c->mod[id] = mod;
             c->vk[id] = vk;
         }
     }
-    GetPrivateProfileStringW(L"CapGo", L"capture", L"dxgi", v, COUNTOF(v), path);
+    GetPrivateProfileStringW(L"Mica", L"capture", L"dxgi", v, COUNTOF(v), path);
     c->gdi = arg_eq(v, L"gdi");
     load_toolbar(&c->toolbar, path);
     load_toolbar_actions(&c->toolbar, path);
     load_toolbar_more(&c->toolbar.folded, L"toolbar_tools_more", toolbar_names, T_RECT, T_LAST, path);
     load_toolbar_more(&c->toolbar.action_folded, L"toolbar_actions_more", toolbar_action_names, 0, TB_ACT_COUNT - 1,
                       path);
-    c->toolbar.fold = GetPrivateProfileIntW(L"CapGo", L"toolbar_fold", 1, path) != 0;
+    c->toolbar.fold = GetPrivateProfileIntW(L"Mica", L"toolbar_fold", 1, path) != 0;
     load_toolbar_keys(c->toolbar.tool_key, &c->toolbar.tool_key_custom, L"toolbar_tool_keys", toolbar_names,
                       T_RECT, T_LAST, path);
     load_toolbar_keys(c->toolbar.action_key, &c->toolbar.action_key_custom, L"toolbar_action_keys",
                       toolbar_action_names, 0, TB_ACT_COUNT - 1, path);
-    c->ocr_small = GetPrivateProfileIntW(L"CapGo", L"ocr_small", 0, path) == 1;
-    c->privacy_whole_line = GetPrivateProfileIntW(L"CapGo", L"privacy_whole_line", 0, path) == 1;
-    c->tray = GetPrivateProfileIntW(L"CapGo", L"tray", 1, path) != 0;
-    c->pin_top = GetPrivateProfileIntW(L"CapGo", L"pin_top", 1, path) != 0;
-    c->pin_frame = GetPrivateProfileIntW(L"CapGo", L"pin_frame", 1, path) != 0;
-    c->pin_text = GetPrivateProfileIntW(L"CapGo", L"pin_text", 1, path) != 0;
-    c->shelf_enabled = GetPrivateProfileIntW(L"CapGo", L"shelf_enabled", 1, path) != 0;
-    c->shelf_auto_capture = GetPrivateProfileIntW(L"CapGo", L"shelf_auto_capture", 0, path) != 0;
-    int smax = (int)GetPrivateProfileIntW(L"CapGo", L"shelf_max_items", 24, path);
+    c->ocr_small = GetPrivateProfileIntW(L"Mica", L"ocr_small", 0, path) == 1;
+    c->privacy_whole_line = GetPrivateProfileIntW(L"Mica", L"privacy_whole_line", 0, path) == 1;
+    c->tray = GetPrivateProfileIntW(L"Mica", L"tray", 1, path) != 0;
+    c->pin_top = GetPrivateProfileIntW(L"Mica", L"pin_top", 1, path) != 0;
+    c->pin_frame = GetPrivateProfileIntW(L"Mica", L"pin_frame", 1, path) != 0;
+    c->pin_text = GetPrivateProfileIntW(L"Mica", L"pin_text", 1, path) != 0;
+    c->shelf_enabled = GetPrivateProfileIntW(L"Mica", L"shelf_enabled", 1, path) != 0;
+    c->shelf_auto_capture = GetPrivateProfileIntW(L"Mica", L"shelf_auto_capture", 0, path) != 0;
+    int smax = (int)GetPrivateProfileIntW(L"Mica", L"shelf_max_items", 24, path);
     c->shelf_max_items = CLAMPI(smax, 5, 100);
-    c->auto_update = GetPrivateProfileIntW(L"CapGo", L"auto_update", 1, path) != 0;
-    c->exit_ask = GetPrivateProfileIntW(L"CapGo", L"exit_ask", 1, path) != 0;
-    c->cli_capture = GetPrivateProfileIntW(L"CapGo", L"cli_capture", 1, path) != 0;
-    c->also_save = GetPrivateProfileIntW(L"CapGo", L"also_save", 0, path) != 0;
-    c->color_hex = GetPrivateProfileIntW(L"CapGo", L"color_hex", 1, path) != 0;
-    GetPrivateProfileStringW(L"CapGo", L"cross_color", L"00D6F5", v, COUNTOF(v), path);
+    c->auto_update = GetPrivateProfileIntW(L"Mica", L"auto_update", 1, path) != 0;
+    c->exit_ask = GetPrivateProfileIntW(L"Mica", L"exit_ask", 1, path) != 0;
+    c->cli_capture = GetPrivateProfileIntW(L"Mica", L"cli_capture", 1, path) != 0;
+    c->also_save = GetPrivateProfileIntW(L"Mica", L"also_save", 0, path) != 0;
+    c->color_hex = GetPrivateProfileIntW(L"Mica", L"color_hex", 1, path) != 0;
+    GetPrivateProfileStringW(L"Mica", L"cross_color", L"00D6F5", v, COUNTOF(v), path);
     c->cross_color = color_value(v, 0x00D6F5);
-    c->block_fullscreen = GetPrivateProfileIntW(L"CapGo", L"block_fullscreen", 0, path) != 0;
+    c->block_fullscreen = GetPrivateProfileIntW(L"Mica", L"block_fullscreen", 0, path) != 0;
     c->theme = ini_pick(path, L"theme", kThemes, COUNTOF(kThemes), THEME_AUTO);
     c->detect = ini_pick(path, L"detect", kDetects, COUNTOF(kDetects), DETECT_ELEMENTS);
     c->name = ini_pick(path, L"file_name", kNames, NAME_COUNT, 0);
-    c->app_name = GetPrivateProfileIntW(L"CapGo", L"app_name", 0, path) != 0;
-    c->app_title = GetPrivateProfileIntW(L"CapGo", L"app_title", 0, path) != 0;
-    c->open_capture = GetPrivateProfileIntW(L"CapGo", L"open_capture", 0, path) != 0;
-    c->debug_log = GetPrivateProfileIntW(L"CapGo", L"debug_log", 0, path) != 0;
+    c->app_name = GetPrivateProfileIntW(L"Mica", L"app_name", 0, path) != 0;
+    c->app_title = GetPrivateProfileIntW(L"Mica", L"app_title", 0, path) != 0;
+    c->open_capture = GetPrivateProfileIntW(L"Mica", L"open_capture", 0, path) != 0;
+    c->debug_log = GetPrivateProfileIntW(L"Mica", L"debug_log", 0, path) != 0;
     c->rec_format = ini_pick(path, L"rec_format", kRecFormats, COUNTOF(kRecFormats), REC_FMT_MP4);
-    int rfps = (int)GetPrivateProfileIntW(L"CapGo", L"rec_fps", 30, path);
+    int rfps = (int)GetPrivateProfileIntW(L"Mica", L"rec_fps", 30, path);
     c->rec_fps = (rfps == 10 || rfps == 15 || rfps == 30 || rfps == 60) ? rfps : 30;
-    int rcd = (int)GetPrivateProfileIntW(L"CapGo", L"rec_countdown", 3, path);
+    int rcd = (int)GetPrivateProfileIntW(L"Mica", L"rec_countdown", 3, path);
     c->rec_countdown = rcd > 0 ? 3 : 0;
-    c->rec_cursor = GetPrivateProfileIntW(L"CapGo", L"rec_cursor", 1, path) != 0;
-    c->rec_click_fx = GetPrivateProfileIntW(L"CapGo", L"rec_click_fx", 0, path) != 0;
+    c->rec_cursor = GetPrivateProfileIntW(L"Mica", L"rec_cursor", 1, path) != 0;
+    c->rec_click_fx = GetPrivateProfileIntW(L"Mica", L"rec_click_fx", 0, path) != 0;
     c->rec_audio = ini_pick(path, L"rec_audio", kRecAudios, COUNTOF(kRecAudios), REC_AUD_OFF);
     load_anno_sizes(&c->anno, path);
-    c->anno.color_idx = (int)GetPrivateProfileIntW(L"CapGo", L"anno_color_idx", c->anno.color_idx, path);
-    GetPrivateProfileStringW(L"CapGo", L"anno_custom_color", L"2563EB", v, COUNTOF(v), path);
+    c->anno.color_idx = (int)GetPrivateProfileIntW(L"Mica", L"anno_color_idx", c->anno.color_idx, path);
+    GetPrivateProfileStringW(L"Mica", L"anno_custom_color", L"2563EB", v, COUNTOF(v), path);
     c->anno.custom_color = color_value(v, 0x2563EB);
-    c->anno.fill = (int)GetPrivateProfileIntW(L"CapGo", L"anno_fill", c->anno.fill, path);
-    c->anno.stroke = (int)GetPrivateProfileIntW(L"CapGo", L"anno_stroke", c->anno.stroke, path);
-    c->anno.mosaic = (int)GetPrivateProfileIntW(L"CapGo", L"anno_mosaic", c->anno.mosaic, path);
-    c->anno.highlight = GetPrivateProfileIntW(L"CapGo", L"anno_highlight", c->anno.highlight ? 1 : 0, path) != 0;
+    c->anno.fill = (int)GetPrivateProfileIntW(L"Mica", L"anno_fill", c->anno.fill, path);
+    c->anno.stroke = (int)GetPrivateProfileIntW(L"Mica", L"anno_stroke", c->anno.stroke, path);
+    c->anno.mosaic = (int)GetPrivateProfileIntW(L"Mica", L"anno_mosaic", c->anno.mosaic, path);
+    c->anno.highlight = GetPrivateProfileIntW(L"Mica", L"anno_highlight", c->anno.highlight ? 1 : 0, path) != 0;
     sanitize_anno_style(&c->anno);
     char *text = ini_text(path);
     ini_utf8(text, "save_dir", c->save_dir, COUNTOF(c->save_dir));
@@ -753,7 +753,7 @@ bool config_save(const Config *c)
     str_add(&s, T(INI_1));
     str_add(&s, T(INI_2));
     str_add(&s, T(INI_3));
-    str_add(&s, L"[CapGo]\r\n");
+    str_add(&s, L"[Mica]\r\n");
     for (int id = 1; id < HK_COUNT; id++) {
         WCHAR k[40];
         hotkey_format(c->mod[id], c->vk[id], k);

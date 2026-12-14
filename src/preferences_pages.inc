@@ -71,25 +71,25 @@ static HWND widget(Flow *f, int id, int kind, const WCHAR *text, int x, int y, i
             flags |= WS_TABSTOP | WS_CLIPCHILDREN | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL;
             break;
         case ROW_KEY:
-            cls = L"CapGo.hotkey";
+            cls = L"Mica.hotkey";
             flags |= WS_TABSTOP;
             break;
         case ROW_PROGRESS:
             cls = PROGRESS_CLASSW;
             break;
         case ROW_TOOL_LIST:
-            cls = L"CapGo.toollist";
+            cls = L"Mica.toollist";
             flags |= WS_TABSTOP;
             break;
         case ROW_TOOL_PREVIEW:
-            cls = L"CapGo.toolpreview";
+            cls = L"Mica.toolpreview";
             break;
         case ROW_TOOL_TABS:
-            cls = L"CapGo.tooltabs";
+            cls = L"Mica.tooltabs";
             flags |= WS_TABSTOP;
             break;
         case ROW_TR_LIST:
-            cls = L"CapGo.trlist";
+            cls = L"Mica.trlist";
             flags |= WS_TABSTOP;
             break;
         default:
@@ -1103,7 +1103,7 @@ static int compose_page(int which, int width, bool create)
 
         head(f, T(TAB_UPDATE));
         WCHAR version[128];
-        wsprintfW(version, T(U_VERSION), CAPGO_VERSION);
+        wsprintfW(version, T(U_VERSION), MICA_VERSION);
         card_open(f);
         line_text_help(f, IDC_U_VERSION, version, 40, S.portable ? S_P_UPDATE_PORTABLE : S_U_HINT);
         if (!S.portable) {

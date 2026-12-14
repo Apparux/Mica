@@ -1,4 +1,4 @@
-/* Batch headless image annotation (`CapGo.exe --annotate <in> <spec.json> <out> [--json]`). */
+/* Batch headless image annotation (`Mica.exe --annotate <in> <spec.json> <out> [--json]`). */
 #include "annotate.h"
 #include "draw.h"
 #include "image.h"

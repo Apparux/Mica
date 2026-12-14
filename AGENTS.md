@@ -1,6 +1,6 @@
 # 仓库开发约定
 
-本文件适用于整个仓库。目标是保持 CapGo 的轻量、低延迟、Windows 原生体验，以及本分支已有功能。修改前以当前源码、`build.bat` 和相关头文件为准；架构或流程变化时同步维护本文。
+本文件适用于整个仓库。目标是保持 Mica 的轻量、低延迟、Windows 原生体验，以及本分支已有功能。修改前以当前源码、`build.bat` 和相关头文件为准；架构或流程变化时同步维护本文。
 
 ## 版本与变更记录
 
@@ -12,14 +12,14 @@
 
 ## 项目架构
 
-CapGo 面向 Windows 10/11 x64，使用 C11 和 x86-64 汇编，直接调用 Win32、GDI、DXGI/D3D11 等系统接口。不链接 C 运行库；OCR 是可选的本地模块。
+Mica 面向 Windows 10/11 x64，使用 C11 和 x86-64 汇编，直接调用 Win32、GDI、DXGI/D3D11 等系统接口。不链接 C 运行库；OCR 是可选的本地模块。
 
 ### 程序入口与进程边界
 
 - `src/start.S`：三个程序共享的自定义入口 `start`，根据编译宏调用 `wWinMain` 或 `wmain`。
-- `src/main.c` → `build/CapGo.exe`：托盘常驻进程，管理热键、截图、贴图、命令分发及生命周期；同一程序还提供设置、保存对话框、OCR、录屏、更新和卸载等辅助进程模式。
-- `src/cli.c` → `build/CapGo.com`：控制台前端，按需启动常驻进程，通过 `src/ipc.c` 的 `WM_COPYDATA` 协议发送命令和接收结果。协议、退出码和公共声明见 `src/common.h`。
-- `src/setup.c` → `build/CapGo_win_setup_amd64.exe`：安装程序，将前两个构建产物作为资源嵌入，因此必须最后构建。
+- `src/main.c` → `build/Mica.exe`：托盘常驻进程，管理热键、截图、贴图、命令分发及生命周期；同一程序还提供设置、保存对话框、OCR、录屏、更新和卸载等辅助进程模式。
+- `src/cli.c` → `build/Mica.com`：控制台前端，按需启动常驻进程，通过 `src/ipc.c` 的 `WM_COPYDATA` 协议发送命令和接收结果。协议、退出码和公共声明见 `src/common.h`。
+- `src/setup.c` → `build/Mica_win_setup_amd64.exe`：安装程序，将前两个构建产物作为资源嵌入，因此必须最后构建。
 
 ### 功能模块
 
@@ -58,7 +58,7 @@ CapGo 面向 Windows 10/11 x64，使用 C11 和 x86-64 汇编，直接调用 Win
 3. 只有在多个调用点语义一致时才提取共享实现，保持错误处理、内存所有权及性能要求清晰；不为假设中的未来需求增加通用框架。
 4. GUI、热键和 CLI 的同一动作应复用现有功能入口。命令变更同时检查 `cli.c`、`main.c`、IPC 约定、帮助文本和相关文档，保持退出码、JSON 输出及等待/取消语义兼容。
 5. 现有 SVG 图标由 `tools/gen_icons.py` 生成 `src/icons_data.h`，枚举定义见 `draw.h`。修改图标应更新生成源并重新生成，保持枚举顺序及许可证说明，不只手改生成结果。
-   应用 Logo 单独使用 `pics/logo.svg`，运行 `python tools/gen_app_icon.py` 生成 `pics/icon.png` 与 `res/CapGo.ico`（开发期需 Pillow 与 resvg-py，依赖见脚本）。README 引用 SVG，窗口、托盘和安装程序共用 ICO；修改时同步保留源文件与生成结果，不为此增加运行时或完整构建依赖。
+   应用 Logo 单独使用 `pics/logo.svg`，运行 `python tools/gen_app_icon.py` 生成 `pics/icon.png` 与 `res/Mica.ico`（开发期需 Pillow 与 resvg-py，依赖见脚本）。README 引用 SVG，窗口、托盘和安装程序共用 ICO；修改时同步保留源文件与生成结果，不为此增加运行时或完整构建依赖。
 6. 沿用 C 代码的四空格缩进、`snake_case` 函数名和头文件声明方式，局部修改遵循周边风格，不顺带重命名或重新格式化无关代码。
 
 ## 适度防御，保持直接
@@ -100,8 +100,8 @@ CapGo 面向 Windows 10/11 x64，使用 C11 和 x86-64 汇编，直接调用 Win
 .\build.bat
 
 # CLI 基础检查：显式指定 .com，避免误启动 GUI。
-.\build\CapGo.com help
-.\build\CapGo.com version
+.\build\Mica.com help
+.\build\Mica.com version
 
 # 图片剪贴板兼容与失败路径检查；使用独立窗口站，不操作用户剪贴板。
 .\tools\check_clipboard.ps1
@@ -127,12 +127,12 @@ git diff --check
 
 ## 打包、发布与上游同步
 
-- `build.bat` 为唯一现有完整构建入口；`pack.bat` 在构建完成后生成 `build/dist/` 发布包。默认打包需预备 `build/ocr/` 中的模块文件；`pack.bat /published-ocr` 复用 `build/CapGo_ocr.zip` 与 `build/CapGo_ocr_runtime.zip`，仍检查发布大小。带 OCR 的便携版额外携带经 SHA-256 校验的 line2para 权重，放在原版 OCR ZIP 之前；其它构建按需获取，离线译图只读本地或包内权重。
+- `build.bat` 为唯一现有完整构建入口；`pack.bat` 在构建完成后生成 `build/dist/` 发布包。默认打包需预备 `build/ocr/` 中的模块文件；`pack.bat /published-ocr` 复用 `build/Mica_ocr.zip` 与 `build/Mica_ocr_runtime.zip`，仍检查发布大小。带 OCR 的便携版额外携带经 SHA-256 校验的 line2para 权重，放在原版 OCR ZIP 之前；其它构建按需获取，离线译图只读本地或包内权重。
 - OCR 包变更须同步检查 `ocr_get.c` 的模块 tag、大小、文件白名单与哈希及相关许可证，不能仅更换下载地址或跳过校验。
-- 发布版本同步更新 `src/common.h` 的 `CAPGO_VERSION`，`res/CapGo.rc`、`res/setup.rc` 的数字及字符串版本，以及 `res/CapGo.manifest`、`res/cli.manifest` 中应用自身的 `assemblyIdentity` 版本；tag 使用 `vMAJOR.MINOR.PATCH`。安装包固定名称被更新器依赖，不随意修改。
+- 发布版本同步更新 `src/common.h` 的 `MICA_VERSION`，`res/Mica.rc`、`res/setup.rc` 的数字及字符串版本，以及 `res/Mica.manifest`、`res/cli.manifest` 中应用自身的 `assemblyIdentity` 版本；tag 使用 `vMAJOR.MINOR.PATCH`。安装包固定名称被更新器依赖，不随意修改。
 - `.github/workflows/release.yml` 在版本 tag 推送时校验、构建、打包并发布。普通开发不要自动升级版本、创建/推送 tag 或触发发布；仅在用户要求发布时执行。
 - 上游补丁按 `docs/upstream-sync.md` 选择性集成：先确认问题在本分支存在，独立补丁使用 `git cherry-pick -x`，适配移植记录完整来源提交。保留本地录屏、图标、编辑和标尺等功能，不整文件覆盖或整分支合并来代替适配。
-- `origin` 指向 `https://github.com/dark-hxx/CapGo.git`。如需同步原项目，可配置只读 `upstream` remote（禁用自动拉取 tag `--no-tags`、push 设为 `no_push`）并维护 `upstream-main`（严格跟踪 `upstream/main`，不在其上直接提交本地改动）。`main` 为 CapGo 主干与发布源，`feat/*` / `fix/*` 与 `sync/upstream-*` 基于 `main`；仅向上游提交通用 PR 时从 `upstream-main` 切出 `pr/*` 分支并迁移对应修改。独立仓库没有旧提交祖先时，手动适配补丁并记录完整来源，不假设旧提交可直接 cherry-pick。
+- `origin` 指向 `https://github.com/dark-hxx/Mica.git`。如需同步原项目，可配置只读 `upstream` remote（禁用自动拉取 tag `--no-tags`、push 设为 `no_push`）并维护 `upstream-main`（严格跟踪 `upstream/main`，不在其上直接提交本地改动）。`main` 为 Mica 主干与发布源，`feat/*` / `fix/*` 与 `sync/upstream-*` 基于 `main`；仅向上游提交通用 PR 时从 `upstream-main` 切出 `pr/*` 分支并迁移对应修改。独立仓库没有旧提交祖先时，手动适配补丁并记录完整来源，不假设旧提交可直接 cherry-pick。
 
 <!-- CODEGRAPH_START -->
 ## CodeGraph

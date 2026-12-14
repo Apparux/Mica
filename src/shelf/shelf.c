@@ -58,7 +58,7 @@ static bool shelf_cache_dir(WCHAR *out, int cap)
         base[--n] = 0;
     if ((int)n + 16 >= cap)
         return false;
-    wsprintfW(out, L"%s\\CapGo", base);
+    wsprintfW(out, L"%s\\Mica", base);
     CreateDirectoryW(out, NULL);
     lstrcatW(out, L"\\Shelf");
     CreateDirectoryW(out, NULL);
@@ -389,9 +389,9 @@ static bool fg_is_fullscreen(HWND w, HMONITOR *out_mon)
     WCHAR cls[32];
     if (!GetClassNameW(w, cls, COUNTOF(cls)) || !lstrcmpW(cls, L"Windows.UI.Core.CoreWindow"))
         return false;
-    bool is_capgo = !wcsncmp(cls, L"CapGo.", 6);
+    bool is_mica = !wcsncmp(cls, L"Mica.", 5);
     if ((GetWindowLongW(w, GWL_STYLE) & WS_MAXIMIZE) ||
-        (!is_capgo && (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)))
+        (!is_mica && (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)))
         return false;
     RECT r;
     MONITORINFO mi = {sizeof mi};
@@ -1423,7 +1423,7 @@ int shelf_main(HINSTANCE inst, int argc, WCHAR **argv)
     RegisterClassW(&wc);
 
     g_shelf.hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-                                   SHELF_CLASS, L"CapGo", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
+                                   SHELF_CLASS, L"Mica", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
     if (!g_shelf.hwnd)
         return 1;
     int corner_off = 1; /* DWMWCP_DONOTROUND: SDF layer supplies custom 0 0 18px 18px corners */

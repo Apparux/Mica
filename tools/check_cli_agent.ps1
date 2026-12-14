@@ -47,23 +47,23 @@ $tempFiles = New-Object System.Collections.Generic.List[string]
 $copiedOcr = $false
 
 try {
-    if (-not (Test-Path 'build/CapGo.com') -or -not (Test-Path 'build/CapGo.exe')) {
+    if (-not (Test-Path 'build/Mica.com') -or -not (Test-Path 'build/Mica.exe')) {
         throw 'Build artifacts missing: run .\build.bat first.'
     }
 
     # Compile an isolated daemon + CLI pair with its own window class and mutex
-    # so running tests never interacts with any user-launched CapGo.exe instance.
+    # so running tests never interacts with any user-launched Mica.exe instance.
     New-Item -ItemType Directory -Path $isoDir -Force | Out-Null
     $defs = "$isoDir/agent_test_defs.h"
     @'
-#define DAEMON_CLASS L"CapGo.agent_check.daemon"
-#define DAEMON_MUTEX L"Local\\CapGo.agent_check.daemon"
-#define REC_CLI_CLASS L"CapGo.agent_check.rec.cli"
-#define SHELF_CLASS L"CapGo.agent_check.shelf"
-#define SHELF_EDGE_CLASS L"CapGo.agent_check.shelf.e"
-#define SHELF_PREVIEW_CLASS L"CapGo.agent_check.shelf.p"
-#define SHELF_MUTEX L"Local\\CapGo.agent_check.shelf"
-#define SHELF_READY_EVENT L"Local\\CapGo.agent_check.shelf.ready"
+#define DAEMON_CLASS L"Mica.agent_check.daemon"
+#define DAEMON_MUTEX L"Local\\Mica.agent_check.daemon"
+#define REC_CLI_CLASS L"Mica.agent_check.rec.cli"
+#define SHELF_CLASS L"Mica.agent_check.shelf"
+#define SHELF_EDGE_CLASS L"Mica.agent_check.shelf.e"
+#define SHELF_PREVIEW_CLASS L"Mica.agent_check.shelf.p"
+#define SHELF_MUTEX L"Local\\Mica.agent_check.shelf"
+#define SHELF_READY_EVENT L"Local\\Mica.agent_check.shelf.ready"
 '@ | Set-Content -Path $defs -Encoding ASCII
 
     $cf = @('-Isrc', '-Ires', '-include', $defs, '-std=c11', '-Os', '-Wall', '-Wextra',
@@ -72,9 +72,9 @@ try {
     $ld = @('-nostdlib', '-nostartfiles', '-e', 'start', '-s', '-Wl,--gc-sections',
         '-Wl,--nxcompat', '-Wl,--dynamicbase', '-Wl,--high-entropy-va')
 
-    & windres --input-format=rc -O coff -I res res/CapGo.rc "$isoDir/CapGo.res"
-    if ($LASTEXITCODE -ne 0) { throw 'Isolated CapGo.rc compilation failed.' }
-    & windres --input-format=rc -O coff -I res -DCAPGO_CLI res/CapGo.rc "$isoDir/cli.res"
+    & windres --input-format=rc -O coff -I res res/Mica.rc "$isoDir/Mica.res"
+    if ($LASTEXITCODE -ne 0) { throw 'Isolated Mica.rc compilation failed.' }
+    & windres --input-format=rc -O coff -I res -DMICA_CLI res/Mica.rc "$isoDir/cli.res"
     if ($LASTEXITCODE -ne 0) { throw 'Isolated cli.res compilation failed.' }
 
     $exeSrc = @(
@@ -87,27 +87,27 @@ try {
         'src/json.c', 'src/ocr.c', 'src/ocr_system.c', 'src/ocr_ui.c', 'src/privacy.c', 'src/annotate.c', 'src/ocr_table.c', 'src/ocr_get.c',
         'src/scroll.c', 'src/scroll_edit.c', 'src/snap.c', 'src/rec.c', 'src/rec_av.c', 'src/ov_style.c', 'src/ov_style_popup.c',
         'src/ov_arrow.c', 'src/ov_more.c', 'src/ui_chrome.c', 'src/icons.c',
-        'src/shelf/shelf.c', 'src/shelf/shelf_ui.c', 'src/shelf/ole_drag.c', "$isoDir/CapGo.res"
+        'src/shelf/shelf.c', 'src/shelf/shelf_ui.c', 'src/shelf/ole_drag.c', "$isoDir/Mica.res"
     )
-    & gcc @cf '-Wl,--subsystem,windows' -o "$isoDir/CapGo.exe" @exeSrc @ld -lkernel32 -luser32 -lgdi32 -ldwmapi -limm32 -luuid -lgcc
-    if ($LASTEXITCODE -ne 0) { throw 'Isolated CapGo.exe compilation failed.' }
+    & gcc @cf '-Wl,--subsystem,windows' -o "$isoDir/Mica.exe" @exeSrc @ld -lkernel32 -luser32 -lgdi32 -ldwmapi -limm32 -luuid -lgcc
+    if ($LASTEXITCODE -ne 0) { throw 'Isolated Mica.exe compilation failed.' }
 
     $comSrc = @(
         'src/start.S', 'src/cli.c', 'src/update.c', 'src/http.c', 'src/util.c', 'src/ipc.c', 'src/lang.c',
         'src/crt.c', 'src/translate_cli.c', 'src/translate.c', 'src/translate_providers.c', 'src/translate_config.c',
         'src/translate_offline.c', 'src/module_archive.c', 'src/json.c', "$isoDir/cli.res"
     )
-    & gcc @cf -DCONSOLE '-Wl,--subsystem,console' -o "$isoDir/CapGo.com" @comSrc @ld -lkernel32 -luser32 -lgdi32 -lgcc
-    if ($LASTEXITCODE -ne 0) { throw 'Isolated CapGo.com compilation failed.' }
+    & gcc @cf -DCONSOLE '-Wl,--subsystem,console' -o "$isoDir/Mica.com" @comSrc @ld -lkernel32 -luser32 -lgdi32 -lgcc
+    if ($LASTEXITCODE -ne 0) { throw 'Isolated Mica.com compilation failed.' }
 
-    $realCom = 'build/CapGo.com'
-    $isoCom = "$isoDir/CapGo.com"
-    $isoIni = "$isoDir/CapGo.ini"
+    $realCom = 'build/Mica.com'
+    $isoCom = "$isoDir/Mica.com"
+    $isoIni = "$isoDir/Mica.ini"
     $isoOcr = "$isoDir/ocr"
     if (Test-Path $isoIni) { Remove-Item $isoIni -Force }
     if (Test-Path $isoOcr) { Remove-Item $isoOcr -Recurse -Force }
 
-    # 1. Subcommand --help checks on real build/CapGo.com
+    # 1. Subcommand --help checks on real build/Mica.com
     foreach ($sub in @('start', 'capture', 'ocr', 'monitors', 'windows', 'clipboard', 'pin', 'pick', 'ruler', 'status', 'settings', 'quit', 'update', 'translate')) {
         $r = Invoke-Cli $realCom @($sub, '--help')
         Check ($r.Code -eq 0 -and $r.Out.Trim().Length -gt 0) "$sub --help returns exit 0 with usage"
@@ -117,7 +117,7 @@ try {
     $rHelp = Invoke-Cli $realCom @('--help')
     Check ($rHelp.Code -eq 0 -and $rHelp.Out -match 'monitors' -and $rHelp.Out -match 'clipboard') 'top-level --help mentions new commands'
 
-    # 2. monitors & windows on real build/CapGo.com (no daemon)
+    # 2. monitors & windows on real build/Mica.com (no daemon)
     $rMon = Invoke-Cli $realCom @('monitors', '--json')
     Check ($rMon.Code -eq 0) 'monitors --json exits 0'
     $jMon = $rMon.Out | ConvertFrom-Json
@@ -128,14 +128,14 @@ try {
     $jWin = $rWin.Out | ConvertFrom-Json
     Check ($jWin.ok -eq $true -and $null -ne $jWin.windows) 'windows --json returns valid list'
 
-    $rWinFilt = Invoke-Cli $realCom @('windows', '--filter', '__capgo_nonexistent_filter_xyz__', '--json')
+    $rWinFilt = Invoke-Cli $realCom @('windows', '--filter', '__mica_nonexistent_filter_xyz__', '--json')
     $jWinFilt = $rWinFilt.Out | ConvertFrom-Json
     Check ($rWinFilt.Code -eq 0 -and $jWinFilt.ok -eq $true -and $jWinFilt.windows.Count -eq 0) 'windows --filter returns empty array for unknown needle'
 
     # 3. Offline status on isolated CLI
     $rSt = Invoke-Cli $isoCom @('status', '--json')
     $jSt = $rSt.Out | ConvertFrom-Json
-    Check ($rSt.Code -eq 3 -and $jSt.running -eq $false -and $jSt.cli_capture -eq $true -and $jSt.ocr_installed -eq $false -and $jSt.exe -match 'CapGo\.exe$') 'offline status --json reports running=false, cli_capture=true, ocr_installed=false'
+    Check ($rSt.Code -eq 3 -and $jSt.running -eq $false -and $jSt.cli_capture -eq $true -and $jSt.ocr_installed -eq $false -and $jSt.exe -match 'Mica\.exe$') 'offline status --json reports running=false, cli_capture=true, ocr_installed=false'
 
     # 4. Headless captures on isolated daemon (--once)
     Add-Type -AssemblyName System.Drawing
@@ -178,7 +178,7 @@ try {
     }
 
     # 6. Security switch (cli_capture=0 -> exit 8)
-    "[CapGo]`r`ncli_capture=0`r`n" | Set-Content -Path $isoIni -Encoding ASCII
+    "[Mica]`r`ncli_capture=0`r`n" | Set-Content -Path $isoIni -Encoding ASCII
     $rStOff = Invoke-Cli $isoCom @('status', '--json')
     $jStOff = $rStOff.Out | ConvertFrom-Json
     Check ($jStOff.cli_capture -eq $false) 'status --json reflects cli_capture=0'
@@ -208,7 +208,7 @@ try {
     $sg = [System.Drawing.Graphics]::FromImage($sbmp)
     $sg.Clear([System.Drawing.Color]::White)
     $sfont = New-Object System.Drawing.Font('Arial', 24)
-    $sg.DrawString('CapGo 2026', $sfont, [System.Drawing.Brushes]::Black, 20, 35)
+    $sg.DrawString('Mica 2026', $sfont, [System.Drawing.Brushes]::Black, 20, 35)
     $sfont.Dispose()
     $sg.Dispose()
     $sbmp.Save($samplePng, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -264,9 +264,9 @@ try {
     # 8. OCR & Privacy missing checks (then live OCR / privacy / capture --privacy if OCR files are present)
     $rOcrMiss = Invoke-Cli $isoCom @('ocr', '--image', $samplePng, '--json')
     $jOcrMiss = $rOcrMiss.Out | ConvertFrom-Json
-    $probe = Invoke-Cli "$isoDir/CapGo.exe" @('--ocr-probe')
+    $probe = Invoke-Cli "$isoDir/Mica.exe" @('--ocr-probe')
     if ($probe.Code -eq 0) {
-        Check ($rOcrMiss.Code -eq 0 -and $jOcrMiss.ok -and $jOcrMiss.text -match 'CapGo') 'ocr --image uses Windows OCR without a local module'
+        Check ($rOcrMiss.Code -eq 0 -and $jOcrMiss.ok -and $jOcrMiss.text -match 'Mica') 'ocr --image uses Windows OCR without a local module'
     } else {
         Check ($rOcrMiss.Code -eq 1 -and $jOcrMiss.ok -eq $false -and $jOcrMiss.error -eq 'ocr_missing') 'ocr --image without OCR module returns clean ocr_missing JSON error'
     }
@@ -275,7 +275,7 @@ try {
     Check ($rPrivMiss.Code -eq 1 -and $jPrivMiss.error -eq 'ocr_missing') 'privacy --image without OCR module returns ocr_missing JSON error'
 
     $ocrSource = $null
-    foreach ($cand in @('build/ocr', 'F:/soft/CapGo/ocr')) {
+    foreach ($cand in @('build/ocr', 'F:/soft/Mica/ocr')) {
         if (Test-Path "$cand/onnxruntime.dll") { $ocrSource = $cand; break }
     }
     if ($ocrSource) {
@@ -283,7 +283,7 @@ try {
         $copiedOcr = $true
         $rOcrImg = Invoke-Cli $isoCom @('ocr', '--image', $samplePng, '--json')
         $jOcrImg = $rOcrImg.Out | ConvertFrom-Json
-        Check ($rOcrImg.Code -eq 0 -and $jOcrImg.ok -eq $true -and $jOcrImg.blocks.Count -ge 1 -and $jOcrImg.text -match 'CapGo') 'ocr --image --json recognizes synthetic text and returns blocks'
+        Check ($rOcrImg.Code -eq 0 -and $jOcrImg.ok -eq $true -and $jOcrImg.blocks.Count -ge 1 -and $jOcrImg.text -match 'Mica') 'ocr --image --json recognizes synthetic text and returns blocks'
         $rOcrRect = Invoke-Cli $isoCom @('ocr', '--rect', '0,0,240,120', '--json', '--once')
         $jOcrRect = $rOcrRect.Out | ConvertFrom-Json
         Check ($rOcrRect.Code -eq 0 -and $jOcrRect.ok -eq $true -and $null -ne $jOcrRect.blocks) 'ocr --rect --json --once succeeds cleanly'
@@ -330,7 +330,7 @@ try {
     # 11. Help coverage for Phase 2 subcommands
     foreach ($hc in @('privacy', 'record', 'annotate', 'scroll')) {
         $rhc = Invoke-Cli $realCom @($hc, '--help')
-        Check ($rhc.Code -eq 0 -and $rhc.Out -match "CapGo $hc") "subcommand help works for $hc"
+        Check ($rhc.Code -eq 0 -and $rhc.Out -match "Mica $hc") "subcommand help works for $hc"
     }
 
     # 12. Recording (idle status/stop, sync GIF, sync MP4, async start/status/stop)
@@ -379,12 +379,12 @@ try {
     Write-Host "$checks checks, $failures failures"
     if ($failures -gt 0) { exit 1 }
 } finally {
-    try { Invoke-Cli "$isoDir/CapGo.com" @('record', '--stop') | Out-Null } catch {}
-    try { Invoke-Cli "$isoDir/CapGo.com" @('quit') | Out-Null } catch {}
+    try { Invoke-Cli "$isoDir/Mica.com" @('record', '--stop') | Out-Null } catch {}
+    try { Invoke-Cli "$isoDir/Mica.com" @('quit') | Out-Null } catch {}
     foreach ($f in $tempFiles) {
         if ($f -and (Test-Path $f)) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
     }
-    if (Test-Path "$isoDir/CapGo.ini") { Remove-Item "$isoDir/CapGo.ini" -Force -ErrorAction SilentlyContinue }
+    if (Test-Path "$isoDir/Mica.ini") { Remove-Item "$isoDir/Mica.ini" -Force -ErrorAction SilentlyContinue }
     if ($copiedOcr -and (Test-Path "$isoDir/ocr")) { Remove-Item "$isoDir/ocr" -Recurse -Force -ErrorAction SilentlyContinue }
     Pop-Location
 }

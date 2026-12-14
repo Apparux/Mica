@@ -167,7 +167,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = fixture_proc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"CapGo.test.recorder";
+    wc.lpszClassName = L"Mica.test.recorder";
     RegisterClassW(&wc);
     fixture_recorder = CreateWindowW(wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
     D.hk[HK_CAPTURE].vk = VK_F1;

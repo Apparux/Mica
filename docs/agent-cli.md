@@ -1,39 +1,39 @@
-# CapGo AI Agent 与命令行使用指南
+# Mica AI Agent 与命令行使用指南
 
-CapGo 提供轻量、原生、支持结构化 JSON 输出的命令行接口（`CapGo.com`）以及标准化的 Agent Skill（`skills/capgo/SKILL.md`），无需 Node.js、Python 或额外运行时即可让各类 AI Coding Agent（Claude Code、Cursor、Codex CLI、Antigravity、OpenCode、Windsurf、Cline 等）安全调用截图、窗口发现、自动滚动长截图、隐私自动打码、批量图像标注文字、屏幕录制（MP4/GIF）、本地 OCR、剪贴板读取、屏幕贴图与取色能力。
+Mica 提供轻量、原生、支持结构化 JSON 输出的命令行接口（`Mica.com`）以及标准化的 Agent Skill（`skills/mica/SKILL.md`），无需 Node.js、Python 或额外运行时即可让各类 AI Coding Agent（Claude Code、Cursor、Codex CLI、Antigravity、OpenCode、Windsurf、Cline 等）安全调用截图、窗口发现、自动滚动长截图、隐私自动打码、批量图像标注文字、屏幕录制（MP4/GIF）、本地 OCR、剪贴板读取、屏幕贴图与取色能力。
 
 ## 安装与配置
 
-### 1. 在 CapGo 设置里一键安装（推荐，无需 Node.js）
+### 1. 在 Mica 设置里一键安装（推荐，无需 Node.js）
 
-打开 **首选项 → AI Agent** 页面（或运行 `CapGo.com settings agent`）：
+打开 **首选项 → AI Agent** 页面（或运行 `Mica.com settings agent`）：
 
-- **一键添加到 PATH**：点击「添加到 PATH」将 `CapGo.com` 所在目录写入当前用户环境变量 `Path`（新开终端即可直接运行 `CapGo.com`）。
+- **一键添加到 PATH**：点击「添加到 PATH」将 `Mica.com` 所在目录写入当前用户环境变量 `Path`（新开终端即可直接运行 `Mica.com`）。
 - **可选安装 Agent Skill**：内建打包的 `SKILL.md` 支持一键勾选安装或卸载到以下全局目录（附带独立图标开关与「全部安装 / 更新」）：
-  - 通用：`~/.agents/skills/capgo/`
-  - Claude Code：`~/.claude/skills/capgo/`
-  - Cursor：`~/.cursor/skills/capgo/`
-  - Antigravity (`agy`)：`~/.gemini/config/skills/capgo/`
-  - Codex：`~/.codex/skills/capgo/`
-  - Grok：`~/.grok/skills/capgo/`
+  - 通用：`~/.agents/skills/mica/`
+  - Claude Code：`~/.claude/skills/mica/`
+  - Cursor：`~/.cursor/skills/mica/`
+  - Antigravity (`agy`)：`~/.gemini/config/skills/mica/`
+  - Codex：`~/.codex/skills/mica/`
+  - Grok：`~/.grok/skills/mica/`
 
 ### 2. 通过 `npx skills add` 安装
 
 在终端运行：
 
 ```bash
-npx skills add dark-hxx/CapGo -g
+npx skills add dark-hxx/Mica -g
 ```
 
-也可直接将仓库中的 [skills/capgo/SKILL.md](../skills/capgo/SKILL.md) 复制到对应客户端的 Skills 目录。
+也可直接将仓库中的 [skills/mica/SKILL.md](../skills/mica/SKILL.md) 复制到对应客户端的 Skills 目录。
 
-> **WSL2 用户**：只要保留 WSL 的 Windows PATH 互操作，即可在 WSL 终端中直接调用 `CapGo.com`，并配合 `wslpath -u` / `wslpath -w` 转换路径。
+> **WSL2 用户**：只要保留 WSL 的 Windows PATH 互操作，即可在 WSL 终端中直接调用 `Mica.com`，并配合 `wslpath -u` / `wslpath -w` 转换路径。
 
 ---
 
 ## 隐私与安全开关
 
-在 **首选项 → AI Agent** 中提供了 **「允许命令行无交互采集」** 开关（对应 `CapGo.ini` 中的 `cli_capture=1|0`，默认开启）：
+在 **首选项 → AI Agent** 中提供了 **「允许命令行无交互采集」** 开关（对应 `Mica.ini` 中的 `cli_capture=1|0`，默认开启）：
 
 - **开启（默认）**：允许命令行直接执行无交互屏幕采集（`--full`、`--window`、`--rect`，包括 `capture`、`ocr`、`privacy`、`record`、`scroll`）。
 - **关闭**：拒绝所有无交互屏幕采集并返回退出码 `8`（`forbidden`），但仍允许需要人工框选的 `--wait` 交互截图、基于已有本地图片文件的离线操作（`ocr --image`、`privacy --image`、`annotate --image`）以及剪贴板/贴图操作。
@@ -69,7 +69,7 @@ JSON 失败响应统一格式：
 ### `monitors` — 枚举显示器（无需后台）
 
 ```powershell
-CapGo.com monitors --json
+Mica.com monitors --json
 ```
 
 返回：
@@ -96,7 +96,7 @@ CapGo.com monitors --json
 ### `windows` — 枚举可见窗口（无需后台）
 
 ```powershell
-CapGo.com windows [--filter <关键词>] [--json]
+Mica.com windows [--filter <关键词>] [--json]
 ```
 
 按 Z 序返回可见顶层窗口（自动解析 UWP 应用真实进程名）：
@@ -107,7 +107,7 @@ CapGo.com windows [--filter <关键词>] [--json]
   "windows": [
     {
       "hwnd": "0x001A0B2C",
-      "title": "CapGo - Visual Studio Code",
+      "title": "Mica - Visual Studio Code",
       "process": "Code.exe",
       "pid": 12345,
       "x": 0,
@@ -124,14 +124,14 @@ CapGo.com windows [--filter <关键词>] [--json]
 ### `capture` — 截图
 
 ```powershell
-CapGo.com capture [--full [--monitor <N>] | --window <hwnd|title|active> | --rect X,Y,W,H | --wait [--timeout <秒>]]
+Mica.com capture [--full [--monitor <N>] | --window <hwnd|title|active> | --rect X,Y,W,H | --wait [--timeout <秒>]]
                   [--out <文件或文件夹\> | --temp] [--clip] [--pin] [--max-width <PX>]
                   [--privacy [--privacy-line] [--blur]] [--once] [--json]
 ```
 
 - `--window`：支持 `active`（当前前台窗口）、十六进制/十进制句柄（如 `0x001A0B2C`），或窗口标题/进程名精确与子串匹配（不区分大小写）。
 - `--monitor <N>`：仅与 `--full` 配合，截取指定 1 基编号显示器。
-- `--temp`：自动保存至 `%TEMP%\CapGo\cap_*.png` 并在 JSON `"file"` 返回绝对路径。
+- `--temp`：自动保存至 `%TEMP%\Mica\cap_*.png` 并在 JSON `"file"` 返回绝对路径。
 - `--max-width <PX>`：超过该宽度时按比例高质量缩放（`16`–`16384`），降低多模态模型视觉 token 消耗。
 - `--wait [--timeout <1..3600>]`：打开交互框选界面并等待用户确认，支持超时自动关闭。
 - `--privacy [--privacy-line] [--blur]`：先截屏并自动识别敏感信息（手机号/邮箱/密钥/聊天头像等）打码后保存（支持整行与高斯模糊，不可与 `--clip`/`--pin` 混用）。
@@ -139,8 +139,8 @@ CapGo.com capture [--full [--monitor <N>] | --window <hwnd|title|active> | --rec
 ### `ocr` — 本地离线文字识别（需 OCR 模块）
 
 ```powershell
-CapGo.com ocr [--copy]
-CapGo.com ocr (--image <FILE> | --full [--monitor <N>] | --window <TARGET> | --rect X,Y,W,H | --wait [--timeout <秒>])
+Mica.com ocr [--copy]
+Mica.com ocr (--image <FILE> | --full [--monitor <N>] | --window <TARGET> | --rect X,Y,W,H | --wait [--timeout <秒>])
               [--tab] [--once] [--json]
 ```
 
@@ -152,9 +152,9 @@ CapGo.com ocr (--image <FILE> | --full [--monitor <N>] | --window <TARGET> | --r
 ```json
 {
   "ok": true,
-  "text": "Hello CapGo",
+  "text": "Hello Mica",
   "blocks": [
-    {"text": "Hello CapGo", "score": 0.99, "row": 0, "x": 12, "y": 8, "width": 140, "height": 24}
+    {"text": "Hello Mica", "score": 0.99, "row": 0, "x": 12, "y": 8, "width": 140, "height": 24}
   ],
   "width": 800,
   "height": 600,
@@ -166,7 +166,7 @@ CapGo.com ocr (--image <FILE> | --full [--monitor <N>] | --window <TARGET> | --r
 ### `clipboard` — 剪贴板检查与导出
 
 ```powershell
-CapGo.com clipboard [--save <文件或文件夹\> | --temp | --text] [--once] [--json]
+Mica.com clipboard [--save <文件或文件夹\> | --temp | --text] [--once] [--json]
 ```
 
 - 无参数：检测剪贴板内容类型，返回 `{"ok":true,"type":"image"|"text"|"empty"}`。
@@ -176,9 +176,9 @@ CapGo.com clipboard [--save <文件或文件夹\> | --temp | --text] [--once] [-
 ### `pin` — 屏幕贴图与生命周期管理
 
 ```powershell
-CapGo.com pin [<FILE>] [--pos X,Y] [--once] [--json]
-CapGo.com pin --list [--json]
-CapGo.com pin --close <ID|all> [--json]
+Mica.com pin [<FILE>] [--pos X,Y] [--once] [--json]
+Mica.com pin --list [--json]
+Mica.com pin --close <ID|all> [--json]
 ```
 
 - 创建贴图返回 `{"ok":true,"id":1,"x":100,"y":100,"width":400,"height":300}`。
@@ -188,7 +188,7 @@ CapGo.com pin --close <ID|all> [--json]
 ### `pick` — 取色器
 
 ```powershell
-CapGo.com pick [--wait [--timeout <秒>]] [--once] [--json]
+Mica.com pick [--wait [--timeout <秒>]] [--once] [--json]
 ```
 
 带 `--wait` 时进入取色器并等待用户单击一次像素后立即退出，返回：
@@ -200,7 +200,7 @@ CapGo.com pick [--wait [--timeout <秒>]] [--once] [--json]
 ### `privacy` — 隐私截图与敏感信息打码（需 OCR 模块）
 
 ```powershell
-CapGo.com privacy (--image <FILE> | --full [--monitor <N>] | --window <TARGET> | --rect X,Y,W,H | --wait [--timeout <S>])
+Mica.com privacy (--image <FILE> | --full [--monitor <N>] | --window <TARGET> | --rect X,Y,W,H | --wait [--timeout <S>])
                   [--out <FILE|DIR\> | --temp] [--whole-line] [--blur] [--once] [--json]
 ```
 
@@ -211,7 +211,7 @@ CapGo.com privacy (--image <FILE> | --full [--monitor <N>] | --window <TARGET> |
 ### `annotate` — 批量自动标注与文字叠加（离线可用）
 
 ```powershell
-CapGo.com annotate --image <FILE> (--spec <FILE> | --ops <JSON> | --stdin) [--out <FILE|DIR\> | --temp] [--json]
+Mica.com annotate --image <FILE> (--spec <FILE> | --ops <JSON> | --stdin) [--out <FILE|DIR\> | --temp] [--json]
 ```
 
 `spec` 根结构支持操作数组 `[...]` 或 `{"ops": [...]}`。支持 `type` 类型：
@@ -231,21 +231,21 @@ CapGo.com annotate --image <FILE> (--spec <FILE> | --ops <JSON> | --stdin) [--ou
 
 ```powershell
 # 同步定量录制（音频默认 off）
-CapGo.com record [--full [--monitor <N>] | --window <TARGET> | --rect X,Y,W,H]
+Mica.com record [--full [--monitor <N>] | --window <TARGET> | --rect X,Y,W,H]
                  --duration <1..300> [--format mp4|gif] [--fps <5..60>]
                  [--audio off|sys|mic|both] [--cursor | --no-cursor] [--click-fx]
                  [--out <FILE|DIR\> | --temp] [--json]
 
 # 异步分段录制（配合 Agent 操作步骤）
-CapGo.com record --start [--full | --window <TARGET> | --rect X,Y,W,H] [--duration <S>] [...] [--json]
-CapGo.com record --status [--json]
-CapGo.com record --stop [--json]
+Mica.com record --start [--full | --window <TARGET> | --rect X,Y,W,H] [--duration <S>] [...] [--json]
+Mica.com record --status [--json]
+Mica.com record --stop [--json]
 ```
 
 ### `scroll` — 自动滚动长截图
 
 ```powershell
-CapGo.com scroll (--window <TARGET> | --rect X,Y,W,H | --full [--monitor <N>])
+Mica.com scroll (--window <TARGET> | --rect X,Y,W,H | --full [--monitor <N>])
                  [--steps <1..500>] [--wheel <-50..50>] [--delay <50..5000>]
                  [--max-height <64..32000>] [--max-width <16..16384>]
                  [--timeout <1..300>] [--scroll-at X,Y] [--out <FILE|DIR\> | --temp] [--json]
@@ -264,7 +264,7 @@ CapGo.com scroll (--window <TARGET> | --rect X,Y,W,H | --full [--monitor <N>])
 ### `status` — 状态检查
 
 ```powershell
-CapGo.com status [--json]
+Mica.com status [--json]
 ```
 
 无论后台是否运行均返回 `version`、`ocr_installed`、`cli_capture` 与 `exe` 路径；未运行时返回退出码 `3` 且 `"running":false`。

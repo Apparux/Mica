@@ -18,7 +18,7 @@
  * can be done with the result. Translation runs on a thread; its result comes back to a
  * message-only window that outlives the card. */
 
-#define LAYER_CLASS L"CapGo.trlayer"
+#define LAYER_CLASS L"Mica.trlayer"
 #define WM_CARD_DONE (WM_APP + 72)
 #define TIMER_SPIN 1
 #define TIMER_FADE 2
@@ -1100,7 +1100,7 @@ static bool card_make(HWND owner, float s)
     wc.hInstance = inst;
     if (!C.hub) {
         wc.lpfnWndProc = card_hub_proc;
-        wc.lpszClassName = L"CapGo.trcard.hub";
+        wc.lpszClassName = L"Mica.trcard.hub";
         RegisterClassW(&wc);
         C.hub = CreateWindowExW(0, wc.lpszClassName, NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
         if (!C.hub)
@@ -1141,8 +1141,8 @@ static bool card_make(HWND owner, float s)
     RegisterClassW(&wc);
     if (!C.layer)
         C.layer = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
-                                  LAYER_CLASS, L"CapGo", WS_POPUP, 0, 0, 0, 0, owner, NULL, inst, NULL);
-    C.card = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, TR_CARD_CLASS, L"CapGo", WS_POPUP | WS_CLIPCHILDREN,
+                                  LAYER_CLASS, L"Mica", WS_POPUP, 0, 0, 0, 0, owner, NULL, inst, NULL);
+    C.card = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, TR_CARD_CLASS, L"Mica", WS_POPUP | WS_CLIPCHILDREN,
                              0, 0, 0, 0, owner, NULL, inst, NULL);
     if (!C.card)
         return false;

@@ -3,19 +3,19 @@
 #include "common.h"
 
 #ifndef SHELF_CLASS
-#define SHELF_CLASS         L"CapGo.shelf"
+#define SHELF_CLASS         L"Mica.shelf"
 #endif
 #ifndef SHELF_EDGE_CLASS
-#define SHELF_EDGE_CLASS    L"CapGo.shelf.e"
+#define SHELF_EDGE_CLASS    L"Mica.shelf.e"
 #endif
 #ifndef SHELF_PREVIEW_CLASS
-#define SHELF_PREVIEW_CLASS L"CapGo.shelf.p"
+#define SHELF_PREVIEW_CLASS L"Mica.shelf.p"
 #endif
 #ifndef SHELF_MUTEX
-#define SHELF_MUTEX         L"Local\\CapGo.shelf"
+#define SHELF_MUTEX         L"Local\\Mica.shelf"
 #endif
 #ifndef SHELF_READY_EVENT
-#define SHELF_READY_EVENT   L"Local\\CapGo.shelf.ready"
+#define SHELF_READY_EVENT   L"Local\\Mica.shelf.ready"
 #endif
 
 /* Daemon -> --shelf IPC over WM_COPYDATA. */

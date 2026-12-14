@@ -10,9 +10,9 @@ typedef struct {
 } Pix;
 enum { LOOK_PLAIN, LOOK_LINK, LOOK_BOX, LOOK_MUTED, LOOK_PRIMARY, LOOK_DANGER, LOOK_DISCLOSE, LOOK_CHIP,
        LOOK_WELL_TEXT, LOOK_WELL_MUTED, LOOK_ICON }; /* GWLP_USERDATA of a preference control */
-static const WCHAR kTextWidth[] = L"CapGo.text.width"; /* a switch's label, when its help button follows it */
-static const WCHAR kRowIcon[] = L"CapGo.row.icon";     /* optional 1-based tool/agent icon on a switch row */
-static const WCHAR kExpanded[] = L"CapGo.expanded";    /* non-null when a disclosure button is expanded */
+static const WCHAR kTextWidth[] = L"Mica.text.width"; /* a switch's label, when its help button follows it */
+static const WCHAR kRowIcon[] = L"Mica.row.icon";     /* optional 1-based tool/agent icon on a switch row */
+static const WCHAR kExpanded[] = L"Mica.expanded";    /* non-null when a disclosure button is expanded */
 static struct {
     COLORREF paper, rail, ink, slate, muted, field, well, selected, card, line, hairline, accent, sel_accent, on_accent, off, danger, nav_icon, chip_done_bg, chip_done_fg;
     HBRUSH paper_brush, rail_brush, field_brush, card_brush, well_brush;

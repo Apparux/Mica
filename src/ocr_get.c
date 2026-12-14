@@ -211,11 +211,11 @@ int ocr_get(volatile LONG *cancel, void (*progress)(int percent, void *ctx), voi
 
 /* ---- carried by the program itself ----
  *
- * CapGo_<version>_portable_with_OCR_x64.exe is CapGo.exe with the zip put after it
+ * Mica_<version>_portable_with_OCR_x64.exe is Mica.exe with the zip put after it
  * (pack.bat: copy /b), so the module travels in the one file. The zip's last record says how
  * long its directory is and where that begins, counted from the zip's own start: so where the
  * zip begins in the program's file is known from the file's end. The first time text is to be
- * read, the folder is written beside the program. A CapGo.exe without the zip is not slowed
+ * read, the folder is written beside the program. A Mica.exe without the zip is not slowed
  * by any of this: the last 22 bytes of the file are looked at once. */
 
 typedef struct {

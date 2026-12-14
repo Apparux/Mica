@@ -14,9 +14,9 @@
 #include <windowsx.h>
 #include <xmmintrin.h>
 
-#define REC_FRAME_CLASS L"CapGo.rec.frame"
-#define REC_CD_CLASS    L"CapGo.rec.cd"
-#define REC_TIP_CLASS   L"CapGo.rec.tip"
+#define REC_FRAME_CLASS L"Mica.rec.frame"
+#define REC_CD_CLASS    L"Mica.rec.cd"
+#define REC_TIP_CLASS   L"Mica.rec.tip"
 
 #define REC_WM_STARTED  (WM_APP + 20)
 #define REC_WM_DONE     (WM_APP + 22)
@@ -1516,7 +1516,7 @@ int rec_main(int argc, WCHAR **argv)
     R.frame = win_make_frame(REC_FRAME_CLASS, R.rc, R.frame_t, WS_EX_LAYERED);
     rec_bar_layout();
     R.bar = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-                            REC_CLASS, L"CapGo recording", WS_POPUP, 0, 0, R.bar_img.w, R.bar_img.h,
+                            REC_CLASS, L"Mica recording", WS_POPUP, 0, 0, R.bar_img.w, R.bar_img.h,
                             NULL, NULL, inst, NULL);
     if (!R.bar || !R.bar_img.px) {
         if (R.frame) DestroyWindow(R.frame);
@@ -1583,7 +1583,7 @@ int rec_test_main(int argc, WCHAR **argv)
     return SUCCEEDED(hr) ? EXIT_OK : EXIT_FAIL;
 }
 
-/* ---- headless CLI recording (`CapGo.exe --record-cli`) --------------------------- */
+/* ---- headless CLI recording (`Mica.exe --record-cli`) --------------------------- */
 
 #define CLI_WM_STARTED (WM_APP + 50)
 #define CLI_WM_DONE    (WM_APP + 51)
@@ -1798,7 +1798,7 @@ static LRESULT CALLBACK rec_cli_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcW(h, m, wp, lp);
 }
 
-/* CapGo.exe --record-cli <sync|async> <x> <y> <w> <h> <mp4|gif> <fps> <off|sys|mic|both> <cursor> <clickfx> <sec_or_0> <out> [--json] */
+/* Mica.exe --record-cli <sync|async> <x> <y> <w> <h> <mp4|gif> <fps> <off|sys|mic|both> <cursor> <clickfx> <sec_or_0> <out> [--json] */
 int rec_cli_main(int argc, WCHAR **argv)
 {
     bool json = argc > 14 && arg_eq(argv[14], L"--json");

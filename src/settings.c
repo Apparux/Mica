@@ -1,7 +1,7 @@
 /* Preferences: upstream sidebar, themed controls and scrolling flow layout,
  * adapted to the fork configuration and recording engine; changes apply immediately.
  *
- * Every change is written to CapGo.ini and the background process is told to
+ * Every change is written to Mica.ini and the background process is told to
  * apply it. Switch clicks send their saved value without waiting for the daemon.
  * Its reply reports whether each hotkey could be registered. While a hotkey field is
  * recording, the background process releases its hotkeys so the
@@ -43,14 +43,14 @@ typedef LRESULT(WINAPI *PFN_DefSubclassProc)(HWND, UINT, WPARAM, LPARAM);
 #define WM_APP_SHOW_PAGE (WM_APP + 24)    /* wParam = page, lParam = begin its download; from a second `--settings <page>` */
 #define WM_APP_OCR_PROGRESS (WM_APP + 25) /* wParam = percent */
 #define WM_APP_OCR_DONE (WM_APP + 26)     /* wParam = OCR_GET_... */
-#define WM_APP_SAVE_FAILED (WM_APP + 27)  /* CapGo.ini could not be written */
+#define WM_APP_SAVE_FAILED (WM_APP + 27)  /* Mica.ini could not be written */
 #define WM_APP_LAYOUT_PAGES (WM_APP + 28)
 #define WM_APP_TR_TEST_DONE (WM_APP + 29)
 
 enum { PG_GENERAL, PG_CAPTURE, PG_TOOLBAR, PG_PIN, PG_RECORD, PG_PICKER, PG_OCR, PG_TRANSLATE, PG_AGENT, PG_HOTKEYS, PG_ABOUT, PG_COUNT };
 static const int kTabLabels[PG_COUNT] = {S_TAB_GENERAL, S_TAB_CAPTURE, S_TAB_TOOLBAR, S_G_PINS_GROUP, S_P_RECORD, S_P_PICKER,
                                          S_TAB_OCR, S_TR_TRANSLATE, S_TAB_AGENT, S_TAB_HOTKEYS, S_TAB_ABOUT};
-static const WCHAR kViewport[] = L"CapGo.settings.viewport";
+static const WCHAR kViewport[] = L"Mica.settings.viewport";
 
 typedef struct {
     int id, type;
@@ -192,7 +192,7 @@ static bool startup_link(WCHAR *path)
 {
     if (!S.folder || FAILED(S.folder(NULL, CSIDL_STARTUP, NULL, 0, path)))
         return false;
-    lstrcatW(path, L"\\CapGo.lnk");
+    lstrcatW(path, L"\\Mica.lnk");
     return true;
 }
 
@@ -216,7 +216,7 @@ static bool autostart_set(bool on)
     if (SUCCEEDED(com_create(&CLSID_ShellLink, &IID_IShellLinkW, (void **)&sh))) {
         IShellLinkW_SetPath(sh, exe);
         IShellLinkW_SetWorkingDirectory(sh, dir);
-        IShellLinkW_SetDescription(sh, L"CapGo");
+        IShellLinkW_SetDescription(sh, L"Mica");
         if (SUCCEEDED(IShellLinkW_QueryInterface(sh, &IID_IPersistFile, (void **)&pf))) {
             ok = SUCCEEDED(IPersistFile_Save(pf, link, TRUE));
             IPersistFile_Release(pf);
@@ -1166,7 +1166,7 @@ static DWORD WINAPI fetch_thread(void *p)
 }
 
 /* The installer (/update) closes the background process, swaps the files (a running
- * exe like this one is moved aside) and starts CapGo again. */
+ * exe like this one is moved aside) and starts Mica again. */
 static DWORD WINAPI install_thread(void *proc)
 {
     DWORD code = 1;
@@ -1178,7 +1178,7 @@ static DWORD WINAPI install_thread(void *proc)
     return 0;
 }
 
-/* Number of pins on screen; updating restarts CapGo, which closes them. */
+/* Number of pins on screen; updating restarts Mica, which closes them. */
 static int daemon_pins(void)
 {
     HWND d = ipc_find();
@@ -1355,12 +1355,12 @@ static const struct {
     const WCHAR *name;
     const WCHAR *rel_dir;
 } kAgentSkills[6] = {
-    {L".agents", L".agents\\skills\\capgo"},
-    {L"Claude Code", L".claude\\skills\\capgo"},
-    {L"Cursor", L".cursor\\skills\\capgo"},
-    {L"Antigravity (agy)", L".gemini\\config\\skills\\capgo"},
-    {L"Codex", L".codex\\skills\\capgo"},
-    {L"Grok", L".grok\\skills\\capgo"},
+    {L".agents", L".agents\\skills\\mica"},
+    {L"Claude Code", L".claude\\skills\\mica"},
+    {L"Cursor", L".cursor\\skills\\mica"},
+    {L"Antigravity (agy)", L".gemini\\config\\skills\\mica"},
+    {L"Codex", L".codex\\skills\\mica"},
+    {L"Grok", L".grok\\skills\\mica"},
 };
 
 #ifndef AGENT_HOME_DIR
@@ -1891,11 +1891,11 @@ static void page_command(HWND page, int id, int code, HWND ctl)
         break;
     }
     case PREF_AGENT_COPY_TEST:
-        clip_put_text(S.dlg, L"CapGo.com status --json");
+        clip_put_text(S.dlg, L"Mica.com status --json");
         show_tip(ctl, T(AG_COPIED), true);
         break;
     case PREF_AGENT_COPY_NPX:
-        clip_put_text(S.dlg, L"npx skills add dark-hxx/CapGo -g");
+        clip_put_text(S.dlg, L"npx skills add dark-hxx/Mica -g");
         show_tip(ctl, T(AG_COPIED), true);
         break;
     case PREF_AGENT_INSTALL_ALL: {
@@ -2215,7 +2215,7 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 
 /* A single tip serves all pages: a small rounded card under its anchor, in the
  * preferences' colors. It never takes activation or the mouse. */
-#define PREF_TIP_CLASS L"CapGo.preferences.tip"
+#define PREF_TIP_CLASS L"Mica.preferences.tip"
 static WCHAR tip_text[1024];
 static LRESULT CALLBACK tip_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
@@ -2316,7 +2316,7 @@ static LRESULT CALLBACK hover_tip_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_
     else if ((m == WM_MOUSELEAVE || m == WM_LBUTTONDOWN || m == WM_NCDESTROY) && tip_anchor == h)
         hide_tip();
     if (m == WM_NCDESTROY)
-        RemovePropW(h, L"CapGo.tip.bound");
+        RemovePropW(h, L"Mica.tip.bound");
     return S.subclass_default(h, m, w, l);
 }
 static void add_pref_tip(HWND page, int field, const WCHAR *text)
@@ -2328,7 +2328,7 @@ static void add_pref_tip(HWND page, int field, const WCHAR *text)
 
 /* ---- an alert in the same look: the message beside the program's icon, then OK, and Cancel
  * when it asks. Modal to the preferences; returns IDOK or IDCANCEL. ---- */
-#define PREF_ALERT_CLASS L"CapGo.preferences.alert"
+#define PREF_ALERT_CLASS L"Mica.preferences.alert"
 static struct {
     bool ask, keys; /* keys: used from the keyboard, so the chosen button shows its ring */
     int result;     /* 0 while open */
@@ -4388,8 +4388,8 @@ static void tr_set_status(HWND page, const WCHAR *msg)
 static void tr_attach_tip_once(HWND page, int id, const WCHAR *text)
 {
     HWND c = GetDlgItem(page, id);
-    if (c && !GetPropW(c, L"CapGo.tip.bound")) {
-        SetPropW(c, L"CapGo.tip.bound", (HANDLE)1);
+    if (c && !GetPropW(c, L"Mica.tip.bound")) {
+        SetPropW(c, L"Mica.tip.bound", (HANDLE)1);
         add_pref_tip(page, id, text);
     }
 }
@@ -5352,7 +5352,7 @@ static void pref_brand_title(WCHAR *out, int cap)
     int n = lstrlenW(s);
     while (n > 0 && (s[n - 1] == L'.' || s[n - 1] == L'\x2026' || s[n - 1] == L' '))
         s[--n] = 0;
-    lstrcpynW(out, L"CapGo ", cap);
+    lstrcpynW(out, L"Mica ", cap);
     int len = lstrlenW(out);
     if (len < cap - 1)
         lstrcpynW(out + len, s, cap - len);
@@ -5629,7 +5629,7 @@ static void populate_page(int i)
         break;
     case PG_ABOUT:
         SetDlgItemTextW(p, IDC_VERSION,
-                        S.portable ? L"CapGo " CAPGO_VERSION L" portable" : L"CapGo " CAPGO_VERSION);
+                        S.portable ? L"Mica " MICA_VERSION L" portable" : L"Mica " MICA_VERSION);
         CheckDlgButton(p, IDC_U_AUTO, S.cfg.auto_update && !S.portable);
         EnableWindow(GetDlgItem(p, IDC_U_AUTO), !S.portable);
         EnableWindow(GetDlgItem(p, IDC_U_CHECK), !S.portable);
@@ -5992,23 +5992,23 @@ static void helper_init(HINSTANCE inst)
         wc.lpfnWndProc = hk_proc;
         wc.hInstance = inst;
         wc.hCursor = LoadCursorW(NULL, IDC_HAND);
-        wc.lpszClassName = L"CapGo.hotkey";
+        wc.lpszClassName = L"Mica.hotkey";
         RegisterClassW(&wc);
         wc.lpfnWndProc = viewport_proc;
         wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
         wc.lpszClassName = kViewport;
         RegisterClassW(&wc);
         wc.lpfnWndProc = toollist_proc;
-        wc.lpszClassName = L"CapGo.toollist";
+        wc.lpszClassName = L"Mica.toollist";
         RegisterClassW(&wc);
         wc.lpfnWndProc = toolpreview_proc;
-        wc.lpszClassName = L"CapGo.toolpreview";
+        wc.lpszClassName = L"Mica.toolpreview";
         RegisterClassW(&wc);
         wc.lpfnWndProc = tooltabs_proc;
-        wc.lpszClassName = L"CapGo.tooltabs";
+        wc.lpszClassName = L"Mica.tooltabs";
         RegisterClassW(&wc);
         wc.lpfnWndProc = trlist_proc;
-        wc.lpszClassName = L"CapGo.trlist";
+        wc.lpszClassName = L"Mica.trlist";
         RegisterClassW(&wc);
     }
     S.portable = !update_installed_copy();
@@ -6050,7 +6050,7 @@ int settings_main(HINSTANCE inst, const WCHAR *page)
     } while (S.reopen);
     if (S.busy && !S.installing && S.setup[0]) /* closed right after a download */
         DeleteFileW(S.setup);
-    if (g_relaunch) { /* show the new version: ask the new CapGo to open this page */
+    if (g_relaunch) { /* show the new version: ask the new Mica to open this page */
         HWND d = NULL;
         for (int i = 0; i < 50 && !(d = ipc_find()); i++)
             Sleep(100);

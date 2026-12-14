@@ -41,7 +41,7 @@
 #include <windowsx.h>
 #include <xmmintrin.h>
 
-#define LONG_CLASS L"CapGo.long"
+#define LONG_CLASS L"Mica.long"
 #define STRIPS 8
 #define MAX_ROWS 32000        /* of the long picture */
 #define MAX_PIXELS 40000000   /* and of its size: 160 MB */
@@ -1195,7 +1195,7 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 
 static HWND make(DWORD ex, int x, int y, int w, int h, bool exclude)
 {
-    HWND wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | ex, LONG_CLASS, L"CapGo", WS_POPUP, x, y, w, h, NULL,
+    HWND wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | ex, LONG_CLASS, L"Mica", WS_POPUP, x, y, w, h, NULL,
                                NULL, GetModuleHandleW(NULL), NULL);
     if (wnd && exclude)
         SetWindowDisplayAffinity(wnd, 0x11); /* WDA_EXCLUDEFROMCAPTURE: when overlapping rc */
@@ -1362,7 +1362,7 @@ static void long_done(int button)
         if (!L.on || mine != begun)
             return; /* ended while the dialog was open, maybe by a capture that began another */
         if (done && !capture_saved(path, L.canvas, L.w, L.w, L.rows)) {
-            MessageBoxW(NULL, T(OV_SAVE_FAILED), L"CapGo", MB_OK | MB_ICONWARNING);
+            MessageBoxW(NULL, T(OV_SAVE_FAILED), L"Mica", MB_OK | MB_ICONWARNING);
             if (mine != begun)
                 return;
         }
@@ -1489,7 +1489,7 @@ void long_begin(void)
     capture_note(END_LONG, NULL, true);
 }
 
-/* ---- headless CLI auto-scroll (`CapGo.exe --scroll-cli`) ------------------------ */
+/* ---- headless CLI auto-scroll (`Mica.exe --scroll-cli`) ------------------------ */
 
 static void scroll_write_utf8(const WCHAR *p, int len)
 {
@@ -1641,7 +1641,7 @@ static void scroll_cli_cleanup(ScrollGrab *sg)
     stitch_free();
 }
 
-/* CapGo.exe --scroll-cli x y w h sx sy steps wheel delay_ms max_h max_w timeout_s out root [--json] */
+/* Mica.exe --scroll-cli x y w h sx sy steps wheel delay_ms max_h max_w timeout_s out root [--json] */
 int scroll_cli_main(int argc, WCHAR **argv)
 {
     bool json = argc > 16 && arg_eq(argv[16], L"--json");

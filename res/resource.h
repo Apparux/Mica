@@ -1,4 +1,4 @@
-/* Resource ids shared by CapGo.rc and the C sources. */
+/* Resource ids shared by Mica.rc and the C sources. */
 #pragma once
 
 #define IDI_APP 1

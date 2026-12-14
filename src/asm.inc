@@ -1,4 +1,4 @@
-/* asm.inc: conventions shared by every assembly source of CapGo.
+/* asm.inc: conventions shared by every assembly source of Mica.
  *
  * Toolchain: GNU as through gcc (files end in .S, so the C preprocessor runs
  * first: #include, #define and C comments work). Intel syntax, x86-64, Windows.

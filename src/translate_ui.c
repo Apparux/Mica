@@ -821,7 +821,7 @@ static LRESULT CALLBACK view_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 static View *create_view(HWND owner)
 {
     HINSTANCE inst = GetModuleHandleW(NULL);
-    WNDCLASSW wc = {0}; wc.hInstance = inst; wc.lpfnWndProc = hub_proc; wc.lpszClassName = L"CapGo.translate.hub";
+    WNDCLASSW wc = {0}; wc.hInstance = inst; wc.lpfnWndProc = hub_proc; wc.lpszClassName = L"Mica.translate.hub";
     RegisterClassW(&wc);
     if (!hub) hub = CreateWindowExW(0, wc.lpszClassName, NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
     if (!hub) return NULL;

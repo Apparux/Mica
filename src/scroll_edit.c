@@ -13,8 +13,8 @@
 #include <windowsx.h>
 #include <xmmintrin.h>
 
-#define SE_CLASS L"CapGo.scrolledit"
-#define SE_VIEW_CLASS L"CapGo.scrolledit.view"
+#define SE_CLASS L"Mica.scrolledit"
+#define SE_VIEW_CLASS L"Mica.scrolledit.view"
 #define SE_PEN_GROW 32
 
 extern const uint32_t *ui_pal;
@@ -913,7 +913,7 @@ static void se_command(int id)
                 img_destroy(&out);
                 ShowWindow(SE.hwnd, SW_SHOW);
                 SetForegroundWindow(SE.hwnd);
-                MessageBoxW(SE.hwnd, T(OV_SAVE_FAILED), L"CapGo", MB_OK | MB_ICONWARNING);
+                MessageBoxW(SE.hwnd, T(OV_SAVE_FAILED), L"Mica", MB_OK | MB_ICONWARNING);
                 return;
             }
             img_destroy(&out);

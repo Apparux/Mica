@@ -1,5 +1,5 @@
 /* Native preprocessing and signed partition for line2para, specialized for the
- * upright OCR rectangles used by CapGo. Upstream attribution: docs/line2para.md. */
+ * upright OCR rectangles used by Mica. Upstream attribution: docs/line2para.md. */
 #include "line2para.h"
 #include "ort.h"
 #include <emmintrin.h>

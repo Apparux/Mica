@@ -10,7 +10,7 @@
 extern const uint32_t *ui_pal;
 extern const uint32_t kPalDark[];
 
-#define BAR_CLASS L"CapGo.edge-ruler"
+#define BAR_CLASS L"Mica.edge-ruler"
 #ifndef BAR_CAPTURE_EXCLUDE /* 0 in a test build, so a screenshot can show the bars */
 #define BAR_CAPTURE_EXCLUDE 0x11 /* WDA_EXCLUDEFROMCAPTURE */
 #endif
@@ -931,7 +931,7 @@ void edge_ruler_refresh(void)
 void edge_ruler_set_color(uint32_t color)
 {
     uint32_t c = color & 0xFFFFFFu;
-    /* Map legacy cyan default (config.c) to modern CapGo blue unless customized. */
+    /* Map legacy cyan default (config.c) to modern Mica blue unless customized. */
     g_cross_color = (c == 0x00D6F5u) ? 0x2563EBu : c;
     if (g_top)
         InvalidateRect(g_top, NULL, FALSE);

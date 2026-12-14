@@ -132,7 +132,7 @@ void tr_offline_install(const WCHAR *source, const WCHAR *target, HANDLE cancel,
     const OfflinePair *pairs[2]; int count = directions(source, target, pairs); if (!count) return;
     WCHAR root[MAX_PATH]; if (!root_path(root)) { result->code = TR_CONFIG; return; }
     uint32_t hash = 2166136261u; for (const WCHAR *p = root; *p; p++) hash = (hash ^ *p) * 16777619u;
-    WCHAR name[80]; wsprintfW(name, L"Local\\CapGo.offline.%08X", hash);
+    WCHAR name[80]; wsprintfW(name, L"Local\\Mica.offline.%08X", hash);
     HANDLE mutex = CreateMutexW(NULL, FALSE, name); if (!mutex) { result->code = TR_CONFIG; return; }
     HANDLE waits[] = {cancel, mutex}; DWORD wait = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
     if (wait != WAIT_OBJECT_0 + 1 && wait != WAIT_ABANDONED_0 + 1) {

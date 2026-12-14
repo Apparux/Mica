@@ -15,7 +15,7 @@ extern void refresh(void);
 typedef struct { int id; RECT rc; } PopItem;
 _Static_assert(sizeof(PopItem) == ITEM_BYTES, "item layout");
 
-#define POP_CLASS L"CapGo.stylepop"
+#define POP_CLASS L"Mica.stylepop"
 enum { POP_NONE = 0, POP_SIZE = 1, POP_ARROW = 2 };
 enum { SZ_HIT_NONE = -1, SZ_HIT_MINUS = 0, SZ_HIT_TRACK = 1, SZ_HIT_PLUS = 2, SZ_HIT_PRESET0 = 3 };
 

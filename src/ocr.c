@@ -123,7 +123,7 @@ static bool find_file(const WCHAR *dir, const WCHAR *pattern, WCHAR *path, int c
 bool ocr_small_selected(void)
 {
     WCHAR ini[MAX_PATH]; ini_path(ini, COUNTOF(ini));
-    return GetPrivateProfileIntW(L"CapGo", L"ocr_small", 0, ini) == 1;
+    return GetPrivateProfileIntW(L"Mica", L"ocr_small", 0, ini) == 1;
 }
 bool ocr_small_installed(void)
 {
@@ -267,7 +267,7 @@ bool ocr_load(const WCHAR *dir, int threads)
     }
 #endif
     OrtSessionOptions *det = NULL, *rec = NULL;
-    if (!G.env && !ok(G.o.CreateEnv(ORT_LOG_WARNING + 1, "CapGo", &G.env)))
+    if (!G.env && !ok(G.o.CreateEnv(ORT_LOG_WARNING + 1, "Mica", &G.env)))
         return false;
     if (!G.alloc && !ok(G.o.GetAllocatorWithDefaultOptions(&G.alloc)))
         return false;

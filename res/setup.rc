@@ -2,23 +2,23 @@
 #include <windows.h>
 #include "resource.h"
 
-1 RT_MANIFEST "CapGo.manifest"
-IDI_APP ICON "CapGo.ico"
+1 RT_MANIFEST "Mica.manifest"
+IDI_APP ICON "Mica.ico"
 
 /* the program itself, built first by build.bat */
-IDR_APP_EXE RCDATA "CapGo.exe"
-IDR_APP_COM RCDATA "CapGo.com"
+IDR_APP_EXE RCDATA "Mica.exe"
+IDR_APP_COM RCDATA "Mica.com"
 
 /* Places and sizes only: the texts come from src/lang_text.h and the font is replaced
  * by the one of the language in use (src/lang.c). */
 IDD_SETUP DIALOGEX 0, 0, 236, 127
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_APPWINDOW
-CAPTION "CapGo"
+CAPTION "Mica"
 FONT 9, "Microsoft YaHei UI", 400, 0, 0x86
 BEGIN
     ICON            IDI_APP, -1, 12, 12, 20, 20
-    LTEXT           "CapGo", IDC_S_TITLE, 42, 11, 180, 14
+    LTEXT           "Mica", IDC_S_TITLE, 42, 11, 180, 14
     LTEXT           "", IDC_S_SUB, 42, 27, 186, 10
     LTEXT           "", IDC_S_PATH, 12, 46, 214, 27, SS_EDITCONTROL /* three lines: a long path goes on at the next one */
     AUTOCHECKBOX    "", IDC_S_AUTOSTART, 12, 74, 214, 12, WS_TABSTOP
@@ -38,11 +38,11 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "CapGo setup"
+      VALUE "FileDescription", "Mica setup"
       VALUE "FileVersion", "2.1.2"
-      VALUE "ProductName", "CapGo"
+      VALUE "ProductName", "Mica"
       VALUE "ProductVersion", "2.1.2"
-      VALUE "OriginalFilename", "CapGo_win_setup_amd64.exe"
+      VALUE "OriginalFilename", "Mica_win_setup_amd64.exe"
       VALUE "LegalCopyright", "MIT License"
     END
   END

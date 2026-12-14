@@ -1,4 +1,4 @@
-/* CapGo - lightweight screenshot tool. Shared declarations. */
+/* Mica - lightweight screenshot tool. Shared declarations. */
 #pragma once
 
 #ifndef UNICODE
@@ -21,13 +21,13 @@
 #include <stdbool.h>
 #include <string.h>
 
-#define CAPGO_VERSION L"2.1.2"
+#define MICA_VERSION L"2.1.2"
 
 #ifndef DAEMON_CLASS
-#define DAEMON_CLASS L"CapGo.daemon"
+#define DAEMON_CLASS L"Mica.daemon"
 #endif
 #ifndef DAEMON_MUTEX
-#define DAEMON_MUTEX L"Local\\CapGo.daemon"
+#define DAEMON_MUTEX L"Local\\Mica.daemon"
 #endif
 
 /* IPC over WM_COPYDATA. Request payload: cwd, then argv, separated by IPC_SEP. */
@@ -100,10 +100,10 @@ bool spawn_inheriting(const WCHAR *exe, WCHAR *cmd, const STARTUPINFOW *si, cons
                       PROCESS_INFORMATION *pi); /* util.c */
 void str_free(Str *s);
 
-/* ---- ipc.c (client side, shared by CapGo.exe and CapGo.com) --------------- */
+/* ---- ipc.c (client side, shared by Mica.exe and Mica.com) --------------- */
 HWND ipc_find(void);
 HWND ipc_find_dialog(const WCHAR *mark); /* the open dialog carrying that mark (settings.h), or NULL */
-bool ipc_close(HWND w);                  /* tells a CapGo window to close, with what is in front; false: it cannot be told */
+bool ipc_close(HWND w);                  /* tells a Mica window to close, with what is in front; false: it cannot be told */
 /* Run a command in the daemon. Returns its exit code, -1 if it could not be reached, -2 if it quit before an
  * answer that was pending (`capture --wait`) came, or -3 if `--timeout` expired while waiting. */
 int ipc_call(HWND daemon, int argc, WCHAR **argv, Str *reply);

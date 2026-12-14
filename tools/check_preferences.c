@@ -321,22 +321,22 @@ static void check_toolbar(void)
 
     WCHAR path[MAX_PATH];
     config_path(path, COUNTOF(path));
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_tools", NULL, path);
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_actions", NULL, path);
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_tools_more", NULL, path);
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_actions_more", NULL, path);
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_fold", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_tools", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_tools_more", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions_more", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_fold", NULL, path);
     config_load(&disk);
     check(disk.toolbar.enabled == restored.enabled && disk.toolbar.action_enabled == restored.action_enabled &&
           disk.toolbar.folded == def_tools_more && disk.toolbar.action_folded == def_act_more &&
           disk.toolbar.fold && !memcmp(disk.toolbar.order, restored.order, sizeof restored.order) &&
           !memcmp(disk.toolbar.action_order, restored.action_order, sizeof restored.action_order),
           "Legacy INI changed the default toolbar or actions");
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_tools", L"-pen,unknown,ellipse,pen", path);
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_actions", L"-save,unknown,ocr,save", path);
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_tools_more", L"rect,unknown,rect", path);
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_actions_more", L"unknown,rec,rec", path);
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_fold", L"0", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_tools", L"-pen,unknown,ellipse,pen", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions", L"-save,unknown,ocr,save", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_tools_more", L"rect,unknown,rect", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions_more", L"unknown,rec,rec", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_fold", L"0", path);
     config_load(&disk);
     check(disk.toolbar.order[0] == T_PEN && disk.toolbar.order[1] == T_ELLIPSE &&
           disk.toolbar.order[2] == T_RECT && disk.toolbar.order[T_LAST - 1] == T_LENS &&
@@ -419,8 +419,8 @@ static void check_toolbar(void)
           (disk.toolbar.action_key_custom & (1u << TB_ACT_SAVE)) && disk.toolbar.action_key[TB_ACT_SAVE].vk == 0,
           "Custom toolbar shortcuts did not survive INI save/load");
 
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_tool_keys", L"bogus=Ctrl+Q,pen=badkey,mosaic=none,rect=F2", path);
-    WritePrivateProfileStringW(L"CapGo", L"toolbar_action_keys", L"bad=F5,pin=Alt+P,gif=none", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_tool_keys", L"bogus=Ctrl+Q,pen=badkey,mosaic=none,rect=F2", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_action_keys", L"bad=F5,pin=Alt+P,gif=none", path);
     config_load(&disk);
     check((disk.toolbar.tool_key_custom & (1u << T_MOSAIC)) && disk.toolbar.tool_key[T_MOSAIC].vk == 0 &&
           (disk.toolbar.tool_key_custom & (1u << T_RECT)) && disk.toolbar.tool_key[T_RECT].vk == VK_F2 &&
@@ -477,7 +477,7 @@ static DWORD WINAPI slow_daemon(void *unused)
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = test_daemon_proc;
     wc.hInstance = S.inst;
-    wc.lpszClassName = L"CapGo.test.preferences";
+    wc.lpszClassName = L"Mica.test.preferences";
     RegisterClassW(&wc);
     test_daemon = CreateWindowW(wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, S.inst, NULL);
     SetEvent(daemon_ready);
@@ -953,7 +953,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     config_load(&disk);
     check(!lstrcmpW(disk.save_dir, test_dir) && !lstrcmpW(S.cfg.save_dir, test_dir),
           "Capture location picker did not normalize quoted path on Enter");
-    SetDlgItemTextW(S.page[PG_CAPTURE], IDC_SAVE_DIR, L"Z:\\CapGo-missing-save-folder");
+    SetDlgItemTextW(S.page[PG_CAPTURE], IDC_SAVE_DIR, L"Z:\\Mica-missing-save-folder");
     SendMessageW(save_edit, WM_KEYDOWN, VK_RETURN, 0);
     check(!lstrcmpW(S.cfg.save_dir, test_dir) && style.well_error == save_edit,
           "Invalid screenshot folder was accepted or did not flag error border");
@@ -982,7 +982,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     check(S.custom && ctrl_visible(rec_page, IDC_REC_DIR) && !ctrl_visible(rec_page, IDC_SAVE_LABEL) &&
               !lstrcmpW(rec_init, S.shared_path) && S.page_height[PG_RECORD] == follow_h,
           "Custom recording directory did not swap cleanly in-place without height jump");
-    SetDlgItemTextW(rec_page, IDC_REC_DIR, L"Z:\\CapGo-missing-test-folder");
+    SetDlgItemTextW(rec_page, IDC_REC_DIR, L"Z:\\Mica-missing-test-folder");
     SendMessageW(rec_edit, WM_KEYDOWN, VK_RETURN, 0);
     check(!*S.cfg.rec_dir && style.well_error == rec_edit, "Invalid recording folder was accepted");
     SetDlgItemTextW(rec_page, IDC_REC_DIR, quoted_dir);

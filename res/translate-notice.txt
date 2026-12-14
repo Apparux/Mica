@@ -9,7 +9,7 @@ Includes Bergamot/Marian and their dependencies, distributed unchanged. See the 
 Firefox Translations models, Mozilla and contributors, MPL-2.0.
 Source and model training information: https://github.com/mozilla/firefox-translations-models
 Pinned model metadata: Mozilla Remote Settings translations-models, snapshot 2026-12-08.
-Model assets are downloaded unmodified directly from Mozilla. Exact attachment URLs, sizes and SHA-256 digests are in src/translate_models.inc in CapGo's source.
+Model assets are downloaded unmodified directly from Mozilla. Exact attachment URLs, sizes and SHA-256 digests are in src/translate_models.inc in Mica's source.
 
 The complete MPL-2.0 license is in LICENSE-MPL-2.0.txt next to this notice.
-No CLR, Python, Qt or browser runtime is used by CapGo's offline integration.
+No CLR, Python, Qt or browser runtime is used by Mica's offline integration.

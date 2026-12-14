@@ -5,9 +5,9 @@
 #pragma once
 #include "common.h"
 
-#define REC_CLASS L"CapGo.recorder"
+#define REC_CLASS L"Mica.recorder"
 #ifndef REC_CLI_CLASS
-#define REC_CLI_CLASS L"CapGo.rec.cli"
+#define REC_CLI_CLASS L"Mica.rec.cli"
 #endif
 #define REC_WM_PAUSE (WM_APP + 30)
 #define REC_WM_STOP  (WM_APP + 31)
@@ -31,6 +31,6 @@ void rec_log(const WCHAR *stage, HRESULT hr);
 HRESULT rec_session_run(const RecParams *p, HANDLE stop, HANDLE pause, int max_ms,
                         HWND notify_wnd, UINT msg_started, bool *out_audio_active);
 
-int rec_test_main(int argc, WCHAR **argv); /* CapGo.exe --record-test x y w h seconds out.{mp4,gif} */
-int rec_main(int argc, WCHAR **argv);      /* CapGo.exe --record x y w h out.mp4 */
-int rec_cli_main(int argc, WCHAR **argv);  /* CapGo.exe --record-cli ... */
+int rec_test_main(int argc, WCHAR **argv); /* Mica.exe --record-test x y w h seconds out.{mp4,gif} */
+int rec_main(int argc, WCHAR **argv);      /* Mica.exe --record x y w h out.mp4 */
+int rec_cli_main(int argc, WCHAR **argv);  /* Mica.exe --record-cli ... */

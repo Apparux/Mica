@@ -119,7 +119,7 @@ static HANDLE lock_file(const WCHAR *path)
 {
     unsigned hash = 2166136261u;
     for (const WCHAR *p = path; *p; p++) hash = (hash ^ *p) * 16777619u;
-    WCHAR name[80]; wsprintfW(name, L"Local\\CapGo.translate.%08X", hash);
+    WCHAR name[80]; wsprintfW(name, L"Local\\Mica.translate.%08X", hash);
     HANDLE lock = CreateMutexW(NULL, FALSE, name);
     if (!lock) return NULL;
     DWORD wait = WaitForSingleObject(lock, 5000);
@@ -208,7 +208,7 @@ static bool crypt_secret(bool encrypt, DATA_BLOB *in, DATA_BLOB *out)
         (void *)GetProcAddress(mod, "CryptProtectData");
     BOOL (WINAPI *unprotect)(DATA_BLOB *, LPWSTR *, DATA_BLOB *, PVOID, CRYPTPROTECT_PROMPTSTRUCT *, DWORD, DATA_BLOB *) =
         (void *)GetProcAddress(mod, "CryptUnprotectData");
-    bool ok = encrypt ? protect && protect(in, L"CapGo translation", NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, out)
+    bool ok = encrypt ? protect && protect(in, L"Mica translation", NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, out)
                       : unprotect && unprotect(in, NULL, NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, out);
     FreeLibrary(mod); return ok;
 }

@@ -347,7 +347,7 @@ static void run(int scenario, const char *error, bool scale)
     output[0] = 0;
     WCHAR handle[32];
     wsprintfW(handle, L"%p", is_window_mode() ? root : NULL);
-    WCHAR *argv[] = {L"CapGo.exe", L"--scroll-cli", L"-42", L"-42", L"64", L"64", L"-10", L"-10",
+    WCHAR *argv[] = {L"Mica.exe", L"--scroll-cli", L"-42", L"-42", L"64", L"64", L"-10", L"-10",
                      L"8", L"-3", L"50", L"96", scale ? L"32" : L"0", L"10", L"unused.png", handle, L"--json"};
     if (mode == WIN_STATIC)
         argv[8] = L"2"; /* Even a short run must not report a single viewport as success. */

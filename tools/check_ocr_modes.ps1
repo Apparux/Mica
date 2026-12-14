@@ -12,7 +12,7 @@ try {
     & gcc -Isrc -Ires -std=c11 -Os -DCONSOLE -ffunction-sections -fdata-sections -fno-math-errno @sources `
         -nostdlib -nostartfiles -e start '-Wl,--gc-sections,--subsystem,console' -lkernel32 -luser32 -lgdi32 -lgcc -o "$dir/check.exe"
     if ($LASTEXITCODE -ne 0) { throw 'OCR fixture compilation failed.' }
-    Set-Content "$dir/CapGo.ini" -Encoding Unicode -Value "[CapGo]`r`nocr_small=0"
+    Set-Content "$dir/Mica.ini" -Encoding Unicode -Value "[Mica]`r`nocr_small=0"
     & "$dir/check.exe" tiny
     if ($LASTEXITCODE -ne 0) { throw "Tiny fixture failed (exit $LASTEXITCODE)." }
     & "$dir/check.exe" system
@@ -21,7 +21,7 @@ try {
     if ($DownloadSmall) {
         & "$dir/check.exe" download
         if ($LASTEXITCODE -ne 0) { throw "Small download fixture failed (exit $LASTEXITCODE)." }
-        Set-Content "$dir/CapGo.ini" -Encoding Unicode -Value "[CapGo]`r`nocr_small=1"
+        Set-Content "$dir/Mica.ini" -Encoding Unicode -Value "[Mica]`r`nocr_small=1"
         & "$dir/check.exe" small
         if ($LASTEXITCODE -ne 0) { throw "Small fixture failed (exit $LASTEXITCODE)." }
     }

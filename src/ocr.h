@@ -55,7 +55,7 @@ bool ocr_load(const WCHAR *dir, int threads);
 bool ocr_run(const uint32_t *px, int stride, int w, int h, float screen, bool locate_chars, OcrOut *out);
 
 /* ocr_ui.c, the background program's side: what the user asks for. All of it is done
- * by a helper process (CapGo.exe --ocr) that also owns the windows. */
+ * by a helper process (Mica.exe --ocr) that also owns the windows. */
 extern uint8_t ocr_panel_on; /* the text panel shows, or a text capture waits for its selection: refresh calls ocr_follow */
 extern uint8_t ocr_there;    /* a local OCR engine is available to ordinary text actions */
 #define WM_APP_OCR_AVAILABLE (WM_APP + 84)
@@ -82,7 +82,7 @@ int privacy_receive(HWND sender, const COPYDATASTRUCT *cd);
 bool ocr_picture(const uint32_t *px, int w, int h, RECT beside, HWND owner);
 bool ocr_picture_shown(void); /* false once that panel was closed from its own side, or its helper left before showing it */
 void ocr_picture_hide(void);
-int ocr_helper(int argc, WCHAR **argv); /* body of `CapGo.exe --ocr` and `--ocr-file` */
+int ocr_helper(int argc, WCHAR **argv); /* body of `Mica.exe --ocr` and `--ocr-file` */
 /* For the helper of a quick capture, and for "also save" when no helper started: the notice in
  * the lower right corner of the monitor with that point, and the wait until it has faded. */
 void notice_corner(const WCHAR *line, const WCHAR *path, POINT on_monitor, int stay_ms);

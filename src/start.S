@@ -1,9 +1,9 @@
 /* Process entry point (link with -e start). There is no C runtime: the loader
  * jumps here, the program's main function runs, and its result is the process
  * exit code.
- *   default:    wWinMain(module, NULL, NULL, SW_SHOWDEFAULT)   (CapGo.exe, setup)
+ *   default:    wWinMain(module, NULL, NULL, SW_SHOWDEFAULT)   (Mica.exe, setup)
  *   -DCONSOLE:  wmain(argc, argv), argv split from GetCommandLineW by the same
- *               rules as the C runtime (cmdline_split, util.c)  (CapGo.com) */
+ *               rules as the C runtime (cmdline_split, util.c)  (Mica.com) */
 #include "asm.inc"
 
 #ifndef CONSOLE

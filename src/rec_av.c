@@ -158,7 +158,7 @@ typedef struct {
 void rec_log(const WCHAR *stage, HRESULT hr)
 {
     WCHAR path[MAX_PATH];
-    DWORD n = GetEnvironmentVariableW(L"CAPGO_RECORD_LOG", path, COUNTOF(path));
+    DWORD n = GetEnvironmentVariableW(L"MICA_RECORD_LOG", path, COUNTOF(path));
     if (!n || n >= COUNTOF(path))
         return;
     HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);

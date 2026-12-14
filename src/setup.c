@@ -1,26 +1,26 @@
-/* CapGo_win_setup_amd64.exe: the installer.
+/* Mica_win_setup_amd64.exe: the installer.
  *
  * Per-user (no admin, no UAC), no registry. Copies the two program files that are
- * embedded as resources into the install folder, adds a Start menu folder (CapGo and
- * its uninstaller), optionally the Startup shortcut, then starts CapGo. The new files
- * are written first (*.new); only then is a running CapGo closed and both files
+ * embedded as resources into the install folder, adds a Start menu folder (Mica and
+ * its uninstaller), optionally the Startup shortcut, then starts Mica. The new files
+ * are written first (*.new); only then is a running Mica closed and both files
  * swapped in, or neither. Replaced files are moved aside as *.old (allowed even while
- * they run); CapGo deletes them on its next start.
+ * they run); Mica deletes them on its next start.
  *
- * The install folder: the one given with /D=, else where CapGo is installed already
- * (the folder its Start menu shortcut points into), else %LOCALAPPDATA%\Programs\CapGo.
+ * The install folder: the one given with /D=, else where Mica is installed already
+ * (the folder its Start menu shortcut points into), else %LOCALAPPDATA%\Programs\Mica.
  * A first install may choose another folder in the window; an installation is replaced
  * where it is (to move it, uninstall it first).
  *
- *   CapGo_win_setup_amd64.exe            window: the folder, and two checkboxes: start with
+ *   Mica_win_setup_amd64.exe            window: the folder, and two checkboxes: start with
  *                                           Windows, and the text recognition module (off unless
- *                                           ticked: CapGo then downloads it, in its preferences)
- *   CapGo_win_setup_amd64.exe /S         silent; a fresh install turns start with Windows on
- *   CapGo_win_setup_amd64.exe /update    silent, keeps the current choice
- *   ... "/D=C:\some folder\CapGo"        into that folder (a whole path; not a drive by itself)
+ *                                           ticked: Mica then downloads it, in its preferences)
+ *   Mica_win_setup_amd64.exe /S         silent; a fresh install turns start with Windows on
+ *   Mica_win_setup_amd64.exe /update    silent, keeps the current choice
+ *   ... "/D=C:\some folder\Mica"        into that folder (a whole path; not a drive by itself)
  * Exit code 0 = installed, 1 = failed or cancelled.
  *
- * The window speaks the language CapGo is set to (an installed CapGo.ini),
+ * The window speaks the language Mica is set to (an installed Mica.ini),
  * else the language of Windows. */
 #include "common.h"
 #include "install.h"
@@ -89,13 +89,13 @@ static bool set_dir(const WCHAR *dir)
         return false;
     while (n > 0 && full[n - 1] == L'\\')
         full[--n] = 0;
-    if (!join(I.exe, full, L"CapGo.exe"))
+    if (!join(I.exe, full, L"Mica.exe"))
         return false;
     lstrcpyW(I.dir, full);
     return true;
 }
 
-/* Where CapGo is installed: the folder its Start menu shortcut points into, if the
+/* Where Mica is installed: the folder its Start menu shortcut points into, if the
  * program is still there. The shortcut is read as it is, nothing is searched for. */
 static bool installed_dir(WCHAR *dir)
 {
@@ -113,7 +113,7 @@ static bool installed_dir(WCHAR *dir)
         IShellLinkW_Release(sl);
     }
     WCHAR *name = wcsrchr(exe, L'\\');
-    if (!name || lstrcmpiW(name + 1, L"CapGo.exe") || !exists(exe))
+    if (!name || lstrcmpiW(name + 1, L"Mica.exe") || !exists(exe))
         return false;
     *name = 0;
     lstrcpyW(dir, exe);
@@ -121,7 +121,7 @@ static bool installed_dir(WCHAR *dir)
 }
 
 /* The folder picker of Windows. The program gets a folder of its own in what was picked,
- * unless a folder named CapGo was picked. */
+ * unless a folder named Mica was picked. */
 static bool browse(HWND owner)
 {
     IFileOpenDialog *d = NULL;
@@ -142,8 +142,8 @@ static bool browse(HWND owner)
                 while (n > 0 && dir[n - 1] == L'\\')
                     dir[--n] = 0;
                 const WCHAR *last = wcsrchr(dir, L'\\');
-                if (lstrcmpiW(last ? last + 1 : dir, L"CapGo"))
-                    lstrcatW(dir, L"\\CapGo");
+                if (lstrcmpiW(last ? last + 1 : dir, L"Mica"))
+                    lstrcatW(dir, L"\\Mica");
                 ok = set_dir(dir);
             }
             CoTaskMemFree(path);
@@ -157,7 +157,7 @@ static bool browse(HWND owner)
 /* Close the background process (and its pins). Helper processes started from the
  * installed exe (preferences, save dialog) may keep running: their exe is moved aside.
  * One that runs as administrator never gets WM_CLOSE from here, but takes the commands
- * of CapGo.com: left running, it would go on as the old version until a restart. */
+ * of Mica.com: left running, it would go on as the old version until a restart. */
 static void stop_running(void)
 {
     HWND d = FindWindowW(DAEMON_CLASS, NULL);
@@ -181,7 +181,7 @@ static void stop_running(void)
 static const struct {
     int id;
     const WCHAR *name;
-} kFiles[] = {{IDR_APP_EXE, L"CapGo.exe"}, {IDR_APP_COM, L"CapGo.com"}};
+} kFiles[] = {{IDR_APP_EXE, L"Mica.exe"}, {IDR_APP_COM, L"Mica.com"}};
 static bool g_had[2]; /* the file existed and was moved to *.old by swap() */
 
 static bool paths(int i, WCHAR *path, WCHAR *tmp, WCHAR *old)
@@ -236,7 +236,7 @@ static bool swap(int i)
     if (!paths(i, path, tmp, old))
         return false;
     /* an .old from the last update may still run (a window left open): move it to a
-     * unique name; CapGo deletes every CapGo.*.old on its next start */
+     * unique name; Mica deletes every Mica.*.old on its next start */
     if (!DeleteFileW(old) && exists(old) && lstrlenW(path) + 16 < MAX_PATH) {
         WCHAR aside[MAX_PATH];
         wsprintfW(aside, L"%s.%lu.old", path, GetTickCount());
@@ -273,7 +273,7 @@ static void delete_new(void)
             DeleteFileW(tmp);
 }
 
-/* autostart: 1 on, 0 off, -1 leave as it is. ocr: have CapGo download its text
+/* autostart: 1 on, 0 off, -1 leave as it is. ocr: have Mica download its text
  * recognition module (its preferences open on that page and begin). */
 static bool install(int autostart, bool ocr)
 {
@@ -281,7 +281,7 @@ static bool install(int autostart, bool ocr)
     if (e != ERROR_SUCCESS && e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS)
         return false;
     for (int i = 0; i < COUNTOF(kFiles); i++)
-        if (!write_new(i)) { /* e.g. disk full: CapGo keeps running untouched */
+        if (!write_new(i)) { /* e.g. disk full: Mica keeps running untouched */
             delete_new();
             return false;
         }
@@ -314,8 +314,8 @@ static bool install(int autostart, bool ocr)
                 DeleteFileW(lnk);
         }
     }
-    /* Start CapGo again: the new version, or the old one if the swap failed.
-     * Break away from a terminal's job (`CapGo update --install`) like the CLI does. */
+    /* Start Mica again: the new version, or the old one if the swap failed.
+     * Break away from a terminal's job (`Mica update --install`) like the CLI does. */
     if (!exists(I.exe)) { /* last resort: never leave the folder without a working exe */
         WCHAR o[MAX_PATH + 8];
         wsprintfW(o, L"%s.old", I.exe);
@@ -368,7 +368,7 @@ static INT_PTR CALLBACK dlg_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         lf.lfHeight = lf.lfHeight * 4 / 3;
         I.title_font = CreateFontIndirectW(&lf);
         SendDlgItemMessageW(h, IDC_S_TITLE, WM_SETFONT, (WPARAM)I.title_font, TRUE);
-        SetDlgItemTextW(h, IDC_S_TITLE, L"CapGo " CAPGO_VERSION);
+        SetDlgItemTextW(h, IDC_S_TITLE, L"Mica " MICA_VERSION);
         SetWindowTextW(h, T(S_CAPTION));
         SetDlgItemTextW(h, IDC_S_SUB, T(S_SUB));
         SetDlgItemTextW(h, IDC_S_AUTOSTART, T(S_AUTOSTART));
@@ -400,7 +400,7 @@ static INT_PTR CALLBACK dlg_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             if (ok) {
                 I.done = true;
                 WCHAR ini[MAX_PATH]; /* own settings may use other keys */
-                bool own = join(ini, I.dir, L"CapGo.ini") && exists(ini);
+                bool own = join(ini, I.dir, L"Mica.ini") && exists(ini);
                 SetDlgItemTextW(h, IDC_S_PATH, own ? T(S_DONE_OWN) : T(S_DONE));
                 ShowWindow(GetDlgItem(h, IDC_S_AUTOSTART), SW_HIDE);
                 ShowWindow(GetDlgItem(h, IDC_S_OCR), SW_HIDE);
@@ -460,7 +460,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
         if (!ExpandEnvironmentStringsW(INSTALL_DIR, dir, MAX_PATH) || dir[0] == L'%' || !set_dir(dir))
             return 1;
     }
-    lang_init(join(ini, I.dir, L"CapGo.ini") ? ini : L"");
+    lang_init(join(ini, I.dir, L"Mica.ini") ? ini : L"");
     if (silent || update)
         return install(update || exists(I.exe) ? -1 : 1, false) ? 0 : 1;
     return (int)lang_dialog_box(inst, IDD_SETUP, NULL, dlg_proc);

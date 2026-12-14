@@ -35,12 +35,12 @@ jobs:
           }
           $version = $env:GITHUB_REF_NAME.Substring(1)
           $common = Get-Content src/common.h -Raw
-          if ($common -notmatch ('(?m)^#define CAPGO_VERSION L"' + [regex]::Escape($version) + '"\s*$')) {
+          if ($common -notmatch ('(?m)^#define MICA_VERSION L"' + [regex]::Escape($version) + '"\s*$')) {
             throw "src/common.h must declare version $version."
           }
           $numeric = [regex]::Escape(($version -replace '\.', ',') + ',0')
           $text = [regex]::Escape($version)
-          foreach ($file in @('res/CapGo.rc', 'res/setup.rc')) {
+          foreach ($file in @('res/Mica.rc', 'res/setup.rc')) {
             $resource = Get-Content $file -Raw
             foreach ($field in @('FILEVERSION', 'PRODUCTVERSION')) {
               if ($resource -notmatch "(?m)^$field\s+$numeric\s*$") {
@@ -54,9 +54,9 @@ jobs:
             }
           }
           $manifestVer = [regex]::Escape("$version.0")
-          foreach ($file in @('res/CapGo.manifest', 'res/cli.manifest')) {
+          foreach ($file in @('res/Mica.manifest', 'res/cli.manifest')) {
             $manifest = Get-Content $file -Raw
-            if ($manifest -notmatch ('<assemblyIdentity\s+type="win32"\s+name="CapGo(?:\.cli)?"\s+version="' + $manifestVer + '"')) {
+            if ($manifest -notmatch ('<assemblyIdentity\s+type="win32"\s+name="Mica(?:\.cli)?"\s+version="' + $manifestVer + '"')) {
               throw "$file assemblyIdentity version must match $version.0."
             }
           }
@@ -99,7 +99,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $source = 'https://github.com/MrTangLuyao/sniplite/releases/download/ocr-2'
           foreach ($name in @('sniplite_ocr.zip', 'sniplite_ocr_runtime.zip')) {
-            $localName = $name -replace '^sniplite', 'CapGo'
+            $localName = $name -replace '^sniplite', 'Mica'
             Invoke-WebRequest -Uri "$source/$name" -OutFile "build/$localName"
           }
 
@@ -116,9 +116,9 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $repo = $env:GITHUB_REPOSITORY
           $assets = @(
-            'build/dist/CapGo_win_setup_amd64.exe',
-            "build/dist/CapGo_$($env:RELEASE_VERSION)_portable_x64.exe",
-            "build/dist/CapGo_$($env:RELEASE_VERSION)_portable_with_OCR_x64.exe"
+            'build/dist/Mica_win_setup_amd64.exe',
+            "build/dist/Mica_$($env:RELEASE_VERSION)_portable_x64.exe",
+            "build/dist/Mica_$($env:RELEASE_VERSION)_portable_with_OCR_x64.exe"
           )
           foreach ($asset in $assets) {
             if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {
@@ -150,9 +150,9 @@ jobs:
             '',
             '| 文件 | 说明 |',
             '| --- | --- |',
-            '| `CapGo_win_setup_amd64.exe` | 安装包（推荐大多数用户，支持应用内自动更新） |',
-            "| ``CapGo_${ver}_portable_x64.exe`` | 便携单文件版（按需下载本地 OCR 模块） |",
-            "| ``CapGo_${ver}_portable_with_OCR_x64.exe`` | 便携完整版（内置 PP-OCRv6 Tiny 本地识字模块，开箱即用） |",
+            '| `Mica_win_setup_amd64.exe` | 安装包（推荐大多数用户，支持应用内自动更新） |',
+            "| ``Mica_${ver}_portable_x64.exe`` | 便携单文件版（按需下载本地 OCR 模块） |",
+            "| ``Mica_${ver}_portable_with_OCR_x64.exe`` | 便携完整版（内置 PP-OCRv6 Tiny 本地识字模块，开箱即用） |",
             '',
             "完整历史变更见 [CHANGELOG.md](https://github.com/$repo/blob/$tag/CHANGELOG.md)。"
           ) -join "`n"
@@ -162,10 +162,10 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             if ($draft -ne 'true') { throw "Release $tag is already published." }
           } else {
-            gh release create $tag --repo $repo --verify-tag --draft --title "CapGo $tag" --notes-file $notesFile
+            gh release create $tag --repo $repo --verify-tag --draft --title "Mica $tag" --notes-file $notesFile
             if ($LASTEXITCODE -ne 0) { throw 'Could not create release draft.' }
           }
           gh release upload $tag @assets --repo $repo --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Could not upload release assets.' }
-          gh release edit $tag --repo $repo --title "CapGo $tag" --notes-file $notesFile --draft=false --latest
+          gh release edit $tag --repo $repo --title "Mica $tag" --notes-file $notesFile --draft=false --latest
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish release.' }

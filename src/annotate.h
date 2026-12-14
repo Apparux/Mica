@@ -1,4 +1,4 @@
-/* Batch headless image annotation helper (`CapGo.exe --annotate`). */
+/* Batch headless image annotation helper (`Mica.exe --annotate`). */
 #pragma once
 #include "common.h"
 

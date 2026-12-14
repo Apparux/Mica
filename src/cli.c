@@ -1,4 +1,4 @@
-/* CapGo.com: console front end. Handles local queries, starts the background process
+/* Mica.com: console front end. Handles local queries, starts the background process
  * when needed, forwards commands, prints replies and returns exit codes. */
 #include "common.h"
 #include "lang.h"
@@ -323,7 +323,7 @@ static bool cli_capture_allowed(void)
 {
     WCHAR ini[MAX_PATH];
     ini_path(ini, COUNTOF(ini));
-    return ini[0] ? GetPrivateProfileIntW(L"CapGo", L"cli_capture", 1, ini) != 0 : true;
+    return ini[0] ? GetPrivateProfileIntW(L"Mica", L"cli_capture", 1, ini) != 0 : true;
 }
 
 static int spawn_helper_pipe(const WCHAR *args, Str *stdout_text, DWORD wait_ms)
@@ -669,7 +669,7 @@ static int run_daemon_cmd(int ac, WCHAR **av, bool is_start, bool once, bool jso
     return code;
 }
 
-/* Returns -1 if legacy GUI mode (`CapGo ocr [--copy]`) should be forwarded to the daemon. */
+/* Returns -1 if legacy GUI mode (`Mica ocr [--copy]`) should be forwarded to the daemon. */
 static int cmd_ocr(int ac, WCHAR **av, bool json)
 {
     const WCHAR *image = NULL, *window = NULL, *rect = NULL, *monitor = NULL, *timeout = NULL;
@@ -708,7 +708,7 @@ static int cmd_ocr(int ac, WCHAR **av, bool json)
     }
     int sources = (image != NULL) + full + (window != NULL) + (rect != NULL) + wait;
     if (!sources && !tab && !json && !monitor && !timeout && !once)
-        return -1; /* legacy interactive `CapGo ocr [--copy]` */
+        return -1; /* legacy interactive `Mica ocr [--copy]` */
     if (copy || (monitor && !full) || (timeout && !wait) || sources > 1) {
         print_fail(json, EXIT_USAGE, L"usage", T(ERR_OPT_CONFLICT));
         return EXIT_USAGE;
@@ -1130,7 +1130,7 @@ static int cmd_privacy(int ac, WCHAR **av, bool json)
         return EXIT_FAIL;
     }
     WCHAR out_path[MAX_PATH * 2];
-    if (!cli_resolve_out(out_arg, temp || !out_arg, L"capgo_privacy", L".png", out_path, COUNTOF(out_path))) {
+    if (!cli_resolve_out(out_arg, temp || !out_arg, L"mica_privacy", L".png", out_path, COUNTOF(out_path))) {
         print_fail(json, EXIT_FAIL, L"failed", L"Invalid output path\n");
         return EXIT_FAIL;
     }
@@ -1257,7 +1257,7 @@ static int cmd_capture_privacy(int ac, WCHAR **av, bool json)
         return EXIT_FAIL;
     }
     WCHAR out_path[MAX_PATH * 2];
-    if (!cli_resolve_out(out_arg, temp || !out_arg, L"capgo_privacy", L".png", out_path, COUNTOF(out_path))) {
+    if (!cli_resolve_out(out_arg, temp || !out_arg, L"mica_privacy", L".png", out_path, COUNTOF(out_path))) {
         print_fail(json, EXIT_FAIL, L"failed", L"Invalid output path\n");
         return EXIT_FAIL;
     }
@@ -1445,7 +1445,7 @@ static int cmd_record(int ac, WCHAR **av, bool json)
         return rrc;
 
     WCHAR out_path[MAX_PATH * 2];
-    if (!cli_resolve_out(out_arg, temp || !out_arg, L"capgo_rec", is_gif ? L".gif" : L".mp4", out_path, COUNTOF(out_path))) {
+    if (!cli_resolve_out(out_arg, temp || !out_arg, L"mica_rec", is_gif ? L".gif" : L".mp4", out_path, COUNTOF(out_path))) {
         print_fail(json, EXIT_FAIL, L"failed", L"Invalid output path\n");
         return EXIT_FAIL;
     }
@@ -1629,7 +1629,7 @@ static int cmd_annotate(int ac, WCHAR **av, bool json)
     WCHAR abs_in[MAX_PATH * 2], out_path[MAX_PATH * 2], spec_path[MAX_PATH * 2];
     DWORD gn = GetFullPathNameW(image, COUNTOF(abs_in), abs_in, NULL);
     const WCHAR *in_target = (gn && gn < COUNTOF(abs_in)) ? abs_in : image;
-    if (!cli_resolve_out(out_arg, temp || !out_arg, L"capgo_ann", L".png", out_path, COUNTOF(out_path))) {
+    if (!cli_resolve_out(out_arg, temp || !out_arg, L"mica_ann", L".png", out_path, COUNTOF(out_path))) {
         print_fail(json, EXIT_FAIL, L"failed", L"Invalid output path\n");
         return EXIT_FAIL;
     }
@@ -1640,7 +1640,7 @@ static int cmd_annotate(int ac, WCHAR **av, bool json)
         if (!sn || (int)sn >= COUNTOF(spec_path))
             lstrcpynW(spec_path, spec, COUNTOF(spec_path));
     } else {
-        if (!cli_make_temp_file(L"capgo_spec", L".json", spec_path, COUNTOF(spec_path))) {
+        if (!cli_make_temp_file(L"mica_spec", L".json", spec_path, COUNTOF(spec_path))) {
             print_fail(json, EXIT_FAIL, L"failed", L"Cannot create temporary spec file\n");
             return EXIT_FAIL;
         }
@@ -1775,7 +1775,7 @@ static int cmd_scroll(int ac, WCHAR **av, bool json)
         scroll_pt.y = (rc.top + rc.bottom) / 2;
     }
     WCHAR out_path[MAX_PATH * 2];
-    if (!cli_resolve_out(out_arg, temp || !out_arg, L"capgo_scroll", L".png", out_path, COUNTOF(out_path))) {
+    if (!cli_resolve_out(out_arg, temp || !out_arg, L"mica_scroll", L".png", out_path, COUNTOF(out_path))) {
         print_fail(json, EXIT_FAIL, L"failed", L"Invalid output path\n");
         return EXIT_FAIL;
     }
@@ -1800,7 +1800,7 @@ static int cmd_scroll(int ac, WCHAR **av, bool json)
     return code;
 }
 
-/* `CapGo update [--install] [--json]`: runs here, no background process needed. */
+/* `Mica update [--install] [--json]`: runs here, no background process needed. */
 static int cmd_update(int ac, WCHAR **av, bool json)
 {
     bool install = false;
@@ -1844,7 +1844,7 @@ static int cmd_update(int ac, WCHAR **av, bool json)
     Str out = {0};
     if (json) {
         str_addf(&out, L"{\"ok\":%s,\"state\":\"%s\",\"current\":\"%s\",\"latest\":\"%s\"",
-                 code == EXIT_OK ? L"true" : L"false", kState[r.state], CAPGO_VERSION, r.tag);
+                 code == EXIT_OK ? L"true" : L"false", kState[r.state], MICA_VERSION, r.tag);
         if (install)
             str_addf(&out, L",\"installed\":%s", installed ? L"true" : L"false");
         str_add(&out, L"}\n");
@@ -1853,11 +1853,11 @@ static int cmd_update(int ac, WCHAR **av, bool json)
     } else if (code != EXIT_OK) {
         str_add(&out, r.state == UPD_ERROR ? T(NET_FAILED) : T(UPD_FAILED));
     } else if (r.state == UPD_NEWER) {
-        str_addf(&out, T(NEWER), r.tag, CAPGO_VERSION);
+        str_addf(&out, T(NEWER), r.tag, MICA_VERSION);
     } else if (r.state == UPD_NONE) {
         str_add(&out, T(NO_RELEASE));
     } else {
-        str_addf(&out, T(LATEST), CAPGO_VERSION);
+        str_addf(&out, T(LATEST), MICA_VERSION);
     }
     if (out.p)
         print(out.p, code != EXIT_OK && !json);
@@ -1880,14 +1880,14 @@ int wmain(int argc, WCHAR **argv)
     if (arg_eq(c, L"help") || arg_eq(c, L"-h") || arg_eq(c, L"--help") || arg_eq(c, L"/?")) {
         if (ac >= 2 && arg_eq(c, L"help") && print_cmd_help(av[1]))
             return EXIT_OK;
-        print(L"CapGo " CAPGO_VERSION, false);
+        print(L"Mica " MICA_VERSION, false);
         print(T(HELP), false);
         print(T(TR_USAGE), false);
         print(L"\n", false);
         return EXIT_OK;
     }
     if (arg_eq(c, L"version") || arg_eq(c, L"--version")) {
-        print(L"CapGo " CAPGO_VERSION L"\n", false);
+        print(L"Mica " MICA_VERSION L"\n", false);
         return EXIT_OK;
     }
     if (wants_help(c, ac, av) && print_cmd_help(c))
@@ -1933,7 +1933,7 @@ int wmain(int argc, WCHAR **argv)
                 bool has_exe = cli_exe_path(exe, COUNTOF(exe));
                 Str s = {0};
                 str_addf(&s, L"{\"running\":false,\"version\":\"%s\",\"ocr_installed\":%s,\"cli_capture\":%s,\"exe\":",
-                         CAPGO_VERSION, cli_ocr_ready() ? L"true" : L"false",
+                         MICA_VERSION, cli_ocr_ready() ? L"true" : L"false",
                          cli_capture_allowed() ? L"true" : L"false");
                 str_add_json(&s, has_exe ? exe : L"");
                 str_add(&s, L"}\n");

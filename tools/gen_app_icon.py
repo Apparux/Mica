@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the application PNG and multi-size ICO from pics/logo.svg.
 
-Development only; not needed to build or run CapGo.
+Development only; not needed to build or run Mica.
 Dependencies: python -m pip install resvg-py==0.5.0 Pillow
 Usage: python tools/gen_app_icon.py
 """
@@ -34,12 +34,12 @@ def main():
 
     frames[-1].save(ROOT / "pics/icon.png")
     frames[-1].save(
-        ROOT / "res/CapGo.ico",
+        ROOT / "res/Mica.ico",
         format="ICO",
         sizes=[(size, size) for size in ICON_SIZES],
         append_images=frames[:-1],
     )
-    print("Generated pics/icon.png and res/CapGo.ico from pics/logo.svg")
+    print("Generated pics/icon.png and res/Mica.ico from pics/logo.svg")
 
 
 if __name__ == "__main__":

@@ -922,7 +922,7 @@ bool pin_init(HINSTANCE inst, HWND daemon)
     wc.lpfnWndProc = pin_proc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursorW(NULL, IDC_SIZEALL);
-    wc.lpszClassName = L"CapGo.pin";
+    wc.lpszClassName = L"Mica.pin";
     return RegisterClassW(&wc) != 0;
 }
 
@@ -955,7 +955,7 @@ int pin_add_id(Img *img, int x, int y, bool at_cursor, RECT *out_rc)
     }
     /* WS_CAPTION (non-client area removed in WM_NCCALCSIZE) gives the native DWM shadow. */
     DWORD style = WS_POPUP | (P.frame ? WS_CAPTION : 0);
-    HWND hw = CreateWindowExW((P.top_all ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW, L"CapGo.pin", L"CapGo", style, x, y, w,
+    HWND hw = CreateWindowExW((P.top_all ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW, L"Mica.pin", L"Mica", style, x, y, w,
                               h, NULL, NULL, P.inst, p);
     if (!hw) {
         pin_free(p);

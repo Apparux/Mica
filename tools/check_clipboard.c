@@ -204,10 +204,10 @@ int wmain(int argc, WCHAR **argv)
     HWINSTA station = CreateWindowStationW(NULL, 0, WINSTA_ALL_ACCESS, NULL);
     if (!station || !SetProcessWindowStation(station))
         return 2;
-    HDESK desktop = CreateDesktopW(L"CapGoClipboardCheck", NULL, NULL, 0, GENERIC_ALL, NULL);
+    HDESK desktop = CreateDesktopW(L"MicaClipboardCheck", NULL, NULL, 0, GENERIC_ALL, NULL);
     if (!desktop || !SetThreadDesktop(desktop))
         return 3;
-    HWND owner = CreateWindowExW(0, L"STATIC", L"CapGo clipboard check", 0, 0, 0, 0, 0,
+    HWND owner = CreateWindowExW(0, L"STATIC", L"Mica clipboard check", 0, 0, 0, 0, 0,
                                  NULL, NULL, GetModuleHandleW(NULL), NULL);
     check(owner != NULL, "create clipboard owner in private window station");
     if (owner) {

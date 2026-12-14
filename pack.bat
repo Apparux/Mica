@@ -1,13 +1,13 @@
 @echo off
 rem The three files of a release, into build\dist. Run build.bat first.
-rem Pass /published-ocr to reuse the original build\CapGo_ocr*.zip archives instead
+rem Pass /published-ocr to reuse the original build\Mica_ocr*.zip archives instead
 rem of rebuilding them from build\ocr. Their published sizes are still checked.
 rem
-rem   CapGo_win_setup_amd64.exe                    the installer. Its name never changes: installed
+rem   Mica_win_setup_amd64.exe                    the installer. Its name never changes: installed
 rem                                                   copies ask for it by name when they update
-rem   CapGo_<version>_portable_x64.exe             CapGo.exe by itself: nothing to install, it runs
+rem   Mica_<version>_portable_x64.exe             Mica.exe by itself: nothing to install, it runs
 rem                                                   from wherever it is put
-rem   CapGo_<version>_portable_with_OCR_x64.exe    the same program carrying the text recognition
+rem   Mica_<version>_portable_with_OCR_x64.exe    the same program carrying the text recognition
 rem                                                   module: the module's zip is put after it, and it
 rem                                                   unpacks that beside itself when text is first
 rem                                                   read (src\ocr_get.c)
@@ -16,9 +16,9 @@ rem The module is zipped here, with the tar that comes with Windows, out of buil
 rem the two models, the four files of the Visual C++ runtime that DLL needs and the licenses of its
 rem parts, with res\ocr-notice.txt as NOTICE.txt.
 rem
-rem   build\CapGo_ocr.zip            the whole module: what Settings downloads and what the program
+rem   build\Mica_ocr.zip            the whole module: what Settings downloads and what the program
 rem                                     with OCR carries
-rem   build\CapGo_ocr_runtime.zip    the runtime files and the notice: what completes a module from
+rem   build\Mica_ocr_runtime.zip    the runtime files and the notice: what completes a module from
 rem                                     before they came with it
 rem
 rem Upstream publishes both once, under a tag of their own, which src\ocr_get.c names with the
@@ -28,16 +28,16 @@ rem
 rem A changed module is published under a new tag, with its hashes in src\ocr_get.c.
 setlocal
 cd /d "%~dp0"
-if not exist build\CapGo.exe (echo build\CapGo.exe is missing: run build.bat first & exit /b 1)
-if not exist build\CapGo_win_setup_amd64.exe (echo the installer is missing: run build.bat first & exit /b 1)
-for /f "tokens=3" %%v in ('findstr /C:"#define CAPGO_VERSION" src\common.h') do set V=%%v
+if not exist build\Mica.exe (echo build\Mica.exe is missing: run build.bat first & exit /b 1)
+if not exist build\Mica_win_setup_amd64.exe (echo the installer is missing: run build.bat first & exit /b 1)
+for /f "tokens=3" %%v in ('findstr /C:"#define MICA_VERSION" src\common.h') do set V=%%v
 set V=%V:L"=%
 set V=%V:"=%
 set RUNTIME=ocr/vcruntime140.dll ocr/vcruntime140_1.dll ocr/msvcp140_1.dll ocr/msvcp140.dll
 set MODULE=ocr/PP-OCRv6_det_tiny.onnx ocr/PP-OCRv6_rec_tiny.onnx ocr/onnxruntime.dll %RUNTIME%
 set LICENSES=ocr/LICENSE-onnxruntime.txt ocr/LICENSE-PaddleOCR.txt ocr/ThirdPartyNotices-onnxruntime.txt
-set ZIP=build\CapGo_ocr.zip
-set RUNTIME_ZIP=build\CapGo_ocr_runtime.zip
+set ZIP=build\Mica_ocr.zip
+set RUNTIME_ZIP=build\Mica_ocr_runtime.zip
 set TAR=%SystemRoot%\System32\tar.exe
 set D=build\dist
 if exist %D% rmdir /s /q %D%
@@ -59,10 +59,10 @@ if not exist %RUNTIME_ZIP% (echo %RUNTIME_ZIP% is missing & exit /b 1)
 call :sized %ZIP% MODULE_BYTES || exit /b 1
 call :sized %RUNTIME_ZIP% RUNTIME_BYTES || exit /b 1
 
-copy /y build\CapGo_win_setup_amd64.exe %D% >nul || exit /b 1
-copy /y build\CapGo.exe %D%\CapGo_%V%_portable_x64.exe >nul || exit /b 1
+copy /y build\Mica_win_setup_amd64.exe %D% >nul || exit /b 1
+copy /y build\Mica.exe %D%\Mica_%V%_portable_x64.exe >nul || exit /b 1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack_line2para.ps1 || exit /b 1
-copy /b /y build\CapGo.exe + build\line2para.onnx + %ZIP% %D%\CapGo_%V%_portable_with_OCR_x64.exe >nul || exit /b 1
+copy /b /y build\Mica.exe + build\line2para.onnx + %ZIP% %D%\Mica_%V%_portable_with_OCR_x64.exe >nul || exit /b 1
 
 for %%f in (%D%\* %ZIP% %RUNTIME_ZIP%) do echo %%~nxf  %%~zf bytes
 exit /b 0

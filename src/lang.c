@@ -141,7 +141,7 @@ void ini_path(WCHAR *out, int cap)
     WCHAR *sl = n && n < (DWORD)cap ? wcsrchr(out, L'\\') : NULL;
     /* Also reserve room for the 8.3 temporary name used by config_save. */
     if (sl && (sl - out) + 13 < cap)
-        lstrcpyW(sl + 1, L"CapGo.ini");
+        lstrcpyW(sl + 1, L"Mica.ini");
     else
         out[0] = 0;
 }
@@ -154,7 +154,7 @@ void lang_init(const WCHAR *ini)
         ini = own;
     }
     int lang = LG_AUTO; /* also for a code this version does not know */
-    if (ini[0] && GetPrivateProfileStringW(L"CapGo", L"lang", L"", v, COUNTOF(v), ini))
+    if (ini[0] && GetPrivateProfileStringW(L"Mica", L"lang", L"", v, COUNTOF(v), ini))
         for (int i = 0; i < LG_COUNT; i++)
             if (arg_eq(v, kLang[i].code))
                 lang = i;

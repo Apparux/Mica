@@ -79,7 +79,7 @@ bool http_get(Http *h, const WCHAR *host, const WCHAR *path, const WCHAR *header
 {
     memset(h, 0, sizeof *h);
     *status = 0;
-    const WCHAR *ua = L"CapGo/" CAPGO_VERSION;
+    const WCHAR *ua = L"Mica/" MICA_VERSION;
     h->s = WH.open(ua, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!h->s) /* before Windows 8.1 */
         h->s = WH.open(ua, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -189,7 +189,7 @@ static bool http_response(const WCHAR *url, const WCHAR *method, const WCHAR *he
     *error = ERROR_NOT_ENOUGH_MEMORY;
     if (!a.ready || !a.closed || !block || (binary && !bytes) || (body && (!size || !payload))) goto done;
     ULONGLONG until = GetTickCount64() + timeout_ms;
-    h.s = WH.open(L"CapGo/" CAPGO_VERSION, local ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    h.s = WH.open(L"Mica/" MICA_VERSION, local ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                   NULL, NULL, WINHTTP_FLAG_ASYNC);
     if (!h.s) goto failed;
     WH.timeouts(h.s, timeout_ms, timeout_ms, timeout_ms, timeout_ms);

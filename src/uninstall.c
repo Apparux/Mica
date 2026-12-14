@@ -1,4 +1,4 @@
-/* `CapGo.exe --uninstall [/S]`: removes exactly what the installer and the app
+/* `Mica.exe --uninstall [/S]`: removes exactly what the installer and the app
  * created, by name: the Start menu folder, the Startup shortcut, the program files
  * and the INI files next to this exe. Never deletes anything recursively; the folder
  * itself is only removed when it is empty. The running exe is deleted by a small
@@ -36,9 +36,9 @@ static void wait_end(HANDLE p)
     }
 }
 
-/* Close a CapGo window (and with it its process) and wait for the process to end,
+/* Close a Mica window (and with it its process) and wait for the process to end,
  * so its exe is no longer in use. One that runs as administrator never gets WM_CLOSE
- * from here: its background process is sent the `quit` command of CapGo.com instead,
+ * from here: its background process is sent the `quit` command of Mica.com instead,
  * which it lets in, and closes its helper windows itself. Such a helper's process is
  * returned, to be waited for after that. */
 static HANDLE close_wait(HWND w, bool daemon)
@@ -111,12 +111,12 @@ int uninstall_main(bool silent)
     for (int i = 0; i < 20 && !ocr_remove(); i++) /* the text recognition module; its helper may take a moment to leave */
         Sleep(100);
     tr_offline_remove();
-    static const WCHAR *files[] = {L"CapGo.com", L"CapGo.ini", L"translate.ini", L"CapGo.exe.new", L"CapGo.com.new"};
+    static const WCHAR *files[] = {L"Mica.com", L"Mica.ini", L"translate.ini", L"Mica.exe.new", L"Mica.com.new"};
     for (int i = 0; i < COUNTOF(files); i++)
         if (join(p, dir, files[i]))
             DeleteFileW(p);
-    WIN32_FIND_DATAW fd; /* CapGo.exe.old, CapGo.com.old, CapGo.exe.<n>.old */
-    HANDLE fh = join(q, dir, L"CapGo.*.old") ? FindFirstFileW(q, &fd) : INVALID_HANDLE_VALUE;
+    WIN32_FIND_DATAW fd; /* Mica.exe.old, Mica.com.old, Mica.exe.<n>.old */
+    HANDLE fh = join(q, dir, L"Mica.*.old") ? FindFirstFileW(q, &fd) : INVALID_HANDLE_VALUE;
     if (fh != INVALID_HANDLE_VALUE) {
         do
             if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && join(p, dir, fd.cFileName))

@@ -1,6 +1,6 @@
 /* Text recognition as the user meets it.
  *
- * Everything the user sees of it lives in a helper process (CapGo.exe --ocr): the
+ * Everything the user sees of it lives in a helper process (Mica.exe --ocr): the
  * module's 20 MB, the text panel with its edit control, the notice. The background
  * program only hands over pictures, so nothing of this is ever loaded into it, and
  * all of it is gone when the helper leaves.
@@ -24,7 +24,7 @@
  * capture's own keys keep working. A helper with nothing on the screen and nothing
  * to do leaves after a while.
  *
- * CapGo.exe --ocr-file <picture> [--tab] prints a picture's text instead (UTF-8,
+ * Mica.exe --ocr-file <picture> [--tab] prints a picture's text instead (UTF-8,
  * on standard output): for scripts. */
 #include "ocr.h"
 #include "privacy.h"
@@ -48,9 +48,9 @@ _Static_assert(S_TIP_PRIVACY - S_TIP_UNDO == B_PRIVACY - B_UNDO, "toolbar comman
 
 extern const uint32_t *ui_pal;
 
-#define PANEL_CLASS L"CapGo.text"
-#define NOTICE_CLASS L"CapGo.notice"
-#define HUB_CLASS L"CapGo.ocr"
+#define PANEL_CLASS L"Mica.text"
+#define NOTICE_CLASS L"Mica.notice"
+#define HUB_CLASS L"Mica.ocr"
 #define HELPER_IDLE_MS 30000 /* how long a helper with nothing to do stays */
 
 enum { OP_PANEL = 1, OP_COPY, OP_HIDE, OP_TRANSLATE, OP_PAUSE, OP_RESUME, OP_PRIVACY };
@@ -434,7 +434,7 @@ void ocr_then(int mode)
     }
 }
 
-/* The text hotkeys and `CapGo ocr`. While capturing they act on the selection
+/* The text hotkeys and `Mica ocr`. While capturing they act on the selection
  * there is; otherwise a capture begins that reads its selection as soon as it is made. */
 void ocr_capture(bool copy) { ocr_capture_mode(copy ? 2 : 1); }
 
@@ -735,7 +735,7 @@ static void notice_show(const WCHAR *line, const WCHAR *more, int stay_ms)
         wc.lpszClassName = NOTICE_CLASS;
         RegisterClassW(&wc);
         N.hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                                 NOTICE_CLASS, L"CapGo", WS_POPUP, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL);
+                                 NOTICE_CLASS, L"Mica", WS_POPUP, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL);
         if (!N.hwnd)
             return;
         int round = 2; /* DWMWCP_ROUND, Windows 11; ignored before */
@@ -793,7 +793,7 @@ void notice_corner(const WCHAR *line, const WCHAR *path, POINT on_monitor, int s
 
 /* ---- interactive post-recording corner card ------------------------------------- */
 
-#define RCARD_CLASS L"CapGo.reccard"
+#define RCARD_CLASS L"Mica.reccard"
 enum { RCB_NONE = 0, RCB_COPY_FILE, RCB_OPEN_DIR, RCB_PLAY, RCB_COPY_PATH, RCB_CLOSE };
 
 static struct {
@@ -1010,7 +1010,7 @@ void notice_record_saved(const WCHAR *path, int duration_ms, POINT on_monitor)
         wc.lpszClassName = RCARD_CLASS;
         RegisterClassW(&wc);
         RC.hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                                  RCARD_CLASS, L"CapGo", WS_POPUP, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL);
+                                  RCARD_CLASS, L"Mica", WS_POPUP, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL);
         if (!RC.hwnd)
             return;
         int round = 2;
@@ -1711,7 +1711,7 @@ static void panel_place(const Wire *w)
         U.mono_font = CreateFontW(-px(12.5f), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                                   FIXED_PITCH | FF_MODERN, mono_font_face());
-        U.panel = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_CONTROLPARENT, PANEL_CLASS, L"CapGo",
+        U.panel = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_CONTROLPARENT, PANEL_CLASS, L"Mica",
                                   WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, owner, NULL, wc.hInstance, NULL);
         if (!U.panel)
             return;
@@ -2023,7 +2023,7 @@ static void ocr_file_err(bool json, int code, const WCHAR *kind, const WCHAR *ms
     str_free(&j);
 }
 
-/* CapGo.exe --ocr-file <picture> [--tab] [--json]: the text or JSON on standard output */
+/* Mica.exe --ocr-file <picture> [--tab] [--json]: the text or JSON on standard output */
 static int ocr_file(int argc, WCHAR **argv)
 {
     bool tab = false, json = false, bad = argc < 3;
@@ -2105,7 +2105,7 @@ static int ocr_file(int argc, WCHAR **argv)
     return lines ? EXIT_OK : EXIT_NOTHING;
 }
 
-/* CapGo.exe --privacy-file <in> <out> [--whole-line] [--blur] [--json]: mask sensitive text/avatars. */
+/* Mica.exe --privacy-file <in> <out> [--whole-line] [--blur] [--json]: mask sensitive text/avatars. */
 static int privacy_file(int argc, WCHAR **argv)
 {
     bool whole_line = false, blur = false, json = false, bad = argc < 4;
@@ -2205,7 +2205,7 @@ static int privacy_file(int argc, WCHAR **argv)
     return EXIT_OK;
 }
 
-/* CapGo.exe --ocr: load the module, then do what comes down the pipe */
+/* Mica.exe --ocr: load the module, then do what comes down the pipe */
 int ocr_helper(int argc, WCHAR **argv)
 {
     if (argc > 1 && arg_eq(argv[1], L"--ocr-check"))

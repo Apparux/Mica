@@ -1,12 +1,12 @@
 # Selective upstream integration
 
-CapGo originates from [sniplite](https://github.com/MrTangLuyao/sniplite), via the
+Mica originates from [sniplite](https://github.com/MrTangLuyao/sniplite), via the
 [previous fork](https://github.com/dark-hxx/sniplite). The new repository is
-https://github.com/dark-hxx/CapGo. The records below preserve pre-migration commit
+https://github.com/dark-hxx/Mica. The records below preserve pre-migration commit
 IDs and validation results; those commits are not part of a newly initialized
 repository unless its history is explicitly imported.
 
-CapGo keeps its local feature set and imports individual upstream fixes. Start
+Mica keeps its local feature set and imports individual upstream fixes. Start
 from the current local `main`, rather than replacing files with upstream versions
 or merging the complete upstream branch. Do not mark skipped upstream changes as
 merged: they must remain available for later review.
@@ -23,8 +23,8 @@ For each candidate:
 ## Branch and remote setup
 
 Configure `upstream` as a read-only remote with tag auto-fetch disabled so upstream
-release tags do not collide with CapGo tags. After Git initialization, `origin`
-must point to `https://github.com/dark-hxx/CapGo.git`; upstream setup is optional:
+release tags do not collide with Mica tags. After Git initialization, `origin`
+must point to `https://github.com/dark-hxx/Mica.git`; upstream setup is optional:
 
 ```powershell
 git remote add upstream https://github.com/MrTangLuyao/sniplite.git
@@ -36,7 +36,7 @@ git branch --track upstream-main upstream/main
 
 ### Branch roles
 
-- `main`: CapGo mainline and sole release branch.
+- `main`: Mica mainline and sole release branch.
 - `upstream-main`: Read-only local mirror tracking `upstream/main`. Never commit
   fork-specific changes directly to this branch.
 - `feat/*` / `fix/*`: Fork feature and bugfix branches cut from `main`.

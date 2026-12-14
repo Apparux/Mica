@@ -1,8 +1,8 @@
 line2para ONNX weights and paragraph grouping
 
-The C feature extraction and signed decoder in CapGo are adapted from
+The C feature extraction and signed decoder in Mica are adapted from
 mg-chao/simd-paddle-ocr-rs, commit 3a9d9215c132d5a9f9a0232e7f8fec659e7dd5a3.
-The adaptation uses CapGo OCR rectangles and ONNX Runtime.
+The adaptation uses Mica OCR rectangles and ONNX Runtime.
 https://github.com/mg-chao/simd-paddle-ocr-rs
 Model by mgchao: https://www.modelscope.cn/models/mgchao/SnowShotOCR
 

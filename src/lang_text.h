@@ -2,7 +2,7 @@
  *   X(name, 简体中文, 繁體中文, English, 日本語, 한국어, Français, Deutsch, Español)
  * Included several times with different X (lang.h: the numbers S_<name>; lang.c: the
  * texts; lang.inc: the numbers for the assembly). Each program has its own rows:
- * CapGo.com (CONSOLE), the installer (SETUP), CapGo.exe (neither).
+ * Mica.com (CONSOLE), the installer (SETUP), Mica.exe (neither).
  * A row's texts take the same % arguments in the same order. */
 
 #if defined(CONSOLE)
@@ -10,23 +10,23 @@
 X(HELP,
   "：又快又轻的截图工具\n"
   "\n"
-  "  CapGo                     启动（已启动就看状态）\n"
-  "  CapGo monitors            列出显示器及其坐标与缩放\n"
-  "  CapGo windows [--filter 词] 列出可见窗口及句柄\n"
-  "  CapGo capture             开始截图（支持 --full/--window/--rect/--wait/--temp/--out/--max-width/--privacy）\n"
-  "  CapGo ocr                 识别文字（支持 --image/--window/--rect/--full/--wait/--tab）\n"
-  "  CapGo privacy             隐私自动打码（--image/--full/--window/--rect/--wait/--whole-line/--blur）\n"
-  "  CapGo record              屏幕录制 MP4/GIF（--duration 或 --start/--status/--stop）\n"
-  "  CapGo annotate            图片自动标注与文字叠加（--image --spec/--ops/--stdin --out）\n"
-  "  CapGo scroll              自动滚动长截图（--window/--rect/--full --steps --out）\n"
-  "  CapGo clipboard           读取或导出剪贴板图片/文字（--save / --temp / --text）\n"
-  "  CapGo pin [图片]          贴到屏幕（支持 --pos / --list / --close）\n"
-  "  CapGo pick                打开取色器（加 --wait 取一次颜色即返回）\n"
-  "  CapGo ruler               打开屏幕标尺（加 --edge / --hide）\n"
-  "  CapGo settings            打开首选项\n"
-  "  CapGo update              检查更新（加 --install 安装新版本）\n"
-  "  CapGo status              看状态\n"
-  "  CapGo quit                退出\n"
+  "  Mica                     启动（已启动就看状态）\n"
+  "  Mica monitors            列出显示器及其坐标与缩放\n"
+  "  Mica windows [--filter 词] 列出可见窗口及句柄\n"
+  "  Mica capture             开始截图（支持 --full/--window/--rect/--wait/--temp/--out/--max-width/--privacy）\n"
+  "  Mica ocr                 识别文字（支持 --image/--window/--rect/--full/--wait/--tab）\n"
+  "  Mica privacy             隐私自动打码（--image/--full/--window/--rect/--wait/--whole-line/--blur）\n"
+  "  Mica record              屏幕录制 MP4/GIF（--duration 或 --start/--status/--stop）\n"
+  "  Mica annotate            图片自动标注与文字叠加（--image --spec/--ops/--stdin --out）\n"
+  "  Mica scroll              自动滚动长截图（--window/--rect/--full --steps --out）\n"
+  "  Mica clipboard           读取或导出剪贴板图片/文字（--save / --temp / --text）\n"
+  "  Mica pin [图片]          贴到屏幕（支持 --pos / --list / --close）\n"
+  "  Mica pick                打开取色器（加 --wait 取一次颜色即返回）\n"
+  "  Mica ruler               打开屏幕标尺（加 --edge / --hide）\n"
+  "  Mica settings            打开首选项\n"
+  "  Mica update              检查更新（加 --install 安装新版本）\n"
+  "  Mica status              看状态\n"
+  "  Mica quit                退出\n"
   "\n"
   "小提示：\n"
   "  任意命令加 --help 查看详细用法；非持久化命令可加 --once 用完即退出\n"
@@ -36,23 +36,23 @@ X(HELP,
 
   "：又快又輕的截圖工具\n"
   "\n"
-  "  CapGo                     啟動（已啟動就看狀態）\n"
-  "  CapGo monitors            列出顯示器及其座標與縮放\n"
-  "  CapGo windows [--filter 詞] 列出可見視窗及控制代碼\n"
-  "  CapGo capture             開始截圖（支援 --full/--window/--rect/--wait/--temp/--out/--max-width/--privacy）\n"
-  "  CapGo ocr                 辨識文字（支援 --image/--window/--rect/--full/--wait/--tab）\n"
-  "  CapGo privacy             隱私自動打碼（--image/--full/--window/--rect/--wait/--whole-line/--blur）\n"
-  "  CapGo record              螢幕錄影 MP4/GIF（--duration 或 --start/--status/--stop）\n"
-  "  CapGo annotate            圖片自動標註與文字疊加（--image --spec/--ops/--stdin --out）\n"
-  "  CapGo scroll              自動捲動長截圖（--window/--rect/--full --steps --out）\n"
-  "  CapGo clipboard           讀取或匯出剪貼簿圖片/文字（--save / --temp / --text）\n"
-  "  CapGo pin [圖片]          貼到螢幕（支援 --pos / --list / --close）\n"
-  "  CapGo pick                開啟取色器（加 --wait 取一次顏色即返回）\n"
-  "  CapGo ruler               開啟螢幕標尺（加 --edge / --hide）\n"
-  "  CapGo settings            開啟偏好設定\n"
-  "  CapGo update              檢查更新（加 --install 安裝新版本）\n"
-  "  CapGo status              看狀態\n"
-  "  CapGo quit                結束\n"
+  "  Mica                     啟動（已啟動就看狀態）\n"
+  "  Mica monitors            列出顯示器及其座標與縮放\n"
+  "  Mica windows [--filter 詞] 列出可見視窗及控制代碼\n"
+  "  Mica capture             開始截圖（支援 --full/--window/--rect/--wait/--temp/--out/--max-width/--privacy）\n"
+  "  Mica ocr                 辨識文字（支援 --image/--window/--rect/--full/--wait/--tab）\n"
+  "  Mica privacy             隱私自動打碼（--image/--full/--window/--rect/--wait/--whole-line/--blur）\n"
+  "  Mica record              螢幕錄影 MP4/GIF（--duration 或 --start/--status/--stop）\n"
+  "  Mica annotate            圖片自動標註與文字疊加（--image --spec/--ops/--stdin --out）\n"
+  "  Mica scroll              自動捲動長截圖（--window/--rect/--full --steps --out）\n"
+  "  Mica clipboard           讀取或匯出剪貼簿圖片/文字（--save / --temp / --text）\n"
+  "  Mica pin [圖片]          貼到螢幕（支援 --pos / --list / --close）\n"
+  "  Mica pick                開啟取色器（加 --wait 取一次顏色即返回）\n"
+  "  Mica ruler               開啟螢幕標尺（加 --edge / --hide）\n"
+  "  Mica settings            開啟偏好設定\n"
+  "  Mica update              檢查更新（加 --install 安裝新版本）\n"
+  "  Mica status              看狀態\n"
+  "  Mica quit                結束\n"
   "\n"
   "小提示：\n"
   "  任意指令加 --help 查看詳細用法；單次命令可加 --once 用完即結束\n"
@@ -62,184 +62,184 @@ X(HELP,
 
   ": fast, light screenshots\n"
   "\n"
-  "  CapGo                     start (shows status if already running)\n"
-  "  CapGo monitors            list displays, geometry and DPI scale\n"
-  "  CapGo windows [--filter w] list visible windows and handles\n"
-  "  CapGo capture             capture screen/window/region (--full/--window/--rect/--wait/--temp/--out/--privacy)\n"
-  "  CapGo ocr                 recognize text (--image/--window/--rect/--full/--wait/--tab)\n"
-  "  CapGo privacy             privacy redaction (--image/--full/--window/--rect/--wait/--whole-line/--blur)\n"
-  "  CapGo record              record MP4/GIF (--duration or --start/--status/--stop)\n"
-  "  CapGo annotate            batch image annotation & text (--image --spec/--ops/--stdin --out)\n"
-  "  CapGo scroll              auto-scroll long capture (--window/--rect/--full --steps --out)\n"
-  "  CapGo clipboard           inspect or export clipboard (--save / --temp / --text)\n"
-  "  CapGo pin [image]         pin image or clipboard (--pos / --list / --close)\n"
-  "  CapGo pick                open color picker (--wait returns one picked color)\n"
-  "  CapGo ruler               open screen ruler (--edge / --hide)\n"
-  "  CapGo settings            open Settings\n"
-  "  CapGo update              check updates (--install installs the latest)\n"
-  "  CapGo status              show status\n"
-  "  CapGo quit                quit\n"
+  "  Mica                     start (shows status if already running)\n"
+  "  Mica monitors            list displays, geometry and DPI scale\n"
+  "  Mica windows [--filter w] list visible windows and handles\n"
+  "  Mica capture             capture screen/window/region (--full/--window/--rect/--wait/--temp/--out/--privacy)\n"
+  "  Mica ocr                 recognize text (--image/--window/--rect/--full/--wait/--tab)\n"
+  "  Mica privacy             privacy redaction (--image/--full/--window/--rect/--wait/--whole-line/--blur)\n"
+  "  Mica record              record MP4/GIF (--duration or --start/--status/--stop)\n"
+  "  Mica annotate            batch image annotation & text (--image --spec/--ops/--stdin --out)\n"
+  "  Mica scroll              auto-scroll long capture (--window/--rect/--full --steps --out)\n"
+  "  Mica clipboard           inspect or export clipboard (--save / --temp / --text)\n"
+  "  Mica pin [image]         pin image or clipboard (--pos / --list / --close)\n"
+  "  Mica pick                open color picker (--wait returns one picked color)\n"
+  "  Mica ruler               open screen ruler (--edge / --hide)\n"
+  "  Mica settings            open Settings\n"
+  "  Mica update              check updates (--install installs the latest)\n"
+  "  Mica status              show status\n"
+  "  Mica quit                quit\n"
   "\n"
   "Tips:\n"
-  "  Run `CapGo <command> --help` for full options; add --once to auto-exit when done\n"
+  "  Run `Mica <command> --help` for full options; add --once to auto-exit when done\n"
   "  Add --json for structured JSON output; --wait commands accept --timeout <seconds>\n"
   "\n"
   "Exit codes: 0 ok, 1 failed, 2 bad args, 3 not running, 4 empty/nothing, 5 hotkey in use, 6 cancelled, 7 timeout, 8 forbidden\n",
 
   "：軽くて速いスクリーンショットツール\n"
   "\n"
-  "  CapGo                     起動（起動済みなら状態を表示）\n"
-  "  CapGo monitors            モニター一覧・座標・倍率を表示\n"
-  "  CapGo windows [--filter 語] 表示中のウィンドウ一覧\n"
-  "  CapGo capture             キャプチャ（--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy）\n"
-  "  CapGo ocr                 文字認識（--image/--window/--rect/--full/--wait/--tab）\n"
-  "  CapGo privacy             自動プライバシーマスク（--image/--full/--window/--rect/--wait/--blur）\n"
-  "  CapGo record              画面録画 MP4/GIF（--duration または --start/--status/--stop）\n"
-  "  CapGo annotate            画像への一括注釈・テキスト追加（--image --spec/--ops/--stdin --out）\n"
-  "  CapGo scroll              自動スクロール長画像（--window/--rect/--full --steps --out）\n"
-  "  CapGo clipboard           クリップボード確認・保存（--save / --temp / --text）\n"
-  "  CapGo pin [画像]          ピン留め（--pos / --list / --close）\n"
-  "  CapGo pick                カラーピッカー（--wait で1回取得して終了）\n"
-  "  CapGo ruler               画面定規（--edge / --hide）\n"
-  "  CapGo settings            設定を開く\n"
-  "  CapGo update              更新を確認（--install で適用）\n"
-  "  CapGo status              状態を表示\n"
-  "  CapGo quit                終了\n"
+  "  Mica                     起動（起動済みなら状態を表示）\n"
+  "  Mica monitors            モニター一覧・座標・倍率を表示\n"
+  "  Mica windows [--filter 語] 表示中のウィンドウ一覧\n"
+  "  Mica capture             キャプチャ（--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy）\n"
+  "  Mica ocr                 文字認識（--image/--window/--rect/--full/--wait/--tab）\n"
+  "  Mica privacy             自動プライバシーマスク（--image/--full/--window/--rect/--wait/--blur）\n"
+  "  Mica record              画面録画 MP4/GIF（--duration または --start/--status/--stop）\n"
+  "  Mica annotate            画像への一括注釈・テキスト追加（--image --spec/--ops/--stdin --out）\n"
+  "  Mica scroll              自動スクロール長画像（--window/--rect/--full --steps --out）\n"
+  "  Mica clipboard           クリップボード確認・保存（--save / --temp / --text）\n"
+  "  Mica pin [画像]          ピン留め（--pos / --list / --close）\n"
+  "  Mica pick                カラーピッカー（--wait で1回取得して終了）\n"
+  "  Mica ruler               画面定規（--edge / --hide）\n"
+  "  Mica settings            設定を開く\n"
+  "  Mica update              更新を確認（--install で適用）\n"
+  "  Mica status              状態を表示\n"
+  "  Mica quit                終了\n"
   "\n"
   "ヒント：\n"
-  "  `CapGo <コマンド> --help` で詳細表示。--once で完了後自動終了\n"
+  "  `Mica <コマンド> --help` で詳細表示。--once で完了後自動終了\n"
   "  --json で JSON 出力。--wait コマンドは --timeout <秒> に対応\n"
   "\n"
   "終了コード：0 成功、1 失敗、2 引数エラー、3 未起動、4 対象なし、5 ホットキー使用中、6 キャンセル、7 タイムアウト、8 禁止\n",
 
   ": 가볍고 빠른 화면 캡처 도구\n"
   "\n"
-  "  CapGo                     시작 (실행 중이면 상태 표시)\n"
-  "  CapGo monitors            모니터 목록, 좌표 및 배율 표시\n"
-  "  CapGo windows [--filter 어] 보이는 창 및 핸들 목록\n"
-  "  CapGo capture             캡처 (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
-  "  CapGo ocr                 문자 인식 (--image/--window/--rect/--full/--wait/--tab)\n"
-  "  CapGo privacy             개인정보 자동 가리기 (--image/--full/--window/--rect/--wait/--blur)\n"
-  "  CapGo record              화면 녹화 MP4/GIF (--duration 또는 --start/--status/--stop)\n"
-  "  CapGo annotate            이미지 일괄 주석 및 텍스트 (--image --spec/--ops/--stdin --out)\n"
-  "  CapGo scroll              자동 스크롤 긴 캡처 (--window/--rect/--full --steps --out)\n"
-  "  CapGo clipboard           클립보드 확인/내보내기 (--save / --temp / --text)\n"
-  "  CapGo pin [이미지]        화면에 고정 (--pos / --list / --close)\n"
-  "  CapGo pick                색상 추출기 (--wait 로 1회 추출 후 반환)\n"
-  "  CapGo ruler               화면 자 (--edge / --hide)\n"
-  "  CapGo settings            설정 열기\n"
-  "  CapGo update              업데이트 확인 (--install 로 설치)\n"
-  "  CapGo status              상태 표시\n"
-  "  CapGo quit                종료\n"
+  "  Mica                     시작 (실행 중이면 상태 표시)\n"
+  "  Mica monitors            모니터 목록, 좌표 및 배율 표시\n"
+  "  Mica windows [--filter 어] 보이는 창 및 핸들 목록\n"
+  "  Mica capture             캡처 (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
+  "  Mica ocr                 문자 인식 (--image/--window/--rect/--full/--wait/--tab)\n"
+  "  Mica privacy             개인정보 자동 가리기 (--image/--full/--window/--rect/--wait/--blur)\n"
+  "  Mica record              화면 녹화 MP4/GIF (--duration 또는 --start/--status/--stop)\n"
+  "  Mica annotate            이미지 일괄 주석 및 텍스트 (--image --spec/--ops/--stdin --out)\n"
+  "  Mica scroll              자동 스크롤 긴 캡처 (--window/--rect/--full --steps --out)\n"
+  "  Mica clipboard           클립보드 확인/내보내기 (--save / --temp / --text)\n"
+  "  Mica pin [이미지]        화면에 고정 (--pos / --list / --close)\n"
+  "  Mica pick                색상 추출기 (--wait 로 1회 추출 후 반환)\n"
+  "  Mica ruler               화면 자 (--edge / --hide)\n"
+  "  Mica settings            설정 열기\n"
+  "  Mica update              업데이트 확인 (--install 로 설치)\n"
+  "  Mica status              상태 표시\n"
+  "  Mica quit                종료\n"
   "\n"
   "팁:\n"
-  "  `CapGo <명령> --help`로 자세한 옵션 확인, --once로 완료 후 자동 종료\n"
+  "  `Mica <명령> --help`로 자세한 옵션 확인, --once로 완료 후 자동 종료\n"
   "  --json으로 JSON 출력, --wait 명령은 --timeout <초> 지원\n"
   "\n"
   "종료 코드: 0 성공, 1 실패, 2 인수 오류, 3 미실행, 4 대상 없음, 5 단축키 사용 중, 6 취소됨, 7 시간 초과, 8 허용 안 됨\n",
 
   " : des captures d'écran rapides et légères\n"
   "\n"
-  "  CapGo                     démarrer (ou afficher l'état si déjà lancé)\n"
-  "  CapGo monitors            lister les écrans, positions et mises à l'échelle\n"
-  "  CapGo windows [--filter m] lister les fenêtres visibles et leurs handles\n"
-  "  CapGo capture             capturer (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
-  "  CapGo ocr                 reconnaître le texte (--image/--window/--rect/--full/--wait/--tab)\n"
-  "  CapGo privacy             masquage privé auto (--image/--full/--window/--rect/--wait/--blur)\n"
-  "  CapGo record              enregistrer MP4/GIF (--duration ou --start/--status/--stop)\n"
-  "  CapGo annotate            annotation par lot (--image --spec/--ops/--stdin --out)\n"
-  "  CapGo scroll              capture longue auto (--window/--rect/--full --steps --out)\n"
-  "  CapGo clipboard           lire ou exporter le presse-papiers (--save / --temp / --text)\n"
-  "  CapGo pin [image]         épingler (--pos / --list / --close)\n"
-  "  CapGo pick                pipette (--wait renvoie une couleur)\n"
-  "  CapGo ruler               règle d'écran (--edge / --hide)\n"
-  "  CapGo settings            ouvrir les préférences\n"
-  "  CapGo update              chercher une mise à jour (--install l'installe)\n"
-  "  CapGo status              afficher l'état\n"
-  "  CapGo quit                quitter\n"
+  "  Mica                     démarrer (ou afficher l'état si déjà lancé)\n"
+  "  Mica monitors            lister les écrans, positions et mises à l'échelle\n"
+  "  Mica windows [--filter m] lister les fenêtres visibles et leurs handles\n"
+  "  Mica capture             capturer (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
+  "  Mica ocr                 reconnaître le texte (--image/--window/--rect/--full/--wait/--tab)\n"
+  "  Mica privacy             masquage privé auto (--image/--full/--window/--rect/--wait/--blur)\n"
+  "  Mica record              enregistrer MP4/GIF (--duration ou --start/--status/--stop)\n"
+  "  Mica annotate            annotation par lot (--image --spec/--ops/--stdin --out)\n"
+  "  Mica scroll              capture longue auto (--window/--rect/--full --steps --out)\n"
+  "  Mica clipboard           lire ou exporter le presse-papiers (--save / --temp / --text)\n"
+  "  Mica pin [image]         épingler (--pos / --list / --close)\n"
+  "  Mica pick                pipette (--wait renvoie une couleur)\n"
+  "  Mica ruler               règle d'écran (--edge / --hide)\n"
+  "  Mica settings            ouvrir les préférences\n"
+  "  Mica update              chercher une mise à jour (--install l'installe)\n"
+  "  Mica status              afficher l'état\n"
+  "  Mica quit                quitter\n"
   "\n"
   "Astuces :\n"
-  "  `CapGo <commande> --help` affiche l'aide détaillée ; --once quitte après exécution\n"
+  "  `Mica <commande> --help` affiche l'aide détaillée ; --once quitte après exécution\n"
   "  --json renvoie du JSON ; --wait accepte --timeout <secondes>\n"
   "\n"
   "Codes de sortie : 0 succès, 1 échec, 2 arguments invalides, 3 non lancé, 4 vide/introuvable, 5 raccourci pris, 6 annulée, 7 délai dépassé, 8 interdit\n",
 
   ": schnelles, schlankes Screenshot-Tool\n"
   "\n"
-  "  CapGo                     starten (zeigt Status, wenn es schon läuft)\n"
-  "  CapGo monitors            Monitore, Position und Skalierung auflisten\n"
-  "  CapGo windows [--filter w] sichtbare Fenster und Handles auflisten\n"
-  "  CapGo capture             aufnehmen (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
-  "  CapGo ocr                 Text erkennen (--image/--window/--rect/--full/--wait/--tab)\n"
-  "  CapGo privacy             Datenschutz-Schwärzung (--image/--full/--window/--rect/--wait/--blur)\n"
-  "  CapGo record              MP4/GIF aufnehmen (--duration oder --start/--status/--stop)\n"
-  "  CapGo annotate            Batch-Anmerkungen & Text (--image --spec/--ops/--stdin --out)\n"
-  "  CapGo scroll              Auto-Scroll-Langbild (--window/--rect/--full --steps --out)\n"
-  "  CapGo clipboard           Zwischenablage prüfen/speichern (--save / --temp / --text)\n"
-  "  CapGo pin [Bild]          anheften (--pos / --list / --close)\n"
-  "  CapGo pick                Farbwähler (--wait liefert eine Farbe)\n"
-  "  CapGo ruler               Bildschirmlineal (--edge / --hide)\n"
-  "  CapGo settings            Einstellungen öffnen\n"
-  "  CapGo update              nach Updates suchen (--install installiert)\n"
-  "  CapGo status              Status anzeigen\n"
-  "  CapGo quit                beenden\n"
+  "  Mica                     starten (zeigt Status, wenn es schon läuft)\n"
+  "  Mica monitors            Monitore, Position und Skalierung auflisten\n"
+  "  Mica windows [--filter w] sichtbare Fenster und Handles auflisten\n"
+  "  Mica capture             aufnehmen (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
+  "  Mica ocr                 Text erkennen (--image/--window/--rect/--full/--wait/--tab)\n"
+  "  Mica privacy             Datenschutz-Schwärzung (--image/--full/--window/--rect/--wait/--blur)\n"
+  "  Mica record              MP4/GIF aufnehmen (--duration oder --start/--status/--stop)\n"
+  "  Mica annotate            Batch-Anmerkungen & Text (--image --spec/--ops/--stdin --out)\n"
+  "  Mica scroll              Auto-Scroll-Langbild (--window/--rect/--full --steps --out)\n"
+  "  Mica clipboard           Zwischenablage prüfen/speichern (--save / --temp / --text)\n"
+  "  Mica pin [Bild]          anheften (--pos / --list / --close)\n"
+  "  Mica pick                Farbwähler (--wait liefert eine Farbe)\n"
+  "  Mica ruler               Bildschirmlineal (--edge / --hide)\n"
+  "  Mica settings            Einstellungen öffnen\n"
+  "  Mica update              nach Updates suchen (--install installiert)\n"
+  "  Mica status              Status anzeigen\n"
+  "  Mica quit                beenden\n"
   "\n"
   "Tipps:\n"
-  "  `CapGo <Befehl> --help` zeigt Optionen; --once beendet nach Abschluss\n"
+  "  `Mica <Befehl> --help` zeigt Optionen; --once beendet nach Abschluss\n"
   "  --json gibt JSON aus; --wait unterstützt --timeout <Sekunden>\n"
   "\n"
   "Exitcodes: 0 ok, 1 Fehler, 2 falsche Argumente, 3 läuft nicht, 4 leer/nichts, 5 Taste belegt, 6 abgebrochen, 7 Zeitlimit, 8 verboten\n",
 
   ": capturas de pantalla rápidas y ligeras\n"
   "\n"
-  "  CapGo                     iniciar (o ver el estado si ya está activo)\n"
-  "  CapGo monitors            listar monitores, posición y escala\n"
-  "  CapGo windows [--filter p] listar ventanas visibles y sus identificadores\n"
-  "  CapGo capture             capturar (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
-  "  CapGo ocr                 reconocer texto (--image/--window/--rect/--full/--wait/--tab)\n"
-  "  CapGo privacy             censura automática (--image/--full/--window/--rect/--wait/--blur)\n"
-  "  CapGo record              grabar MP4/GIF (--duration o --start/--status/--stop)\n"
-  "  CapGo annotate            anotación y texto por lotes (--image --spec/--ops/--stdin --out)\n"
-  "  CapGo scroll              captura larga automática (--window/--rect/--full --steps --out)\n"
-  "  CapGo clipboard           inspeccionar o exportar portapapeles (--save / --temp / --text)\n"
-  "  CapGo pin [imagen]        fijar en pantalla (--pos / --list / --close)\n"
-  "  CapGo pick                cuentagotas (--wait devuelve un color)\n"
-  "  CapGo ruler               regla de pantalla (--edge / --hide)\n"
-  "  CapGo settings            abrir ajustes\n"
-  "  CapGo update              buscar actualizaciones (--install instala)\n"
-  "  CapGo status              ver el estado\n"
-  "  CapGo quit                salir\n"
+  "  Mica                     iniciar (o ver el estado si ya está activo)\n"
+  "  Mica monitors            listar monitores, posición y escala\n"
+  "  Mica windows [--filter p] listar ventanas visibles y sus identificadores\n"
+  "  Mica capture             capturar (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
+  "  Mica ocr                 reconocer texto (--image/--window/--rect/--full/--wait/--tab)\n"
+  "  Mica privacy             censura automática (--image/--full/--window/--rect/--wait/--blur)\n"
+  "  Mica record              grabar MP4/GIF (--duration o --start/--status/--stop)\n"
+  "  Mica annotate            anotación y texto por lotes (--image --spec/--ops/--stdin --out)\n"
+  "  Mica scroll              captura larga automática (--window/--rect/--full --steps --out)\n"
+  "  Mica clipboard           inspeccionar o exportar portapapeles (--save / --temp / --text)\n"
+  "  Mica pin [imagen]        fijar en pantalla (--pos / --list / --close)\n"
+  "  Mica pick                cuentagotas (--wait devuelve un color)\n"
+  "  Mica ruler               regla de pantalla (--edge / --hide)\n"
+  "  Mica settings            abrir ajustes\n"
+  "  Mica update              buscar actualizaciones (--install instala)\n"
+  "  Mica status              ver el estado\n"
+  "  Mica quit                salir\n"
   "\n"
   "Consejos:\n"
-  "  `CapGo <comando> --help` muestra sus opciones; --once cierra al terminar\n"
+  "  `Mica <comando> --help` muestra sus opciones; --once cierra al terminar\n"
   "  --json devuelve JSON; --wait admite --timeout <segundos>\n"
   "\n"
   "Códigos de salida: 0 ok, 1 error, 2 argumentos incorrectos, 3 no iniciado, 4 vacío/nada, 5 atajo en uso, 6 cancelada, 7 tiempo agotado, 8 prohibido\n")
 
 X(NO_EXE,
-  "找不到 CapGo.exe，它必须和 CapGo.com 放在同一个文件夹里\n",
-  "找不到 CapGo.exe，它必須和 CapGo.com 放在同一個資料夾裡\n",
-  "CapGo.exe not found. It must be in the same folder as CapGo.com\n",
-  "CapGo.exe が見つかりません。CapGo.com と同じフォルダーに置いてください\n",
-  "CapGo.exe를 찾을 수 없습니다. CapGo.com과 같은 폴더에 있어야 합니다\n",
-  "CapGo.exe introuvable. Il doit être dans le même dossier que CapGo.com\n",
-  "CapGo.exe nicht gefunden. Es muss im selben Ordner wie CapGo.com liegen\n",
-  "No se encuentra CapGo.exe. Debe estar en la misma carpeta que CapGo.com\n")
+  "找不到 Mica.exe，它必须和 Mica.com 放在同一个文件夹里\n",
+  "找不到 Mica.exe，它必須和 Mica.com 放在同一個資料夾裡\n",
+  "Mica.exe not found. It must be in the same folder as Mica.com\n",
+  "Mica.exe が見つかりません。Mica.com と同じフォルダーに置いてください\n",
+  "Mica.exe를 찾을 수 없습니다. Mica.com과 같은 폴더에 있어야 합니다\n",
+  "Mica.exe introuvable. Il doit être dans le même dossier que Mica.com\n",
+  "Mica.exe nicht gefunden. Es muss im selben Ordner wie Mica.com liegen\n",
+  "No se encuentra Mica.exe. Debe estar en la misma carpeta que Mica.com\n")
 X(CANNOT_START,
-  "无法启动 CapGo.exe\n", "無法啟動 CapGo.exe\n", "Cannot start CapGo.exe\n",
-  "CapGo.exe を起動できません\n", "CapGo.exe를 시작할 수 없습니다\n",
-  "Impossible de lancer CapGo.exe\n", "CapGo.exe lässt sich nicht starten\n",
-  "No se puede iniciar CapGo.exe\n")
+  "无法启动 Mica.exe\n", "無法啟動 Mica.exe\n", "Cannot start Mica.exe\n",
+  "Mica.exe を起動できません\n", "Mica.exe를 시작할 수 없습니다\n",
+  "Impossible de lancer Mica.exe\n", "Mica.exe lässt sich nicht starten\n",
+  "No se puede iniciar Mica.exe\n")
 X(START_FAILED,
-  "CapGo.exe 没有正常启动\n", "CapGo.exe 沒有正常啟動\n", "CapGo.exe did not start properly\n",
-  "CapGo.exe が正常に起動しませんでした\n", "CapGo.exe가 제대로 시작되지 않았습니다\n",
-  "CapGo.exe n'a pas démarré correctement\n", "CapGo.exe ist nicht richtig gestartet\n",
-  "CapGo.exe no se inició correctamente\n")
+  "Mica.exe 没有正常启动\n", "Mica.exe 沒有正常啟動\n", "Mica.exe did not start properly\n",
+  "Mica.exe が正常に起動しませんでした\n", "Mica.exe가 제대로 시작되지 않았습니다\n",
+  "Mica.exe n'a pas démarré correctement\n", "Mica.exe ist nicht richtig gestartet\n",
+  "Mica.exe no se inició correctamente\n")
 X(UPD_USAGE,
-  "用法：CapGo update [--install] [--json]\n", "用法：CapGo update [--install] [--json]\n",
-  "Usage: CapGo update [--install] [--json]\n", "使い方：CapGo update [--install] [--json]\n",
-  "사용법: CapGo update [--install] [--json]\n", "Usage : CapGo update [--install] [--json]\n",
-  "Aufruf: CapGo update [--install] [--json]\n", "Uso: CapGo update [--install] [--json]\n")
+  "用法：Mica update [--install] [--json]\n", "用法：Mica update [--install] [--json]\n",
+  "Usage: Mica update [--install] [--json]\n", "使い方：Mica update [--install] [--json]\n",
+  "사용법: Mica update [--install] [--json]\n", "Usage : Mica update [--install] [--json]\n",
+  "Aufruf: Mica update [--install] [--json]\n", "Uso: Mica update [--install] [--json]\n")
 X(DOWNLOADING,
   "正在下载新版本...\n", "正在下載新版本...\n", "Downloading the new version...\n",
   "新バージョンをダウンロード中...\n", "새 버전 다운로드 중...\n",
@@ -259,14 +259,14 @@ X(UPD_FAILED,
   "Échec de la mise à jour. Réessayez plus tard\n", "Update fehlgeschlagen. Später erneut versuchen\n",
   "Error al actualizar. Inténtalo más tarde\n")
 X(NEWER,
-  "有新版本 %s（现在是 %s），运行 CapGo update --install 安装\n",
-  "有新版本 %s（現在是 %s），執行 CapGo update --install 安裝\n",
-  "New version %s (this is %s). Run CapGo update --install to install it\n",
-  "新バージョン %s があります（現在は %s）。CapGo update --install でインストールできます\n",
-  "새 버전 %s (현재 %s). CapGo update --install로 설치하세요\n",
-  "Nouvelle version %s (actuelle : %s). Lancez CapGo update --install pour l'installer\n",
-  "Neue Version %s (installiert: %s). Mit CapGo update --install installieren\n",
-  "Nueva versión %s (actual: %s). Ejecuta CapGo update --install para instalarla\n")
+  "有新版本 %s（现在是 %s），运行 Mica update --install 安装\n",
+  "有新版本 %s（現在是 %s），執行 Mica update --install 安裝\n",
+  "New version %s (this is %s). Run Mica update --install to install it\n",
+  "新バージョン %s があります（現在は %s）。Mica update --install でインストールできます\n",
+  "새 버전 %s (현재 %s). Mica update --install로 설치하세요\n",
+  "Nouvelle version %s (actuelle : %s). Lancez Mica update --install pour l'installer\n",
+  "Neue Version %s (installiert: %s). Mit Mica update --install installieren\n",
+  "Nueva versión %s (actual: %s). Ejecuta Mica update --install para instalarla\n")
 X(NO_RELEASE,
   "还没有发布的版本\n", "還沒有發布的版本\n", "No release yet\n", "まだリリースがありません\n",
   "아직 공개된 버전이 없습니다\n", "Aucune version publiée\n", "Noch keine Version veröffentlicht\n",
@@ -276,274 +276,274 @@ X(LATEST,
   "최신 버전입니다 (%s)\n", "%s est la dernière version\n", "%s ist die neueste Version\n",
   "%s es la última versión\n")
 X(NOT_RUNNING,
-  "CapGo 没有在运行\n", "CapGo 沒有在執行\n", "CapGo is not running\n",
-  "CapGo は起動していません\n", "CapGo가 실행 중이 아닙니다\n", "CapGo n'est pas lancé\n",
-  "CapGo läuft nicht\n", "CapGo no está en ejecución\n")
+  "Mica 没有在运行\n", "Mica 沒有在執行\n", "Mica is not running\n",
+  "Mica は起動していません\n", "Mica가 실행 중이 아닙니다\n", "Mica n'est pas lancé\n",
+  "Mica läuft nicht\n", "Mica no está en ejecución\n")
 X(GONE,
-  "CapGo 在截图结束前退出了\n", "CapGo 在截圖結束前結束了\n", "CapGo quit before the capture ended\n",
-  "キャプチャの終了前に CapGo が終了しました\n", "캡처가 끝나기 전에 CapGo가 종료되었습니다\n",
-  "CapGo s'est fermé avant la fin de la capture\n", "CapGo wurde vor dem Ende der Aufnahme beendet\n",
-  "CapGo se cerró antes de terminar la captura\n")
+  "Mica 在截图结束前退出了\n", "Mica 在截圖結束前結束了\n", "Mica quit before the capture ended\n",
+  "キャプチャの終了前に Mica が終了しました\n", "캡처가 끝나기 전에 Mica가 종료되었습니다\n",
+  "Mica s'est fermé avant la fin de la capture\n", "Mica wurde vor dem Ende der Aufnahme beendet\n",
+  "Mica se cerró antes de terminar la captura\n")
 X(NO_CONNECT,
-  "无法连接 CapGo 后台进程\n", "無法連線到 CapGo 背景處理程序\n",
-  "Cannot reach the CapGo background process\n", "CapGo のバックグラウンドプロセスに接続できません\n",
-  "CapGo 백그라운드 프로세스에 연결할 수 없습니다\n",
-  "Impossible de joindre le processus d'arrière-plan de CapGo\n",
-  "Der Hintergrundprozess von CapGo ist nicht erreichbar\n",
-  "No se puede conectar con el proceso en segundo plano de CapGo\n")
+  "无法连接 Mica 后台进程\n", "無法連線到 Mica 背景處理程序\n",
+  "Cannot reach the Mica background process\n", "Mica のバックグラウンドプロセスに接続できません\n",
+  "Mica 백그라운드 프로세스에 연결할 수 없습니다\n",
+  "Impossible de joindre le processus d'arrière-plan de Mica\n",
+  "Der Hintergrundprozess von Mica ist nicht erreichbar\n",
+  "No se puede conectar con el proceso en segundo plano de Mica\n")
 X(HELP_START,
-  "用法：CapGo [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
-  "用法：CapGo [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
-  "Usage: CapGo [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
-  "使い方：CapGo [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
-  "사용법: CapGo [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
-  "Usage : CapGo [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
-  "Aufruf: CapGo [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
-  "Uso: CapGo [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n")
+  "用法：Mica [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
+  "用法：Mica [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
+  "Usage: Mica [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
+  "使い方：Mica [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
+  "사용법: Mica [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
+  "Usage : Mica [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
+  "Aufruf: Mica [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n",
+  "Uso: Mica [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n")
 X(HELP_CAPTURE,
-  "用法：CapGo capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
+  "用法：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                    [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                    [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
-  "用法：CapGo capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
+  "用法：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                    [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                    [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
-  "Usage: CapGo capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
+  "Usage: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                     [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                     [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
-  "使い方：CapGo capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
+  "使い方：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
-  "사용법: CapGo capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
+  "사용법: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
-  "Usage : CapGo capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
+  "Usage : Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
-  "Aufruf: CapGo capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
+  "Aufruf: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
-  "Uso: CapGo capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
+  "Uso: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                   [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                   [--privacy [--privacy-line] [--blur]] [--once] [--json]\n")
 X(HELP_OCR,
-  "用法：CapGo ocr [--copy]\n"
-  "      CapGo ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "用法：Mica ocr [--copy]\n"
+  "      Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                [--tab] [--once] [--json]\n",
-  "用法：CapGo ocr [--copy]\n"
-  "      CapGo ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "用法：Mica ocr [--copy]\n"
+  "      Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                [--tab] [--once] [--json]\n",
-  "Usage: CapGo ocr [--copy]\n"
-  "       CapGo ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "Usage: Mica ocr [--copy]\n"
+  "       Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                 [--tab] [--once] [--json]\n",
-  "使い方：CapGo ocr [--copy]\n"
-  "        CapGo ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "使い方：Mica ocr [--copy]\n"
+  "        Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                  [--tab] [--once] [--json]\n",
-  "사용법: CapGo ocr [--copy]\n"
-  "        CapGo ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "사용법: Mica ocr [--copy]\n"
+  "        Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                  [--tab] [--once] [--json]\n",
-  "Usage : CapGo ocr [--copy]\n"
-  "        CapGo ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "Usage : Mica ocr [--copy]\n"
+  "        Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                  [--tab] [--once] [--json]\n",
-  "Aufruf: CapGo ocr [--copy]\n"
-  "        CapGo ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "Aufruf: Mica ocr [--copy]\n"
+  "        Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                  [--tab] [--once] [--json]\n",
-  "Uso: CapGo ocr [--copy]\n"
-  "     CapGo ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "Uso: Mica ocr [--copy]\n"
+  "     Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "               [--tab] [--once] [--json]\n")
 X(HELP_MONITORS,
-  "用法：CapGo monitors [--json]\n", "用法：CapGo monitors [--json]\n",
-  "Usage: CapGo monitors [--json]\n", "使い方：CapGo monitors [--json]\n",
-  "사용법: CapGo monitors [--json]\n", "Usage : CapGo monitors [--json]\n",
-  "Aufruf: CapGo monitors [--json]\n", "Uso: CapGo monitors [--json]\n")
+  "用法：Mica monitors [--json]\n", "用法：Mica monitors [--json]\n",
+  "Usage: Mica monitors [--json]\n", "使い方：Mica monitors [--json]\n",
+  "사용법: Mica monitors [--json]\n", "Usage : Mica monitors [--json]\n",
+  "Aufruf: Mica monitors [--json]\n", "Uso: Mica monitors [--json]\n")
 X(HELP_WINDOWS,
-  "用法：CapGo windows [--filter 关键词] [--json]\n", "用法：CapGo windows [--filter 關鍵詞] [--json]\n",
-  "Usage: CapGo windows [--filter keyword] [--json]\n", "使い方：CapGo windows [--filter キーワード] [--json]\n",
-  "사용법: CapGo windows [--filter 키워드] [--json]\n", "Usage : CapGo windows [--filter mot-clé] [--json]\n",
-  "Aufruf: CapGo windows [--filter Suchwort] [--json]\n", "Uso: CapGo windows [--filter palabra] [--json]\n")
+  "用法：Mica windows [--filter 关键词] [--json]\n", "用法：Mica windows [--filter 關鍵詞] [--json]\n",
+  "Usage: Mica windows [--filter keyword] [--json]\n", "使い方：Mica windows [--filter キーワード] [--json]\n",
+  "사용법: Mica windows [--filter 키워드] [--json]\n", "Usage : Mica windows [--filter mot-clé] [--json]\n",
+  "Aufruf: Mica windows [--filter Suchwort] [--json]\n", "Uso: Mica windows [--filter palabra] [--json]\n")
 X(HELP_CLIPBOARD,
-  "用法：CapGo clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
-  "用法：CapGo clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
-  "Usage: CapGo clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
-  "使い方：CapGo clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
-  "사용법: CapGo clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
-  "Usage : CapGo clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
-  "Aufruf: CapGo clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
-  "Uso: CapGo clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n")
+  "用法：Mica clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
+  "用法：Mica clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
+  "Usage: Mica clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
+  "使い方：Mica clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
+  "사용법: Mica clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
+  "Usage : Mica clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
+  "Aufruf: Mica clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n",
+  "Uso: Mica clipboard [--save FILE|DIR\\ | --temp | --text] [--once] [--json]\n")
 X(HELP_PIN,
-  "用法：CapGo pin [FILE] [--pos X,Y] [--once] [--json]\n"
-  "      CapGo pin --list [--json]\n"
-  "      CapGo pin --close <ID|all> [--json]\n",
-  "用法：CapGo pin [FILE] [--pos X,Y] [--once] [--json]\n"
-  "      CapGo pin --list [--json]\n"
-  "      CapGo pin --close <ID|all> [--json]\n",
-  "Usage: CapGo pin [FILE] [--pos X,Y] [--once] [--json]\n"
-  "       CapGo pin --list [--json]\n"
-  "       CapGo pin --close <ID|all> [--json]\n",
-  "使い方：CapGo pin [FILE] [--pos X,Y] [--once] [--json]\n"
-  "        CapGo pin --list [--json]\n"
-  "        CapGo pin --close <ID|all> [--json]\n",
-  "사용법: CapGo pin [FILE] [--pos X,Y] [--once] [--json]\n"
-  "        CapGo pin --list [--json]\n"
-  "        CapGo pin --close <ID|all> [--json]\n",
-  "Usage : CapGo pin [FILE] [--pos X,Y] [--once] [--json]\n"
-  "        CapGo pin --list [--json]\n"
-  "        CapGo pin --close <ID|all> [--json]\n",
-  "Aufruf: CapGo pin [FILE] [--pos X,Y] [--once] [--json]\n"
-  "        CapGo pin --list [--json]\n"
-  "        CapGo pin --close <ID|all> [--json]\n",
-  "Uso: CapGo pin [FILE] [--pos X,Y] [--once] [--json]\n"
-  "     CapGo pin --list [--json]\n"
-  "     CapGo pin --close <ID|all> [--json]\n")
+  "用法：Mica pin [FILE] [--pos X,Y] [--once] [--json]\n"
+  "      Mica pin --list [--json]\n"
+  "      Mica pin --close <ID|all> [--json]\n",
+  "用法：Mica pin [FILE] [--pos X,Y] [--once] [--json]\n"
+  "      Mica pin --list [--json]\n"
+  "      Mica pin --close <ID|all> [--json]\n",
+  "Usage: Mica pin [FILE] [--pos X,Y] [--once] [--json]\n"
+  "       Mica pin --list [--json]\n"
+  "       Mica pin --close <ID|all> [--json]\n",
+  "使い方：Mica pin [FILE] [--pos X,Y] [--once] [--json]\n"
+  "        Mica pin --list [--json]\n"
+  "        Mica pin --close <ID|all> [--json]\n",
+  "사용법: Mica pin [FILE] [--pos X,Y] [--once] [--json]\n"
+  "        Mica pin --list [--json]\n"
+  "        Mica pin --close <ID|all> [--json]\n",
+  "Usage : Mica pin [FILE] [--pos X,Y] [--once] [--json]\n"
+  "        Mica pin --list [--json]\n"
+  "        Mica pin --close <ID|all> [--json]\n",
+  "Aufruf: Mica pin [FILE] [--pos X,Y] [--once] [--json]\n"
+  "        Mica pin --list [--json]\n"
+  "        Mica pin --close <ID|all> [--json]\n",
+  "Uso: Mica pin [FILE] [--pos X,Y] [--once] [--json]\n"
+  "     Mica pin --list [--json]\n"
+  "     Mica pin --close <ID|all> [--json]\n")
 X(HELP_PICK,
-  "用法：CapGo pick [--wait [--timeout S]] [--once] [--json]\n",
-  "用法：CapGo pick [--wait [--timeout S]] [--once] [--json]\n",
-  "Usage: CapGo pick [--wait [--timeout S]] [--once] [--json]\n",
-  "使い方：CapGo pick [--wait [--timeout S]] [--once] [--json]\n",
-  "사용법: CapGo pick [--wait [--timeout S]] [--once] [--json]\n",
-  "Usage : CapGo pick [--wait [--timeout S]] [--once] [--json]\n",
-  "Aufruf: CapGo pick [--wait [--timeout S]] [--once] [--json]\n",
-  "Uso: CapGo pick [--wait [--timeout S]] [--once] [--json]\n")
+  "用法：Mica pick [--wait [--timeout S]] [--once] [--json]\n",
+  "用法：Mica pick [--wait [--timeout S]] [--once] [--json]\n",
+  "Usage: Mica pick [--wait [--timeout S]] [--once] [--json]\n",
+  "使い方：Mica pick [--wait [--timeout S]] [--once] [--json]\n",
+  "사용법: Mica pick [--wait [--timeout S]] [--once] [--json]\n",
+  "Usage : Mica pick [--wait [--timeout S]] [--once] [--json]\n",
+  "Aufruf: Mica pick [--wait [--timeout S]] [--once] [--json]\n",
+  "Uso: Mica pick [--wait [--timeout S]] [--once] [--json]\n")
 X(HELP_RULER,
-  "用法：CapGo ruler [--edge | --hide | --cross | --cross-hide]\n",
-  "用法：CapGo ruler [--edge | --hide | --cross | --cross-hide]\n",
-  "Usage: CapGo ruler [--edge | --hide | --cross | --cross-hide]\n",
-  "使い方：CapGo ruler [--edge | --hide | --cross | --cross-hide]\n",
-  "사용법: CapGo ruler [--edge | --hide | --cross | --cross-hide]\n",
-  "Usage : CapGo ruler [--edge | --hide | --cross | --cross-hide]\n",
-  "Aufruf: CapGo ruler [--edge | --hide | --cross | --cross-hide]\n",
-  "Uso: CapGo ruler [--edge | --hide | --cross | --cross-hide]\n")
+  "用法：Mica ruler [--edge | --hide | --cross | --cross-hide]\n",
+  "用法：Mica ruler [--edge | --hide | --cross | --cross-hide]\n",
+  "Usage: Mica ruler [--edge | --hide | --cross | --cross-hide]\n",
+  "使い方：Mica ruler [--edge | --hide | --cross | --cross-hide]\n",
+  "사용법: Mica ruler [--edge | --hide | --cross | --cross-hide]\n",
+  "Usage : Mica ruler [--edge | --hide | --cross | --cross-hide]\n",
+  "Aufruf: Mica ruler [--edge | --hide | --cross | --cross-hide]\n",
+  "Uso: Mica ruler [--edge | --hide | --cross | --cross-hide]\n")
 X(HELP_STATUS,
-  "用法：CapGo status [--json]\n", "用法：CapGo status [--json]\n",
-  "Usage: CapGo status [--json]\n", "使い方：CapGo status [--json]\n",
-  "사용법: CapGo status [--json]\n", "Usage : CapGo status [--json]\n",
-  "Aufruf: CapGo status [--json]\n", "Uso: CapGo status [--json]\n")
+  "用法：Mica status [--json]\n", "用法：Mica status [--json]\n",
+  "Usage: Mica status [--json]\n", "使い方：Mica status [--json]\n",
+  "사용법: Mica status [--json]\n", "Usage : Mica status [--json]\n",
+  "Aufruf: Mica status [--json]\n", "Uso: Mica status [--json]\n")
 X(HELP_SETTINGS,
-  "用法：CapGo settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "用法：CapGo settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "Usage: CapGo settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "使い方：CapGo settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "사용법: CapGo settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "Usage : CapGo settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "Aufruf: CapGo settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "Uso: CapGo settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n")
+  "用法：Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "用法：Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "Usage: Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "使い方：Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "사용법: Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "Usage : Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "Aufruf: Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "Uso: Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n")
 X(HELP_QUIT,
-  "用法：CapGo quit [--json]\n", "用法：CapGo quit [--json]\n",
-  "Usage: CapGo quit [--json]\n", "使い方：CapGo quit [--json]\n",
-  "사용법: CapGo quit [--json]\n", "Usage : CapGo quit [--json]\n",
-  "Aufruf: CapGo quit [--json]\n", "Uso: CapGo quit [--json]\n")
+  "用法：Mica quit [--json]\n", "用法：Mica quit [--json]\n",
+  "Usage: Mica quit [--json]\n", "使い方：Mica quit [--json]\n",
+  "사용법: Mica quit [--json]\n", "Usage : Mica quit [--json]\n",
+  "Aufruf: Mica quit [--json]\n", "Uso: Mica quit [--json]\n")
 X(HELP_PRIVACY,
-  "用法：CapGo privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "用法：Mica privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                    [--out FILE|DIR\\ | --temp] [--whole-line] [--blur] [--once] [--json]\n",
-  "用法：CapGo privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "用法：Mica privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                    [--out FILE|DIR\\ | --temp] [--whole-line] [--blur] [--once] [--json]\n",
-  "Usage: CapGo privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "Usage: Mica privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                     [--out FILE|DIR\\ | --temp] [--whole-line] [--blur] [--once] [--json]\n",
-  "使い方：CapGo privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "使い方：Mica privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                      [--out FILE|DIR\\ | --temp] [--whole-line] [--blur] [--once] [--json]\n",
-  "사용법: CapGo privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "사용법: Mica privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                      [--out FILE|DIR\\ | --temp] [--whole-line] [--blur] [--once] [--json]\n",
-  "Usage : CapGo privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "Usage : Mica privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                      [--out FILE|DIR\\ | --temp] [--whole-line] [--blur] [--once] [--json]\n",
-  "Aufruf: CapGo privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "Aufruf: Mica privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                      [--out FILE|DIR\\ | --temp] [--whole-line] [--blur] [--once] [--json]\n",
-  "Uso: CapGo privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
+  "Uso: Mica privacy (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
   "                   [--out FILE|DIR\\ | --temp] [--whole-line] [--blur] [--once] [--json]\n")
 X(HELP_RECORD,
-  "用法：CapGo record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "用法：Mica record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                   --duration S [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                   [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "      CapGo record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "      Mica record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                   [--duration S] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                   [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "      CapGo record (--status | --stop) [--json]\n",
-  "用法：CapGo record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "      Mica record (--status | --stop) [--json]\n",
+  "用法：Mica record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                   --duration S [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                   [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "      CapGo record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "      Mica record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                   [--duration S] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                   [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "      CapGo record (--status | --stop) [--json]\n",
-  "Usage: CapGo record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "      Mica record (--status | --stop) [--json]\n",
+  "Usage: Mica record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                    --duration S [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                    [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "       CapGo record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "       Mica record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                    [--duration S] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                    [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "       CapGo record (--status | --stop) [--json]\n",
-  "使い方：CapGo record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "       Mica record (--status | --stop) [--json]\n",
+  "使い方：Mica record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                     --duration S [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                     [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "        CapGo record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "        Mica record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                     [--duration S] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                     [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "        CapGo record (--status | --stop) [--json]\n",
-  "사용법: CapGo record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "        Mica record (--status | --stop) [--json]\n",
+  "사용법: Mica record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                     --duration S [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                     [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "        CapGo record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "        Mica record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                     [--duration S] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                     [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "        CapGo record (--status | --stop) [--json]\n",
-  "Usage : CapGo record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "        Mica record (--status | --stop) [--json]\n",
+  "Usage : Mica record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                     --duration S [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                     [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "        CapGo record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "        Mica record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                     [--duration S] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                     [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "        CapGo record (--status | --stop) [--json]\n",
-  "Aufruf: CapGo record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "        Mica record (--status | --stop) [--json]\n",
+  "Aufruf: Mica record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                     --duration S [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                     [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "        CapGo record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "        Mica record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                     [--duration S] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                     [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "        CapGo record (--status | --stop) [--json]\n",
-  "Uso: CapGo record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "        Mica record (--status | --stop) [--json]\n",
+  "Uso: Mica record [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                  --duration S [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                  [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "     CapGo record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
+  "     Mica record --start [--full [--monitor N] | --window TARGET | --rect X,Y,W,H]\n"
   "                  [--duration S] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both]\n"
   "                  [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
-  "     CapGo record (--status | --stop) [--json]\n")
+  "     Mica record (--status | --stop) [--json]\n")
 X(HELP_ANNOTATE,
-  "用法：CapGo annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "用法：CapGo annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Usage: CapGo annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "使い方：CapGo annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "사용법: CapGo annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Usage : CapGo annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Aufruf: CapGo annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Uso: CapGo annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n")
+  "用法：Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
+  "用法：Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Usage: Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
+  "使い方：Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
+  "사용법: Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Usage : Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Aufruf: Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Uso: Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n")
 X(HELP_SCROLL,
-  "用法：CapGo scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
+  "用法：Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                   [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
   "                   [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
   "                   [--out FILE|DIR\\ | --temp] [--json]\n",
-  "用法：CapGo scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
+  "用法：Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                   [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
   "                   [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
   "                   [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Usage: CapGo scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
+  "Usage: Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                    [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
   "                    [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
   "                    [--out FILE|DIR\\ | --temp] [--json]\n",
-  "使い方：CapGo scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
+  "使い方：Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                     [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
   "                     [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
   "                     [--out FILE|DIR\\ | --temp] [--json]\n",
-  "사용법: CapGo scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
+  "사용법: Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                     [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
   "                     [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
   "                     [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Usage : CapGo scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
+  "Usage : Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                     [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
   "                     [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
   "                     [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Aufruf: CapGo scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
+  "Aufruf: Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                     [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
   "                     [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
   "                     [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Uso: CapGo scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
+  "Uso: Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                  [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
   "                  [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
   "                  [--out FILE|DIR\\ | --temp] [--json]\n")
@@ -569,8 +569,8 @@ X(ERR_NO_SOURCE,
 X(FONT, "Microsoft YaHei UI", "Microsoft JhengHei UI", "Segoe UI", "Yu Gothic UI", "Malgun Gothic", "Segoe UI",
   "Segoe UI", "Segoe UI")
 X(S_CAPTION,
-  "安装 CapGo", "安裝 CapGo", "Install CapGo", "CapGo のインストール", "CapGo 설치",
-  "Installer CapGo", "CapGo installieren", "Instalar CapGo")
+  "安装 Mica", "安裝 Mica", "Install Mica", "Mica のインストール", "Mica 설치",
+  "Installer Mica", "Mica installieren", "Instalar Mica")
 X(S_SUB,
   "极度轻量的快速截图贴图工具", "極度輕量的快速截圖貼圖工具", "A tiny, fast screenshot and pin tool",
   "超軽量で高速なスクリーンショット＆ピン留めツール", "아주 가볍고 빠른 화면 캡처, 고정 도구",
@@ -593,10 +593,10 @@ X(S_OCR,
 X(S_INSTALL, "安装", "安裝", "Install", "インストール", "설치", "Installer", "Installieren", "Instalar")
 X(S_CANCEL, "取消", "取消", "Cancel", "キャンセル", "취소", "Annuler", "Abbrechen", "Cancelar")
 X(S_DONE_OWN,
-  "装好了，CapGo 已在后台运行。", "裝好了，CapGo 已在背景執行。",
-  "Done. CapGo is running in the background.", "完了しました。CapGo はバックグラウンドで実行中です。",
-  "설치 완료. CapGo가 백그라운드에서 실행 중입니다.", "C'est prêt. CapGo tourne en arrière-plan.",
-  "Fertig. CapGo läuft im Hintergrund.", "Listo. CapGo se ejecuta en segundo plano.")
+  "装好了，Mica 已在后台运行。", "裝好了，Mica 已在背景執行。",
+  "Done. Mica is running in the background.", "完了しました。Mica はバックグラウンドで実行中です。",
+  "설치 완료. Mica가 백그라운드에서 실행 중입니다.", "C'est prêt. Mica tourne en arrière-plan.",
+  "Fertig. Mica läuft im Hintergrund.", "Listo. Mica se ejecuta en segundo plano.")
 X(S_DONE,
   "装好了，按 F1 截图，按 F3 贴图。", "裝好了，按 F1 截圖，按 F3 貼圖。",
   "Done. Press F1 to capture, F3 to pin.", "完了しました。F1 でキャプチャ、F3 でピン留めできます。",
@@ -613,8 +613,8 @@ X(S_FAILED,
   "Error al instalar: no se pueden escribir los archivos del programa.")
 /* also the name of the Start menu shortcut (install.h) */
 X(UNINST_TITLE,
-  "卸载 CapGo", "解除安裝 CapGo", "Uninstall CapGo", "CapGo のアンインストール", "CapGo 제거",
-  "Désinstaller CapGo", "CapGo deinstallieren", "Desinstalar CapGo")
+  "卸载 Mica", "解除安裝 Mica", "Uninstall Mica", "Mica のアンインストール", "Mica 제거",
+  "Désinstaller Mica", "Mica deinstallieren", "Desinstalar Mica")
 
 #else
 
@@ -668,9 +668,9 @@ X(ST_HK_SHELF_ADD,
   "收至贴图架", "收至貼圖架", "Send to shelf", "シェルフへ追加", "선반에 넣기", "Vers tablette",
   "In Ablage", "Al estante")
 X(ST_RUNNING,
-  "CapGo %s 正在后台运行（PID %lu）\n", "CapGo %s 正在背景執行（PID %lu）\n",
-  "CapGo %s is running (PID %lu)\n", "CapGo %s 実行中（PID %lu）\n", "CapGo %s 실행 중 (PID %lu)\n",
-  "CapGo %s est lancé (PID %lu)\n", "CapGo %s läuft (PID %lu)\n", "CapGo %s en ejecución (PID %lu)\n")
+  "Mica %s 正在后台运行（PID %lu）\n", "Mica %s 正在背景執行（PID %lu）\n",
+  "Mica %s is running (PID %lu)\n", "Mica %s 実行中（PID %lu）\n", "Mica %s 실행 중 (PID %lu)\n",
+  "Mica %s est lancé (PID %lu)\n", "Mica %s läuft (PID %lu)\n", "Mica %s en ejecución (PID %lu)\n")
 X(UNSET, "未设置", "未設定", "None", "未設定", "없음", "Aucun", "Nicht belegt", "Sin asignar")
 X(ST_HK_FAILED,
   "（注册失败：可能已被其他程序占用）", "（註冊失敗：可能已被其他程式佔用）",
@@ -706,8 +706,8 @@ X(TRAY_PIN,
   "\n贴图 %s", "\n貼圖 %s", "\nPin %s", "\nピン留め %s", "\n고정 %s", "\nÉpingler %s", "\nAnheften %s",
   "\nFijar %s")
 X(UPD_BALLOON_TITLE,
-  "CapGo 有新版本", "CapGo 有新版本", "CapGo update", "CapGo の新バージョン", "CapGo 새 버전",
-  "Mise à jour de CapGo", "CapGo-Update", "Actualización de CapGo")
+  "Mica 有新版本", "Mica 有新版本", "Mica update", "Mica の新バージョン", "Mica 새 버전",
+  "Mise à jour de Mica", "Mica-Update", "Actualización de Mica")
 X(UPD_BALLOON_TEXT,
   "%s 已发布，点这里更新。", "%s 已發布，點這裡更新。", "%s is out. Click to update.",
   "%s が公開されました。クリックで更新できます。", "%s 출시. 클릭하여 업데이트하세요.",
@@ -789,17 +789,17 @@ X(PIN_DONE,
   "已贴图 %d×%d\n", "已貼圖 %d×%d\n", "Pinned %d×%d\n", "%d×%d をピン留めしました\n", "%d×%d 고정됨\n",
   "Épinglé %d×%d\n", "%d×%d angeheftet\n", "Fijado %d×%d\n")
 X(QUIT_DONE,
-  "CapGo 已退出\n", "CapGo 已結束\n", "CapGo has quit\n", "CapGo を終了しました\n",
-  "CapGo 종료됨\n", "CapGo est fermé\n", "CapGo beendet\n", "CapGo se ha cerrado\n")
+  "Mica 已退出\n", "Mica 已結束\n", "Mica has quit\n", "Mica を終了しました\n",
+  "Mica 종료됨\n", "Mica est fermé\n", "Mica beendet\n", "Mica se ha cerrado\n")
 X(ERR_SETTINGS,
   "无法打开首选项\n", "無法開啟偏好設定\n", "Cannot open Settings\n", "設定を開けません\n",
   "설정을 열 수 없습니다\n", "Impossible d'ouvrir les préférences\n", "Einstellungen lassen sich nicht öffnen\n",
   "No se pueden abrir los ajustes\n")
 X(ERR_UNKNOWN_CMD,
-  "不认识的命令：%s（用 CapGo help 查看用法）\n", "未知的指令：%s（用 CapGo help 查看用法）\n",
-  "Unknown command: %s (see CapGo help)\n", "不明なコマンド：%s（使い方は CapGo help）\n",
-  "알 수 없는 명령: %s (CapGo help 참고)\n", "Commande inconnue : %s (voir CapGo help)\n",
-  "Unbekannter Befehl: %s (siehe CapGo help)\n", "Comando desconocido: %s (ver CapGo help)\n")
+  "不认识的命令：%s（用 Mica help 查看用法）\n", "未知的指令：%s（用 Mica help 查看用法）\n",
+  "Unknown command: %s (see Mica help)\n", "不明なコマンド：%s（使い方は Mica help）\n",
+  "알 수 없는 명령: %s (Mica help 참고)\n", "Commande inconnue : %s (voir Mica help)\n",
+  "Unbekannter Befehl: %s (siehe Mica help)\n", "Comando desconocido: %s (ver Mica help)\n")
 
 /* ---- tray menu ---- */
 X(M_CAPTURE, "截屏", "截圖", "Capture", "キャプチャ", "캡처", "Capturer", "Aufnehmen", "Capturar")
@@ -829,8 +829,8 @@ X(M_UPDATE,
   "检查更新", "檢查更新", "Check for updates", "更新を確認", "업데이트 확인", "Rechercher des mises à jour",
   "Nach Updates suchen", "Buscar actualizaciones")
 X(M_ABOUT,
-  "关于 CapGo", "關於 CapGo", "About CapGo", "CapGo について", "CapGo 정보",
-  "À propos de CapGo", "Über CapGo", "Acerca de CapGo")
+  "关于 Mica", "關於 Mica", "About Mica", "Mica について", "Mica 정보",
+  "À propos de Mica", "Über Mica", "Acerca de Mica")
 X(M_EXIT, "退出", "結束", "Quit", "終了", "종료", "Quitter", "Beenden", "Salir")
 X(TAGLINE,
   "轻量、快速的截图与贴图工具", "輕量、快速的截圖與貼圖工具", "A light, fast screenshot and pin tool",
@@ -854,13 +854,13 @@ X(HK_WARN_2,
   "\nÄndern lassen sie sich in den Einstellungen über das Tray-Symbol.",
   "\nCámbialos en los ajustes, desde el icono de la bandeja.")
 
-/* ---- preferences (settings.c, CapGo.rc) ---- */
+/* ---- preferences (settings.c, Mica.rc) ---- */
 X(SETTINGS_TITLE,
-  "CapGo", "CapGo", "CapGo", "CapGo", "CapGo",
-  "CapGo", "CapGo", "CapGo")
+  "Mica", "Mica", "Mica", "Mica", "Mica",
+  "Mica", "Mica", "Mica")
 X(SHORTCUTS_TITLE,
-  "CapGo 快捷键", "CapGo 快速鍵", "CapGo Shortcuts", "CapGo ショートカット", "CapGo 단축키",
-  "Raccourcis de CapGo", "CapGo-Tastenkürzel", "Atajos de CapGo")
+  "Mica 快捷键", "Mica 快速鍵", "Mica Shortcuts", "Mica ショートカット", "Mica 단축키",
+  "Raccourcis de Mica", "Mica-Tastenkürzel", "Atajos de Mica")
 /* the tabs, in the order of PG_* */
 X(TAB_GENERAL, "常规", "一般", "General", "全般", "일반", "Général", "Allgemein", "General")
 X(TAB_CAPTURE, "截屏", "截圖", "Capture", "キャプチャ", "캡처", "Capture", "Aufnahme", "Captura")
@@ -876,14 +876,14 @@ X(G_TRAY,
   "显示托盘图标", "顯示系統匣圖示", "Show the tray icon", "トレイアイコンを表示", "트레이 아이콘 표시",
   "Icône dans la zone de notification", "Tray-Symbol anzeigen", "Mostrar el icono de la bandeja")
 X(G_TRAY_HIDDEN,
-  "托盘图标已隐藏 打开首选项的方法：\n\t1- 再次运行CapGo.exe\n\t2- 贴图时 右键菜单打开首选项",
-  "系統匣圖示已隱藏 開啟偏好設定的方法：\n\t1- 再次執行CapGo.exe\n\t2- 貼圖時 右鍵選單開啟偏好設定",
-  "The tray icon is hidden. To open Settings:\n\t1- Start CapGo.exe again\n\t2- Right-click a pin and choose Settings",
-  "トレイアイコンを非表示にしました。設定を開く方法：\n\t1- CapGo.exe をもう一度起動する\n\t2- ピン留めを右クリックして設定を開く",
-  "트레이 아이콘을 숨겼습니다. 설정을 여는 방법:\n\t1- CapGo.exe를 다시 실행\n\t2- 고정 이미지를 마우스 오른쪽 버튼으로 클릭하고 설정 선택",
-  "L'icône est masquée. Pour ouvrir les préférences :\n\t1- Relancez CapGo.exe\n\t2- Clic droit sur une épingle, puis Préférences",
-  "Das Tray-Symbol ist ausgeblendet. So öffnen Sie die Einstellungen:\n\t1- CapGo.exe erneut starten\n\t2- Rechtsklick auf einen Pin, dann Einstellungen",
-  "El icono está oculto. Para abrir los ajustes:\n\t1- Vuelve a iniciar CapGo.exe\n\t2- Clic derecho en una imagen fijada y elige Ajustes")
+  "托盘图标已隐藏 打开首选项的方法：\n\t1- 再次运行Mica.exe\n\t2- 贴图时 右键菜单打开首选项",
+  "系統匣圖示已隱藏 開啟偏好設定的方法：\n\t1- 再次執行Mica.exe\n\t2- 貼圖時 右鍵選單開啟偏好設定",
+  "The tray icon is hidden. To open Settings:\n\t1- Start Mica.exe again\n\t2- Right-click a pin and choose Settings",
+  "トレイアイコンを非表示にしました。設定を開く方法：\n\t1- Mica.exe をもう一度起動する\n\t2- ピン留めを右クリックして設定を開く",
+  "트레이 아이콘을 숨겼습니다. 설정을 여는 방법:\n\t1- Mica.exe를 다시 실행\n\t2- 고정 이미지를 마우스 오른쪽 버튼으로 클릭하고 설정 선택",
+  "L'icône est masquée. Pour ouvrir les préférences :\n\t1- Relancez Mica.exe\n\t2- Clic droit sur une épingle, puis Préférences",
+  "Das Tray-Symbol ist ausgeblendet. So öffnen Sie die Einstellungen:\n\t1- Mica.exe erneut starten\n\t2- Rechtsklick auf einen Pin, dann Einstellungen",
+  "El icono está oculto. Para abrir los ajustes:\n\t1- Vuelve a iniciar Mica.exe\n\t2- Clic derecho en una imagen fijada y elige Ajustes")
 X(G_PIN_TOP,
   "贴图置顶", "貼圖置頂", "Keep pins on top", "ピンを常に手前に表示", "고정 이미지를 항상 위에",
   "Épingles toujours au premier plan", "Pins immer im Vordergrund", "Imágenes fijadas siempre visibles")
@@ -935,14 +935,14 @@ X(G_DEBUG_LOG,
   "记录调试日志", "記錄除錯日誌", "Write debug log", "デバッグログを記録", "디버그 로그 기록",
   "Enregistrer le journal de débogage", "Debug-Protokoll schreiben", "Guardar registro de depuración")
 X(G_DEBUG_LOG_NOTE,
-  "将截屏、长截图、快捷键等关键事件与异常写入配置目录的 CapGo.log，方便排查问题。",
-  "將截圖、長截圖、快捷鍵等關鍵事件與異常寫入設定檔目錄的 CapGo.log，方便排查問題。",
-  "Writes key capture, scrolling screenshot, hotkey, and error events to CapGo.log next to the settings file.",
-  "キャプチャ・スクロール・ショートカット・エラーの記録を設定フォルダーの CapGo.log に保存します。",
-  "캡처, 스크롤 캡처, 단축키, 오류 기록을 설정 폴더의 CapGo.log에 저장합니다.",
-  "Enregistre les événements de capture, capture défilante, raccourcis et erreurs dans CapGo.log.",
-  "Schreibt Aufnahme-, Scroll-, Tastenkürzel- und Fehlerereignisse in CapGo.log im Einstellungsordner.",
-  "Guarda eventos de captura, captura larga, atajos y errores en CapGo.log junto al archivo de ajustes.")
+  "将截屏、长截图、快捷键等关键事件与异常写入配置目录的 Mica.log，方便排查问题。",
+  "將截圖、長截圖、快捷鍵等關鍵事件與異常寫入設定檔目錄的 Mica.log，方便排查問題。",
+  "Writes key capture, scrolling screenshot, hotkey, and error events to Mica.log next to the settings file.",
+  "キャプチャ・スクロール・ショートカット・エラーの記録を設定フォルダーの Mica.log に保存します。",
+  "캡처, 스크롤 캡처, 단축키, 오류 기록을 설정 폴더의 Mica.log에 저장합니다.",
+  "Enregistre les événements de capture, capture défilante, raccourcis et erreurs dans Mica.log.",
+  "Schreibt Aufnahme-, Scroll-, Tastenkürzel- und Fehlerereignisse in Mica.log im Einstellungsordner.",
+  "Guarda eventos de captura, captura larga, atajos y errores en Mica.log junto al archivo de ajustes.")
 X(G_OPEN_LOG,
   "打开日志文件", "開啟日誌檔", "Open log file", "ログファイルを開く", "로그 파일 열기",
   "Ouvrir le fichier journal", "Protokolldatei öffnen", "Abrir archivo de registro")
@@ -1201,14 +1201,14 @@ X(U_NET_FAILED,
   "確認に失敗。接続を確認してください。", "확인 실패. 네트워크를 확인하세요.", "Échec. Vérifiez le réseau.",
   "Fehlgeschlagen. Netzwerk prüfen.", "Error. Revisa la conexión.")
 X(U_CONFIRM,
-  "更新时 CapGo 会重新启动，屏幕上的贴图会关掉。\n要继续吗？",
-  "更新時 CapGo 會重新啟動，螢幕上的貼圖會關掉。\n要繼續嗎？",
-  "Updating restarts CapGo and closes the pins on screen.\nContinue?",
-  "更新すると CapGo が再起動し、画面上のピンは閉じられます。\n続けますか？",
-  "업데이트하면 CapGo가 다시 시작되고 화면의 고정 이미지가 닫힙니다.\n계속할까요?",
-  "La mise à jour relance CapGo et ferme les épingles à l'écran.\nContinuer ?",
-  "Das Update startet CapGo neu und schließt die Pins auf dem Bildschirm.\nFortfahren?",
-  "Al actualizar, CapGo se reinicia y se cierran las imágenes fijadas.\n¿Continuar?")
+  "更新时 Mica 会重新启动，屏幕上的贴图会关掉。\n要继续吗？",
+  "更新時 Mica 會重新啟動，螢幕上的貼圖會關掉。\n要繼續嗎？",
+  "Updating restarts Mica and closes the pins on screen.\nContinue?",
+  "更新すると Mica が再起動し、画面上のピンは閉じられます。\n続けますか？",
+  "업데이트하면 Mica가 다시 시작되고 화면의 고정 이미지가 닫힙니다.\n계속할까요?",
+  "La mise à jour relance Mica et ferme les épingles à l'écran.\nContinuer ?",
+  "Das Update startet Mica neu und schließt die Pins auf dem Bildschirm.\nFortfahren?",
+  "Al actualizar, Mica se reinicia y se cierran las imágenes fijadas.\n¿Continuar?")
 X(U_DOWNLOADING, "正在下载...", "正在下載...", "Downloading...", "ダウンロード中...", "다운로드 중...",
   "Téléchargement...", "Download läuft...", "Descargando...")
 X(U_DOWNLOAD_PCT,
@@ -1236,30 +1236,30 @@ X(AUTOSTART_DEL_FAILED,
 
 /* ---- uninstall (uninstall.c); the title is also the Start menu shortcut's name ---- */
 X(UNINST_TITLE,
-  "卸载 CapGo", "解除安裝 CapGo", "Uninstall CapGo", "CapGo のアンインストール", "CapGo 제거",
-  "Désinstaller CapGo", "CapGo deinstallieren", "Desinstalar CapGo")
+  "卸载 Mica", "解除安裝 Mica", "Uninstall Mica", "Mica のアンインストール", "Mica 제거",
+  "Désinstaller Mica", "Mica deinstallieren", "Desinstalar Mica")
 X(UNINST_CONFIRM,
-  "要卸载 CapGo 吗？\n程序、设置和快捷方式都会删除。", "要解除安裝 CapGo 嗎？\n程式、設定和捷徑都會刪除。",
-  "Uninstall CapGo?\nThe program, its settings and shortcuts will be removed.",
-  "CapGo をアンインストールしますか？\nプログラム、設定、ショートカットが削除されます。",
-  "CapGo를 제거할까요?\n프로그램, 설정, 바로 가기가 모두 삭제됩니다.",
-  "Désinstaller CapGo ?\nLe programme, ses réglages et ses raccourcis seront supprimés.",
-  "CapGo deinstallieren?\nProgramm, Einstellungen und Verknüpfungen werden entfernt.",
-  "¿Desinstalar CapGo?\nSe eliminarán el programa, sus ajustes y sus accesos directos.")
+  "要卸载 Mica 吗？\n程序、设置和快捷方式都会删除。", "要解除安裝 Mica 嗎？\n程式、設定和捷徑都會刪除。",
+  "Uninstall Mica?\nThe program, its settings and shortcuts will be removed.",
+  "Mica をアンインストールしますか？\nプログラム、設定、ショートカットが削除されます。",
+  "Mica를 제거할까요?\n프로그램, 설정, 바로 가기가 모두 삭제됩니다.",
+  "Désinstaller Mica ?\nLe programme, ses réglages et ses raccourcis seront supprimés.",
+  "Mica deinstallieren?\nProgramm, Einstellungen und Verknüpfungen werden entfernt.",
+  "¿Desinstalar Mica?\nSe eliminarán el programa, sus ajustes y sus accesos directos.")
 X(UNINST_DONE,
-  "CapGo 已卸载。", "CapGo 已解除安裝。", "CapGo was uninstalled.",
-  "CapGo をアンインストールしました。", "CapGo가 제거되었습니다.", "CapGo a été désinstallé.",
-  "CapGo wurde deinstalliert.", "CapGo se ha desinstalado.")
+  "Mica 已卸载。", "Mica 已解除安裝。", "Mica was uninstalled.",
+  "Mica をアンインストールしました。", "Mica가 제거되었습니다.", "Mica a été désinstallé.",
+  "Mica wurde deinstalliert.", "Mica se ha desinstalado.")
 
-/* ---- the comments at the top of CapGo.ini (config.c) ---- */
+/* ---- the comments at the top of Mica.ini (config.c) ---- */
 X(INI_1,
-  "; CapGo 设置（删除本文件即恢复默认）\r\n", "; CapGo 設定（刪除本檔案即還原預設值）\r\n",
-  "; CapGo settings (delete this file to reset them)\r\n",
-  "; CapGo の設定（このファイルを削除すると既定に戻ります）\r\n",
-  "; CapGo 설정 (이 파일을 지우면 기본값으로 돌아갑니다)\r\n",
-  "; Réglages de CapGo (supprimez ce fichier pour les réinitialiser)\r\n",
-  "; CapGo-Einstellungen (Datei löschen setzt sie zurück)\r\n",
-  "; Ajustes de CapGo (borra este archivo para restablecerlos)\r\n")
+  "; Mica 设置（删除本文件即恢复默认）\r\n", "; Mica 設定（刪除本檔案即還原預設值）\r\n",
+  "; Mica settings (delete this file to reset them)\r\n",
+  "; Mica の設定（このファイルを削除すると既定に戻ります）\r\n",
+  "; Mica 설정 (이 파일을 지우면 기본값으로 돌아갑니다)\r\n",
+  "; Réglages de Mica (supprimez ce fichier pour les réinitialiser)\r\n",
+  "; Mica-Einstellungen (Datei löschen setzt sie zurück)\r\n",
+  "; Ajustes de Mica (borra este archivo para restablecerlos)\r\n")
 X(INI_2,
   "; 热键写法：F1、Ctrl+Alt+A、Shift+PrtSc，none 表示不用\r\n",
   "; 快速鍵寫法：F1、Ctrl+Alt+A、Shift+PrtSc，none 表示不用\r\n",
@@ -1527,7 +1527,7 @@ X(O_SMALL_INSTALL, "下载 Small 模型", "下載 Small 模型", "Download Small
 X(O_SMALL_USE, "使用 Small", "使用 Small", "Use Small", "Small を使用", "Small 사용", "Utiliser Small", "Small verwenden", "Usar Small")
 X(O_TINY_USE, "切换到 Tiny", "切換到 Tiny", "Switch to Tiny", "Tiny に切り替え", "Tiny로 전환", "Passer à Tiny", "Zu Tiny wechseln", "Cambiar a Tiny")
 X(O_SMALL_REMOVE, "移除 Small", "移除 Small", "Remove Small", "Small を削除", "Small 제거", "Supprimer Small", "Small entfernen", "Eliminar Small")
-X(O_SYSTEM_ERROR, "Windows OCR 不可用，请安装系统 OCR 语言包或 CapGo OCR 模块。", "Windows OCR 無法使用，請安裝系統 OCR 語言套件或 CapGo OCR 模組。", "Install a Windows OCR language or the CapGo OCR module.", "Windows OCR 言語または CapGo OCR モジュールをインストールしてください。", "Windows OCR 언어 또는 CapGo OCR 모듈을 설치하세요.", "Installez une langue OCR Windows ou le module OCR CapGo.", "Windows-OCR-Sprache oder CapGo-OCR-Modul installieren.", "Instala un idioma OCR de Windows o el módulo OCR de CapGo.")
+X(O_SYSTEM_ERROR, "Windows OCR 不可用，请安装系统 OCR 语言包或 Mica OCR 模块。", "Windows OCR 無法使用，請安裝系統 OCR 語言套件或 Mica OCR 模組。", "Install a Windows OCR language or the Mica OCR module.", "Windows OCR 言語または Mica OCR モジュールをインストールしてください。", "Windows OCR 언어 또는 Mica OCR 모듈을 설치하세요.", "Installez une langue OCR Windows ou le module OCR Mica.", "Windows-OCR-Sprache oder Mica-OCR-Modul installieren.", "Instala un idioma OCR de Windows o el módulo OCR de Mica.")
 X(OCR_FAILED, "识别失败", "辨識失敗", "Text recognition failed", "文字認識に失敗しました", "텍스트 인식 실패",
   "Échec de la reconnaissance", "Texterkennung fehlgeschlagen", "Error al reconocer el texto")
 X(OCR_COPY, "复制", "複製", "Copy", "コピー", "복사", "Copier", "Kopieren", "Copiar")
@@ -1608,26 +1608,26 @@ X(CAP_CANCELLED,
   "截图已取消\n", "截圖已取消\n", "Capture cancelled\n", "キャプチャをキャンセルしました\n", "캡처 취소됨\n",
   "Capture annulée\n", "Aufnahme abgebrochen\n", "Captura cancelada\n")
 
-/* ---- preferences: opening CapGo for one capture (settings.c) ---- */
+/* ---- preferences: opening Mica for one capture (settings.c) ---- */
 X(G_OPEN_CAPTURE,
   "打开即截图，截完退出", "開啟即截圖，截完結束", "Capture on opening, quit when done", "起動したらキャプチャし、終わったら終了",
   "실행하면 캡처하고 끝나면 종료", "Capturer à l'ouverture, puis quitter", "Beim Öffnen aufnehmen, danach beenden",
   "Capturar al abrir y luego salir")
 X(G_OPEN_CAPTURE_NOTE,
-  "打开 CapGo 就直接截图，截完（贴图也都关掉后）自动退出。\n开机启动的 CapGo 仍然驻留托盘。\n按住 Shift 打开 CapGo 进入首选项。",
-  "開啟 CapGo 就直接截圖，截完（貼圖也都關閉後）自動結束。\n開機啟動的 CapGo 仍然常駐系統匣。\n按住 Shift 開啟 CapGo 進入偏好設定。",
-  "Opening CapGo now starts a capture; it quits when the capture is done and its pins are closed.\n"
-  "Started with Windows, it still stays in the tray.\nHold Shift while opening CapGo for Settings.",
-  "CapGo を起動するとすぐキャプチャし、終わると（ピンもすべて閉じたら）終了します。\n"
-  "Windows 起動時に実行された CapGo はトレイに残ります。\nShift を押しながら起動すると設定が開きます。",
-  "CapGo를 실행하면 바로 캡처하고, 끝나면(고정 이미지도 모두 닫으면) 종료합니다.\n"
-  "Windows 시작 시 실행된 CapGo는 트레이에 남습니다.\nShift를 누른 채 실행하면 설정이 열립니다.",
-  "Ouvrir CapGo lance une capture ; il se ferme une fois la capture finie et ses épingles fermées.\n"
-  "Lancé au démarrage, il reste dans la zone de notification.\nMaintenez Maj en ouvrant CapGo pour les préférences.",
-  "Beim Öffnen nimmt CapGo gleich auf und beendet sich, wenn die Aufnahme fertig und ihre Pins geschlossen sind.\n"
+  "打开 Mica 就直接截图，截完（贴图也都关掉后）自动退出。\n开机启动的 Mica 仍然驻留托盘。\n按住 Shift 打开 Mica 进入首选项。",
+  "開啟 Mica 就直接截圖，截完（貼圖也都關閉後）自動結束。\n開機啟動的 Mica 仍然常駐系統匣。\n按住 Shift 開啟 Mica 進入偏好設定。",
+  "Opening Mica now starts a capture; it quits when the capture is done and its pins are closed.\n"
+  "Started with Windows, it still stays in the tray.\nHold Shift while opening Mica for Settings.",
+  "Mica を起動するとすぐキャプチャし、終わると（ピンもすべて閉じたら）終了します。\n"
+  "Windows 起動時に実行された Mica はトレイに残ります。\nShift を押しながら起動すると設定が開きます。",
+  "Mica를 실행하면 바로 캡처하고, 끝나면(고정 이미지도 모두 닫으면) 종료합니다.\n"
+  "Windows 시작 시 실행된 Mica는 트레이에 남습니다.\nShift를 누른 채 실행하면 설정이 열립니다.",
+  "Ouvrir Mica lance une capture ; il se ferme une fois la capture finie et ses épingles fermées.\n"
+  "Lancé au démarrage, il reste dans la zone de notification.\nMaintenez Maj en ouvrant Mica pour les préférences.",
+  "Beim Öffnen nimmt Mica gleich auf und beendet sich, wenn die Aufnahme fertig und ihre Pins geschlossen sind.\n"
   "Mit Windows gestartet, bleibt es im Tray.\nUmschalt beim Öffnen gedrückt halten: Einstellungen.",
-  "Abrir CapGo inicia una captura; se cierra al terminarla y cerrar sus imágenes fijadas.\n"
-  "Iniciado con Windows, sigue en la bandeja.\nMantén Mayús al abrir CapGo para los ajustes.")
+  "Abrir Mica inicia una captura; se cierra al terminarla y cerrar sus imágenes fijadas.\n"
+  "Iniciado con Windows, sigue en la bandeja.\nMantén Mayús al abrir Mica para los ajustes.")
 
 #endif
 
@@ -1719,7 +1719,7 @@ X(P_RECORD, "录屏", "錄影", "Recording", "画面録画", "화면 녹화", "E
 X(P_RECORD_FORMAT, "录制格式", "錄影格式", "Recording format", "録画形式", "녹화 형식", "Format vidéo", "Videoformat", "Formato de vídeo")
 X(P_RECORD_KEYS,"设置录屏快捷键","設定錄影快速鍵","Set recording shortcut","録画ショートカットを設定","녹화 단축키 설정","Raccourci d’enregistrement","Aufnahmekürzel festlegen","Configurar atajo de grabación")
 X(P_SAVED, "已保存", "已儲存", "Saved", "保存しました", "저장됨", "Enregistré", "Gespeichert", "Guardado")
-X(P_UPDATE_PORTABLE, "便携版采用手动更新。退出 CapGo 后，用新版程序替换当前的 EXE 文件。", "免安裝版採用手動更新。結束 CapGo 後，以新版程式替換目前的 EXE 檔案。", "To update the portable version, quit CapGo and replace its executable with the newer version.", "ポータブル版を更新するには、CapGo を終了し、新しい実行ファイルに置き換えてください。", "포터블 버전은 CapGo를 종료한 뒤 실행 파일을 새 버전으로 교체해 업데이트하세요.", "Pour mettre à jour la version portable, quittez CapGo et remplacez son exécutable par la nouvelle version.", "Zum Aktualisieren der portablen Version CapGo beenden und die Programmdatei durch die neue Version ersetzen.", "Para actualizar la versión portable, cierra CapGo y sustituye el ejecutable por la nueva versión.")
+X(P_UPDATE_PORTABLE, "便携版采用手动更新。退出 Mica 后，用新版程序替换当前的 EXE 文件。", "免安裝版採用手動更新。結束 Mica 後，以新版程式替換目前的 EXE 檔案。", "To update the portable version, quit Mica and replace its executable with the newer version.", "ポータブル版を更新するには、Mica を終了し、新しい実行ファイルに置き換えてください。", "포터블 버전은 Mica를 종료한 뒤 실행 파일을 새 버전으로 교체해 업데이트하세요.", "Pour mettre à jour la version portable, quittez Mica et remplacez son exécutable par la nouvelle version.", "Zum Aktualisieren der portablen Version Mica beenden und die Programmdatei durch die neue Version ersetzen.", "Para actualizar la versión portable, cierra Mica y sustituye el ejecutable por la nueva versión.")
 X(REC_TRAY_END, "结束录屏", "結束錄影", "Stop recording", "録画を終了", "녹화 종료",
   "Arrêter l’enregistrement", "Aufnahme beenden", "Finalizar la grabación")
 X(REC_TRAY_PAUSE, "暂停录屏", "暫停錄影", "Pause recording", "録画を一時停止", "녹화 일시 정지",
@@ -1755,31 +1755,31 @@ X(AG_CLI_HEAD,
   "命令行工具 (CLI)", "命令列工具 (CLI)", "Command-line tool (CLI)", "コマンドラインツール (CLI)", "명령줄 도구 (CLI)",
   "Outil en ligne de commande (CLI)", "Befehlszeilentool (CLI)", "Herramienta CLI")
 X(AG_PATH_IN,
-  "状态：已加入用户 PATH（可在终端直接运行 CapGo.com）",
-  "狀態：已加入使用者 PATH（可在終端機直接執行 CapGo.com）",
-  "Status: Added to user PATH (run CapGo.com from any new terminal)",
-  "状態：ユーザー PATH に追加済み（新しい端末から CapGo.com を実行可能）",
-  "상태: 사용자 PATH에 추가됨 (새 터미널에서 CapGo.com 실행 가능)",
-  "État : ajouté au PATH utilisateur (CapGo.com utilisable dans tout terminal)",
-  "Status: Im Benutzer-PATH (CapGo.com in neuem Terminal verfügbar)",
-  "Estado: En el PATH de usuario (ejecuta CapGo.com en cualquier terminal)")
+  "状态：已加入用户 PATH（可在终端直接运行 Mica.com）",
+  "狀態：已加入使用者 PATH（可在終端機直接執行 Mica.com）",
+  "Status: Added to user PATH (run Mica.com from any new terminal)",
+  "状態：ユーザー PATH に追加済み（新しい端末から Mica.com を実行可能）",
+  "상태: 사용자 PATH에 추가됨 (새 터미널에서 Mica.com 실행 가능)",
+  "État : ajouté au PATH utilisateur (Mica.com utilisable dans tout terminal)",
+  "Status: Im Benutzer-PATH (Mica.com in neuem Terminal verfügbar)",
+  "Estado: En el PATH de usuario (ejecuta Mica.com en cualquier terminal)")
 X(AG_PATH_OUT,
   "状态：未加入用户 PATH", "狀態：未加入使用者 PATH", "Status: Not in user PATH", "状態：ユーザー PATH に未追加",
   "상태: 사용자 PATH에 없음", "État : absent du PATH utilisateur", "Status: Nicht im Benutzer-PATH",
   "Estado: No está en el PATH de usuario")
 X(AG_PATH_MISSING,
-  "状态：当前目录未找到 CapGo.com", "狀態：目前資料夾找不到 CapGo.com", "Status: CapGo.com not found in this folder",
-  "状態：このフォルダーに CapGo.com がありません", "상태: 이 폴더에 CapGo.com이 없습니다",
-  "État : CapGo.com introuvable dans ce dossier", "Status: CapGo.com in diesem Ordner nicht gefunden",
-  "Estado: No se encuentra CapGo.com en esta carpeta")
+  "状态：当前目录未找到 Mica.com", "狀態：目前資料夾找不到 Mica.com", "Status: Mica.com not found in this folder",
+  "状態：このフォルダーに Mica.com がありません", "상태: 이 폴더에 Mica.com이 없습니다",
+  "État : Mica.com introuvable dans ce dossier", "Status: Mica.com in diesem Ordner nicht gefunden",
+  "Estado: No se encuentra Mica.com en esta carpeta")
 X(AG_PATH_ADD,
   "添加到 PATH", "加入 PATH", "Add to PATH", "PATH に追加", "PATH에 추가", "Ajouter au PATH", "Zum PATH hinzufügen", "Añadir al PATH")
 X(AG_PATH_REMOVE,
   "移出 PATH", "移出 PATH", "Remove from PATH", "PATH から削除", "PATH에서 제거", "Retirer du PATH", "Aus PATH entfernen", "Quitar del PATH")
 X(AG_PATH_ADDED,
-  "已添加到用户 PATH（新开终端即可使用 CapGo.com）。", "已加入使用者 PATH（新開終端機即可使用 CapGo.com）。",
-  "Added to user PATH. Open a new terminal to use CapGo.com.", "ユーザー PATH に追加しました（新しい端末から有効）。",
-  "사용자 PATH에 추가되었습니다. 새 터미널에서 CapGo.com을 사용하세요.", "Ajouté au PATH utilisateur (effectif dans un nouveau terminal).",
+  "已添加到用户 PATH（新开终端即可使用 Mica.com）。", "已加入使用者 PATH（新開終端機即可使用 Mica.com）。",
+  "Added to user PATH. Open a new terminal to use Mica.com.", "ユーザー PATH に追加しました（新しい端末から有効）。",
+  "사용자 PATH에 추가되었습니다. 새 터미널에서 Mica.com을 사용하세요.", "Ajouté au PATH utilisateur (effectif dans un nouveau terminal).",
   "Zum Benutzer-PATH hinzugefügt (gilt für neue Terminals).", "Añadido al PATH de usuario (abre una terminal nueva para usarlo).")
 X(AG_PATH_REMOVED,
   "已从用户 PATH 移除。", "已從使用者 PATH 移除。", "Removed from user PATH.", "ユーザー PATH から削除しました。",
@@ -1902,14 +1902,14 @@ X(TR_CAPTURE, "截图翻译", "截圖翻譯", "Translate screen region", "範囲
 X(TR_CLIP_EMPTY, "无法读取剪贴板文字，或剪贴板中没有文字。", "無法讀取剪貼簿文字，或剪貼簿中沒有文字。", "Clipboard text is empty or unavailable.", "クリップボードにテキストがないか、読み取れません。", "클립보드 텍스트가 없거나 읽을 수 없습니다.", "Le texte du presse-papiers est vide ou inaccessible.", "Zwischenablage enthält keinen lesbaren Text.", "El texto del portapapeles está vacío o no disponible.")
 X(TR_INPUT_ERROR, "无法读取输入：标准输入须为 UTF-8；图片须可读取且有可用 OCR。输入不能含空字符或超过 16000 字。", "無法讀取輸入：標準輸入須為 UTF-8；圖片須可讀取且有可用 OCR。輸入不得含空字元或超過 16000 字。", "Cannot read input: stdin must be UTF-8; images require OCR. No embedded NUL; maximum 16000 characters.", "入力を読み取れません。標準入力は UTF-8、画像には OCR が必要です。NUL 不可、最大16000文字。", "입력을 읽을 수 없습니다. 표준 입력은 UTF-8, 이미지는 OCR이 필요합니다. NUL 금지, 최대 16000자.", "Lecture impossible : entrée UTF-8, OCR requis pour les images. Aucun NUL, 16000 caractères maximum.", "Eingabe nicht lesbar: UTF-8 für stdin, OCR für Bilder. Kein NUL, höchstens 16000 Zeichen.", "No se puede leer: entrada UTF-8; las imágenes requieren OCR. Sin NUL, máximo 16000 caracteres.")
 X(TR_USAGE,
-  "翻译用法（Ctrl+C 取消；--capture 仅启动截图界面）：\n  CapGo translate [--window | --capture] [--json]\n  CapGo translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --clipboard [--to zh-CN] [--service 0] [--json]\n  CapGo translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --list [--json]\n  CapGo translate --install-offline --from en --to zh-CN [--json]\n  CapGo translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
-  "翻譯用法（Ctrl+C 取消；--capture 僅啟動截圖介面）：\n  CapGo translate [--window | --capture] [--json]\n  CapGo translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --clipboard [--to zh-CN] [--service 0] [--json]\n  CapGo translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --list [--json]\n  CapGo translate --install-offline --from en --to zh-CN [--json]\n  CapGo translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
-  "Translation (Ctrl+C cancels; --capture opens the capture UI):\n  CapGo translate [--window | --capture] [--json]\n  CapGo translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --clipboard [--to zh-CN] [--service 0] [--json]\n  CapGo translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --list [--json]\n  CapGo translate --install-offline --from en --to zh-CN [--json]\n  CapGo translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
-  "翻訳（Ctrl+C で取消。--capture は選択画面を開きます）:\n  CapGo translate [--window | --capture] [--json]\n  CapGo translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --clipboard [--to zh-CN] [--service 0] [--json]\n  CapGo translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --list [--json]\n  CapGo translate --install-offline --from en --to zh-CN [--json]\n  CapGo translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
-  "번역 (Ctrl+C 취소, --capture는 캡처 화면 열기):\n  CapGo translate [--window | --capture] [--json]\n  CapGo translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --clipboard [--to zh-CN] [--service 0] [--json]\n  CapGo translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --list [--json]\n  CapGo translate --install-offline --from en --to zh-CN [--json]\n  CapGo translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
-  "Traduction (Ctrl+C annule ; --capture ouvre la capture) :\n  CapGo translate [--window | --capture] [--json]\n  CapGo translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --clipboard [--to zh-CN] [--service 0] [--json]\n  CapGo translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --list [--json]\n  CapGo translate --install-offline --from en --to zh-CN [--json]\n  CapGo translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
-  "Übersetzung (Ctrl+C bricht ab; --capture öffnet die Auswahl):\n  CapGo translate [--window | --capture] [--json]\n  CapGo translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --clipboard [--to zh-CN] [--service 0] [--json]\n  CapGo translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --list [--json]\n  CapGo translate --install-offline --from en --to zh-CN [--json]\n  CapGo translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
-  "Traducción (Ctrl+C cancela; --capture abre la captura):\n  CapGo translate [--window | --capture] [--json]\n  CapGo translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --clipboard [--to zh-CN] [--service 0] [--json]\n  CapGo translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  CapGo translate --list [--json]\n  CapGo translate --install-offline --from en --to zh-CN [--json]\n  CapGo translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n")
+  "翻译用法（Ctrl+C 取消；--capture 仅启动截图界面）：\n  Mica translate [--window | --capture] [--json]\n  Mica translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --clipboard [--to zh-CN] [--service 0] [--json]\n  Mica translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --list [--json]\n  Mica translate --install-offline --from en --to zh-CN [--json]\n  Mica translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
+  "翻譯用法（Ctrl+C 取消；--capture 僅啟動截圖介面）：\n  Mica translate [--window | --capture] [--json]\n  Mica translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --clipboard [--to zh-CN] [--service 0] [--json]\n  Mica translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --list [--json]\n  Mica translate --install-offline --from en --to zh-CN [--json]\n  Mica translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
+  "Translation (Ctrl+C cancels; --capture opens the capture UI):\n  Mica translate [--window | --capture] [--json]\n  Mica translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --clipboard [--to zh-CN] [--service 0] [--json]\n  Mica translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --list [--json]\n  Mica translate --install-offline --from en --to zh-CN [--json]\n  Mica translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
+  "翻訳（Ctrl+C で取消。--capture は選択画面を開きます）:\n  Mica translate [--window | --capture] [--json]\n  Mica translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --clipboard [--to zh-CN] [--service 0] [--json]\n  Mica translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --list [--json]\n  Mica translate --install-offline --from en --to zh-CN [--json]\n  Mica translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
+  "번역 (Ctrl+C 취소, --capture는 캡처 화면 열기):\n  Mica translate [--window | --capture] [--json]\n  Mica translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --clipboard [--to zh-CN] [--service 0] [--json]\n  Mica translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --list [--json]\n  Mica translate --install-offline --from en --to zh-CN [--json]\n  Mica translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
+  "Traduction (Ctrl+C annule ; --capture ouvre la capture) :\n  Mica translate [--window | --capture] [--json]\n  Mica translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --clipboard [--to zh-CN] [--service 0] [--json]\n  Mica translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --list [--json]\n  Mica translate --install-offline --from en --to zh-CN [--json]\n  Mica translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
+  "Übersetzung (Ctrl+C bricht ab; --capture öffnet die Auswahl):\n  Mica translate [--window | --capture] [--json]\n  Mica translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --clipboard [--to zh-CN] [--service 0] [--json]\n  Mica translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --list [--json]\n  Mica translate --install-offline --from en --to zh-CN [--json]\n  Mica translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n",
+  "Traducción (Ctrl+C cancela; --capture abre la captura):\n  Mica translate [--window | --capture] [--json]\n  Mica translate --text \"Hello\" [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --clipboard [--to zh-CN] [--service 0] [--json]\n  Mica translate (--stdin | --image file.png) [--from auto] [--to zh-CN] [--service 0] [--json]\n  Mica translate --list [--json]\n  Mica translate --install-offline --from en --to zh-CN [--json]\n  Mica translate --text \"Hello\" --service offline --from en --to zh-CN [--json]\n")
 
 X(TR_TRANSLATE, "翻译", "翻譯", "Translate", "翻訳", "번역", "Traduire", "Übersetzen", "Traducir")
 X(TR_REGION, "Azure 区域", "Azure 區域", "Azure region", "Azure リージョン", "Azure 지역", "Région Azure", "Azure-Region", "Región de Azure")
@@ -2046,10 +2046,10 @@ X(ERR_MISSING_VALUE,
   "%s 后面缺少参数值\n", "%s 後面缺少參數值\n", "%s needs a value\n", "%s に値がありません\n",
   "%s 뒤에 값이 없습니다\n", "%s : valeur manquante\n", "%s braucht einen Wert\n", "%s necesita un valor\n")
 X(ERR_UNKNOWN_ARG,
-  "不认识的参数：%s（用 CapGo help 查看用法）\n", "未知的參數：%s（用 CapGo help 查看用法）\n",
-  "Unknown option: %s (see CapGo help)\n", "不明なオプション：%s（使い方は CapGo help）\n",
-  "알 수 없는 옵션: %s (CapGo help 참고)\n", "Option inconnue : %s (voir CapGo help)\n",
-  "Unbekannte Option: %s (siehe CapGo help)\n", "Opción desconocida: %s (ver CapGo help)\n")
+  "不认识的参数：%s（用 Mica help 查看用法）\n", "未知的參數：%s（用 Mica help 查看用法）\n",
+  "Unknown option: %s (see Mica help)\n", "不明なオプション：%s（使い方は Mica help）\n",
+  "알 수 없는 옵션: %s (Mica help 참고)\n", "Option inconnue : %s (voir Mica help)\n",
+  "Unbekannte Option: %s (siehe Mica help)\n", "Opción desconocida: %s (ver Mica help)\n")
 X(PRIVACY_DONE,
   "已打码 %d 处：%s\n", "已打碼 %d 處：%s\n", "Masked %d region(s): %s\n",
   "%d 箇所をマスクしました：%s\n", "%d개 영역 가림: %s\n", "%d zone(s) masquée(s) : %s\n",

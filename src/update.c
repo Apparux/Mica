@@ -1,7 +1,7 @@
 /* Update check: GitHub answers /releases/latest with a redirect to
  * /releases/tag/<newest tag>, so one request without following redirects gives
  * the newest version: no API, no JSON, no rate limit worries. The installer is
- * then at /releases/download/<tag>/CapGo_win_setup_amd64.exe.
+ * then at /releases/download/<tag>/Mica_win_setup_amd64.exe.
  * WinHTTP is loaded on demand and uses the system proxy settings. */
 #include "update.h"
 #include "http.h"
@@ -63,7 +63,7 @@ void update_check(UpdateResult *r)
                     memcpy(r->tag, t, (size_t)n * sizeof(WCHAR));
                     r->tag[n] = 0;
                     if (n > 0)
-                        r->state = version_cmp(r->tag, CAPGO_VERSION) > 0 ? UPD_NEWER : UPD_LATEST;
+                        r->state = version_cmp(r->tag, MICA_VERSION) > 0 ? UPD_NEWER : UPD_LATEST;
                 } else {
                     r->state = UPD_NONE; /* sent to /releases: nothing published yet */
                 }
@@ -189,7 +189,7 @@ bool update_installed_copy(void)
     WCHAR com[MAX_PATH + 16];
     if (!own_dir(com))
         return false;
-    lstrcatW(com, L"CapGo.com");
+    lstrcatW(com, L"Mica.com");
     return GetFileAttributesW(com) != INVALID_FILE_ATTRIBUTES;
 }
 

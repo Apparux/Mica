@@ -1,4 +1,4 @@
-/* Settings (CapGo.ini next to the exe) and hotkey text <-> key codes. */
+/* Settings (Mica.ini next to the exe) and hotkey text <-> key codes. */
 #pragma once
 #include "common.h"
 #include "annotation_tools.h"
@@ -87,8 +87,8 @@ typedef struct {
     int name;                         /* which of the NAME_COUNT file names (name_format) */
     bool app_name;                    /* the program whose window was captured goes in front of the file's name */
     int app_title;                    /* and by what: 0 the program's name, 1 the window's title */
-    bool open_capture;                /* CapGo opened by hand starts a capture, and quits when it is done */
-    bool debug_log;                   /* write diagnostic log to CapGo.log next to the INI file */
+    bool open_capture;                /* Mica opened by hand starts a capture, and quits when it is done */
+    bool debug_log;                   /* write diagnostic log to Mica.log next to the INI file */
     WCHAR save_dir[MAX_PATH];         /* default save location; empty: config_default_dir */
     WCHAR rec_dir[MAX_PATH];          /* where recordings go; empty: save_dir, then config_default_dir */
     int rec_format;                   /* REC_FMT_MP4, REC_FMT_GIF */
@@ -102,7 +102,7 @@ typedef struct {
 } Config;
 
 void config_defaults(Config *c);             /* Snipaste-compatible: F1 / F3 / Shift+F3; Shift+F1 quick; for text F4 / Shift+F4 */
-bool config_load(Config *c);                 /* defaults + CapGo.ini if present */
+bool config_load(Config *c);                 /* defaults + Mica.ini if present */
 bool config_save(const Config *c);
 void config_set_pin_top(bool on);            /* that one setting, changed from a pin's menu: into the file */
 void config_set_pin_frame(bool on);          /* and pin shadow/border, changed from a pin's menu */
@@ -113,7 +113,7 @@ void config_set_rec(int format, int fps, int countdown, bool cursor, bool click_
 void config_set_anno_style(const AnnoStyle *a);
 void config_path(WCHAR *out, int cap);
 void config_log_path(WCHAR *out, int cap);
-/* Where captures (record: recordings) go when the settings name no folder: Downloads\CapGo\Screenshots or
+/* Where captures (record: recordings) go when the settings name no folder: Downloads\Mica\Screenshots or
  * \Recordings, made when make is set. dir: MAX_PATH characters; false (and empty) when Downloads is not known. */
 bool config_default_dir(bool record, bool make, WCHAR *dir);
 /* The name of a file made at that time, without its ending. app: a program's file name or a window's title to put in

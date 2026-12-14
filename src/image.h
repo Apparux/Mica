@@ -27,4 +27,4 @@ void save_dialog_args(Str *cmd, int x, int y);
 void save_dialog_done(const WCHAR *path);
 /* main.c, in the helper: the file the dialog begins with (file: MAX_PATH * 2 characters) */
 void save_dialog_file(int argc, WCHAR **argv, WCHAR *file);
-int save_dialog_helper(int argc, WCHAR **argv); /* body of `CapGo.exe --save-dialog` */
+int save_dialog_helper(int argc, WCHAR **argv); /* body of `Mica.exe --save-dialog` */
