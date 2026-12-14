@@ -295,7 +295,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
         HMENU menu = tray_build_menu(&recorder, &actual);
         tray_check(menu && GetSubMenu(menu, 1) == NULL &&
                    GetMenuState(menu, TM_DELAY_CANCEL, MF_BYCOMMAND) != (UINT)-1 &&
-                   GetSubMenu(menu, 6) != NULL,
+                   GetSubMenu(menu, actual ? 8 : 6) != NULL,
                    "Active delayed capture did not replace submenu with cancel item");
         if (menu)
             DestroyMenu(menu);
