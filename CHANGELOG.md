@@ -2,6 +2,10 @@
 
 按版本记录主要变化，不记录日期；尚未指定版本的修改统一放在 `TEMP`。正式发布时，将待发布条目归入对应版本。
 
+## TEMP
+
+- **更新 README 演示截图**：重拍并替换中英文各 7 张新版实机功能截图（涵盖选区、标注、贴图、文字识别、长截图、录屏与首选项），同步调整三份 README 展示布局并移除旧版遗留界面图。
+
 ## 2.2.0
 
 - **更名为 Mica（重要升级提醒）**：软件由 CapGo 正式更名为 **Mica**，主程序、命令行、安装包、配置文件、默认目录与内置 Skill 同步切换为 `Mica.exe`、`Mica.com`、`Mica_win_setup_amd64.exe`、`Mica.ini`、`%LOCALAPPDATA%\Programs\Mica` 与 `skills/mica/SKILL.md`（仓库迁移至 `dark-hxx/Mica`）。**本次为彻底更名，不会自动迁移或清理旧版 CapGo**：原 CapGo 用户安装新版前建议先卸载旧版 CapGo；如需沿用旧配置，请手动将 `CapGo.ini` 重命名为 `Mica.ini` 并把配置段 `[CapGo]` 改为 `[Mica]`；已接入命令行 `PATH` 或 AI Agent Skill 的用户请在「首选项 → AI Agent」重新开启并按需清理旧 `capgo` 技能目录。

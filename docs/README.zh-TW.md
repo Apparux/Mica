@@ -17,9 +17,11 @@
 <br>
 <img src="../pics/zh/demo-select.png" alt="截圖前自動辨識滑鼠下的視窗和控制項，放大鏡能看清像素和顏色" width="32.5%"> <img src="../pics/zh/demo-pin.png" alt="把截圖或文字釘在螢幕最上層，滾輪縮放" width="32.5%">
 <br>
-<img src="../pics/zh/demo-ocr.png" alt="辨識選取範圍裡的文字，表格保持分欄" width="66%">
+<img src="../pics/zh/demo-ocr.png" alt="辨識選取範圍裡的文字，支援複製與對照翻譯" width="66%">
 <br>
 <img src="../pics/zh/demo-long.png" alt="捲動頁面，自動拼成一張長截圖" width="66%">
+<br>
+<img src="../pics/zh/demo-record.png" alt="框選區域錄製桌面為 MP4 或動圖，可附帶系統聲音與點擊波紋" width="32.5%"> <img src="../pics/zh/demo-settings.png" alt="在偏好設定裡自訂工具列按鈕、外觀與快速鍵" width="32.5%">
 
 </div>
 
@@ -49,4 +51,4 @@
 
 Mica 基於 [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite) 開發，由原分支 [dark-hxx/sniplite](https://github.com/dark-hxx/sniplite) 遷移，感謝原作者與貢獻者。
 
-目前原始碼採用 [MIT 授權](../LICENSE)，保留原專案著作權聲明。OCR、離線翻譯和模型等第三方元件遵循各自授權，詳見 [OCR](../res/ocr-notice.txt)、[離線翻譯](../res/translate-notice.txt) 與 [段落模型](../res/line2para-license.txt) 聲明。截圖沿用原專案示範，部分介面可能仍顯示原名稱。
+目前原始碼採用 [MIT 授權](../LICENSE)，保留原專案著作權聲明。OCR、離線翻譯和模型等第三方元件遵循各自授權，詳見 [OCR](../res/ocr-notice.txt)、[離線翻譯](../res/translate-notice.txt) 與 [段落模型](../res/line2para-license.txt) 聲明。

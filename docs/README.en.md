@@ -17,9 +17,11 @@
 <br>
 <img src="../pics/demo-select.png" alt="Before a capture, the window or control under the mouse is found for you; the magnifier shows pixels and colors" width="32.5%"> <img src="../pics/demo-pin.png" alt="Pin a screenshot or text on top of the screen; the wheel zooms" width="32.5%">
 <br>
-<img src="../pics/demo-ocr.png" alt="Read the text of what you select; a table keeps its columns" width="66%">
+<img src="../pics/demo-ocr.png" alt="Recognize text in the selected area with quick copy and translation actions" width="66%">
 <br>
 <img src="../pics/demo-long.png" alt="Scroll a page and it is stitched into one long screenshot" width="66%">
+<br>
+<img src="../pics/demo-record.png" alt="Record any screen region to MP4 or GIF with optional system audio and click ripples" width="32.5%"> <img src="../pics/demo-settings.png" alt="Customize toolbar buttons, appearance, and hotkeys in Mica Settings" width="32.5%">
 
 </div>
 
@@ -49,4 +51,4 @@ See the [feature list](../FEATURES.md), [translation guide](translation.md), and
 
 Mica is based on [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite), migrated from [dark-hxx/sniplite](https://github.com/dark-hxx/sniplite). Thanks to the original author and contributors.
 
-The current source code is licensed under [MIT](../LICENSE), with original copyright notices retained. Third-party OCR, offline translation and models have their own licenses: see the [OCR](../res/ocr-notice.txt), [offline translation](../res/translate-notice.txt) and [paragraph model](../res/line2para-license.txt) notices. Existing screenshots are retained and may show the original name.
+The current source code is licensed under [MIT](../LICENSE), with original copyright notices retained. Third-party OCR, offline translation and models have their own licenses: see the [OCR](../res/ocr-notice.txt), [offline translation](../res/translate-notice.txt) and [paragraph model](../res/line2para-license.txt) notices.

@@ -17,9 +17,11 @@
 <br>
 <img src="pics/zh/demo-select.png" alt="截图前自动识别鼠标下的窗口和控件，放大镜能看清像素和颜色" width="32.5%"> <img src="pics/zh/demo-pin.png" alt="把截图或文字钉在屏幕最上层，滚轮缩放" width="32.5%">
 <br>
-<img src="pics/zh/demo-ocr.png" alt="识别选区里的文字，表格保持分列" width="66%">
+<img src="pics/zh/demo-ocr.png" alt="识别选区里的文字，支持复制与对照翻译" width="66%">
 <br>
 <img src="pics/zh/demo-long.png" alt="滚动页面，自动拼成一张长截图" width="66%">
+<br>
+<img src="pics/zh/demo-record.png" alt="框选区域录制桌面为 MP4 或动图，可附带系统声音与点击波纹" width="32.5%"> <img src="pics/zh/demo-settings.png" alt="在首选项里自定义工具栏按钮、外观与快捷键" width="32.5%">
 
 </div>
 
@@ -51,4 +53,4 @@
 
 Mica 基于 [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite) 开发，由原分支 [dark-hxx/sniplite](https://github.com/dark-hxx/sniplite) 迁移，感谢原作者及贡献者。
 
-当前仓库源码采用 [MIT 许可证](LICENSE)，保留原项目版权声明。OCR、离线翻译和模型等第三方组件遵循各自许可，相关声明见 [OCR](res/ocr-notice.txt)、[离线翻译](res/translate-notice.txt) 和 [段落模型](res/line2para-license.txt)。截图沿用原项目演示，部分界面可能仍显示原名称。
+当前仓库源码采用 [MIT 许可证](LICENSE)，保留原项目版权声明。OCR、离线翻译和模型等第三方组件遵循各自许可，相关声明见 [OCR](res/ocr-notice.txt)、[离线翻译](res/translate-notice.txt) 和 [段落模型](res/line2para-license.txt)。
