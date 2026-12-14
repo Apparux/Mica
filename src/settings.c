@@ -85,6 +85,7 @@ static struct {
     bool ocr_busy;   /* the text recognition module is being downloaded */
     bool ocr_auto;   /* opened to download it: begin at once */
     bool update_auto;/* opened via `--settings update`: check updates at once */
+    bool update_install_auto; /* opened via `--settings update-install`: check and install at once */
     bool portable;   /* the program by itself, not installed */
     volatile LONG ocr_cancel;
     POINT at;        /* where it was */
@@ -594,6 +595,25 @@ static void open_in_explorer(HWND anchor, const WCHAR *path, bool select_file)
 
 static const int rec_frame_rates[] = {10, 15, 30, 60};
 static const int shelf_max_presets[] = {12, 24, 36, 48};
+static const int capture_delay_presets[] = {1, 2, 3, 5, 10, 15, 30};
+static void show_capture_delay(void)
+{
+    HWND p = S.page[PG_CAPTURE];
+    if (!p)
+        return;
+    int idx = 2; /* 3s default */
+    int best_diff = 1000;
+    for (int i = 0; i < COUNTOF(capture_delay_presets); i++) {
+        int d = capture_delay_presets[i] - S.cfg.capture_delay;
+        if (d < 0)
+            d = -d;
+        if (d < best_diff) {
+            best_diff = d;
+            idx = i;
+        }
+    }
+    SendDlgItemMessageW(p, PREF_CAPTURE_DELAY, CB_SETCURSEL, (WPARAM)idx, 0);
+}
 static void show_shelf_options(void)
 {
     HWND page = S.page[PG_PIN];
@@ -1111,13 +1131,16 @@ static DWORD WINAPI check_thread(void *p)
     return 0;
 }
 
+static void upd_install(void);
+
 static void upd_check(void)
 {
-    if (S.busy || S.portable)
+    if (S.busy)
         return;
     upd_buttons(false, false);
     upd_status(T(U_CHECKING));
     if (!upd_run(check_thread)) {
+        S.update_install_auto = false;
         upd_status(T(U_CHECK_FAILED));
         upd_buttons(true, false);
     }
@@ -1126,6 +1149,8 @@ static void upd_check(void)
 static void upd_checked(int state)
 {
     S.busy = false;
+    bool install_now = S.update_install_auto;
+    S.update_install_auto = false;
     WCHAR t[96];
     switch (state) {
     case UPD_NEWER:
@@ -1133,6 +1158,8 @@ static void upd_checked(int state)
         wsprintfW(t, T(U_NEWER), S.tag);
         upd_status(t);
         upd_buttons(true, true);
+        if (install_now)
+            upd_install();
         return;
     case UPD_LATEST:
         upd_status(T(U_LATEST));
@@ -1160,7 +1187,9 @@ static void fetch_progress(int pct, void *ctx)
 static DWORD WINAPI fetch_thread(void *p)
 {
     (void)p;
-    bool ok = update_download(S.tag, S.setup, COUNTOF(S.setup), fetch_progress, NULL);
+    bool ok = S.portable
+                  ? update_download_portable(S.tag, ocr_packed(), S.setup, COUNTOF(S.setup), fetch_progress, NULL)
+                  : update_download(S.tag, S.setup, COUNTOF(S.setup), fetch_progress, NULL);
     PostMessageW(S.dlg, WM_APP_UPD_FETCHED, ok, 0);
     return 0;
 }
@@ -1175,6 +1204,14 @@ static DWORD WINAPI install_thread(void *proc)
         code = 1;
     CloseHandle((HANDLE)proc);
     PostMessageW(S.dlg, WM_APP_UPD_DONE, code, 0);
+    return 0;
+}
+
+static DWORD WINAPI portable_install_thread(void *p)
+{
+    (void)p;
+    bool ok = update_apply_portable(S.setup, true);
+    PostMessageW(S.dlg, WM_APP_UPD_DONE, ok ? 0 : 1, 0);
     return 0;
 }
 
@@ -1218,21 +1255,27 @@ static void upd_fetched(bool ok)
         return;
     }
     upd_status(T(U_INSTALLING));
-    Str cmd = {0};
-    update_setup_cmd(&cmd, S.setup);
-    STARTUPINFOW si = {sizeof si};
-    PROCESS_INFORMATION pi;
     HANDLE t = NULL;
     S.installing = true;
-    if (cmd.p && CreateProcessW(S.setup, cmd.p, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
-        CloseHandle(pi.hThread);
-        t = CreateThread(NULL, 0, install_thread, pi.hProcess, 0, NULL);
+    if (S.portable) {
+        t = CreateThread(NULL, 0, portable_install_thread, NULL, 0, NULL);
         if (t)
             CloseHandle(t);
-        else
-            CloseHandle(pi.hProcess);
+    } else {
+        Str cmd = {0};
+        update_setup_cmd(&cmd, S.setup);
+        STARTUPINFOW si = {sizeof si};
+        PROCESS_INFORMATION pi;
+        if (cmd.p && CreateProcessW(S.setup, cmd.p, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+            CloseHandle(pi.hThread);
+            t = CreateThread(NULL, 0, install_thread, pi.hProcess, 0, NULL);
+            if (t)
+                CloseHandle(t);
+            else
+                CloseHandle(pi.hProcess);
+        }
+        str_free(&cmd);
     }
-    str_free(&cmd);
     if (!t) {
         S.busy = S.installing = false;
         DeleteFileW(S.setup);
@@ -1244,7 +1287,8 @@ static void upd_fetched(bool ok)
 static void upd_done(DWORD code)
 {
     S.busy = S.installing = false;
-    DeleteFileW(S.setup);
+    if (!S.portable || code != 0)
+        DeleteFileW(S.setup);
     if (code == 0) {
         g_relaunch = true;
         EndDialog(S.dlg, 0);
@@ -1756,6 +1800,7 @@ bool settings_set_switch(Config *cfg, int id, bool on)
     case IDC_SHELF_ENABLED: cfg->shelf_enabled = on; break;
     case IDC_SHELF_AUTO: cfg->shelf_auto_capture = on; break;
     case IDC_U_AUTO: cfg->auto_update = on; break;
+    case IDC_U_AUTO_INSTALL: cfg->auto_install = on; break;
     case IDC_EXIT_ASK: cfg->exit_ask = on; break;
     case IDC_CLI_CAPTURE: cfg->cli_capture = on; break;
     case IDC_HK_FULLSCREEN: cfg->block_fullscreen = on; break;
@@ -1778,7 +1823,7 @@ static void page_command(HWND page, int id, int code, HWND ctl)
             show_tip(ctl, g_tr[text], false);
         return;
     }
-    if (code == CBN_SELCHANGE && (id == PREF_REC_FORMAT || id == PREF_FPS || id == PREF_AUDIO || id == PREF_SHELF_MAX)) {
+    if (code == CBN_SELCHANGE && (id == PREF_REC_FORMAT || id == PREF_FPS || id == PREF_AUDIO || id == PREF_SHELF_MAX || id == PREF_CAPTURE_DELAY)) {
         int value = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0);
         if (value < 0) return;
         if (id == PREF_REC_FORMAT) {
@@ -1788,6 +1833,8 @@ static void page_command(HWND page, int id, int code, HWND ctl)
             S.cfg.rec_fps = rec_frame_rates[value];
         } else if (id == PREF_SHELF_MAX) {
             S.cfg.shelf_max_items = shelf_max_presets[CLAMPI(value, 0, COUNTOF(shelf_max_presets) - 1)];
+        } else if (id == PREF_CAPTURE_DELAY) {
+            S.cfg.capture_delay = capture_delay_presets[CLAMPI(value, 0, COUNTOF(capture_delay_presets) - 1)];
         } else S.cfg.rec_audio = value;
         apply();
         return;
@@ -1849,6 +1896,8 @@ static void page_command(HWND page, int id, int code, HWND ctl)
                 EnableWindow(GetDlgItem(page, IDC_SHELF_AUTO), on);
                 EnableWindow(GetDlgItem(page, PREF_SHELF_MAX), on);
             }
+            if (id == IDC_U_AUTO)
+                EnableWindow(GetDlgItem(page, IDC_U_AUTO_INSTALL), on);
             if (save_settings())
                 notify_daemon(id, on);
             return;
@@ -2078,9 +2127,11 @@ static void page_command(HWND page, int id, int code, HWND ctl)
             S.cfg.gdi = d.gdi;
             CheckRadioButton(page, IDC_DXGI, IDC_GDI, d.gdi ? IDC_GDI : IDC_DXGI);
             S.cfg.detect = d.detect;
+            S.cfg.capture_delay = d.capture_delay;
             S.cfg.privacy_whole_line = d.privacy_whole_line;
             SendDlgItemMessageW(page, PREF_PRIVACY_MODE, CB_SETCURSEL, d.privacy_whole_line, 0);
             SendDlgItemMessageW(page, IDC_DETECT, CB_SETCURSEL, (WPARAM)d.detect, 0);
+            show_capture_delay();
             S.cfg.exit_ask = d.exit_ask;
             CheckDlgButton(page, IDC_EXIT_ASK, d.exit_ask ? BST_CHECKED : BST_UNCHECKED);
             S.cfg.save_dir[0] = 0;
@@ -5559,6 +5610,11 @@ static void populate_page(int i)
         for (int k = 0; k <= DETECT_ELEMENTS; k++)
             SendDlgItemMessageW(p, IDC_DETECT, CB_ADDSTRING, 0, (LPARAM)g_tr[S_C_DETECT_CONTROLS + k]);
         SendDlgItemMessageW(p, IDC_DETECT, CB_SETCURSEL, S.cfg.detect, 0);
+        for (int k = 0; k < COUNTOF(capture_delay_presets); k++) {
+            wsprintfW(t, T(C_DELAY_SEC), capture_delay_presets[k]);
+            SendDlgItemMessageW(p, PREF_CAPTURE_DELAY, CB_ADDSTRING, 0, (LPARAM)t);
+        }
+        show_capture_delay();
         SendDlgItemMessageW(p, PREF_PRIVACY_MODE, CB_ADDSTRING, 0, (LPARAM)T(PRIVACY_KEYWORDS));
         SendDlgItemMessageW(p, PREF_PRIVACY_MODE, CB_ADDSTRING, 0, (LPARAM)T(PRIVACY_LINE));
         SendDlgItemMessageW(p, PREF_PRIVACY_MODE, CB_SETCURSEL, S.cfg.privacy_whole_line, 0);
@@ -5630,9 +5686,11 @@ static void populate_page(int i)
     case PG_ABOUT:
         SetDlgItemTextW(p, IDC_VERSION,
                         S.portable ? L"Mica " MICA_VERSION L" portable" : L"Mica " MICA_VERSION);
-        CheckDlgButton(p, IDC_U_AUTO, S.cfg.auto_update && !S.portable);
-        EnableWindow(GetDlgItem(p, IDC_U_AUTO), !S.portable);
-        EnableWindow(GetDlgItem(p, IDC_U_CHECK), !S.portable);
+        CheckDlgButton(p, IDC_U_AUTO, S.cfg.auto_update ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(p, IDC_U_AUTO_INSTALL, S.cfg.auto_install ? BST_CHECKED : BST_UNCHECKED);
+        EnableWindow(GetDlgItem(p, IDC_U_AUTO), TRUE);
+        EnableWindow(GetDlgItem(p, IDC_U_AUTO_INSTALL), S.cfg.auto_update);
+        EnableWindow(GetDlgItem(p, IDC_U_CHECK), TRUE);
         ShowWindow(GetDlgItem(p, IDC_U_INSTALL), SW_HIDE);
         break;
     }
@@ -5897,6 +5955,8 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 S.saved.shelf_max_items = S.cfg.shelf_max_items = f.shelf_max_items;
                 S.saved.exit_ask = S.cfg.exit_ask = f.exit_ask;
                 S.saved.color_hex = S.cfg.color_hex = f.color_hex;
+                lstrcpynW(S.saved.skip_update, f.skip_update, COUNTOF(S.saved.skip_update));
+                lstrcpynW(S.cfg.skip_update, f.skip_update, COUNTOF(S.cfg.skip_update));
                 S.saved.rec_format = S.cfg.rec_format = f.rec_format;
                 S.saved.rec_fps = S.cfg.rec_fps = f.rec_fps;
                 S.saved.rec_audio = S.cfg.rec_audio = f.rec_audio;
@@ -5916,8 +5976,10 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_APP_SHOW_PAGE:
         if (!S.tr_modal && (int)wp >= 0 && (int)wp < PG_COUNT) {
             select_page((int)wp);
-            if ((int)wp == PG_ABOUT && lp == 2)
+            if ((int)wp == PG_ABOUT && (lp == 2 || lp == 3)) {
+                S.update_install_auto = (lp == 3);
                 upd_check();
+            }
             if ((int)wp == PG_OCR) {
                 ocr_show(); /* it may have been installed or removed meanwhile */
                 if (lp == 1 && !S.ocr_busy)
@@ -6022,7 +6084,8 @@ static void helper_init(HINSTANCE inst)
 int settings_main(HINSTANCE inst, const WCHAR *page)
 {
     S.ocr_auto = page && arg_eq(page, L"ocr-install"); /* from the installer: download the module at once */
-    S.update_auto = page && arg_eq(page, L"update");
+    S.update_install_auto = page && arg_eq(page, L"update-install");
+    S.update_auto = page && (arg_eq(page, L"update") || S.update_install_auto);
     S.start_page = !page                                     ? PG_GENERAL
                    : S.update_auto || arg_eq(page, L"about") ? PG_ABOUT
                    : arg_eq(page, L"translate")              ? PG_TRANSLATE
@@ -6038,7 +6101,8 @@ int settings_main(HINSTANCE inst, const WCHAR *page)
     HWND open = ipc_find_dialog(SETTINGS_MARK);
     if (open) {
         if (page)
-            PostMessageW(open, WM_APP_SHOW_PAGE, (WPARAM)S.start_page, S.ocr_auto ? 1 : S.update_auto ? 2 : 0);
+            PostMessageW(open, WM_APP_SHOW_PAGE, (WPARAM)S.start_page,
+                         S.ocr_auto ? 1 : S.update_install_auto ? 3 : S.update_auto ? 2 : 0);
         ShowWindow(open, SW_RESTORE);
         SetForegroundWindow(open);
         return 0;
@@ -6085,6 +6149,7 @@ void settings_translate_manage(HWND owner)
     S.reopen = false;
     S.ocr_auto = false;
     S.update_auto = false;
+    S.update_install_auto = false;
     lang_dialog_box(S.inst, IDD_SETTINGS, owner, main_proc);
     S.tr_modal = false;
 }

@@ -5,6 +5,7 @@
 #include "common.h"
 #include "annotate.h"
 #include "config.h"
+#include "delay.h"
 #include "image.h"
 #include "install.h"
 #include "lang.h"
@@ -37,9 +38,11 @@
 #define TIMER_MENU_CAPTURE 1
 #define TIMER_MENU_PRIVACY 9
 #define TIMER_UPDATE 2
+#define TIMER_UPDATE_IDLE 10
 #define TIMER_THEME 3 /* a theme that changed during a capture waits for its end */
 #define TIMER_FRONT 4 /* the window in front, looked at again (front_check) */
-#define UPDATE_FIRST_MS (60 * 1000)           /* first check a minute after start */
+#define UPDATE_FIRST_MS (15 * 1000)           /* first check 15 s after start */
+#define UPDATE_RETRY_MS (30 * 60 * 1000)      /* retry sooner when network check failed */
 #define UPDATE_EVERY_MS (24 * 60 * 60 * 1000) /* then once a day */
 
 typedef struct {
@@ -67,8 +70,13 @@ static struct {
     UINT wm_taskbar;     /* "TaskbarCreated": Explorer restarted */
     PFN_ShellNotify notify;
     HANDLE settings;     /* the preferences helper process while it is open */
-    bool update_timer;   /* the daily update check is scheduled */
-    WCHAR update_tag[32]; /* newer release already announced in a balloon */
+    bool update_timer;        /* the daily update check is scheduled */
+    bool update_card_pending; /* wait for capture/recording to finish before showing card */
+    bool update_auto_pending; /* wait for idle before silent auto-update */
+    bool update_auto_running; /* `--update-auto` helper is active */
+    WCHAR update_avail[32];      /* newer release available for tray tip/menu */
+    WCHAR update_announced[32];  /* newer release already shown in the corner card */
+    WCHAR update_auto_tried[32]; /* tag for which silent auto-update already ran or failed */
     bool asking;         /* the question before a capture is left is on the screen */
     HWINEVENTHOOK watch[2]; /* the window in front changed (watch_apply) */
     HWND front;          /* that window, as last seen */
@@ -505,12 +513,24 @@ static bool out_path(const WCHAR *cwd, const WCHAR *file, WCHAR *out, int cap, b
 }
 
 /* the options that set a hotkey, by HK_*, and the NULL that ends a list for args_valid */
-static const WCHAR *kHkOpts[HK_COUNT + 1] = {NULL,           L"--hotkey",        L"--copy-hotkey",
-                                             L"--quick-hotkey", L"--pin-hotkey",    L"--toggle-hotkey",
-                                             L"--pick-hotkey",  L"--record-hotkey", L"--ocr-hotkey",
-                                             L"--ocr-copy-hotkey", L"--translate-hotkey", L"--translate-clipboard-hotkey",
-                                             L"--translate-capture-hotkey", L"--shelf-toggle-hotkey",
-                                             L"--shelf-add-hotkey"};
+static const WCHAR *kHkOpts[HK_COUNT + 1] = {
+    [HK_CAPTURE] = L"--hotkey",
+    [HK_COPY] = L"--copy-hotkey",
+    [HK_QUICK] = L"--quick-hotkey",
+    [HK_DELAY] = L"--delay-hotkey",
+    [HK_PIN] = L"--pin-hotkey",
+    [HK_TOGGLE] = L"--toggle-hotkey",
+    [HK_PICK] = L"--pick-hotkey",
+    [HK_RECORD] = L"--record-hotkey",
+    [HK_OCR] = L"--ocr-hotkey",
+    [HK_OCRCOPY] = L"--ocr-copy-hotkey",
+    [HK_TRANSLATE] = L"--translate-hotkey",
+    [HK_TRANSLATE_CLIP] = L"--translate-clipboard-hotkey",
+    [HK_TRANSLATE_CAPTURE] = L"--translate-capture-hotkey",
+    [HK_SHELF_TOGGLE] = L"--shelf-toggle-hotkey",
+    [HK_SHELF_ADD] = L"--shelf-add-hotkey",
+    [HK_COUNT] = NULL,
+};
 
 static bool start_opts_parse(int argc, WCHAR **argv, StartOpts *so, Str *err)
 {
@@ -556,11 +576,11 @@ static void status_text(Str *out)
 {
     static const int labels[HK_COUNT] = {
         [HK_CAPTURE] = S_ST_HK_CAPTURE, [HK_COPY] = S_ST_HK_COPY, [HK_QUICK] = S_ST_HK_QUICK,
-        [HK_PIN] = S_ST_HK_PIN, [HK_TOGGLE] = S_ST_HK_TOGGLE, [HK_PICK] = S_ST_HK_PICK,
-        [HK_RECORD] = S_ST_HK_RECORD, [HK_OCR] = S_ST_HK_OCR, [HK_OCRCOPY] = S_ST_HK_OCRCOPY,
-        [HK_TRANSLATE] = S_TR_TRANSLATE, [HK_TRANSLATE_CLIP] = S_TR_CLIPBOARD,
-        [HK_TRANSLATE_CAPTURE] = S_TR_CAPTURE, [HK_SHELF_TOGGLE] = S_ST_HK_SHELF_TOGGLE,
-        [HK_SHELF_ADD] = S_ST_HK_SHELF_ADD};
+        [HK_DELAY] = S_ST_HK_DELAY, [HK_PIN] = S_ST_HK_PIN, [HK_TOGGLE] = S_ST_HK_TOGGLE,
+        [HK_PICK] = S_ST_HK_PICK, [HK_RECORD] = S_ST_HK_RECORD, [HK_OCR] = S_ST_HK_OCR,
+        [HK_OCRCOPY] = S_ST_HK_OCRCOPY, [HK_TRANSLATE] = S_TR_TRANSLATE,
+        [HK_TRANSLATE_CLIP] = S_TR_CLIPBOARD, [HK_TRANSLATE_CAPTURE] = S_TR_CAPTURE,
+        [HK_SHELF_TOGGLE] = S_ST_HK_SHELF_TOGGLE, [HK_SHELF_ADD] = S_ST_HK_SHELF_ADD};
     str_addf(out, T(ST_RUNNING), MICA_VERSION, GetCurrentProcessId());
     for (int id = 1; id < HK_COUNT; id++) {
         const Hotkey *k = &D.hk[id];
@@ -604,10 +624,23 @@ static void json_err(Str *out, int code, const WCHAR *kind, const WCHAR *msg)
 
 static void status_json(Str *out)
 {
-    static const WCHAR *keys[HK_COUNT] = {NULL,      L"capture",     L"copy",   L"quick", L"pin",
-                                          L"toggle_pins", L"picker", L"record", L"ocr",   L"ocr_copy",
-                                          L"translate", L"translate_clipboard", L"translate_capture",
-                                          L"shelf_toggle", L"shelf_add"};
+    static const WCHAR *keys[HK_COUNT] = {
+        [HK_CAPTURE] = L"capture",
+        [HK_COPY] = L"copy",
+        [HK_QUICK] = L"quick",
+        [HK_DELAY] = L"delay",
+        [HK_PIN] = L"pin",
+        [HK_TOGGLE] = L"toggle_pins",
+        [HK_PICK] = L"picker",
+        [HK_RECORD] = L"record",
+        [HK_OCR] = L"ocr",
+        [HK_OCRCOPY] = L"ocr_copy",
+        [HK_TRANSLATE] = L"translate",
+        [HK_TRANSLATE_CLIP] = L"translate_clipboard",
+        [HK_TRANSLATE_CAPTURE] = L"translate_capture",
+        [HK_SHELF_TOGGLE] = L"shelf_toggle",
+        [HK_SHELF_ADD] = L"shelf_add",
+    };
     WCHAR exe[MAX_PATH];
     DWORD exen = GetModuleFileNameW(NULL, exe, COUNTOF(exe));
     str_addf(out,
@@ -654,6 +687,8 @@ static void tray_tip(WCHAR *tip, int cap)
                 lstrcatW(t, T(ST_HK_FAILED));
         }
     }
+    if (D.update_avail[0])
+        wsprintfW(t + lstrlenW(t), T(TRAY_UPDATE), D.update_avail);
     lstrcpynW(tip, t, cap);
 }
 
@@ -746,14 +781,23 @@ static void theme_apply(void)
 
 static void update_schedule(const Config *c)
 {
-    /* the result is shown as a tray balloon: without the icon there is no point checking,
-     * nor in a portable copy, which the installer does not update */
-    bool check = c->auto_update && c->tray && update_installed_copy();
+    bool check = !D.once && c->auto_update;
     if (check && !D.update_timer) {
         D.update_timer = SetTimer(D.hwnd, TIMER_UPDATE, UPDATE_FIRST_MS, NULL) != 0;
     } else if (!check && D.update_timer) {
         KillTimer(D.hwnd, TIMER_UPDATE);
         D.update_timer = false;
+    }
+    if (D.update_avail[0] && !lstrcmpW(D.update_avail, c->skip_update))
+        D.update_avail[0] = 0;
+    if (c->auto_update && c->auto_install && D.update_avail[0] &&
+        lstrcmpW(D.update_avail, D.update_auto_tried) != 0 && !D.update_auto_running) {
+        D.update_auto_pending = true;
+        SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 30000, NULL);
+    } else if (!c->auto_install || !c->auto_update) {
+        D.update_auto_pending = false;
+        if (!D.update_card_pending)
+            KillTimer(D.hwnd, TIMER_UPDATE_IDLE);
     }
 }
 
@@ -823,23 +867,8 @@ void color_hex_set(int on)
     config_set_color_hex(on);
 }
 
-/* A newer release was found by `--update-check`: say so once, in a balloon. */
-static void update_notify(const WCHAR *tag)
-{
-    for (const WCHAR *p = tag; *p; p++)
-        if (!((*p >= L'0' && *p <= L'9') || (*p >= L'a' && *p <= L'z') || (*p >= L'A' && *p <= L'Z') || *p == L'.' ||
-              *p == L'-' || *p == L'_'))
-            return;
-    if (!*tag || lstrlenW(tag) >= COUNTOF(D.update_tag) || !lstrcmpW(tag, D.update_tag) || !D.tray_on)
-        return;
-    lstrcpyW(D.update_tag, tag);
-    NOTIFYICONDATAW n = D.nid;
-    n.uFlags = NIF_INFO | NIF_SHOWTIP; /* without NIF_SHOWTIP the tooltip would go away */
-    n.dwInfoFlags = NIIF_INFO;
-    lstrcpynW(n.szInfoTitle, T(UPD_BALLOON_TITLE), COUNTOF(n.szInfoTitle));
-    wsprintfW(n.szInfo, T(UPD_BALLOON_TEXT), tag);
-    D.notify(NIM_MODIFY, &n);
-}
+static bool update_is_idle(bool check_input);
+static void update_notify(const WCHAR *tag);
 
 static void apply_start(const StartOpts *so)
 {
@@ -981,7 +1010,7 @@ static int cmd_start(int argc, WCHAR **argv, bool json, Str *out)
 
 /* One capture opened by `capture` without --rect/--full/--window, from then until it and what it began
  * (a save dialog, a long screenshot) are over: phase is CAP_NONE again then. */
-enum { CAP_NONE, CAP_OPEN, CAP_CLOSED, CAP_LONG };
+enum { CAP_NONE, CAP_DELAY, CAP_OPEN, CAP_CLOSED, CAP_LONG };
 static struct {
     int phase;
     int how;                  /* END_*: what came of it so far */
@@ -997,12 +1026,61 @@ static struct {
 
 static struct {
     HWND waiter;
+    bool pending;
+    bool has_rect, has_out, folder, clip, pin, json;
+    RECT sr;
+    int mon_idx, max_width;
+    WCHAR win_spec[256];
+    WCHAR mon_spec[16];
+    WCHAR out[MAX_PATH * 2];
+} HD;
+
+static struct {
+    HWND waiter;
     bool json;
     bool pending;
 } PK;
 
 static bool folder_file(WCHAR *path, POINT at);
 static void capture_end(int how, const uint32_t *px, int w, int h);
+static void once_check(void);
+
+static void wrap_json_err(int code, Str *out)
+{
+    if (!out || (out->n && out->p && out->p[0] == L'{'))
+        return;
+    const WCHAR *kind = code == EXIT_USAGE       ? L"usage"
+                        : code == EXIT_NOT_RUNNING ? L"not_running"
+                        : code == EXIT_NOTHING     ? L"nothing"
+                        : code == EXIT_HOTKEY      ? L"hotkey"
+                        : code == EXIT_CANCELLED   ? L"cancelled"
+                        : code == EXIT_TIMEOUT     ? L"timeout"
+                        : code == EXIT_FORBIDDEN   ? L"forbidden"
+                                                   : L"failed";
+    Str msg = {0};
+    if (out->p && out->n)
+        str_addn(&msg, out->p, out->n);
+    out->n = 0;
+    if (out->p)
+        out->p[0] = 0;
+    json_err(out, code, kind, msg.p ? msg.p : L"");
+    str_free(&msg);
+}
+
+static void send_ipc_done(HWND waiter, int code, const WCHAR *text, int len)
+{
+    if (!waiter || !IsWindow(waiter))
+        return;
+    Str s = {0};
+    WCHAR c = (WCHAR)(L'0' + code);
+    str_addn(&s, &c, 1);
+    if (text && len > 0)
+        str_addn(&s, text, len);
+    COPYDATASTRUCT cd = {IPC_DONE, (DWORD)((s.n + 1) * sizeof(WCHAR)), s.p};
+    if (s.p)
+        SendMessageTimeoutW(waiter, WM_COPYDATA, (WPARAM)D.hwnd, (LPARAM)&cd, SMTO_ABORTIFHUNG, 1000, NULL);
+    str_free(&s);
+}
 
 static bool parse_pos_int(const WCHAR *s, int lo, int hi, int *out)
 {
@@ -1299,15 +1377,105 @@ static int capture_now(RECT sr, WCHAR *path, bool folder, bool clip, bool pin, i
     return ok ? EXIT_OK : EXIT_FAIL;
 }
 
+static void gui_delay_done(bool cancelled, void *ctx)
+{
+    (void)ctx;
+    if (!cancelled && !ov_active() && !D.asking) {
+        notice_update_hide();
+        ov_begin();
+    }
+    once_check();
+}
+
+static bool start_gui_delay(int seconds)
+{
+    if (ov_active() || D.asking)
+        return false;
+    if (delay_is_ui())
+        delay_cancel();
+    if (delay_active())
+        return false;
+    notice_update_hide();
+    return delay_start(D.hwnd, CLAMPI(seconds, 1, 60), true, gui_delay_done, NULL);
+}
+
+static void cli_delay_done(bool cancelled, void *ctx)
+{
+    (void)ctx;
+    if (K.phase != CAP_DELAY) {
+        once_check();
+        return;
+    }
+    if (cancelled) {
+        capture_end(END_CANCEL, NULL, 0, 0);
+        once_check();
+        return;
+    }
+    K.phase = CAP_OPEN;
+    notice_update_hide();
+    if (!ov_begin()) {
+        K.phase = CAP_NONE;
+        if (K.waiter) {
+            Str err = {0};
+            str_add(&err, T(CAP_CANNOT));
+            if (K.json)
+                wrap_json_err(EXIT_FAIL, &err);
+            send_ipc_done(K.waiter, EXIT_FAIL, err.p, err.n);
+            K.waiter = NULL;
+            str_free(&err);
+        }
+    }
+    once_check();
+}
+
+static void headless_delay_done(bool cancelled, void *ctx)
+{
+    (void)ctx;
+    HWND waiter = HD.waiter;
+    bool json = HD.json;
+    Str out = {0};
+    int code = EXIT_OK;
+    HD.waiter = NULL;
+    HD.pending = false;
+    if (cancelled) {
+        code = EXIT_CANCELLED;
+        str_add(&out, T(CAP_CANCELLED));
+    } else {
+        RECT sr = HD.sr;
+        if (HD.has_rect) {
+            code = EXIT_OK;
+        } else if (HD.win_spec[0]) {
+            code = resolve_window(HD.win_spec, json, &out, &sr);
+        } else if (HD.mon_idx > 0) {
+            if (!monitor_rect(HD.mon_idx, &sr)) {
+                str_addf(&out, T(ERR_MONITOR_RANGE), HD.mon_spec);
+                code = EXIT_FAIL;
+            }
+        } else {
+            int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            SetRect(&sr, x, y, x + GetSystemMetrics(SM_CXVIRTUALSCREEN), y + GetSystemMetrics(SM_CYVIRTUALSCREEN));
+        }
+        if (code == EXIT_OK)
+            code = capture_now(sr, HD.has_out ? HD.out : NULL, HD.folder, HD.clip, HD.pin, HD.max_width, json, &out);
+    }
+    if (json && code != EXIT_OK)
+        wrap_json_err(code, &out);
+    send_ipc_done(waiter, code, out.p, out.n);
+    str_free(&out);
+    memset(&HD, 0, sizeof HD);
+    once_check();
+}
+
 static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str *out)
 {
     static const WCHAR *flags[] = {L"--json", L"--full", L"--clip", L"--pin", L"--wait", L"--once", L"--temp", NULL};
-    static const WCHAR *opts[] = {L"--rect", L"--out", L"--window", L"--monitor", L"--max-width", L"--timeout", NULL};
+    static const WCHAR *opts[] = {L"--rect", L"--out", L"--window", L"--monitor", L"--max-width", L"--timeout", L"--delay", NULL};
     if (!args_valid(argc, argv, flags, opts, 0, out))
         return EXIT_USAGE;
     const WCHAR *rect = opt_val(argc, argv, L"--rect"), *file = opt_val(argc, argv, L"--out");
     const WCHAR *win_spec = opt_val(argc, argv, L"--window"), *mon_spec = opt_val(argc, argv, L"--monitor");
     const WCHAR *maxw_spec = opt_val(argc, argv, L"--max-width"), *to_spec = opt_val(argc, argv, L"--timeout");
+    const WCHAR *delay_spec = opt_val(argc, argv, L"--delay");
     bool full = opt_has(argc, argv, L"--full"), clip = opt_has(argc, argv, L"--clip"),
          pin = opt_has(argc, argv, L"--pin"), temp = opt_has(argc, argv, L"--temp"),
          wait = opt_has(argc, argv, L"--wait");
@@ -1317,13 +1485,17 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         str_add(out, T(ERR_OPT_CONFLICT));
         return EXIT_USAGE;
     }
-    int tv = 0, max_w = 0;
+    int tv = 0, max_w = 0, delay_sec = 0;
     if (to_spec && !parse_pos_int(to_spec, 1, 3600, &tv)) {
         str_add(out, T(ERR_TIMEOUT_VAL));
         return EXIT_USAGE;
     }
     if (maxw_spec && !parse_pos_int(maxw_spec, 16, 16384, &max_w)) {
         str_add(out, T(ERR_MAX_WIDTH));
+        return EXIT_USAGE;
+    }
+    if (delay_spec && !parse_pos_int(delay_spec, 1, 60, &delay_sec)) {
+        str_add(out, T(ERR_DELAY_VAL));
         return EXIT_USAGE;
     }
     if ((full || rect || win_spec) && !D.cfg.cli_capture) {
@@ -1334,7 +1506,7 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
     WCHAR path[MAX_PATH * 2];
     bool folder = false;
     bool has_out = temp || file != NULL;
-    if (ov_active()) {
+    if (ov_active() || delay_active()) {
         str_add(out, T(CAPTURING));
         return EXIT_FAIL;
     }
@@ -1350,10 +1522,19 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         if (K.phase == CAP_CLOSED || K.phase == CAP_LONG) /* the one before is told first */
             capture_end(K.how, NULL, 0, 0);
         memset(&K, 0, sizeof K);
-        K.phase = CAP_OPEN;
+        K.phase = delay_sec > 0 ? CAP_DELAY : CAP_OPEN;
         K.clip = clip, K.pin = pin, K.folder = folder, K.json = json, K.max_width = max_w;
         if (has_out)
             lstrcpyW(K.out, path);
+        notice_update_hide();
+        if (delay_sec > 0) {
+            if (!delay_start(D.hwnd, delay_sec, true, cli_delay_done, NULL)) {
+                K.phase = CAP_NONE;
+                str_add(out, T(CAP_CANNOT));
+                return EXIT_FAIL;
+            }
+            return wait ? EXIT_PENDING : EXIT_OK;
+        }
         if (!ov_begin()) {
             K.phase = CAP_NONE;
             str_add(out, T(CAP_CANNOT));
@@ -1361,7 +1542,8 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         }
         return wait ? EXIT_PENDING : EXIT_OK;
     }
-    RECT sr;
+    RECT sr = {0};
+    int mon_idx = 0;
     if (rect) {
         int v[4];
         if (!parse_ints(rect, v, 4) || v[2] <= 0 || v[3] <= 0) {
@@ -1370,16 +1552,22 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         }
         SetRect(&sr, v[0], v[1], v[0] + v[2], v[1] + v[3]);
     } else if (win_spec) {
-        int rc = resolve_window(win_spec, json, out, &sr);
-        if (rc != EXIT_OK)
-            return rc;
+        if (delay_sec > 0) {
+            if (lstrlenW(win_spec) >= COUNTOF(HD.win_spec)) {
+                str_addf(out, T(ERR_WINDOW_NOT_FOUND), win_spec);
+                return EXIT_FAIL;
+            }
+        } else {
+            int rc = resolve_window(win_spec, json, out, &sr);
+            if (rc != EXIT_OK)
+                return rc;
+        }
     } else if (mon_spec) {
-        int mon_idx = 0;
         if (!parse_pos_int(mon_spec, 1, 64, &mon_idx) || !monitor_rect(mon_idx, &sr)) {
             str_addf(out, T(ERR_MONITOR_RANGE), mon_spec);
             return EXIT_USAGE;
         }
-    } else {
+    } else if (delay_sec == 0) {
         int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
         SetRect(&sr, x, y, x + GetSystemMetrics(SM_CXVIRTUALSCREEN), y + GetSystemMetrics(SM_CYVIRTUALSCREEN));
     }
@@ -1393,6 +1581,31 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
     }
     if (!has_out && !pin)
         clip = true; /* the useful default */
+    if (delay_sec > 0) {
+        memset(&HD, 0, sizeof HD);
+        HD.pending = true;
+        HD.has_rect = rect != NULL;
+        HD.has_out = has_out;
+        HD.folder = folder;
+        HD.clip = clip;
+        HD.pin = pin;
+        HD.json = json;
+        HD.sr = sr;
+        HD.mon_idx = mon_idx;
+        HD.max_width = max_w;
+        if (win_spec)
+            lstrcpynW(HD.win_spec, win_spec, COUNTOF(HD.win_spec));
+        if (mon_spec)
+            lstrcpynW(HD.mon_spec, mon_spec, COUNTOF(HD.mon_spec));
+        if (has_out)
+            lstrcpynW(HD.out, path, COUNTOF(HD.out));
+        if (!delay_start(D.hwnd, delay_sec, false, headless_delay_done, NULL)) {
+            memset(&HD, 0, sizeof HD);
+            str_add(out, T(CAP_CANNOT));
+            return EXIT_FAIL;
+        }
+        return EXIT_PENDING;
+    }
     return capture_now(sr, has_out ? path : NULL, folder, clip, pin, max_w, json, out);
 }
 
@@ -1640,7 +1853,7 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
             str_add(out, T(ERR_TIMEOUT_VAL));
             return EXIT_USAGE;
         }
-        if (ov_active()) {
+        if (ov_active() || delay_active()) {
             str_add(out, T(CAPTURING));
             return EXIT_FAIL;
         }
@@ -1649,6 +1862,7 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
             PK.pending = true;
             PK.waiter = NULL;
         }
+        notice_update_hide();
         if (!ov_begin_pick()) {
             PK.pending = false;
             str_add(out, T(CAP_CANNOT));
@@ -1676,10 +1890,11 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
             }
             return EXIT_OK;
         }
-        if (ov_active()) {
+        if (ov_active() || delay_active()) {
             str_add(out, T(CAPTURING));
             return EXIT_FAIL;
         }
+        notice_update_hide();
         if (!ov_begin_ruler()) {
             str_add(out, T(CAP_CANNOT));
             return EXIT_FAIL;
@@ -1693,11 +1908,15 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
             (opt_has(argc, argv, L"--capture") && opt_has(argc, argv, L"--window")))
             return EXIT_USAGE;
         bool capture = opt_has(argc, argv, L"--capture");
+        if (capture && delay_is_ui())
+            delay_cancel();
         bool ok = capture ? ocr_capture_mode(3) : translate_launch(false);
         if (json) str_addf(out, L"{\"ok\":%s,\"mode\":\"%s\"}\n", ok ? L"true" : L"false", capture ? L"capture" : L"window");
         return ok ? EXIT_OK : EXIT_FAIL;
     }
     if (arg_eq(c, L"ocr")) { /* a capture for its text: shown beside the selection, or with --copy copied at once */
+        if (delay_is_ui())
+            delay_cancel();
         ocr_capture(opt_has(argc, argv, L"--copy"));
         return EXIT_OK;
     }
@@ -1726,11 +1945,36 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
             update_notify(argv[1]);
         return EXIT_OK;
     }
+    if (arg_eq(c, L"_update_err")) {
+        if (D.update_timer && !D.update_avail[0])
+            SetTimer(D.hwnd, TIMER_UPDATE, UPDATE_RETRY_MS, NULL);
+        return EXIT_OK;
+    }
+    if (arg_eq(c, L"_update_can_apply"))
+        return update_is_idle(false) ? EXIT_OK : EXIT_FAIL;
+    if (arg_eq(c, L"_update_auto_defer")) {
+        D.update_auto_running = false;
+        if (D.cfg.auto_install && D.cfg.auto_update && D.update_avail[0]) {
+            D.update_auto_pending = true;
+            SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 30000, NULL);
+        }
+        return EXIT_OK;
+    }
+    if (arg_eq(c, L"_update_auto_fail")) {
+        D.update_auto_running = false;
+        D.update_auto_pending = false;
+        if (argc > 1)
+            lstrcpynW(D.update_auto_tried, argv[1], COUNTOF(D.update_auto_tried));
+        if (D.update_avail[0])
+            update_notify(D.update_avail);
+        return EXIT_OK;
+    }
     if (arg_eq(c, L"_open")) { /* Mica was opened by hand while it runs, with the setting on */
         open_capture();
         return EXIT_OK;
     }
     if (arg_eq(c, L"_cancel")) { /* from the text panel, or CLI wait timeout */
+        delay_cancel();
         ov_cancel();
         long_cancel();
         once_check();
@@ -1739,7 +1983,7 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
     /* Mica was started while it runs (_again), or `settings`; `settings update`, `settings ocr`,
      * `settings about`: on that tab */
     if (arg_eq(c, L"_again") || arg_eq(c, L"settings")) {
-        static const WCHAR *pages[] = {L"update", L"ocr", L"about", L"hotkeys", L"capture", L"toolbar", L"pin", L"record", L"picker", L"translate", L"agent"};
+        static const WCHAR *pages[] = {L"update", L"update-install", L"ocr", L"about", L"hotkeys", L"capture", L"toolbar", L"pin", L"record", L"picker", L"translate", L"agent"};
         const WCHAR *page = NULL;
         for (int i = 0; argc > 1 && i < COUNTOF(pages); i++)
             if (arg_eq(argv[1], pages[i]))
@@ -1771,24 +2015,8 @@ static int cmd_run(int argc, WCHAR **argv, const WCHAR *cwd, Str *out)
     }
     bool json = opt_has(argc, argv, L"--json");
     int code = cmd_run_body(argc, argv, cwd, json, out);
-    if (json && code != EXIT_OK && code != EXIT_PENDING && (!out->n || out->p[0] != L'{')) {
-        const WCHAR *kind = code == EXIT_USAGE       ? L"usage"
-                            : code == EXIT_NOT_RUNNING ? L"not_running"
-                            : code == EXIT_NOTHING     ? L"nothing"
-                            : code == EXIT_HOTKEY      ? L"hotkey"
-                            : code == EXIT_CANCELLED   ? L"cancelled"
-                            : code == EXIT_TIMEOUT     ? L"timeout"
-                            : code == EXIT_FORBIDDEN   ? L"forbidden"
-                                                       : L"failed";
-        Str msg = {0};
-        if (out->p && out->n)
-            str_addn(&msg, out->p, out->n);
-        out->n = 0;
-        if (out->p)
-            out->p[0] = 0;
-        json_err(out, code, kind, msg.p ? msg.p : L"");
-        str_free(&msg);
-    }
+    if (json && code != EXIT_OK && code != EXIT_PENDING)
+        wrap_json_err(code, out);
     return code;
 }
 
@@ -1817,10 +2045,13 @@ static LRESULT ipc_handle(HWND h, HWND reply, const COPYDATASTRUCT *cd)
         }
     Str out = {0};
     int code = cmd_run(np - 1, parts + 1, parts[0], &out);
-    if (code == EXIT_PENDING) { /* `capture --wait` or `pick --wait` */
+    if (code == EXIT_PENDING) { /* `capture --wait`, `capture --delay`, or `pick --wait` */
         if (PK.pending) {
             PK.pending = false;
             PK.waiter = reply;
+        } else if (HD.pending) {
+            HD.pending = false;
+            HD.waiter = reply;
         } else {
             K.waiter = reply;
         }
@@ -2492,7 +2723,74 @@ static volatile LONG g_rec_busy; /* a recording is starting or running: its help
 /* Is anything left? */
 static bool once_busy(void)
 {
-    return K.phase != CAP_NONE || ov_active() || scroll_edit_active() || pin_count() || D.settings || D.helpers || g_rec_busy;
+    return K.phase != CAP_NONE || ov_active() || delay_active() || scroll_edit_active() || pin_count() || D.settings || D.helpers || g_rec_busy;
+}
+
+static bool update_is_idle(bool check_input)
+{
+    if (once_busy() || D.asking || FindWindowW(L"Mica.long", NULL))
+        return false;
+    if (check_input) {
+        LASTINPUTINFO li = {sizeof li};
+        if (GetLastInputInfo(&li) && (DWORD)(GetTickCount() - li.dwTime) < 10000)
+            return false;
+    }
+    return true;
+}
+
+static void update_show_card(const WCHAR *tag)
+{
+    if (!lstrcmpW(tag, D.update_announced))
+        return;
+    if (ov_active() || delay_active() || g_rec_busy || D.asking) {
+        D.update_card_pending = true;
+        SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 5000, NULL);
+        return;
+    }
+    D.update_card_pending = false;
+    lstrcpyW(D.update_announced, tag);
+    notice_update(tag, D.hwnd);
+}
+
+static bool update_start_auto(void)
+{
+    if (!D.update_avail[0] || D.update_auto_running)
+        return false;
+    WCHAR args[64];
+    wsprintfW(args, L" --update-auto %s", D.update_avail);
+    D.update_auto_pending = false;
+    if (!run_helper(args, true)) {
+        lstrcpynW(D.update_auto_tried, D.update_avail, COUNTOF(D.update_auto_tried));
+        return false;
+    }
+    D.update_auto_running = true;
+    return true;
+}
+
+static void update_notify(const WCHAR *tag)
+{
+    for (const WCHAR *p = tag; *p; p++)
+        if (!((*p >= L'0' && *p <= L'9') || (*p >= L'a' && *p <= L'z') || (*p >= L'A' && *p <= L'Z') || *p == L'.' ||
+              *p == L'-' || *p == L'_'))
+            return;
+    if (!*tag || lstrlenW(tag) >= COUNTOF(D.update_avail) || version_cmp(tag, MICA_VERSION) <= 0)
+        return;
+    if (!lstrcmpW(tag, D.cfg.skip_update))
+        return;
+    lstrcpyW(D.update_avail, tag);
+    tray_refresh_tip();
+    if (D.cfg.auto_install && lstrcmpW(tag, D.update_auto_tried) != 0 && !D.update_auto_running) {
+        if (update_is_idle(true) && update_start_auto())
+            return;
+        if (!D.update_auto_running) {
+            D.update_auto_pending = true;
+            SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 30000, NULL);
+            if (pin_count() > 0)
+                update_show_card(tag);
+            return;
+        }
+    }
+    update_show_card(tag);
 }
 
 /* Opened by hand, as the Startup folder's shortcut opens it too, without arguments: was it that shortcut? Windows
@@ -3292,6 +3590,11 @@ bool size_ask(RECT *r)
 
 enum {
     TM_CAPTURE = 1,
+    TM_DELAY_DEF,
+    TM_DELAY_3,
+    TM_DELAY_5,
+    TM_DELAY_10,
+    TM_DELAY_CANCEL,
     TM_PIN,
     TM_PICK,
     TM_RECORD,
@@ -3301,6 +3604,7 @@ enum {
     TM_TOGGLE,
     TM_CLOSE_PINS,
     TM_DISABLE_HK,
+    TM_UPDATE,
     TM_SETTINGS,
     TM_HELP,
     TM_EXIT,
@@ -3350,6 +3654,31 @@ static HMENU tray_build_menu(HWND *recorder_out, int *state_out)
     if (!m)
         return NULL;
     menu_item(m, TM_CAPTURE, T(M_CAPTURE), HK_CAPTURE, true);
+    if (delay_is_ui()) {
+        WCHAR dt[96];
+        wsprintfW(dt, T(M_DELAY_CANCEL), delay_remaining_sec());
+        menu_item(m, TM_DELAY_CANCEL, dt, HK_DELAY, true);
+    } else {
+        HMENU delay_m = CreatePopupMenu();
+        if (delay_m) {
+            static const int presets[3] = {3, 5, 10};
+            static const UINT ids[3] = {TM_DELAY_3, TM_DELAY_5, TM_DELAY_10};
+            int def = CLAMPI(D.cfg.capture_delay, 1, 60);
+            bool in_presets = (def == 3 || def == 5 || def == 10);
+            WCHAR dt[64];
+            if (!in_presets) {
+                wsprintfW(dt, T(C_DELAY_SEC), def);
+                menu_item(delay_m, TM_DELAY_DEF, dt, HK_DELAY, true);
+                AppendMenuW(delay_m, MF_SEPARATOR, 0, NULL);
+            }
+            for (int i = 0; i < 3; i++) {
+                wsprintfW(dt, T(C_DELAY_SEC), presets[i]);
+                menu_item(delay_m, ids[i], dt, presets[i] == def ? HK_DELAY : 0, true);
+            }
+            if (!AppendMenuW(m, MF_POPUP, (UINT_PTR)delay_m, T(M_DELAY_CAPTURE)))
+                DestroyMenu(delay_m);
+        }
+    }
     menu_item(m, TM_PRIVACY, T(PRIVACY_CAPTURE), 0, true);
     menu_item(m, TM_PIN, T(M_PIN), HK_PIN, true);
     menu_item(m, TM_PICK, T(SC_PICKER), HK_PICK, true);
@@ -3392,6 +3721,11 @@ static HMENU tray_build_menu(HWND *recorder_out, int *state_out)
     menu_item(m, TM_TRANSLATE, T(TR_TRANSLATE), HK_TRANSLATE, true);
     menu_item(m, TM_TRANSLATE_CLIP, T(TR_CLIPBOARD), HK_TRANSLATE_CLIP, true);
     menu_item(m, TM_TRANSLATE_CAPTURE, T(TR_CAPTURE), HK_TRANSLATE_CAPTURE, true);
+    if (D.update_avail[0]) {
+        WCHAR upd[64];
+        wsprintfW(upd, T(M_UPDATE_AVAIL), D.update_avail);
+        menu_item(m, TM_UPDATE, upd, 0, true);
+    }
     menu_item(m, TM_SETTINGS, T(M_SETTINGS), 0, true);
     menu_item(m, TM_HELP, T(M_HELP), 0, true);
     AppendMenuW(m, MF_STRING | (D.hk_disabled ? MF_CHECKED : 0), TM_DISABLE_HK, T(M_DISABLE_HK));
@@ -3421,20 +3755,45 @@ static void tray_menu(POINT at)
     PostMessageW(D.hwnd, WM_NULL, 0, 0);
     DestroyMenu(m);
     switch (cmd) {
+    case TM_DELAY_DEF:
+        start_gui_delay(D.cfg.capture_delay);
+        break;
+    case TM_DELAY_3:
+        start_gui_delay(3);
+        break;
+    case TM_DELAY_5:
+        start_gui_delay(5);
+        break;
+    case TM_DELAY_10:
+        start_gui_delay(10);
+        break;
+    case TM_DELAY_CANCEL:
+        delay_cancel();
+        break;
     case TM_PRIVACY:
+        if (delay_is_ui())
+            delay_cancel();
         SetTimer(D.hwnd, TIMER_MENU_PRIVACY, 200, NULL);
         break;
     case TM_CAPTURE: /* let the menu's fade-out finish so it is not in the screenshot */
+        if (delay_is_ui())
+            delay_cancel();
         SetTimer(D.hwnd, TIMER_MENU_CAPTURE, 200, NULL);
         break;
     case TM_PIN:
         pin_clipboard();
         break;
     case TM_PICK:
+        if (delay_is_ui())
+            delay_cancel();
+        notice_update_hide();
         if (!ov_active())
             ov_begin_pick();
         break;
     case TM_RECORD:
+        if (delay_is_ui())
+            delay_cancel();
+        notice_update_hide();
         if (!ov_active() && !g_rec_busy)
             ov_begin_record();
         break;
@@ -3446,6 +3805,9 @@ static void tray_menu(POINT at)
                          cmd == TM_REC_END ? REC_CTL_END : cmd == TM_REC_PAUSE ? REC_CTL_PAUSE : REC_CTL_RESUME, 0);
         break;
     case TM_RULER:
+        if (delay_is_ui())
+            delay_cancel();
+        notice_update_hide();
         if (!ov_active())
             ov_begin_ruler();
         break;
@@ -3489,7 +3851,13 @@ static void tray_menu(POINT at)
         translate_launch(true);
         break;
     case TM_TRANSLATE_CAPTURE:
+        if (delay_is_ui())
+            delay_cancel();
         ocr_capture_mode(3);
+        break;
+    case TM_UPDATE:
+        notice_update_hide();
+        settings_open(L"update-install");
         break;
     case TM_SETTINGS:
         settings_open(NULL);
@@ -3542,8 +3910,13 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             break;
         case NIN_SELECT:
         case NIN_KEYSELECT:
-            if (!ov_active())
-                ov_begin();
+            if (delay_is_ui()) {
+                delay_trigger_now();
+            } else {
+                notice_update_hide();
+                if (!ov_active())
+                    ov_begin();
+            }
             break;
         case WM_CONTEXTMENU: {
             POINT at = {GET_X_LPARAM(wp), GET_Y_LPARAM(wp)};
@@ -3567,12 +3940,42 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             ocr_capture_mode(4);
         } else if (wp == TIMER_MENU_CAPTURE) {
             KillTimer(h, TIMER_MENU_CAPTURE);
+            notice_update_hide();
             if (!ov_active())
                 ov_begin();
         } else if (wp == TIMER_UPDATE) { /* the check runs in its own process */
             SetTimer(h, TIMER_UPDATE, UPDATE_EVERY_MS, NULL);
-            if (D.cfg.auto_update && D.cfg.tray)
+            if (D.cfg.auto_update && !D.once)
                 run_helper(L" --update-check", true);
+        } else if (wp == TIMER_UPDATE_IDLE) {
+            if (D.update_auto_pending && D.cfg.auto_install && D.cfg.auto_update && D.update_avail[0] &&
+                lstrcmpW(D.update_avail, D.update_auto_tried) != 0 && !D.update_auto_running) {
+                if (update_is_idle(true)) {
+                    if (update_start_auto()) {
+                        D.update_card_pending = false;
+                        KillTimer(h, TIMER_UPDATE_IDLE);
+                    } else {
+                        update_show_card(D.update_avail);
+                        if (!D.update_card_pending)
+                            KillTimer(h, TIMER_UPDATE_IDLE);
+                    }
+                    return 0;
+                }
+            } else {
+                D.update_auto_pending = false;
+            }
+            if (D.update_card_pending && D.update_avail[0] && lstrcmpW(D.update_avail, D.cfg.skip_update) != 0 &&
+                lstrcmpW(D.update_avail, D.update_announced) != 0) {
+                if (!ov_active() && !delay_active() && !g_rec_busy && !D.asking) {
+                    D.update_card_pending = false;
+                    lstrcpyW(D.update_announced, D.update_avail);
+                    notice_update(D.update_avail, D.hwnd);
+                }
+            } else {
+                D.update_card_pending = false;
+            }
+            if (!D.update_auto_pending && !D.update_card_pending)
+                KillTimer(h, TIMER_UPDATE_IDLE);
         } else if (wp == TIMER_THEME) {
             theme_apply();
         } else if (wp == TIMER_FRONT) {
@@ -3638,7 +4041,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 if (on) tray_add();
                 else tray_remove();
             }
-            if (id == IDC_TRAY || id == IDC_U_AUTO)
+            if (id == IDC_TRAY || id == IDC_U_AUTO || id == IDC_U_AUTO_INSTALL)
                 update_schedule(&D.cfg);
             if (id == IDC_HK_FULLSCREEN)
                 watch_apply();
@@ -3651,6 +4054,20 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_APP_SETTINGS_DONE:
         settings_done();
+        return 0;
+    case WM_APP_UPDATE_ACTION:
+        if (wp == UPD_ACT_INSTALL) {
+            notice_update_hide();
+            settings_open(L"update-install");
+        } else if (wp == UPD_ACT_SKIP && D.update_avail[0]) {
+            lstrcpynW(D.cfg.skip_update, D.update_avail, COUNTOF(D.cfg.skip_update));
+            config_set_skip_update(D.cfg.skip_update);
+            D.update_avail[0] = 0;
+            D.update_announced[0] = 0;
+            D.update_card_pending = false;
+            D.update_auto_pending = false;
+            tray_refresh_tip();
+        }
         return 0;
     case WM_APP_ALSO_FAILED:
         also_failed();
@@ -3665,16 +4082,31 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_HOTKEY:
         LOGF("hk", "id=%d ov_active=%d asking=%d", (int)wp, ov_active(), D.asking);
         if (wp == HK_CAPTURE) {
-            if (!ov_active())
-                ov_begin();
+            if (delay_is_ui()) {
+                delay_trigger_now();
+            } else {
+                notice_update_hide();
+                if (!ov_active())
+                    ov_begin();
+            }
         } else if (D.asking) { /* a capture is waiting for its answer: nothing else happens to it */
+        } else if (wp == HK_DELAY) {
+            if (delay_is_ui())
+                delay_cancel();
+            else
+                start_gui_delay(D.cfg.capture_delay);
         } else if (wp == HK_COPY) {
+            if (delay_is_ui())
+                delay_cancel();
+            notice_update_hide();
             if (!ov_active()) {
                 ov_auto_copy = 1;
                 if (!ov_begin())
                     ov_auto_copy = 0;
             }
         } else if (wp == HK_QUICK) {
+            if (delay_is_ui())
+                delay_cancel();
             quick_capture();
         } else if (wp == HK_PIN) {
             if (ov_active())
@@ -3684,6 +4116,9 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         } else if (wp == HK_TOGGLE) {
             pin_toggle_all();
         } else if (wp == HK_PICK) {
+            if (delay_is_ui())
+                delay_cancel();
+            notice_update_hide();
             if (!ov_active())
                 ov_begin_pick();
         } else if (wp == HK_RECORD) {
@@ -3692,13 +4127,20 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 if (rw)
                     PostMessageW(rw, REC_WM_STOP, 0, 0);
             } else if (!ov_active()) {
+                if (delay_is_ui())
+                    delay_cancel();
+                notice_update_hide();
                 ov_begin_record();
             }
         } else if (wp == HK_OCR || wp == HK_OCRCOPY) {
+            if (delay_is_ui())
+                delay_cancel();
             ocr_capture(wp == HK_OCRCOPY);
         } else if (wp == HK_TRANSLATE || wp == HK_TRANSLATE_CLIP) {
             translate_launch(wp == HK_TRANSLATE_CLIP);
         } else if (wp == HK_TRANSLATE_CAPTURE) {
+            if (delay_is_ui())
+                delay_cancel();
             ocr_capture_mode(3);
         } else if (wp == HK_SHELF_TOGGLE) {
             shelf_toggle(D.cfg.shelf_enabled, D.cfg.shelf_max_items, D.cfg.theme);
@@ -3730,6 +4172,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     case WM_CLOSE:
         LOGF("main", "WM_CLOSE once=%d K.phase=%d", D.once, K.phase);
+        delay_cancel();
         ov_cancel();
         scroll_edit_close();
         long_cancel();
@@ -3796,14 +4239,24 @@ static int daemon_main(HINSTANCE inst, int argc, WCHAR **argv, bool from_cli, in
             *sl = 0;
             SetCurrentDirectoryW(exe_dir);
             /* left by an update that had to move running files aside */
-            WIN32_FIND_DATAW fd;
-            HANDLE fh = FindFirstFileW(L"Mica.*.old", &fd);
-            if (fh != INVALID_HANDLE_VALUE) {
-                do
-                    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-                        DeleteFileW(fd.cFileName);
-                while (FindNextFileW(fh, &fd));
-                FindClose(fh);
+            const WCHAR *pats[2] = {L"Mica.*.old", NULL};
+            WCHAR own_old[MAX_PATH + 16];
+            if (lstrlenW(sl + 1) + 6 < COUNTOF(own_old)) {
+                wsprintfW(own_old, L"%s*.old", sl + 1);
+                pats[1] = own_old;
+            }
+            for (int i = 0; i < 2; i++) {
+                if (!pats[i])
+                    continue;
+                WIN32_FIND_DATAW fd;
+                HANDLE fh = FindFirstFileW(pats[i], &fd);
+                if (fh != INVALID_HANDLE_VALUE) {
+                    do
+                        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                            DeleteFileW(fd.cFileName);
+                    while (FindNextFileW(fh, &fd));
+                    FindClose(fh);
+                }
             }
         }
     }
@@ -3906,6 +4359,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
         return shortcuts_main(inst);
     if (argc > 1 && arg_eq(argv[1], L"--update-check"))
         return update_check_main();
+    if (argc > 2 && arg_eq(argv[1], L"--update-auto"))
+        return update_auto_main(argv[2], ocr_packed());
     if (argc == 2 && arg_eq(argv[1], L"--ocr-probe")) return ocr_system_probe() ? EXIT_OK : EXIT_FAIL;
     if (argc > 1 && (arg_eq(argv[1], L"--ocr") || arg_eq(argv[1], L"--ocr-file") || arg_eq(argv[1], L"--ocr-check") || arg_eq(argv[1], L"--privacy-file")))
         return ocr_helper(argc, argv);

@@ -39,6 +39,7 @@ void check_record_controls(void);
 typedef struct { int id; RECT rc; } ToolbarItem;
 extern int tb_items(const void *visual, ToolbarItem *items);
 extern int tb_hit(POINT p);
+extern const WCHAR *tip_text(int id, int tool);
 
 static void check_toolbar_hits(void)
 {
@@ -158,6 +159,12 @@ static void check_capture_toolbar(void)
     }
     D.cfg = saved;
     ocr_there = saved_ocr;
+    for (int i = 0; i < 8; i++)
+        tray_check(tip_text(B_COLOR + i, T_RECT) == g_tr[S_COLOR_RED + i],
+                   "Color swatch tooltip does not match palette index");
+    tray_check(!lstrcmpW(tip_text(B_COLOR + 2, T_RECT), T(COLOR_GREEN)) &&
+               !lstrcmpW(tip_text(B_COLOR + 7, T_RECT), T(COLOR_CYAN)),
+               "Color swatch 3/8 tooltips must be Green and Cyan");
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
@@ -172,6 +179,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     fixture_recorder = CreateWindowW(wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
     D.hk[HK_CAPTURE].vk = VK_F1;
     lstrcpyW(D.hk[HK_CAPTURE].text, L"F1");
+    D.hk[HK_DELAY].mod = MOD_ALT;
+    D.hk[HK_DELAY].vk = VK_F1;
+    lstrcpyW(D.hk[HK_DELAY].text, L"Alt+F1");
+    D.cfg.capture_delay = 3;
     for (int pins = 0; pins < 3; pins++) {
         fixture_pins = pins != 0;
         fixture_visible = pins == 1;
@@ -199,7 +210,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
             tray_check((GetMenuState(menu, TM_REC_END, MF_BYCOMMAND) != (UINT)-1) == (state != REC_IDLE),
                        "Stop action does not match recorder state");
             tray_check(GetMenuState(menu, TM_PRIVACY, MF_BYCOMMAND) != (UINT)-1, "Privacy capture is missing");
-            HMENU rulers = GetSubMenu(menu, state ? 7 : 5);
+            HMENU delay_m = GetSubMenu(menu, 1);
+            tray_check(delay_m && GetMenuItemCount(delay_m) == 3 &&
+                       GetMenuState(delay_m, TM_DELAY_3, MF_BYCOMMAND) != (UINT)-1 &&
+                       GetMenuState(delay_m, TM_DELAY_5, MF_BYCOMMAND) != (UINT)-1 &&
+                       GetMenuState(delay_m, TM_DELAY_10, MF_BYCOMMAND) != (UINT)-1,
+                       "Delay capture submenu items missing");
+            if (delay_m) {
+                GetMenuStringW(delay_m, TM_DELAY_3, text, COUNTOF(text), MF_BYCOMMAND);
+                tray_check(wcsstr(text, L"\tAlt+F1") != NULL, "Default delay preset missing hotkey");
+            }
+            HMENU rulers = GetSubMenu(menu, state ? 8 : 6);
             tray_check(rulers && GetMenuItemCount(rulers) == 3, "Fork ruler submenu is missing");
             tray_check((GetMenuState(rulers, TM_EDGE_RULER, MF_BYCOMMAND) & MF_CHECKED) == (fixture_edge ? MF_CHECKED : 0),
                        "Edge ruler checkmark is incorrect");
@@ -229,6 +250,59 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
             DestroyMenu(menu);
     }
     D.cfg.shelf_enabled = false;
+    {
+        HWND recorder = NULL;
+        int actual = -1;
+        D.update_avail[0] = 0;
+        HMENU menu0 = tray_build_menu(&recorder, &actual);
+        tray_check(menu0 && GetMenuState(menu0, TM_UPDATE, MF_BYCOMMAND) == (UINT)-1,
+                   "Tray update menu item should be hidden when no update is available");
+        if (menu0)
+            DestroyMenu(menu0);
+        lstrcpyW(D.update_avail, L"v2.3.0");
+        HMENU menu1 = tray_build_menu(&recorder, &actual);
+        WCHAR utext[128] = L"", tip[128] = L"";
+        if (menu1)
+            GetMenuStringW(menu1, TM_UPDATE, utext, COUNTOF(utext), MF_BYCOMMAND);
+        tray_tip(tip, COUNTOF(tip));
+        tray_check(menu1 && GetMenuState(menu1, TM_UPDATE, MF_BYCOMMAND) != (UINT)-1 &&
+                   wcsstr(utext, L"v2.3.0") != NULL && wcsstr(tip, L"v2.3.0") != NULL,
+                   "Tray menu or tooltip missing available update entry");
+        if (menu1)
+            DestroyMenu(menu1);
+        D.update_avail[0] = 0;
+    }
+    {
+        D.cfg.capture_delay = 15;
+        HWND recorder = NULL;
+        int actual = -1;
+        HMENU menu = tray_build_menu(&recorder, &actual);
+        HMENU delay_m = menu ? GetSubMenu(menu, 1) : NULL;
+        WCHAR text[128] = {0};
+        if (delay_m)
+            GetMenuStringW(delay_m, TM_DELAY_DEF, text, COUNTOF(text), MF_BYCOMMAND);
+        tray_check(delay_m && GetMenuItemCount(delay_m) == 5 &&
+                   GetMenuState(delay_m, TM_DELAY_DEF, MF_BYCOMMAND) != (UINT)-1 &&
+                   wcsstr(text, L"\tAlt+F1") != NULL,
+                   "Custom capture delay item missing from submenu");
+        if (menu)
+            DestroyMenu(menu);
+        D.cfg.capture_delay = 3;
+    }
+    if (delay_start(NULL, 5, true, NULL, NULL)) {
+        HWND recorder = NULL;
+        int actual = -1;
+        HMENU menu = tray_build_menu(&recorder, &actual);
+        tray_check(menu && GetSubMenu(menu, 1) == NULL &&
+                   GetMenuState(menu, TM_DELAY_CANCEL, MF_BYCOMMAND) != (UINT)-1 &&
+                   GetSubMenu(menu, 6) != NULL,
+                   "Active delayed capture did not replace submenu with cancel item");
+        if (menu)
+            DestroyMenu(menu);
+        delay_cancel();
+    } else {
+        tray_check(false, "delay_start failed in tray check");
+    }
     DestroyWindow(fixture_recorder);
     fixture_recorder = NULL;
     tray_check(tray_rec_state(NULL) == REC_IDLE, "Missing recorder must be idle");

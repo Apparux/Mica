@@ -53,6 +53,7 @@
 #define IDC_HK_FIELD12 4011
 #define IDC_HK_FIELD13 4012
 #define IDC_HK_FIELD14 4013
+#define IDC_HK_FIELD15 4014
 #define IDC_HK_CLEAR1 150
 #define IDC_HK_CLEAR2 151
 #define IDC_HK_CLEAR3 152
@@ -125,6 +126,7 @@
 #define IDC_SHELF_ENABLED 258
 #define IDC_SHELF_AUTO 259
 #define IDC_PIN_FRAME 260
+#define IDC_U_AUTO_INSTALL 261
 #define IDC_REC_DIR_LABEL 172 /* where recordings go */
 #define IDC_REC_DIR 173
 #define IDC_REC_PICK 174
@@ -241,6 +243,7 @@
 #define PREF_SHELF_MAX 3195
 #define PREF_SAVE_OPEN 3196
 #define PREF_REC_OPEN 3197
+#define PREF_CAPTURE_DELAY 3198
 #define PREF_BIND 3200
 #define PREF_HELP 6000
 #define P_HEADING 3500
@@ -254,6 +257,7 @@
 #define P_TOOL_LABEL 3943
 #define P_PRIVACY_LABEL 3944
 #define P_SHELF_MAX_LABEL 3945
+#define P_CAPTURE_DELAY_LABEL 3946
 
 /* Translation windows and the preferences entry. */
 #define PREF_TRANSLATE 3950

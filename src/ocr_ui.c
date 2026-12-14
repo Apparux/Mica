@@ -450,6 +450,7 @@ bool ocr_capture_mode(int mode)
     if (mode == 4) ov_auto_copy = 0;
     ocr_panel_on = 1;
     ocr_warm(); /* the module loads while the selection is being made */
+    notice_update_hide();
     if (!ov_active() && !ov_begin()) {
         H.then = 0;
         ocr_panel_on = 0;
@@ -1039,6 +1040,271 @@ void notice_record_saved(const WCHAR *path, int duration_ms, POINT on_monitor)
     InvalidateRect(RC.hwnd, NULL, FALSE);
     UpdateWindow(RC.hwnd);
     SetTimer(RC.hwnd, TIMER_STAY, 5500, NULL);
+}
+
+/* ---- interactive corner update card --------------------------------------------- */
+
+#define UCARD_CLASS L"Mica.updcard"
+enum { UCB_NONE = 0, UCB_INSTALL, UCB_LATER, UCB_SKIP, UCB_CLOSE };
+
+static struct {
+    HWND hwnd;
+    HWND daemon;
+    Img img;
+    float s;
+    WCHAR tag[32];
+    WCHAR sub[96];
+    int alpha;
+    int hover, down;
+    bool mouse_in;
+    RECT btn[4]; /* UCB_INSTALL..UCB_CLOSE */
+} UC;
+
+static int uc_px(float v) { return (int)lroundf(v * UC.s); }
+
+static int uc_hit(POINT p)
+{
+    for (int i = 0; i < 4; i++)
+        if (PtInRect(&UC.btn[i], p))
+            return i + 1;
+    return UCB_NONE;
+}
+
+static void uc_paint(HWND h)
+{
+    PAINTSTRUCT ps;
+    HDC win = BeginPaint(h, &ps);
+    RECT rc;
+    GetClientRect(h, &rc);
+    if (UC.img.w != rc.right || UC.img.h != rc.bottom) {
+        img_destroy(&UC.img);
+        img_create(&UC.img, rc.right, rc.bottom);
+    }
+    if (UC.img.px) {
+        Surf s = surf_img(&UC.img, 0, 0);
+        d_fill(&s, rc, ui_pal[P_BG]);
+        d_frame(&s, rc, 1, ui_pal[P_EDGE]);
+        float isz = (float)uc_px(16);
+        int pad = uc_px(14);
+
+        d_icon(&s, IC_REFRESH, (float)pad, (float)uc_px(13), isz, ui_pal[P_ACCENT]);
+        HFONT f_title = ui_font_w(UC.s, 13.f, FW_SEMIBOLD);
+        HFONT f_body = ui_font_w(UC.s, 11.5f, FW_NORMAL);
+        HGDIOBJ old = SelectObject(UC.img.dc, f_title);
+        SetBkMode(UC.img.dc, TRANSPARENT);
+        uint32_t fg = ui_pal[P_ICON], note = ui_pal[P_NOTE], acc = ui_pal[P_ACCENT];
+        SetTextColor(UC.img.dc, ocr_cref(fg));
+        RECT tr = {pad + uc_px(22), uc_px(10), UC.btn[UCB_CLOSE - 1].left - uc_px(4), uc_px(32)};
+        DrawTextW(UC.img.dc, T(UPD_BALLOON_TITLE), -1, &tr,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+        RECT cb = UC.btn[UCB_CLOSE - 1];
+        if (UC.hover == UCB_CLOSE)
+            ocr_round_box(&s, cb, (float)uc_px(4), 0.f, ui_pal[UC.down == UCB_CLOSE ? P_DOWN : P_HOVER], 0);
+        float csz = (float)uc_px(13);
+        d_icon(&s, IC_CLOSE, (float)(cb.left + cb.right) * 0.5f - csz * 0.5f,
+               (float)(cb.top + cb.bottom) * 0.5f - csz * 0.5f, csz, fg);
+
+        SelectObject(UC.img.dc, f_body);
+        SetTextColor(UC.img.dc, ocr_cref(note));
+        RECT sr = {pad, uc_px(36), rc.right - pad, uc_px(56)};
+        DrawTextW(UC.img.dc, UC.sub, -1, &sr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+        const WCHAR *labels[3] = {T(U_INSTALL_BTN), T(UPD_LATER_BTN), T(UPD_SKIP_BTN)};
+        for (int i = 0; i < 3; i++) {
+            int id = i + 1;
+            RECT b = UC.btn[i];
+            if (id == UCB_INSTALL) {
+                uint32_t fill = UC.hover == id ? ocr_mix_rgb(acc, 0, UC.down == id ? 0.24f : 0.12f) : acc;
+                ocr_round_box(&s, b, (float)uc_px(6), 0.f, fill, fill);
+                SelectObject(UC.img.dc, f_title);
+                SetTextColor(UC.img.dc, RGB(255, 255, 255));
+            } else {
+                uint32_t fill = ui_pal[UC.hover == id ? (UC.down == id ? P_DOWN : P_HOVER) : P_BG];
+                uint32_t border = ui_pal[UC.hover == id ? P_ACCENT : P_SEP];
+                ocr_round_box(&s, b, (float)uc_px(6), 1.f, fill, border);
+                SelectObject(UC.img.dc, f_body);
+                SetTextColor(UC.img.dc, ocr_cref(fg));
+            }
+            DrawTextW(UC.img.dc, labels[i], -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        }
+        SelectObject(UC.img.dc, old);
+        DeleteObject(f_title);
+        DeleteObject(f_body);
+        BitBlt(win, 0, 0, rc.right, rc.bottom, UC.img.dc, 0, 0, SRCCOPY);
+    }
+    EndPaint(h, &ps);
+}
+
+static LRESULT CALLBACK uc_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    switch (m) {
+    case WM_ERASEBKGND: return 1;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_PAINT: uc_paint(h); return 0;
+    case WM_DESTROY:
+        img_destroy(&UC.img);
+        UC.hwnd = NULL;
+        return 0;
+    case WM_MOUSEMOVE: {
+        POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        if (!UC.mouse_in) {
+            UC.mouse_in = true;
+            KillTimer(h, TIMER_STAY);
+            KillTimer(h, TIMER_FADE);
+            if (UC.alpha != 245) {
+                UC.alpha = 245;
+                SetLayeredWindowAttributes(h, 0, (BYTE)UC.alpha, LWA_ALPHA);
+            }
+        }
+        int at = uc_hit(p);
+        if (at != UC.hover) {
+            UC.hover = at;
+            InvalidateRect(h, NULL, FALSE);
+        }
+        SetCursor(LoadCursorW(NULL, at != UCB_NONE ? IDC_HAND : IDC_ARROW));
+        TRACKMOUSEEVENT t = {sizeof t, TME_LEAVE, h, 0};
+        TrackMouseEvent(&t);
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        UC.mouse_in = false;
+        UC.hover = UC.down = UCB_NONE;
+        InvalidateRect(h, NULL, FALSE);
+        SetTimer(h, TIMER_STAY, 3000, NULL);
+        return 0;
+    case WM_LBUTTONDOWN: {
+        POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        UC.down = uc_hit(p);
+        InvalidateRect(h, NULL, FALSE);
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        int at = uc_hit(p), was = UC.down;
+        UC.down = UCB_NONE;
+        InvalidateRect(h, NULL, FALSE);
+        if (at != UCB_NONE && at == was) {
+            if (at == UCB_INSTALL && UC.daemon && IsWindow(UC.daemon))
+                PostMessageW(UC.daemon, WM_APP_UPDATE_ACTION, UPD_ACT_INSTALL, 0);
+            else if (at == UCB_SKIP && UC.daemon && IsWindow(UC.daemon))
+                PostMessageW(UC.daemon, WM_APP_UPDATE_ACTION, UPD_ACT_SKIP, 0);
+            KillTimer(h, TIMER_STAY);
+            KillTimer(h, TIMER_FADE);
+            ShowWindow(h, SW_HIDE);
+        }
+        return 0;
+    }
+    case WM_TIMER:
+        if (wp == TIMER_STAY) {
+            KillTimer(h, TIMER_STAY);
+            SetTimer(h, TIMER_FADE, 16, NULL);
+        } else if ((UC.alpha -= 20) > 0) {
+            SetLayeredWindowAttributes(h, 0, (BYTE)UC.alpha, LWA_ALPHA);
+        } else {
+            KillTimer(h, TIMER_FADE);
+            ShowWindow(h, SW_HIDE);
+        }
+        return 0;
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+void notice_update(const WCHAR *tag, HWND daemon)
+{
+    if (!tag || !*tag)
+        return;
+    lstrcpynW(UC.tag, tag, COUNTOF(UC.tag));
+    UC.daemon = daemon;
+    wsprintfW(UC.sub, T(UPD_CARD_TEXT), MICA_VERSION, UC.tag);
+
+    POINT origin = {0, 0};
+    HMONITOR mon = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi = {sizeof mi};
+    if (!GetMonitorInfoW(mon, &mi))
+        mi.rcWork = (RECT){0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    UC.s = dpi_scale_of(mon);
+    if (UC.s < 1.f)
+        UC.s = 1.f;
+
+    if (!UC.hwnd) {
+        WNDCLASSW wc = {0};
+        wc.lpfnWndProc = uc_proc;
+        wc.hInstance = GetModuleHandleW(NULL);
+        wc.lpszClassName = UCARD_CLASS;
+        RegisterClassW(&wc);
+        UC.hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                                  UCARD_CLASS, L"Mica", WS_POPUP, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL);
+        if (!UC.hwnd)
+            return;
+        int round = 2;
+        DwmSetWindowAttribute(UC.hwnd, 33, &round, sizeof round);
+        SetWindowDisplayAffinity(UC.hwnd, 0x11);
+    }
+
+    int pad = uc_px(14), gap = uc_px(8), cs = uc_px(22);
+    int bw[3] = {uc_px(80), uc_px(80), uc_px(80)};
+    int title_w = uc_px(160), sub_w = uc_px(220);
+    HDC dc = GetDC(UC.hwnd);
+    if (dc) {
+        HFONT f_title = ui_font_w(UC.s, 13.f, FW_SEMIBOLD);
+        HFONT f_body = ui_font_w(UC.s, 11.5f, FW_NORMAL);
+        HGDIOBJ old = SelectObject(dc, f_title);
+        RECT rt = {0};
+        DrawTextW(dc, T(UPD_BALLOON_TITLE), -1, &rt, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        title_w = rt.right;
+
+        SelectObject(dc, f_body);
+        RECT rs = {0};
+        DrawTextW(dc, UC.sub, -1, &rs, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        sub_w = rs.right;
+
+        const WCHAR *labels[3] = {T(U_INSTALL_BTN), T(UPD_LATER_BTN), T(UPD_SKIP_BTN)};
+        for (int i = 0; i < 3; i++) {
+            SelectObject(dc, i == 0 ? f_title : f_body);
+            RECT rb = {0};
+            DrawTextW(dc, labels[i], -1, &rb, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            bw[i] = MAXI(uc_px(64), (int)rb.right + uc_px(24));
+        }
+        SelectObject(dc, old);
+        DeleteObject(f_title);
+        DeleteObject(f_body);
+        ReleaseDC(UC.hwnd, dc);
+    }
+
+    int row_w = pad * 2 + bw[0] + bw[1] + bw[2] + gap * 2;
+    int text_w = pad * 2 + MAXI(title_w + uc_px(22) + cs + uc_px(12), sub_w);
+    int max_w = MAXI(uc_px(300), (int)(mi.rcWork.right - mi.rcWork.left) - uc_px(32));
+    int w = MINI(MAXI(uc_px(336), MAXI(row_w, text_w)), max_w);
+    int h = uc_px(108);
+    int bh = uc_px(28), by = h - pad - bh;
+    int bx = pad;
+    for (int i = 0; i < 3; i++) {
+        SetRect(&UC.btn[i], bx, by, bx + bw[i], by + bh);
+        bx += bw[i] + gap;
+    }
+    SetRect(&UC.btn[UCB_CLOSE - 1], w - uc_px(8) - cs, uc_px(8), w - uc_px(8), uc_px(8) + cs);
+
+    int x = mi.rcWork.right - w - uc_px(16);
+    int y = mi.rcWork.bottom - h - uc_px(16);
+    UC.alpha = 245;
+    UC.hover = UC.down = UCB_NONE;
+    UC.mouse_in = false;
+    KillTimer(UC.hwnd, TIMER_FADE);
+    SetLayeredWindowAttributes(UC.hwnd, 0, (BYTE)UC.alpha, LWA_ALPHA);
+    SetWindowPos(UC.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    InvalidateRect(UC.hwnd, NULL, FALSE);
+    UpdateWindow(UC.hwnd);
+    SetTimer(UC.hwnd, TIMER_STAY, 12000, NULL);
+}
+
+void notice_update_hide(void)
+{
+    if (!UC.hwnd || !IsWindow(UC.hwnd))
+        return;
+    KillTimer(UC.hwnd, TIMER_STAY);
+    KillTimer(UC.hwnd, TIMER_FADE);
+    ShowWindow(UC.hwnd, SW_HIDE);
 }
 
 /* until it has faded */

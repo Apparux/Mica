@@ -256,6 +256,7 @@ void config_defaults(Config *c)
     memset(c, 0, sizeof *c);
     hotkey_parse(L"F1", &c->mod[HK_CAPTURE], &c->vk[HK_CAPTURE]);
     hotkey_parse(L"Shift+F1", &c->mod[HK_QUICK], &c->vk[HK_QUICK]);
+    hotkey_parse(L"Alt+F1", &c->mod[HK_DELAY], &c->vk[HK_DELAY]);
     hotkey_parse(L"F3", &c->mod[HK_PIN], &c->vk[HK_PIN]);
     hotkey_parse(L"Shift+F3", &c->mod[HK_TOGGLE], &c->vk[HK_TOGGLE]);
     hotkey_parse(L"F4", &c->mod[HK_OCR], &c->vk[HK_OCR]);
@@ -291,11 +292,14 @@ void config_defaults(Config *c)
     c->shelf_auto_capture = false;
     c->shelf_max_items = 24;
     c->auto_update = true;
+    c->auto_install = true;
+    c->skip_update[0] = 0;
     c->exit_ask = true;
     c->cli_capture = true;
     c->color_hex = true;
     c->cross_color = 0x00D6F5;
     c->detect = DETECT_ELEMENTS;
+    c->capture_delay = 3;
     c->rec_format = REC_FMT_MP4;
     c->rec_fps = 30;
     c->rec_countdown = 3;
@@ -350,11 +354,23 @@ bool config_default_dir(bool record, bool make, WCHAR *dir)
     return ok;
 }
 
-static const WCHAR *kHkKeys[HK_COUNT] = {NULL,           L"hotkey",        L"copy_hotkey",   L"quick_hotkey",
-                                         L"pin_hotkey",   L"toggle_hotkey", L"pick_hotkey",   L"record_hotkey",
-                                         L"ocr_hotkey",   L"ocr_copy_hotkey", L"translate_hotkey",
-                                         L"translate_clipboard_hotkey", L"translate_capture_hotkey",
-                                         L"shelf_toggle_hotkey", L"shelf_add_hotkey"};
+static const WCHAR *kHkKeys[HK_COUNT] = {
+    [HK_CAPTURE] = L"hotkey",
+    [HK_COPY] = L"copy_hotkey",
+    [HK_QUICK] = L"quick_hotkey",
+    [HK_DELAY] = L"delay_hotkey",
+    [HK_PIN] = L"pin_hotkey",
+    [HK_TOGGLE] = L"toggle_hotkey",
+    [HK_PICK] = L"pick_hotkey",
+    [HK_RECORD] = L"record_hotkey",
+    [HK_OCR] = L"ocr_hotkey",
+    [HK_OCRCOPY] = L"ocr_copy_hotkey",
+    [HK_TRANSLATE] = L"translate_hotkey",
+    [HK_TRANSLATE_CLIP] = L"translate_clipboard_hotkey",
+    [HK_TRANSLATE_CAPTURE] = L"translate_capture_hotkey",
+    [HK_SHELF_TOGGLE] = L"shelf_toggle_hotkey",
+    [HK_SHELF_ADD] = L"shelf_add_hotkey",
+};
 static const WCHAR *kThemes[] = {L"auto", L"light", L"dark"}; /* by THEME_* */
 static const WCHAR *kDetects[] = {L"controls", L"windows", L"elements"}; /* by DETECT_* */
 static const WCHAR *kRecFormats[] = {L"mp4", L"gif"}; /* by REC_FMT_* */
@@ -500,6 +516,24 @@ static uint32_t color_value(const WCHAR *s, uint32_t dflt)
     if (n != 6 || (s[6] && s[6] != L' ' && s[6] != L'\t'))
         return dflt;
     return v;
+}
+
+static void sanitize_tag(WCHAR *dst, int cap, const WCHAR *src)
+{
+    dst[0] = 0;
+    if (!src || !*src)
+        return;
+    int len = lstrlenW(src);
+    if (len >= cap)
+        return;
+    for (int i = 0; i < len; i++) {
+        WCHAR c = src[i];
+        bool ok = (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+                  c == L'.' || c == L'-' || c == L'_';
+        if (!ok)
+            return;
+    }
+    lstrcpyW(dst, src);
 }
 
 /* The INI stores stable names in display order; a minus sign disables that tool.
@@ -701,6 +735,9 @@ bool config_load(Config *c)
     int smax = (int)GetPrivateProfileIntW(L"Mica", L"shelf_max_items", 24, path);
     c->shelf_max_items = CLAMPI(smax, 5, 100);
     c->auto_update = GetPrivateProfileIntW(L"Mica", L"auto_update", 1, path) != 0;
+    c->auto_install = GetPrivateProfileIntW(L"Mica", L"auto_install", 1, path) != 0;
+    GetPrivateProfileStringW(L"Mica", L"skip_update", L"", v, COUNTOF(v), path);
+    sanitize_tag(c->skip_update, COUNTOF(c->skip_update), v);
     c->exit_ask = GetPrivateProfileIntW(L"Mica", L"exit_ask", 1, path) != 0;
     c->cli_capture = GetPrivateProfileIntW(L"Mica", L"cli_capture", 1, path) != 0;
     c->also_save = GetPrivateProfileIntW(L"Mica", L"also_save", 0, path) != 0;
@@ -710,6 +747,8 @@ bool config_load(Config *c)
     c->block_fullscreen = GetPrivateProfileIntW(L"Mica", L"block_fullscreen", 0, path) != 0;
     c->theme = ini_pick(path, L"theme", kThemes, COUNTOF(kThemes), THEME_AUTO);
     c->detect = ini_pick(path, L"detect", kDetects, COUNTOF(kDetects), DETECT_ELEMENTS);
+    int cdelay = (int)GetPrivateProfileIntW(L"Mica", L"capture_delay", 3, path);
+    c->capture_delay = CLAMPI(cdelay, 1, 60);
     c->name = ini_pick(path, L"file_name", kNames, NAME_COUNT, 0);
     c->app_name = GetPrivateProfileIntW(L"Mica", L"app_name", 0, path) != 0;
     c->app_title = GetPrivateProfileIntW(L"Mica", L"app_title", 0, path) != 0;
@@ -760,9 +799,10 @@ bool config_save(const Config *c)
         str_addf(&s, L"%s=%s\r\n", kHkKeys[id], k);
     }
     str_addf(&s, L"block_fullscreen=%d\r\nblock_apps=%s\r\n", c->block_fullscreen ? 1 : 0, c->block_apps);
-    str_addf(&s, L"capture=%s\r\ntray=%d\r\nauto_update=%d\r\npin_top=%d\r\npin_frame=%d\r\npin_text=%d\r\n"
+    str_addf(&s, L"capture=%s\r\ntray=%d\r\nauto_update=%d\r\nauto_install=%d\r\nskip_update=%s\r\npin_top=%d\r\npin_frame=%d\r\npin_text=%d\r\n"
              L"shelf_enabled=%d\r\nshelf_auto_capture=%d\r\nshelf_max_items=%d\r\n",
-             c->gdi ? L"gdi" : L"dxgi", c->tray ? 1 : 0, c->auto_update ? 1 : 0, c->pin_top ? 1 : 0,
+             c->gdi ? L"gdi" : L"dxgi", c->tray ? 1 : 0, c->auto_update ? 1 : 0, c->auto_install ? 1 : 0,
+             c->skip_update, c->pin_top ? 1 : 0,
              c->pin_frame ? 1 : 0, c->pin_text ? 1 : 0, c->shelf_enabled ? 1 : 0, c->shelf_auto_capture ? 1 : 0,
              CLAMPI(c->shelf_max_items, 5, 100));
     str_addf(&s, L"ocr_small=%d\r\n", c->ocr_small);
@@ -798,9 +838,10 @@ bool config_save(const Config *c)
     WCHAR cross[16];
     wsprintfW(cross, L"%06X", (unsigned)c->cross_color);
     str_addf(&s,
-             L"exit_ask=%d\r\ncli_capture=%d\r\ntheme=%s\r\ndetect=%s\r\nalso_save=%d\r\ncolor_hex=%d\r\ncross_color=%s\r\n"
+             L"exit_ask=%d\r\ncli_capture=%d\r\ntheme=%s\r\ndetect=%s\r\ncapture_delay=%d\r\nalso_save=%d\r\ncolor_hex=%d\r\ncross_color=%s\r\n"
              L"file_name=%s\r\napp_name=%d\r\napp_title=%d\r\nopen_capture=%d\r\ndebug_log=%d\r\nsave_dir=",
-             c->exit_ask ? 1 : 0, c->cli_capture ? 1 : 0, kThemes[c->theme], kDetects[c->detect], c->also_save ? 1 : 0, c->color_hex ? 1 : 0,
+             c->exit_ask ? 1 : 0, c->cli_capture ? 1 : 0, kThemes[c->theme], kDetects[c->detect],
+             CLAMPI(c->capture_delay, 1, 60), c->also_save ? 1 : 0, c->color_hex ? 1 : 0,
              cross, kNames[c->name], c->app_name ? 1 : 0, c->app_title ? 1 : 0, c->open_capture ? 1 : 0,
              c->debug_log ? 1 : 0);
     str_add(&s, c->save_dir); /* by itself: str_addf stops at 1024 characters */
@@ -917,5 +958,13 @@ void config_set_anno_style(const AnnoStyle *a)
     config_load(&c);
     c.anno = *a;
     sanitize_anno_style(&c.anno);
+    config_save(&c);
+}
+
+void config_set_skip_update(const WCHAR *tag)
+{
+    Config c;
+    config_load(&c);
+    sanitize_tag(c.skip_update, COUNTOF(c.skip_update), tag);
     config_save(&c);
 }

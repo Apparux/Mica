@@ -32,6 +32,14 @@ void update_check(UpdateResult *r);
  * repeatedly with 0..100, or with -1 when the size is unknown. Blocking. */
 bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx);
 
+/* Download the portable executable of `tag` beside the current exe as `<exe>.new`. Blocking. */
+bool update_download_portable(const WCHAR *tag, bool with_ocr, WCHAR *path, int cap,
+                              void (*progress)(int, void *), void *ctx);
+
+/* Stop the running daemon, swap `new_path` into the current executable's path (moving the
+ * running file to `*.old`), and optionally restart the daemon. */
+bool update_apply_portable(const WCHAR *new_path, bool restart_daemon);
+
 /* GET https://host/path, following redirects; the body goes to sink piece by piece
  * (false from it ends the transfer). headers: more request headers, each ending in
  * CR LF, or NULL. *status is set before the first piece: 200, or 206 for a range.
@@ -48,3 +56,6 @@ void update_setup_cmd(Str *cmd, const WCHAR *setup);
 
 /* `Mica.exe --update-check`: if a newer release exists, tell the background process. */
 int update_check_main(void);
+
+/* `Mica.exe --update-auto <tag>`: silently download and apply an update while idle. */
+int update_auto_main(const WCHAR *tag, bool with_ocr);

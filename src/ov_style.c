@@ -42,6 +42,7 @@ static const SizeSpec kSizeSpec[SZ_COUNT] = {
 };
 _Static_assert((int)SZ_COUNT == (int)ANNO_SZ_COUNT, "size categories match config");
 _Static_assert(S_ARROW_HEAD_7 - S_ARROW_HEAD_0 == ARROW_HEAD_COUNT - 1, "arrow head strings");
+_Static_assert(S_COLOR_CYAN - S_COLOR_RED == 7, "swatch color strings match kColors");
 
 static const int kSizePresets[SZ_COUNT][4] = {
     [SZ_STROKE] = {2, 4, 8, 16},

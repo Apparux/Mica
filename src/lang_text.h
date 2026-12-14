@@ -13,7 +13,7 @@ X(HELP,
   "  Mica                     启动（已启动就看状态）\n"
   "  Mica monitors            列出显示器及其坐标与缩放\n"
   "  Mica windows [--filter 词] 列出可见窗口及句柄\n"
-  "  Mica capture             开始截图（支持 --full/--window/--rect/--wait/--temp/--out/--max-width/--privacy）\n"
+  "  Mica capture             开始截图（支持 --full/--window/--rect/--wait/--delay/--temp/--out/--max-width/--privacy）\n"
   "  Mica ocr                 识别文字（支持 --image/--window/--rect/--full/--wait/--tab）\n"
   "  Mica privacy             隐私自动打码（--image/--full/--window/--rect/--wait/--whole-line/--blur）\n"
   "  Mica record              屏幕录制 MP4/GIF（--duration 或 --start/--status/--stop）\n"
@@ -39,7 +39,7 @@ X(HELP,
   "  Mica                     啟動（已啟動就看狀態）\n"
   "  Mica monitors            列出顯示器及其座標與縮放\n"
   "  Mica windows [--filter 詞] 列出可見視窗及控制代碼\n"
-  "  Mica capture             開始截圖（支援 --full/--window/--rect/--wait/--temp/--out/--max-width/--privacy）\n"
+  "  Mica capture             開始截圖（支援 --full/--window/--rect/--wait/--delay/--temp/--out/--max-width/--privacy）\n"
   "  Mica ocr                 辨識文字（支援 --image/--window/--rect/--full/--wait/--tab）\n"
   "  Mica privacy             隱私自動打碼（--image/--full/--window/--rect/--wait/--whole-line/--blur）\n"
   "  Mica record              螢幕錄影 MP4/GIF（--duration 或 --start/--status/--stop）\n"
@@ -65,7 +65,7 @@ X(HELP,
   "  Mica                     start (shows status if already running)\n"
   "  Mica monitors            list displays, geometry and DPI scale\n"
   "  Mica windows [--filter w] list visible windows and handles\n"
-  "  Mica capture             capture screen/window/region (--full/--window/--rect/--wait/--temp/--out/--privacy)\n"
+  "  Mica capture             capture screen/window/region (--full/--window/--rect/--wait/--delay/--temp/--out/--privacy)\n"
   "  Mica ocr                 recognize text (--image/--window/--rect/--full/--wait/--tab)\n"
   "  Mica privacy             privacy redaction (--image/--full/--window/--rect/--wait/--whole-line/--blur)\n"
   "  Mica record              record MP4/GIF (--duration or --start/--status/--stop)\n"
@@ -91,7 +91,7 @@ X(HELP,
   "  Mica                     起動（起動済みなら状態を表示）\n"
   "  Mica monitors            モニター一覧・座標・倍率を表示\n"
   "  Mica windows [--filter 語] 表示中のウィンドウ一覧\n"
-  "  Mica capture             キャプチャ（--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy）\n"
+  "  Mica capture             キャプチャ（--full/--window/--rect/--wait/--delay/--temp/--out/--max-width/--privacy）\n"
   "  Mica ocr                 文字認識（--image/--window/--rect/--full/--wait/--tab）\n"
   "  Mica privacy             自動プライバシーマスク（--image/--full/--window/--rect/--wait/--blur）\n"
   "  Mica record              画面録画 MP4/GIF（--duration または --start/--status/--stop）\n"
@@ -117,7 +117,7 @@ X(HELP,
   "  Mica                     시작 (실행 중이면 상태 표시)\n"
   "  Mica monitors            모니터 목록, 좌표 및 배율 표시\n"
   "  Mica windows [--filter 어] 보이는 창 및 핸들 목록\n"
-  "  Mica capture             캡처 (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
+  "  Mica capture             캡처 (--full/--window/--rect/--wait/--delay/--temp/--out/--max-width/--privacy)\n"
   "  Mica ocr                 문자 인식 (--image/--window/--rect/--full/--wait/--tab)\n"
   "  Mica privacy             개인정보 자동 가리기 (--image/--full/--window/--rect/--wait/--blur)\n"
   "  Mica record              화면 녹화 MP4/GIF (--duration 또는 --start/--status/--stop)\n"
@@ -143,7 +143,7 @@ X(HELP,
   "  Mica                     démarrer (ou afficher l'état si déjà lancé)\n"
   "  Mica monitors            lister les écrans, positions et mises à l'échelle\n"
   "  Mica windows [--filter m] lister les fenêtres visibles et leurs handles\n"
-  "  Mica capture             capturer (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
+  "  Mica capture             capturer (--full/--window/--rect/--wait/--delay/--temp/--out/--max-width/--privacy)\n"
   "  Mica ocr                 reconnaître le texte (--image/--window/--rect/--full/--wait/--tab)\n"
   "  Mica privacy             masquage privé auto (--image/--full/--window/--rect/--wait/--blur)\n"
   "  Mica record              enregistrer MP4/GIF (--duration ou --start/--status/--stop)\n"
@@ -169,7 +169,7 @@ X(HELP,
   "  Mica                     starten (zeigt Status, wenn es schon läuft)\n"
   "  Mica monitors            Monitore, Position und Skalierung auflisten\n"
   "  Mica windows [--filter w] sichtbare Fenster und Handles auflisten\n"
-  "  Mica capture             aufnehmen (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
+  "  Mica capture             aufnehmen (--full/--window/--rect/--wait/--delay/--temp/--out/--max-width/--privacy)\n"
   "  Mica ocr                 Text erkennen (--image/--window/--rect/--full/--wait/--tab)\n"
   "  Mica privacy             Datenschutz-Schwärzung (--image/--full/--window/--rect/--wait/--blur)\n"
   "  Mica record              MP4/GIF aufnehmen (--duration oder --start/--status/--stop)\n"
@@ -195,7 +195,7 @@ X(HELP,
   "  Mica                     iniciar (o ver el estado si ya está activo)\n"
   "  Mica monitors            listar monitores, posición y escala\n"
   "  Mica windows [--filter p] listar ventanas visibles y sus identificadores\n"
-  "  Mica capture             capturar (--full/--window/--rect/--wait/--temp/--out/--max-width/--privacy)\n"
+  "  Mica capture             capturar (--full/--window/--rect/--wait/--delay/--temp/--out/--max-width/--privacy)\n"
   "  Mica ocr                 reconocer texto (--image/--window/--rect/--full/--wait/--tab)\n"
   "  Mica privacy             censura automática (--image/--full/--window/--rect/--wait/--blur)\n"
   "  Mica record              grabar MP4/GIF (--duration o --start/--status/--stop)\n"
@@ -302,28 +302,28 @@ X(HELP_START,
   "Uso: Mica [start] [--dxgi | --gdi] [--hotkey KEY ...] [--json]\n")
 X(HELP_CAPTURE,
   "用法：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
-  "                    [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
+  "                    [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                    [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "用法：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
-  "                    [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
+  "                    [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                    [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Usage: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
-  "                     [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
+  "                     [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                     [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "使い方：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
-  "                      [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
+  "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "사용법: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
-  "                      [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
+  "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Usage : Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
-  "                      [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
+  "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Aufruf: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
-  "                      [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
+  "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Uso: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
-  "                   [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
+  "                   [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
   "                   [--privacy [--privacy-line] [--blur]] [--once] [--json]\n")
 X(HELP_OCR,
   "用法：Mica ocr [--copy]\n"
@@ -646,6 +646,9 @@ X(ST_HK_COPY,
 X(ST_HK_QUICK,
   "快速截屏热键", "快速截圖快速鍵", "Quick capture", "クイック撮影", "빠른 캡처", "Capture rapide", "Schnellaufnahme",
   "Captura rápida")
+X(ST_HK_DELAY,
+  "延时截屏热键", "延時截圖快速鍵", "Delayed capture", "遅延キャプチャ", "지연 캡처", "Capture différée", "Verzög. Aufnahme",
+  "Captura retardo")
 X(ST_HK_PIN,
   "贴图热键", "貼圖快速鍵", "Pin key", "ピン留めキー", "고정 단축키", "Touche épingle", "Pin-Taste",
   "Atajo fijar")
@@ -713,6 +716,18 @@ X(UPD_BALLOON_TEXT,
   "%s が公開されました。クリックで更新できます。", "%s 출시. 클릭하여 업데이트하세요.",
   "%s est disponible. Cliquez pour mettre à jour.", "%s ist da. Zum Aktualisieren klicken.",
   "%s disponible. Haz clic para actualizar.")
+X(UPD_CARD_TEXT,
+  "%s → %s，可直接更新。", "%s → %s，可直接更新。", "%s → %s is ready to install.",
+  "%s → %s に更新できます。", "%s → %s 업데이트 가능.",
+  "%s → %s prêt à installer.", "%s → %s ist bereit.", "%s → %s listo para instalar.")
+X(UPD_LATER_BTN,
+  "稍后提醒", "稍後提醒", "Later", "後で", "나중에", "Plus tard", "Später", "Más tarde")
+X(UPD_SKIP_BTN,
+  "跳过此版本", "略過此版本", "Skip", "スキップ", "건너뛰기", "Ignorer", "Überspringen", "Omitir")
+X(TRAY_UPDATE,
+  "\n新版本 %s 可用", "\n新版本 %s 可用", "\nUpdate %s available",
+  "\n新バージョン %s あり", "\n새 버전 %s 있음",
+  "\nMise à jour %s disponible", "\nUpdate %s verfügbar", "\nActualización %s disponible")
 X(CAP_FAILED,
   "截屏失败\n", "截圖失敗\n", "Capture failed\n", "キャプチャに失敗しました\n", "캡처 실패\n",
   "Échec de la capture\n", "Aufnahme fehlgeschlagen\n", "Error al capturar\n")
@@ -803,6 +818,13 @@ X(ERR_UNKNOWN_CMD,
 
 /* ---- tray menu ---- */
 X(M_CAPTURE, "截屏", "截圖", "Capture", "キャプチャ", "캡처", "Capturer", "Aufnehmen", "Capturar")
+X(M_DELAY_CAPTURE,
+  "延时截屏", "延時截圖", "Delayed capture", "遅延キャプチャ", "지연 캡처",
+  "Capture différée", "Verzögerte Aufnahme", "Captura con retardo")
+X(M_DELAY_CANCEL,
+  "取消延时截屏 (%d 秒)", "取消延時截圖 (%d 秒)", "Cancel delayed capture (%d s)", "遅延キャプチャをキャンセル (%d 秒)",
+  "지연 캡처 취소 (%d초)", "Annuler la capture différée (%d s)", "Verzögerte Aufnahme abbrechen (%d s)",
+  "Cancelar captura con retardo (%d s)")
 X(M_PIN, "贴图", "貼圖", "Pin", "ピン留め", "고정", "Épingler", "Anheften", "Fijar")
 X(M_SHOW_PINS,
   "显示所有贴图", "顯示所有貼圖", "Show all pins", "すべてのピンを表示", "고정 이미지 모두 표시",
@@ -824,6 +846,9 @@ X(M_DISABLE_HK,
   "Désactiver les raccourcis", "Tastenkürzel deaktivieren", "Desactivar atajos")
 X(M_SETTINGS, "首选项...", "偏好設定...", "Settings...", "設定...", "설정...", "Préférences...",
   "Einstellungen...", "Ajustes...")
+X(M_UPDATE_AVAIL,
+  "更新到 %s...", "更新至 %s...", "Update to %s...", "%s に更新...",
+  "%s 업데이트...", "Mettre à jour vers %s...", "Auf %s aktualisieren...", "Actualizar a %s...")
 X(M_HELP, "帮助", "說明", "Help", "ヘルプ", "도움말", "Aide", "Hilfe", "Ayuda")
 X(M_UPDATE,
   "检查更新", "檢查更新", "Check for updates", "更新を確認", "업데이트 확인", "Rechercher des mises à jour",
@@ -984,6 +1009,11 @@ X(C_EXIT_ASK,
   "退出截屏时提示", "結束截圖時提示", "Ask before leaving a capture", "キャプチャ終了時に確認する", "캡처를 종료할 때 확인",
   "Demander avant de quitter une capture", "Vor dem Verlassen einer Aufnahme fragen",
   "Preguntar antes de salir de una captura")
+X(C_DELAY,
+  "延时截屏时间:", "延時截圖時間:", "Capture delay:", "遅延時間:", "지연 시간:",
+  "Délai de capture :", "Verzögerung:", "Retardo de captura:")
+X(C_DELAY_SEC,
+  "%d 秒", "%d 秒", "%d s", "%d 秒", "%d초", "%d s", "%d s", "%d s")
 X(C_SAVE_DIR,
   "默认保存位置", "預設儲存位置", "Default save location", "既定の保存先", "기본 저장 위치",
   "Dossier d'enregistrement par défaut", "Standardspeicherort", "Carpeta de guardado predeterminada")
@@ -1022,6 +1052,9 @@ X(H_COPY,
   "Capturer et copier :", "Aufnahme kopieren:", "Capturar y copiar:")
 X(H_QUICK, "快速截屏:", "快速截圖:", "Quick capture:", "クイック撮影:", "빠른 캡처:", "Capture rapide :", "Schnellaufnahme:",
   "Captura rápida:")
+X(H_DELAY,
+  "延时截屏:", "延時截圖:", "Delayed capture:", "遅延キャプチャ:", "지연 캡처:",
+  "Capture différée :", "Verzögerte Aufnahme:", "Captura con retardo:")
 X(H_PIN, "贴图:", "貼圖:", "Pin:", "ピン留め:", "고정:", "Épingler :", "Anheften:", "Fijar:")
 X(H_TOGGLE,
   "隐藏/显示所有贴图:", "隱藏/顯示所有貼圖:", "Hide/show pins:", "ピン表示切替:", "고정 표시/숨김:",
@@ -1087,6 +1120,19 @@ X(U_INSTALL_BTN, "立即更新", "立即更新", "Update now", "今すぐ更新"
 X(U_AUTO,
   "自动检查更新", "自動檢查更新", "Check for updates automatically", "自動で更新を確認", "업데이트 자동 확인",
   "Recherche automatique", "Automatisch nach Updates suchen", "Buscar automáticamente")
+X(U_AUTO_INSTALL,
+  "空闲时自动静默更新", "閒置時自動靜默更新", "Auto-update when idle", "アイドル時に自動更新",
+  "유휴 시 자동 업데이트", "Mise à jour auto en veille", "Im Leerlauf automatisch aktualisieren",
+  "Actualizar automáticamente en inactividad")
+X(U_AUTO_INSTALL_HINT,
+  "发现新版本且当前没有截图、录屏或贴图时，在后台自动下载并更新重启。",
+  "發現新版本且目前沒有截圖、錄影或貼圖時，在背景自動下載並更新重啟。",
+  "Downloads and installs updates silently in the background when no capture, recording, or pin is active.",
+  "キャプチャ・録画・ピン留めがない待機中に、バックグラウンドで自動ダウンロードして更新します。",
+  "캡처·녹화·고정 이미지가 없는 유휴 상태일 때 백그라운드에서 자동으로 다운로드하여 업데이트합니다.",
+  "Télécharge et installe la mise à jour en arrière-plan lorsqu'aucune capture, vidéo ou épingle n'est active.",
+  "Lädt und installiert Updates im Hintergrund, wenn keine Aufnahme, Aufzeichnung oder angeheftete Grafik aktiv ist.",
+  "Descarga e instala actualizaciones en segundo plano cuando no haya capturas, grabaciones ni imágenes fijadas.")
 X(U_HINT,
   "只向 GitHub 查询最新版本号，不上传任何数据。", "只向 GitHub 查詢最新版本號，不上傳任何資料。",
   "Only asks GitHub for the latest version. Nothing is uploaded.",
@@ -1353,15 +1399,15 @@ X(TIP_ZOOM3, "放大倍率  (滚轮调节)", "放大倍率  (滾輪調整)", "Zo
   "Zoom  (rueda para cambiar)")
 X(TIP_ZOOM4, "增大倍率  (滚轮)", "增大倍率  (滾輪)", "Increase zoom  (wheel)", "倍率を上げる  (ホイール)",
   "배율 키우기  (휠)", "Augmenter le zoom  (molette)", "Zoom erhöhen  (Mausrad)", "Aumentar zoom  (rueda)")
-/* the eight colors in the order of the swatches */
+/* the eight colors in the order of the swatches (kColors in ov_base.S) */
 X(COLOR_RED, "红色", "紅色", "Red", "赤", "빨강", "Rouge", "Rot", "Rojo")
 X(COLOR_ORANGE, "橙色", "橙色", "Orange", "オレンジ", "주황", "Orange", "Orange", "Naranja")
-X(COLOR_YELLOW, "黄色", "黃色", "Yellow", "黄", "노랑", "Jaune", "Gelb", "Amarillo")
 X(COLOR_GREEN, "绿色", "綠色", "Green", "緑", "초록", "Vert", "Grün", "Verde")
 X(COLOR_BLUE, "蓝色", "藍色", "Blue", "青", "파랑", "Bleu", "Blau", "Azul")
 X(COLOR_PURPLE, "紫色", "紫色", "Purple", "紫", "보라", "Violet", "Violett", "Morado")
 X(COLOR_BLACK, "黑色", "黑色", "Black", "黒", "검정", "Noir", "Schwarz", "Negro")
 X(COLOR_WHITE, "白色", "白色", "White", "白", "흰색", "Blanc", "Weiß", "Blanco")
+X(COLOR_CYAN, "青色", "青色", "Cyan", "シアン", "청록", "Cyan", "Cyan", "Cian")
 X(COLOR_CUSTOM, "自定义颜色…", "自訂顏色…", "Custom color…", "色を選択…", "사용자 지정 색…", "Couleur personnalisée…", "Eigene Farbe…", "Color personalizado…")
 X(COLOR_SAMPLE, "屏幕取色（Esc 或右键取消）", "螢幕取色（Esc 或右鍵取消）", "Pick screen color (Esc or right click to cancel)", "画面から色を取得（Esc または右クリックで取消）", "화면 색 선택 (Esc 또는 오른쪽 클릭으로 취소)", "Prélever une couleur (Échap ou clic droit pour annuler)", "Bildschirmfarbe wählen (Esc oder Rechtsklick: abbrechen)", "Elegir color de pantalla (Esc o clic derecho para cancelar)")
 X(MOSAIC_PIXELATE, "方块马赛克", "方塊馬賽克", "Pixelate", "モザイク", "픽셀화", "Pixellisation", "Verpixeln", "Pixelar")
@@ -1628,6 +1674,14 @@ X(G_OPEN_CAPTURE_NOTE,
   "Mit Windows gestartet, bleibt es im Tray.\nUmschalt beim Öffnen gedrückt halten: Einstellungen.",
   "Abrir Mica inicia una captura; se cierra al terminarla y cerrar sus imágenes fijadas.\n"
   "Iniciado con Windows, sigue en la bandeja.\nMantén Mayús al abrir Mica para los ajustes.")
+X(DELAY_TIP,
+  "左键立即截图 · 右键 / Esc 取消", "左鍵立即截圖 · 右鍵 / Esc 取消",
+  "Left-click: capture now · Right-click / Esc: cancel",
+  "左クリック：今すぐ撮影 · 右クリック / Esc：キャンセル",
+  "좌클릭: 즉시 캡처 · 우클릭 / Esc: 취소",
+  "Clic gauche : capturer · Clic droit / Échap : annuler",
+  "Linksklick: jetzt aufnehmen · Rechtsklick / Esc: abbrechen",
+  "Clic izq.: capturar ahora · Clic der. / Esc: cancelar")
 
 #endif
 
@@ -1719,7 +1773,15 @@ X(P_RECORD, "录屏", "錄影", "Recording", "画面録画", "화면 녹화", "E
 X(P_RECORD_FORMAT, "录制格式", "錄影格式", "Recording format", "録画形式", "녹화 형식", "Format vidéo", "Videoformat", "Formato de vídeo")
 X(P_RECORD_KEYS,"设置录屏快捷键","設定錄影快速鍵","Set recording shortcut","録画ショートカットを設定","녹화 단축키 설정","Raccourci d’enregistrement","Aufnahmekürzel festlegen","Configurar atajo de grabación")
 X(P_SAVED, "已保存", "已儲存", "Saved", "保存しました", "저장됨", "Enregistré", "Gespeichert", "Guardado")
-X(P_UPDATE_PORTABLE, "便携版采用手动更新。退出 Mica 后，用新版程序替换当前的 EXE 文件。", "免安裝版採用手動更新。結束 Mica 後，以新版程式替換目前的 EXE 檔案。", "To update the portable version, quit Mica and replace its executable with the newer version.", "ポータブル版を更新するには、Mica を終了し、新しい実行ファイルに置き換えてください。", "포터블 버전은 Mica를 종료한 뒤 실행 파일을 새 버전으로 교체해 업데이트하세요.", "Pour mettre à jour la version portable, quittez Mica et remplacez son exécutable par la nouvelle version.", "Zum Aktualisieren der portablen Version Mica beenden und die Programmdatei durch die neue Version ersetzen.", "Para actualizar la versión portable, cierra Mica y sustituye el ejecutable por la nueva versión.")
+X(P_UPDATE_PORTABLE,
+  "仅向 GitHub 查询最新版本号，不上传任何数据。便携版更新会直接下载新版并原地替换当前 EXE 后重启。",
+  "僅向 GitHub 查詢最新版本號，不上傳任何資料。免安裝版更新會直接下載新版並原地替換目前 EXE 後重啟。",
+  "Only asks GitHub for the latest version. Nothing is uploaded. Portable updates download and replace the current EXE in place, then restart.",
+  "GitHub に最新バージョンを問い合わせるだけで、データは送信しません。ポータブル版は新しい EXE をダウンロードしてその場で置き換え、再起動します。",
+  "GitHub에서 최신 버전만 확인하며 데이터는 보내지 않습니다. 포터블 버전도 새 EXE를 내려받아 제자리에서 교체한 뒤 다시 시작합니다.",
+  "Demande seulement la dernière version à GitHub. Rien n'est envoyé. La version portable télécharge et remplace l'EXE sur place puis redémarre.",
+  "Fragt bei GitHub nur die neueste Version ab. Es wird nichts hochgeladen. Portable Updates ersetzen die EXE direkt vor Ort und starten neu.",
+  "Solo consulta en GitHub la última versión. No se envía nada. La edición portable descarga el nuevo EXE, lo sustituye en su sitio y se reinicia.")
 X(REC_TRAY_END, "结束录屏", "結束錄影", "Stop recording", "録画を終了", "녹화 종료",
   "Arrêter l’enregistrement", "Aufnahme beenden", "Finalizar la grabación")
 X(REC_TRAY_PAUSE, "暂停录屏", "暫停錄影", "Pause recording", "録画を一時停止", "녹화 일시 정지",
@@ -1972,6 +2034,11 @@ X(ERR_TIMEOUT_VAL,
   "--timeout must be an integer between 1 and 3600 seconds\n", "--timeout は 1〜3600 の整数秒で指定してください\n",
   "--timeout은 1~3600 사이의 정수(초)여야 합니다\n", "--timeout doit être un entier entre 1 et 3600 secondes\n",
   "--timeout muss eine Ganzzahl zwischen 1 und 3600 Sekunden sein\n", "--timeout debe ser un entero entre 1 y 3600 segundos\n")
+X(ERR_DELAY_VAL,
+  "--delay 必须是 1 到 60 之间的整数秒\n", "--delay 必須是 1 到 60 之間的整數秒\n",
+  "--delay must be an integer between 1 and 60 seconds\n", "--delay は 1〜60 の整数秒で指定してください\n",
+  "--delay는 1~60 사이의 정수(초)여야 합니다\n", "--delay doit être un entier entre 1 et 60 secondes\n",
+  "--delay muss eine Ganzzahl zwischen 1 und 60 Sekunden sein\n", "--delay debe ser un entero entre 1 y 60 segundos\n")
 X(ERR_CLI_CAPTURE_OFF,
   "命令行无交互截屏已在首选项中禁用（可用 --wait 交互框选，或在首选项启用）\n",
   "命令列無互動截圖已在偏好設定中停用（可用 --wait 互動框選，或在偏好設定啟用）\n",

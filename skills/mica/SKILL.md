@@ -65,6 +65,8 @@ Mica.com capture --wait --temp --timeout 120 --once --json
 Mica.com capture --window active --temp --max-width 1600 --once --json
 Mica.com capture --full --monitor 1 --temp --max-width 1920 --once --json
 Mica.com capture --rect 0,0,800,600 --out shot.png --once --json
+# Delayed headless capture (waits silently N seconds; resolves --window active when the timer fires)
+Mica.com capture --delay 3 --window active --temp --once --json
 
 # Capture & auto-redact sensitive PII (email, phone, avatars) before saving
 Mica.com capture --window active --privacy --temp --once --json

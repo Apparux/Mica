@@ -58,6 +58,7 @@ enum {
 #define WM_APP_OCR_THEN (WM_APP + 4)  /* a capture started for its text has its selection: wParam = 1 show it, 2 copy it, 3 translate it */
 /* wParam 0: a capture of `capture` closed (capture_closing); 1: something a once process waits for ended (main.c) */
 #define WM_APP_CAPTURE_END (WM_APP + 8)
+#define WM_APP_UPDATE_ACTION (WM_APP + 10) /* wParam: UPD_ACT_INSTALL (1) or UPD_ACT_SKIP (2) */
 
 #define MINI(a, b) ((a) < (b) ? (a) : (b))
 #define MAXI(a, b) ((a) > (b) ? (a) : (b))

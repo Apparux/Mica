@@ -5,9 +5,9 @@
 enum { ROW_TITLE, ROW_HEAD, ROW_TEXT, ROW_ACTION, ROW_CHECK, ROW_RADIO, ROW_EDIT, ROW_EDIT_PASS, ROW_EDIT_MULTI, ROW_COMBO, ROW_KEY, ROW_PROGRESS, ROW_TOOL_LIST, ROW_TOOL_PREVIEW, ROW_TOOL_TABS, ROW_TR_LIST };
 _Static_assert(P_GLOBAL_LABEL + HK_COUNT < P_SAVE_LABEL, "global shortcut label IDs");
 static const int global_labels[HK_COUNT] = {
-    [HK_CAPTURE] = S_H_CAPTURE, [HK_COPY] = S_H_COPY,    [HK_QUICK] = S_H_QUICK,   [HK_PIN] = S_H_PIN,
-    [HK_TOGGLE] = S_H_TOGGLE,   [HK_PICK] = S_H_PICK,    [HK_RECORD] = S_H_RECORD, [HK_OCR] = S_H_OCR,
-    [HK_OCRCOPY] = S_H_OCRCOPY, [HK_TRANSLATE] = S_TR_TRANSLATE,
+    [HK_CAPTURE] = S_H_CAPTURE, [HK_COPY] = S_H_COPY,    [HK_QUICK] = S_H_QUICK,   [HK_DELAY] = S_H_DELAY,
+    [HK_PIN] = S_H_PIN,         [HK_TOGGLE] = S_H_TOGGLE,[HK_PICK] = S_H_PICK,     [HK_RECORD] = S_H_RECORD,
+    [HK_OCR] = S_H_OCR,         [HK_OCRCOPY] = S_H_OCRCOPY, [HK_TRANSLATE] = S_TR_TRANSLATE,
     [HK_TRANSLATE_CLIP] = S_TR_CLIPBOARD, [HK_TRANSLATE_CAPTURE] = S_TR_CAPTURE,
     [HK_SHELF_TOGGLE] = S_H_SHELF_TOGGLE, [HK_SHELF_ADD] = S_H_SHELF_ADD};
 
@@ -761,6 +761,7 @@ static int compose_page(int which, int width, bool create)
         card_open(f);
         line_switch(f, IDC_EXIT_ASK, T(C_EXIT_ASK), 0);
         line_pair_text(f, IDC_DETECT_LABEL, T(C_DETECT), IDC_DETECT, ROW_COMBO);
+        line_pair_text(f, P_CAPTURE_DELAY_LABEL, T(C_DELAY), PREF_CAPTURE_DELAY, ROW_COMBO);
         card_close(f);
         head(f, T(PRIVACY_CAPTURE));
         card_open(f);
@@ -1106,13 +1107,11 @@ static int compose_page(int which, int width, bool create)
         wsprintfW(version, T(U_VERSION), MICA_VERSION);
         card_open(f);
         line_text_help(f, IDC_U_VERSION, version, 40, S.portable ? S_P_UPDATE_PORTABLE : S_U_HINT);
-        if (!S.portable) {
-            line_buttons(f, IDC_U_CHECK, T(U_CHECK_BTN), IDC_U_INSTALL, T(U_INSTALL_BTN));
-            line_switch(f, IDC_U_AUTO, T(U_AUTO), 0);
-        }
+        line_buttons(f, IDC_U_CHECK, T(U_CHECK_BTN), IDC_U_INSTALL, T(U_INSTALL_BTN));
+        line_switch(f, IDC_U_AUTO, T(U_AUTO), 0);
+        line_switch(f, IDC_U_AUTO_INSTALL, T(U_AUTO_INSTALL), S_U_AUTO_INSTALL_HINT);
         card_close(f);
-        if (!S.portable)
-            footnote(f, IDC_U_STATUS, 0);
+        footnote(f, IDC_U_STATUS, 0);
         break;
     }
     }

@@ -880,7 +880,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     select_page(PG_ABOUT);
     check(GetDlgItem(S.page[PG_ABOUT], IDC_VERSION) != NULL && GetDlgItem(S.page[PG_ABOUT], IDC_PROJECT) != NULL &&
               GetDlgItem(S.page[PG_ABOUT], IDC_U_VERSION) != NULL && GetDlgItem(S.page[PG_ABOUT], IDC_U_CHECK) != NULL &&
-              GetDlgItem(S.page[PG_ABOUT], IDC_U_AUTO) != NULL,
+              GetDlgItem(S.page[PG_ABOUT], IDC_U_AUTO) != NULL && GetDlgItem(S.page[PG_ABOUT], IDC_U_AUTO_INSTALL) != NULL,
           "Merged About page missing version, project, or update controls");
     select_page(PG_CAPTURE);
     HWND privacy_mode = GetDlgItem(S.page[PG_CAPTURE], PREF_PRIVACY_MODE);
@@ -894,6 +894,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     config_load(&privacy_cfg);
     check(!privacy_cfg.privacy_whole_line && SendMessageW(privacy_mode, CB_GETCURSEL, 0, 0) == 0,
           "Capture defaults should restore keyword privacy mode");
+    HWND delay_combo = GetDlgItem(S.page[PG_CAPTURE], PREF_CAPTURE_DELAY);
+    check(delay_combo != NULL && SendMessageW(delay_combo, CB_GETCOUNT, 0, 0) == COUNTOF(capture_delay_presets) &&
+          SendMessageW(delay_combo, CB_GETCURSEL, 0, 0) == 2,
+          "Capture delay should default to 3s");
+    choose(PG_CAPTURE, PREF_CAPTURE_DELAY, 4);
+    Config delay_cfg;
+    config_load(&delay_cfg);
+    check(delay_cfg.capture_delay == 10, "Capture delay setting was not saved");
+    click(PG_CAPTURE, IDC_DEFAULTS);
+    config_load(&delay_cfg);
+    check(delay_cfg.capture_delay == 3 && SendMessageW(delay_combo, CB_GETCURSEL, 0, 0) == 2,
+          "Capture defaults should restore 3s delay");
     check_switch_latency();
     select_page(PG_PIN);
     check(IsDlgButtonChecked(S.page[PG_PIN], IDC_PIN_FRAME) == BST_CHECKED,
@@ -1038,6 +1050,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
         check(!agent_skill_installed(i), "Agent skill cleanup toggle failed");
     }
     select_page(PG_HOTKEYS);
+    check(GetDlgItem(S.page[PG_HOTKEYS], IDC_HK_FIELD1 + HK_DELAY - 1) != NULL &&
+          S.cfg.mod[HK_DELAY] == MOD_ALT && S.cfg.vk[HK_DELAY] == VK_F1,
+          "Delayed capture hotkey control or default Alt+F1 missing");
     SCROLLINFO info;
     check(scroll_info(SB_VERT, &info), "Hotkeys page has no vertical scrolling");
     scroll_request(SB_VERT, SB_BOTTOM);

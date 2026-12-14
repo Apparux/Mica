@@ -4,7 +4,7 @@
 #include "annotation_tools.h"
 
 /* OCR hotkeys require the optional module; translation window/clipboard keys do not. */
-enum { HK_CAPTURE = 1, HK_COPY, HK_QUICK, HK_PIN, HK_TOGGLE, HK_PICK, HK_RECORD, HK_OCR, HK_OCRCOPY, HK_TRANSLATE, HK_TRANSLATE_CLIP, HK_TRANSLATE_CAPTURE, HK_SHELF_TOGGLE, HK_SHELF_ADD, HK_COUNT };
+enum { HK_CAPTURE = 1, HK_COPY, HK_QUICK, HK_DELAY, HK_PIN, HK_TOGGLE, HK_PICK, HK_RECORD, HK_OCR, HK_OCRCOPY, HK_TRANSLATE, HK_TRANSLATE_CLIP, HK_TRANSLATE_CAPTURE, HK_SHELF_TOGGLE, HK_SHELF_ADD, HK_COUNT };
 enum { THEME_AUTO, THEME_LIGHT, THEME_DARK }; /* the capture's bars: as Windows is set, or always one */
 enum { REC_FMT_MP4 = 0, REC_FMT_GIF = 1 };
 enum { REC_AUD_OFF = 0, REC_AUD_SYS = 1, REC_AUD_MIC = 2, REC_AUD_BOTH = 3 };
@@ -72,6 +72,8 @@ typedef struct {
     bool shelf_auto_capture;          /* automatically add copied/saved captures to the shelf */
     int shelf_max_items;              /* LRU capacity of the shelf (5..100, default 24) */
     bool auto_update;                 /* look for a newer release after start-up, then daily */
+    bool auto_install;                /* silently download and install when idle */
+    WCHAR skip_update[32];            /* release tag dismissed by the user */
     bool exit_ask;                    /* ask before a capture with a selection is left (Esc, the close button) */
     bool cli_capture;                 /* allow headless CLI capture (--full/--window/--rect) */
     bool also_save;                   /* a capture that is copied or pinned goes into a file as well */
@@ -82,6 +84,7 @@ typedef struct {
     ToolbarLayout toolbar;
     AnnoStyle anno;
     int detect;                       /* DETECT_* (ov_layout.inc) */
+    int capture_delay;                /* delayed screenshot countdown in seconds (1..60, default 3) */
     bool ocr_small;
     int privacy_whole_line;           /* 0: sensitive values only, 1: their whole OCR line */
     int name;                         /* which of the NAME_COUNT file names (name_format) */
@@ -111,6 +114,7 @@ void config_set_last_dir(const WCHAR *dir);  /* and the save dialog's folder, af
 void config_set_color_hex(bool on);          /* and the picker's HEX / RGB, from the picker */
 void config_set_rec(int format, int fps, int countdown, bool cursor, bool click_fx, int audio);
 void config_set_anno_style(const AnnoStyle *a);
+void config_set_skip_update(const WCHAR *tag);
 void config_path(WCHAR *out, int cap);
 void config_log_path(WCHAR *out, int cap);
 /* Where captures (record: recordings) go when the settings name no folder: Downloads\Mica\Screenshots or

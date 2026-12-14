@@ -114,10 +114,19 @@ int ipc_call(HWND daemon, int argc, WCHAR **argv, Str *reply)
     GetWindowThreadProcessId(daemon, &pid);
     AllowSetForegroundWindow(pid); /* so the capture overlay may take focus */
     bool wait = false; /* an answer is waited for only when the command asked for one */
+    bool is_capture = argc > 0 && arg_eq(argv[0], L"capture");
+    bool has_delay = false, has_headless = false;
     DWORD timeout_ms = 0;
     for (int i = 0; i < argc; i++) {
         if (arg_eq(argv[i], L"--wait")) {
             wait = true;
+        } else if (is_capture && (arg_eq(argv[i], L"--full") || arg_eq(argv[i], L"--rect") || arg_eq(argv[i], L"--window"))) {
+            has_headless = true;
+            if (!arg_eq(argv[i], L"--full") && i + 1 < argc)
+                i++;
+        } else if (is_capture && arg_eq(argv[i], L"--delay") && i + 1 < argc) {
+            has_delay = true;
+            i++;
         } else if (arg_eq(argv[i], L"--timeout") && i + 1 < argc) {
             const WCHAR *s = argv[++i];
             unsigned long v = 0;
@@ -133,11 +142,12 @@ int ipc_call(HWND daemon, int argc, WCHAR **argv, Str *reply)
                 timeout_ms = (DWORD)(v * 1000);
         }
     }
+    bool may_pend = wait || (is_capture && has_delay && has_headless);
     g_reply = reply;
     g_done = 0;
     DWORD_PTR res = 0;
     LRESULT ok = SendMessageTimeoutW(daemon, WM_COPYDATA, (WPARAM)rw, (LPARAM)&cd, SMTO_ABORTIFHUNG, 60000, &res);
-    int code = !ok || res < IPC_BASE || res > IPC_BASE + (wait && rw ? 256 : 255) ? -1
+    int code = !ok || res < IPC_BASE || res > IPC_BASE + (may_pend && rw ? 256 : 255) ? -1
                : res < IPC_PENDING ? (int)(res - IPC_BASE) : ipc_wait(daemon, pid, timeout_ms);
     g_reply = NULL;
     if (rw)

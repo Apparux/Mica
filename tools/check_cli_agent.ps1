@@ -80,7 +80,7 @@ try {
     $exeSrc = @(
         'src/start.S', 'src/main.c', 'src/ov_base.S', 'src/ov_edit.S', 'src/ov_paint.S', 'src/ov_show.S',
         'src/ov_input.S', 'src/present.S', 'src/shot.S', 'src/draw.S', 'src/blur.c', 'src/pin.c',
-        'src/image.S', 'src/image_clip.c', 'src/config.c', 'src/ripple.c', 'src/ruler.c', 'src/ruler_win.c',
+        'src/image.S', 'src/image_clip.c', 'src/config.c', 'src/delay.c', 'src/ripple.c', 'src/ruler.c', 'src/ruler_win.c',
         'src/settings.c', 'src/update.c', 'src/http.c', 'src/uninstall.c', 'src/util.c', 'src/ipc.c',
         'src/lang.c', 'src/crt.c', 'src/translate.c', 'src/translate_providers.c', 'src/translate_config.c', 'src/translate_ui.c',
         'src/translate_picture.c', 'src/translate_layout.c', 'src/line2para.c', 'src/translate_offline.c', 'src/module_archive.c',
@@ -155,6 +155,13 @@ try {
     Check ($rCapRect.Code -eq 0 -and $jCapRect.ok -eq $true -and $jCapRect.width -eq 120 -and $jCapRect.height -eq 90 -and (Test-Path $jCapRect.file)) 'capture --rect 0,0,120,90 --temp succeeds'
     if ($jCapRect.file) { $tempFiles.Add($jCapRect.file) }
 
+    $swDelay = [System.Diagnostics.Stopwatch]::StartNew()
+    $rCapDelay = Invoke-Cli $isoCom @('capture', '--delay', '1', '--rect', '0,0,64,64', '--temp', '--json', '--once')
+    $swDelay.Stop()
+    $jCapDelay = $rCapDelay.Out | ConvertFrom-Json
+    Check ($rCapDelay.Code -eq 0 -and $jCapDelay.ok -eq $true -and $jCapDelay.width -eq 64 -and $jCapDelay.height -eq 64 -and (Test-Path $jCapDelay.file) -and $swDelay.ElapsedMilliseconds -ge 800) 'capture --delay 1 --rect 0,0,64,64 waits silently and succeeds'
+    if ($jCapDelay.file) { $tempFiles.Add($jCapDelay.file) }
+
     $rCapWin = Invoke-Cli $isoCom @('capture', '--window', 'active', '--temp', '--max-width', '800', '--json', '--once')
     $jCapWin = $rCapWin.Out | ConvertFrom-Json
     if ($rCapWin.Code -eq 0) {
@@ -170,7 +177,9 @@ try {
         @('capture', '--monitor', '1', '--json', '--once'),
         @('capture', '--timeout', '5', '--json', '--once'),
         @('capture', '--full', '--max-width', '4', '--json', '--once'),
-        @('capture', '--full', '--monitor', '99', '--json', '--once')
+        @('capture', '--full', '--monitor', '99', '--json', '--once'),
+        @('capture', '--delay', '0', '--rect', '0,0,10,10', '--json', '--once'),
+        @('capture', '--delay', '61', '--rect', '0,0,10,10', '--json', '--once')
     )) {
         $rb = Invoke-Cli $isoCom $bad
         $jb = $rb.Out | ConvertFrom-Json

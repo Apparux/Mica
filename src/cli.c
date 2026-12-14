@@ -65,7 +65,8 @@ static bool is_val_opt(const WCHAR *cmd, const WCHAR *opt)
     }
     if (arg_eq(cmd, L"capture"))
         return arg_eq(opt, L"--rect") || arg_eq(opt, L"--out") || arg_eq(opt, L"--window") ||
-               arg_eq(opt, L"--monitor") || arg_eq(opt, L"--max-width") || arg_eq(opt, L"--timeout");
+               arg_eq(opt, L"--monitor") || arg_eq(opt, L"--max-width") || arg_eq(opt, L"--timeout") ||
+               arg_eq(opt, L"--delay");
     if (arg_eq(cmd, L"ocr"))
         return arg_eq(opt, L"--image") || arg_eq(opt, L"--window") || arg_eq(opt, L"--rect") ||
                arg_eq(opt, L"--monitor") || arg_eq(opt, L"--timeout");
@@ -1189,7 +1190,8 @@ static int cmd_privacy(int ac, WCHAR **av, bool json)
 
 static int cmd_capture_privacy(int ac, WCHAR **av, bool json)
 {
-    const WCHAR *window = NULL, *rect = NULL, *monitor = NULL, *timeout = NULL, *out_arg = NULL, *max_w = NULL;
+    const WCHAR *window = NULL, *rect = NULL, *monitor = NULL, *timeout = NULL, *delay = NULL,
+                *out_arg = NULL, *max_w = NULL;
     bool full = false, wait = false, temp = false, clip = false, pin = false, once = false;
     bool privacy = false, whole_line = false, blur = false;
     for (int i = 1; i < ac; i++) {
@@ -1198,6 +1200,7 @@ static int cmd_capture_privacy(int ac, WCHAR **av, bool json)
         else if (arg_eq(av[i], L"--rect")) val = &rect;
         else if (arg_eq(av[i], L"--monitor")) val = &monitor;
         else if (arg_eq(av[i], L"--timeout")) val = &timeout;
+        else if (arg_eq(av[i], L"--delay")) val = &delay;
         else if (arg_eq(av[i], L"--out")) val = &out_arg;
         else if (arg_eq(av[i], L"--max-width")) val = &max_w;
         else if (arg_eq(av[i], L"--full") && !full) { full = true; continue; }
@@ -1243,6 +1246,11 @@ static int cmd_capture_privacy(int ac, WCHAR **av, bool json)
         print_fail(json, EXIT_USAGE, L"usage", T(ERR_TIMEOUT_VAL));
         return EXIT_USAGE;
     }
+    int dv = 0;
+    if (delay && !parse_pos_int(delay, 1, 60, &dv)) {
+        print_fail(json, EXIT_USAGE, L"usage", T(ERR_DELAY_VAL));
+        return EXIT_USAGE;
+    }
     int mw = 0;
     if (max_w && !parse_pos_int(max_w, 16, 16384, &mw)) {
         print_fail(json, EXIT_USAGE, L"usage", T(ERR_MAX_WIDTH));
@@ -1261,7 +1269,7 @@ static int cmd_capture_privacy(int ac, WCHAR **av, bool json)
         print_fail(json, EXIT_FAIL, L"failed", L"Invalid output path\n");
         return EXIT_FAIL;
     }
-    WCHAR *cap_av[16];
+    WCHAR *cap_av[18];
     int cap_ac = 0;
     cap_av[cap_ac++] = L"capture";
     if (full) {
@@ -1275,6 +1283,7 @@ static int cmd_capture_privacy(int ac, WCHAR **av, bool json)
         cap_av[cap_ac++] = L"--wait";
         if (timeout) { cap_av[cap_ac++] = L"--timeout"; cap_av[cap_ac++] = (WCHAR *)timeout; }
     }
+    if (delay) { cap_av[cap_ac++] = L"--delay"; cap_av[cap_ac++] = (WCHAR *)delay; }
     if (max_w) { cap_av[cap_ac++] = L"--max-width"; cap_av[cap_ac++] = (WCHAR *)max_w; }
     cap_av[cap_ac++] = L"--temp";
     cap_av[cap_ac++] = L"--json";

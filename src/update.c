@@ -77,20 +77,12 @@ void update_check(UpdateResult *r)
 
 /* ---- download ----------------------------------------------------------------------- */
 
-bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx)
+static bool download_exe(const WCHAR *url, const WCHAR *dst, void (*progress)(int, void *), void *ctx)
 {
-    for (const WCHAR *p = tag; *p; p++)
-        if (!tag_char_ok(*p))
-            return false;
-    if (!*tag || !http_init())
+    WCHAR part[MAX_PATH + 8];
+    if (!url || !dst || lstrlenW(dst) + 5 >= COUNTOF(part))
         return false;
-    WCHAR tmp[MAX_PATH], part[MAX_PATH + 8], url[256];
-    DWORD n = GetTempPathW(MAX_PATH, tmp);
-    if (!n || n + lstrlenW(SETUP_FILE) + 8 >= MAX_PATH || cap < MAX_PATH)
-        return false;
-    wsprintfW(path, L"%s%s", tmp, SETUP_FILE);
-    wsprintfW(part, L"%s.part", path);
-    wsprintfW(url, L"%s/releases/download/%s/%s", UPDATE_REPO, tag, SETUP_FILE);
+    wsprintfW(part, L"%s.part", dst);
 
     Http h;
     DWORD status;
@@ -106,7 +98,7 @@ bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(in
                                      FILE_ATTRIBUTE_NORMAL, NULL)
                        : INVALID_HANDLE_VALUE;
         if (f != INVALID_HANDLE_VALUE) {
-            /* delete on close, so a cancelled or killed download leaves nothing in %TEMP% */
+            /* delete on close, so a cancelled or killed download leaves nothing behind */
             FILE_DISPOSITION_INFO del = {TRUE};
             SetFileInformationByHandle(f, FileDispositionInfo, &del, sizeof del);
             DWORD total = 0, got, w;
@@ -137,7 +129,7 @@ bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(in
             }
             CloseHandle(f);
             if (ok)
-                ok = MoveFileExW(part, path, MOVEFILE_REPLACE_EXISTING) != 0;
+                ok = MoveFileExW(part, dst, MOVEFILE_REPLACE_EXISTING) != 0;
             if (!ok)
                 DeleteFileW(part);
         }
@@ -145,6 +137,41 @@ bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(in
     }
     http_close(&h);
     return ok;
+}
+
+bool update_download(const WCHAR *tag, WCHAR *path, int cap, void (*progress)(int, void *), void *ctx)
+{
+    for (const WCHAR *p = tag; *p; p++)
+        if (!tag_char_ok(*p))
+            return false;
+    if (!*tag || !http_init())
+        return false;
+    WCHAR tmp[MAX_PATH], url[256];
+    DWORD n = GetTempPathW(MAX_PATH, tmp);
+    if (!n || n + lstrlenW(SETUP_FILE) + 8 >= MAX_PATH || cap < MAX_PATH)
+        return false;
+    wsprintfW(path, L"%s%s", tmp, SETUP_FILE);
+    wsprintfW(url, L"%s/releases/download/%s/%s", UPDATE_REPO, tag, SETUP_FILE);
+    return download_exe(url, path, progress, ctx);
+}
+
+bool update_download_portable(const WCHAR *tag, bool with_ocr, WCHAR *path, int cap,
+                              void (*progress)(int, void *), void *ctx)
+{
+    for (const WCHAR *p = tag; *p; p++)
+        if (!tag_char_ok(*p))
+            return false;
+    const WCHAR *ver = (*tag == L'v' || *tag == L'V') ? tag + 1 : tag;
+    if (!*tag || !*ver || !http_init())
+        return false;
+    WCHAR exe[MAX_PATH], url[512];
+    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
+    if (!n || n + 12 >= MAX_PATH || cap < MAX_PATH)
+        return false;
+    wsprintfW(path, L"%s.new", exe);
+    wsprintfW(url, L"%s/releases/download/%s/Mica_%s_portable%s_x64.exe",
+              UPDATE_REPO, tag, ver, with_ocr ? L"_with_OCR" : L"");
+    return download_exe(url, path, progress, ctx);
 }
 
 bool http_fetch(const WCHAR *host, const WCHAR *path, const WCHAR *headers, DWORD *status,
@@ -206,18 +233,160 @@ void update_setup_cmd(Str *cmd, const WCHAR *setup)
     }
 }
 
+static bool move_retry(const WCHAR *from, const WCHAR *to, DWORD flags)
+{
+    for (int k = 0; k < 20; k++) {
+        if (MoveFileExW(from, to, flags))
+            return true;
+        if (GetFileAttributesW(from) == INVALID_FILE_ATTRIBUTES)
+            return false;
+        Sleep(100);
+    }
+    return false;
+}
+
+static void stop_running_daemon(void)
+{
+    HWND d = FindWindowW(DAEMON_CLASS, NULL);
+    if (!d)
+        return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(d, &pid);
+    HANDLE p = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : NULL;
+    if (!PostMessageW(d, WM_CLOSE, 0, 0)) {
+        static const WCHAR quit[] = L"\x1F" L"quit";
+        COPYDATASTRUCT cd = {IPC_REQ, sizeof quit, (void *)quit};
+        SendMessageTimeoutW(d, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, 5000, NULL);
+    }
+    if (p) {
+        WaitForSingleObject(p, 5000);
+        CloseHandle(p);
+    }
+}
+
+static void launch_daemon_exe(const WCHAR *exe)
+{
+    WCHAR cmd[MAX_PATH + 16];
+    wsprintfW(cmd, L"\"%s\" start", exe);
+    STARTUPINFOW si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_BREAKAWAY_FROM_JOB, NULL, NULL, &si, &pi) ||
+        CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+}
+
+bool update_apply_portable(const WCHAR *new_path, bool restart_daemon)
+{
+    WCHAR exe[MAX_PATH], old[MAX_PATH + 8];
+    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
+    if (!n || (int)n + 16 >= MAX_PATH || !new_path || !*new_path)
+        return false;
+    wsprintfW(old, L"%s.old", exe);
+    stop_running_daemon();
+    if (!DeleteFileW(old) && GetFileAttributesW(old) != INVALID_FILE_ATTRIBUTES) {
+        WCHAR aside[MAX_PATH + 24];
+        wsprintfW(aside, L"%s.%lu.old", exe, GetTickCount());
+        MoveFileExW(old, aside, 0);
+    }
+    if (!move_retry(exe, old, MOVEFILE_REPLACE_EXISTING))
+        return false;
+    if (move_retry(new_path, exe, 0)) {
+        if (restart_daemon)
+            launch_daemon_exe(exe);
+        return true;
+    }
+    move_retry(old, exe, 0);
+    DeleteFileW(new_path);
+    if (restart_daemon)
+        launch_daemon_exe(exe);
+    return false;
+}
+
+static int send_daemon_ipc(int argc, WCHAR **argv)
+{
+    HWND d = ipc_find();
+    if (!d)
+        return -1;
+    Str reply = {0};
+    int rc = ipc_call(d, argc, argv, &reply);
+    str_free(&reply);
+    return rc;
+}
+
 int update_check_main(void)
 {
     UpdateResult r;
     update_check(&r);
-    if (r.state != UPD_NEWER)
-        return EXIT_NOTHING;
-    HWND d = ipc_find();
-    if (d) {
+    if (r.state == UPD_NEWER) {
         WCHAR *argv[2] = {L"_update", r.tag};
-        Str reply = {0};
-        ipc_call(d, 2, argv, &reply);
-        str_free(&reply);
+        send_daemon_ipc(2, argv);
+        return EXIT_OK;
+    }
+    if (r.state == UPD_ERROR) {
+        WCHAR *argv[1] = {L"_update_err"};
+        send_daemon_ipc(1, argv);
+        return EXIT_FAIL;
+    }
+    return EXIT_NOTHING;
+}
+
+int update_auto_main(const WCHAR *tag, bool with_ocr)
+{
+    if (!tag || !*tag || lstrlenW(tag) >= 32)
+        return EXIT_FAIL;
+    for (const WCHAR *p = tag; *p; p++)
+        if (!tag_char_ok(*p))
+            return EXIT_FAIL;
+    if (version_cmp(tag, MICA_VERSION) <= 0)
+        return EXIT_NOTHING;
+
+    bool installed = update_installed_copy();
+    WCHAR path[MAX_PATH];
+    bool ok = installed ? update_download(tag, path, COUNTOF(path), NULL, NULL)
+                        : update_download_portable(tag, with_ocr, path, COUNTOF(path), NULL, NULL);
+    if (!ok) {
+        WCHAR *av[2] = {L"_update_auto_fail", (WCHAR *)tag};
+        send_daemon_ipc(2, av);
+        return EXIT_FAIL;
+    }
+
+    WCHAR *chk[1] = {L"_update_can_apply"};
+    if (send_daemon_ipc(1, chk) != 0) {
+        DeleteFileW(path);
+        WCHAR *def[2] = {L"_update_auto_defer", (WCHAR *)tag};
+        send_daemon_ipc(2, def);
+        return EXIT_CANCELLED;
+    }
+
+    bool applied = false;
+    if (installed) {
+        Str cmd = {0};
+        update_setup_cmd(&cmd, path);
+        STARTUPINFOW si = {sizeof si};
+        si.dwFlags = STARTF_FORCEOFFFEEDBACK;
+        PROCESS_INFORMATION pi;
+        if (cmd.p && CreateProcessW(path, cmd.p, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+            CloseHandle(pi.hThread);
+            DWORD code = 1;
+            WaitForSingleObject(pi.hProcess, 120000);
+            if (!GetExitCodeProcess(pi.hProcess, &code) || code == STILL_ACTIVE)
+                code = 1;
+            CloseHandle(pi.hProcess);
+            applied = (code == 0);
+        }
+        str_free(&cmd);
+        DeleteFileW(path);
+    } else {
+        applied = update_apply_portable(path, true);
+        if (!applied)
+            DeleteFileW(path);
+    }
+    if (!applied) {
+        WCHAR *av[2] = {L"_update_auto_fail", (WCHAR *)tag};
+        send_daemon_ipc(2, av);
+        return EXIT_FAIL;
     }
     return EXIT_OK;
 }

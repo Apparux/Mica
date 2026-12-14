@@ -87,6 +87,9 @@ int ocr_helper(int argc, WCHAR **argv); /* body of `Mica.exe --ocr` and `--ocr-f
  * the lower right corner of the monitor with that point, and the wait until it has faded. */
 void notice_corner(const WCHAR *line, const WCHAR *path, POINT on_monitor, int stay_ms);
 void notice_record_saved(const WCHAR *path, int duration_ms, POINT on_monitor);
+enum { UPD_ACT_INSTALL = 1, UPD_ACT_SKIP = 2 };
+void notice_update(const WCHAR *tag, HWND daemon);
+void notice_update_hide(void);
 void notice_wait(void);
 /* The helper's side, for the translation card: a short notice in the middle of `at`, and
  * the end of the capture a result was taken from. */
