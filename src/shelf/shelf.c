@@ -18,22 +18,21 @@
 
 enum {
     TIMER_ANIM = 1,
-    TIMER_HIDE = 2,
-    TIMER_PEEK = 3,
+    TIMER_WATCH = 2,
     TIMER_PREVIEW = 4,
     TIMER_TOAST = 5,
-    TIMER_IDLE = 6,
-    TIMER_EDGE_HOVER = 10
+    TIMER_IDLE = 6
 };
 
 enum { CM_UNPIN = 1, CM_COPY, CM_SAVE, CM_OCR, CM_OPEN_DIR, CM_REMOVE, CM_CLEAR_ALL };
 
 Shelf g_shelf;
 
-static void shelf_sync_edges_visibility(void);
+static void shelf_sync_watch_timer(void);
 static void shelf_open_on(HMONITOR mon, bool peek, bool pinned);
 static void shelf_close(void);
 static void shelf_position_window(bool repaint);
+static bool cursor_in_shelf_area(void);
 
 static void shelf_set_hotkey_hint(const Config *cfg)
 {
@@ -123,7 +122,7 @@ static void shelf_remove_at(int idx, bool delete_file)
         g_shelf.hover_clip = false;
     }
     shelf_layout(&g_shelf);
-    shelf_sync_edges_visibility();
+    shelf_sync_watch_timer();
     if (g_shelf.hwnd && IsWindowVisible(g_shelf.hwnd))
         shelf_position_window(true);
 }
@@ -211,7 +210,7 @@ static bool shelf_insert_item(const WCHAR *path, const uint32_t *px, int w, int 
     if (px)
         shelf_build_thumb_from_pixels(it, px, w, h);
     shelf_prune_limit();
-    shelf_sync_edges_visibility();
+    shelf_sync_watch_timer();
     return true;
 }
 
@@ -332,26 +331,47 @@ static bool point_has_top_neighbor(HMONITOR target, const RECT *target_rc)
     return ctx.has;
 }
 
-static void shelf_sync_edges_visibility(void)
+static bool shelf_any_btn_down(void)
 {
-    bool expanded = g_shelf.hwnd && IsWindowVisible(g_shelf.hwnd) && g_shelf.target_expand > 0.f;
+    return ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000) != 0;
+}
+
+static bool shelf_is_open(void)
+{
+    return g_shelf.hwnd && IsWindowVisible(g_shelf.hwnd) && g_shelf.target_expand > 0.f;
+}
+
+static bool shelf_any_active_edge(void)
+{
+    if (g_shelf.count <= 0)
+        return false;
     for (int i = 0; i < g_shelf.edge_count; i++) {
-        ShelfEdge *e = &g_shelf.edges[i];
-        if (!e->hwnd)
-            continue;
-        bool show = !e->fs_hidden && !(expanded && e->mon == g_shelf.active_mon);
-        if (show) {
-            SetWindowPos(e->hwnd, HWND_TOPMOST, e->edge_rc.left, e->edge_rc.top,
-                         e->edge_rc.right - e->edge_rc.left, e->edge_rc.bottom - e->edge_rc.top,
-                         SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        } else {
-            e->hover_armed = false;
-            if (IsWindowVisible(e->hwnd)) {
-                KillTimer(e->hwnd, TIMER_EDGE_HOVER);
-                ShowWindow(e->hwnd, SW_HIDE);
-            }
-        }
+        const ShelfEdge *e = &g_shelf.edges[i];
+        if (!e->fs_hidden && !rect_empty(&e->edge_rc))
+            return true;
     }
+    return false;
+}
+
+static void shelf_sync_watch_timer(void)
+{
+    if (!g_shelf.hwnd)
+        return;
+    UINT want = 0;
+    if (shelf_is_open())
+        want = 60;
+    else if (g_shelf.edge_hover_idx >= 0)
+        want = 50;
+    else if (shelf_any_active_edge())
+        want = 120;
+
+    if (want == g_shelf.watch_ms)
+        return;
+    if (want)
+        SetTimer(g_shelf.hwnd, TIMER_WATCH, want, NULL);
+    else
+        KillTimer(g_shelf.hwnd, TIMER_WATCH);
+    g_shelf.watch_ms = want;
 }
 
 static bool fg_is_fullscreen(HWND w, HMONITOR *out_mon)
@@ -366,11 +386,12 @@ static bool fg_is_fullscreen(HWND w, HMONITOR *out_mon)
     GetWindowThreadProcessId(GetShellWindow(), &shell);
     if (pid == shell)
         return false;
-    if ((GetWindowLongW(w, GWL_STYLE) & WS_MAXIMIZE) || (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW))
-        return false;
     WCHAR cls[32];
-    if (!GetClassNameW(w, cls, COUNTOF(cls)) || !lstrcmpW(cls, L"Windows.UI.Core.CoreWindow") ||
-        !wcsncmp(cls, L"CapGo.", 6))
+    if (!GetClassNameW(w, cls, COUNTOF(cls)) || !lstrcmpW(cls, L"Windows.UI.Core.CoreWindow"))
+        return false;
+    bool is_capgo = !wcsncmp(cls, L"CapGo.", 6);
+    if ((GetWindowLongW(w, GWL_STYLE) & WS_MAXIMIZE) ||
+        (!is_capgo && (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)))
         return false;
     RECT r;
     MONITORINFO mi = {sizeof mi};
@@ -402,7 +423,7 @@ static void shelf_check_fullscreen(void)
         !g_shelf.pinned_open)
         shelf_close();
     if (changed)
-        shelf_sync_edges_visibility();
+        shelf_sync_watch_timer();
 }
 
 static void CALLBACK shelf_fg_hook(HWINEVENTHOOK hook, DWORD event, HWND w, LONG obj, LONG child, DWORD tid, DWORD t)
@@ -415,57 +436,6 @@ static void CALLBACK shelf_fg_hook(HWINEVENTHOOK hook, DWORD event, HWND w, LONG
     (void)tid;
     (void)t;
     shelf_check_fullscreen();
-}
-
-static LRESULT CALLBACK edge_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
-{
-    ShelfEdge *e = (ShelfEdge *)GetWindowLongPtrW(h, GWLP_USERDATA);
-    switch (m) {
-    case WM_NCCREATE:
-        SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW *)lp)->lpCreateParams);
-        return TRUE;
-    case WM_MOUSEACTIVATE:
-        return MA_NOACTIVATE;
-    case WM_ERASEBKGND:
-        return 1;
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        BeginPaint(h, &ps);
-        EndPaint(h, &ps);
-        return 0;
-    }
-    case WM_MOUSEMOVE:
-        if (e && g_shelf.target_expand <= 0.f && !g_shelf.drop_cue) {
-            TRACKMOUSEEVENT tme = {sizeof tme, TME_LEAVE, h, 0};
-            TrackMouseEvent(&tme);
-            if (!e->hover_armed) {
-                e->hover_armed = true;
-                SetTimer(h, TIMER_EDGE_HOVER, 260, NULL);
-            }
-        }
-        return 0;
-    case WM_MOUSELEAVE:
-        if (e)
-            e->hover_armed = false;
-        KillTimer(h, TIMER_EDGE_HOVER);
-        return 0;
-    case WM_TIMER:
-        if (wp == TIMER_EDGE_HOVER) {
-            KillTimer(h, TIMER_EDGE_HOVER);
-            if (e) {
-                e->hover_armed = false;
-                if (!e->fs_hidden && !g_shelf.drop_cue) {
-                    POINT pt;
-                    GetCursorPos(&pt);
-                    if (pt.x >= e->edge_rc.left && pt.x < e->edge_rc.right &&
-                        pt.y >= e->edge_rc.top && pt.y <= e->edge_rc.bottom + 2)
-                        shelf_open_on(e->mon, false, false);
-                }
-            }
-        }
-        return 0;
-    }
-    return DefWindowProcW(h, m, wp, lp);
 }
 
 static BOOL CALLBACK enum_edge_cb(HMONITOR mon, HDC dc, LPRECT rc, LPARAM lp)
@@ -488,12 +458,8 @@ static BOOL CALLBACK enum_edge_cb(HMONITOR mon, HDC dc, LPRECT rc, LPARAM lp)
 
 static void shelf_destroy_edges(void)
 {
-    for (int i = 0; i < g_shelf.edge_count; i++)
-        if (g_shelf.edges[i].hwnd) {
-            DestroyWindow(g_shelf.edges[i].hwnd);
-            g_shelf.edges[i].hwnd = NULL;
-        }
     g_shelf.edge_count = 0;
+    g_shelf.edge_hover_idx = -1;
 }
 
 static void shelf_rebuild_edges(void)
@@ -505,27 +471,21 @@ static void shelf_rebuild_edges(void)
         if (mon_has_top_neighbor(e->mon, &e->mon_rc, g_shelf.edges, g_shelf.edge_count))
             continue;
         int w = e->work_rc.right - e->work_rc.left;
-        int margin = w * 15 / 100;
         float sc = dpi_scale_of(e->mon);
         if (sc < 1.f)
             sc = 1.f;
-        int sh = MAXI(4, (int)lroundf(4.f * sc));
-        SetRect(&e->edge_rc, e->work_rc.left + margin, e->work_rc.top,
-                e->work_rc.right - margin, e->work_rc.top + sh);
-        if (rect_empty(&e->edge_rc))
-            continue;
-        e->hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-                                  SHELF_EDGE_CLASS, L"", WS_POPUP,
-                                  e->edge_rc.left, e->edge_rc.top,
-                                  e->edge_rc.right - e->edge_rc.left, sh,
-                                  NULL, NULL, g_shelf.inst, e);
-        if (e->hwnd) {
-            SetLayeredWindowAttributes(e->hwnd, 0, 1, LWA_ALPHA);
-            SetWindowDisplayAffinity(e->hwnd, WDA_EXCLUDEFROMCAPTURE);
-        }
+        int zone_w = (int)lroundf(260.f * sc);
+        int max_w = w * 25 / 100;
+        if (zone_w > max_w)
+            zone_w = max_w;
+        if (zone_w < 80)
+            zone_w = MINI(w, 80);
+        int cx = e->work_rc.left + w / 2;
+        SetRect(&e->edge_rc, cx - zone_w / 2, e->work_rc.top,
+                cx + zone_w / 2, e->work_rc.top + 2);
     }
     shelf_check_fullscreen();
-    shelf_sync_edges_visibility();
+    shelf_sync_watch_timer();
 }
 
 /* ---- shelf window show / hide / animation / interaction ------------------ */
@@ -563,32 +523,41 @@ static void shelf_open_on(HMONITOR mon, bool peek, bool pinned)
         return;
 
     KillTimer(g_shelf.hwnd, TIMER_IDLE);
-    KillTimer(g_shelf.hwnd, TIMER_HIDE);
-    KillTimer(g_shelf.hwnd, TIMER_PEEK);
+    KillTimer(g_shelf.hwnd, TIMER_PREVIEW);
 
     g_shelf.active_mon = mon;
     g_shelf.work_rc = mi.rcWork;
     g_shelf.pinned_open = pinned;
+    g_shelf.edge_hover_idx = -1;
+    g_shelf.leave_tick = 0;
+    g_shelf.peek_until = (peek && !pinned) ? (GetTickCount() + 2500u) : 0;
+    g_shelf.entered_once = false;
+    g_shelf.outside_btn_down = shelf_any_btn_down();
     shelf_ensure_all_thumbs();
     shelf_layout(&g_shelf);
     g_shelf.target_expand = 1.f;
     g_shelf.animating = true;
     g_shelf.expand = fmaxf(g_shelf.expand, g_shelf.drop_cue ? 0.35f : 0.12f);
     shelf_position_window(true);
+    if (cursor_in_shelf_area()) {
+        g_shelf.entered_once = true;
+        g_shelf.peek_until = 0;
+    }
     SetTimer(g_shelf.hwnd, TIMER_ANIM, 16, NULL);
-    if (peek && !pinned)
-        SetTimer(g_shelf.hwnd, TIMER_PEEK, 2500, NULL);
-    shelf_sync_edges_visibility();
+    shelf_sync_watch_timer();
 }
 
 static void shelf_close(void)
 {
     if (!g_shelf.hwnd)
         return;
-    KillTimer(g_shelf.hwnd, TIMER_HIDE);
-    KillTimer(g_shelf.hwnd, TIMER_PEEK);
     KillTimer(g_shelf.hwnd, TIMER_PREVIEW);
     g_shelf.pinned_open = false;
+    g_shelf.leave_tick = 0;
+    g_shelf.peek_until = 0;
+    g_shelf.entered_once = false;
+    g_shelf.edge_hover_idx = -1;
+    g_shelf.edge_rearm = true;
     g_shelf.hover_idx = -1;
     g_shelf.hover_clip = false;
     g_shelf.hover_del = false;
@@ -598,13 +567,13 @@ static void shelf_close(void)
     g_shelf.target_expand = 0.f;
     if (g_shelf.expand <= 0.f) {
         ShowWindow(g_shelf.hwnd, SW_HIDE);
-        shelf_sync_edges_visibility();
+        shelf_sync_watch_timer();
         SetTimer(g_shelf.hwnd, TIMER_IDLE, 20000, NULL);
         return;
     }
     g_shelf.animating = true;
     SetTimer(g_shelf.hwnd, TIMER_ANIM, 16, NULL);
-    shelf_sync_edges_visibility();
+    shelf_sync_watch_timer();
 }
 
 static void shelf_flash_toast(const WCHAR *msg)
@@ -618,13 +587,182 @@ static bool cursor_in_shelf_area(void)
 {
     POINT pt;
     GetCursorPos(&pt);
-    RECT r;
-    if (g_shelf.hwnd && IsWindowVisible(g_shelf.hwnd) && GetWindowRect(g_shelf.hwnd, &r) && PtInRect(&r, pt))
-        return true;
+    RECT shelf_rc = {0};
+    bool has_shelf = g_shelf.hwnd && IsWindowVisible(g_shelf.hwnd) && g_shelf.bar_w > 0 && g_shelf.bar_h > 0;
+    if (has_shelf) {
+        SetRect(&shelf_rc, g_shelf.win_x, g_shelf.work_rc.top,
+                g_shelf.win_x + g_shelf.bar_w, g_shelf.work_rc.top + g_shelf.bar_h);
+        if (PtInRect(&shelf_rc, pt))
+            return true;
+    }
+    RECT prev_rc = {0};
     if (g_shelf.preview_hwnd && IsWindowVisible(g_shelf.preview_hwnd) &&
-        GetWindowRect(g_shelf.preview_hwnd, &r) && PtInRect(&r, pt))
-        return true;
+        GetWindowRect(g_shelf.preview_hwnd, &prev_rc)) {
+        if (PtInRect(&prev_rc, pt))
+            return true;
+        if (has_shelf && prev_rc.top >= shelf_rc.bottom) {
+            RECT bridge = {MAXI(shelf_rc.left, prev_rc.left), shelf_rc.bottom,
+                           MINI(shelf_rc.right, prev_rc.right), prev_rc.top};
+            if (!rect_empty(&bridge) && PtInRect(&bridge, pt))
+                return true;
+        }
+    }
     return false;
+}
+
+static void shelf_clear_hover(bool hide_preview)
+{
+    bool changed = g_shelf.hover_idx != -1 || g_shelf.hover_clip || g_shelf.hover_del ||
+                   g_shelf.hover_nav != 0 || g_shelf.hover_hdr != 0;
+    g_shelf.hover_idx = -1;
+    g_shelf.hover_clip = false;
+    g_shelf.hover_del = false;
+    g_shelf.hover_nav = 0;
+    g_shelf.hover_hdr = 0;
+    if (g_shelf.hwnd) {
+        KillTimer(g_shelf.hwnd, TIMER_PREVIEW);
+        if (changed)
+            InvalidateRect(g_shelf.hwnd, NULL, FALSE);
+    }
+    if (hide_preview)
+        shelf_preview_hide(&g_shelf);
+}
+
+static void shelf_watch_closed(void)
+{
+    if (g_shelf.count <= 0 || g_shelf.drop_cue || (g_shelf.hwnd && IsWindowVisible(g_shelf.hwnd))) {
+        g_shelf.edge_hover_idx = -1;
+        shelf_sync_watch_timer();
+        return;
+    }
+
+    POINT pt;
+    GetCursorPos(&pt);
+
+    int hit = -1;
+    for (int i = 0; i < g_shelf.edge_count; i++) {
+        const ShelfEdge *e = &g_shelf.edges[i];
+        if (!e->fs_hidden && !rect_empty(&e->edge_rc) && PtInRect(&e->edge_rc, pt)) {
+            hit = i;
+            break;
+        }
+    }
+
+    if (g_shelf.edge_rearm) {
+        bool still_near = false;
+        for (int i = 0; i < g_shelf.edge_count; i++) {
+            const ShelfEdge *e = &g_shelf.edges[i];
+            if (e->fs_hidden || rect_empty(&e->edge_rc))
+                continue;
+            if (pt.x >= e->edge_rc.left - 16 && pt.x < e->edge_rc.right + 16 &&
+                pt.y >= e->edge_rc.top && pt.y < e->edge_rc.bottom + 12) {
+                still_near = true;
+                break;
+            }
+        }
+        if (still_near)
+            return;
+        g_shelf.edge_rearm = false;
+    }
+
+    if (shelf_any_btn_down()) {
+        if (hit >= 0 || g_shelf.edge_hover_idx >= 0) {
+            g_shelf.edge_hover_idx = -1;
+            g_shelf.edge_rearm = true;
+            shelf_sync_watch_timer();
+        }
+        return;
+    }
+
+    if (hit < 0) {
+        if (g_shelf.edge_hover_idx >= 0) {
+            g_shelf.edge_hover_idx = -1;
+            shelf_sync_watch_timer();
+        }
+        return;
+    }
+
+    DWORD now = GetTickCount();
+    if (g_shelf.edge_hover_idx != hit) {
+        g_shelf.edge_hover_idx = hit;
+        g_shelf.edge_hover_pt = pt;
+        g_shelf.edge_hover_tick = now;
+        shelf_sync_watch_timer();
+        return;
+    }
+
+    int dx = pt.x - g_shelf.edge_hover_pt.x;
+    if (dx < 0)
+        dx = -dx;
+    float sc = dpi_scale_of(g_shelf.edges[hit].mon);
+    if (sc < 1.f)
+        sc = 1.f;
+    if (dx > (int)lroundf(18.f * sc)) {
+        g_shelf.edge_hover_pt = pt;
+        g_shelf.edge_hover_tick = now;
+        return;
+    }
+
+    if ((DWORD)(now - g_shelf.edge_hover_tick) >= 420u) {
+        shelf_check_fullscreen();
+        if (hit < g_shelf.edge_count && !g_shelf.edges[hit].fs_hidden &&
+            g_shelf.count > 0 && !g_shelf.drop_cue) {
+            g_shelf.edge_hover_idx = -1;
+            shelf_open_on(g_shelf.edges[hit].mon, false, false);
+        } else {
+            g_shelf.edge_hover_idx = -1;
+            shelf_sync_watch_timer();
+        }
+    }
+}
+
+static void shelf_watch_open(void)
+{
+    if (g_shelf.drop_cue) {
+        if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+            g_shelf.drop_cue = false;
+            shelf_close();
+        }
+        return;
+    }
+
+    if (g_shelf.in_menu || g_shelf.dragging || GetCapture() == g_shelf.hwnd) {
+        g_shelf.leave_tick = 0;
+        g_shelf.outside_btn_down = true;
+        return;
+    }
+
+    bool inside = cursor_in_shelf_area();
+    bool btn_down = shelf_any_btn_down();
+    if (!inside && btn_down && !g_shelf.outside_btn_down) {
+        shelf_close();
+        return;
+    }
+    g_shelf.outside_btn_down = btn_down;
+
+    if (inside) {
+        g_shelf.entered_once = true;
+        g_shelf.leave_tick = 0;
+        g_shelf.peek_until = 0;
+        return;
+    }
+
+    shelf_clear_hover(true);
+
+    if (g_shelf.pinned_open && !g_shelf.entered_once)
+        return;
+
+    DWORD now = GetTickCount();
+    if (g_shelf.peek_until) {
+        if ((int32_t)(now - g_shelf.peek_until) >= 0)
+            shelf_close();
+        return;
+    }
+
+    if (!g_shelf.leave_tick)
+        g_shelf.leave_tick = now;
+    else if ((DWORD)(now - g_shelf.leave_tick) >= 280u)
+        shelf_close();
 }
 
 static void shelf_view_bounds(int *vl, int *vr)
@@ -813,7 +951,6 @@ static void shelf_context_menu(POINT screen_pt)
     }
 
     g_shelf.in_menu = true;
-    KillTimer(g_shelf.hwnd, TIMER_HIDE);
     KillTimer(g_shelf.hwnd, TIMER_PREVIEW);
     shelf_preview_hide(&g_shelf);
     SetForegroundWindow(g_shelf.hwnd);
@@ -835,12 +972,14 @@ static void shelf_context_menu(POINT screen_pt)
         break;
     case CM_OCR:
         shelf_ocr_item(idx);
+        g_shelf.pinned_open = false;
         break;
     case CM_OPEN_DIR:
         if (idx >= 0)
             shell_reveal_file(g_shelf.items[idx].path);
         else if (g_shelf.cache_dir[0])
             shell_open(g_shelf.cache_dir, NULL);
+        shelf_close();
         break;
     case CM_REMOVE:
         shelf_remove_at(idx, true);
@@ -852,8 +991,7 @@ static void shelf_context_menu(POINT screen_pt)
         break;
     }
 
-    if (!g_shelf.pinned_open && !g_shelf.drop_cue && !cursor_in_shelf_area())
-        SetTimer(g_shelf.hwnd, TIMER_HIDE, 400, NULL);
+    g_shelf.leave_tick = 0;
 }
 
 static LRESULT shelf_handle_copydata(const COPYDATASTRUCT *cd)
@@ -970,6 +1108,8 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_MOUSEMOVE: {
+        if (g_shelf.target_expand <= 0.f)
+            return 0;
         POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         if (GetCapture() == h && g_shelf.drag_idx >= 0 && g_shelf.drag_idx < g_shelf.count) {
             int dx = pt.x - g_shelf.drag_start.x;
@@ -980,37 +1120,26 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 int idx = g_shelf.drag_idx;
                 g_shelf.drag_idx = -1;
                 ReleaseCapture();
-                shelf_preview_hide(&g_shelf);
-                KillTimer(h, TIMER_HIDE);
-                KillTimer(h, TIMER_PEEK);
-                KillTimer(h, TIMER_PREVIEW);
+                shelf_clear_hover(true);
                 g_shelf.dragging = true;
                 shelf_ole_drag_file(g_shelf.items[idx].path);
                 g_shelf.items[idx].drag_tick = GetTickCount();
                 g_shelf.dragging = false;
-                if (!g_shelf.pinned_open && !cursor_in_shelf_area())
-                    SetTimer(h, TIMER_HIDE, 450, NULL);
+                g_shelf.leave_tick = 0;
                 return 0;
             }
             return 0;
         }
         TRACKMOUSEEVENT tme = {sizeof tme, TME_LEAVE, h, 0};
         TrackMouseEvent(&tme);
-        KillTimer(h, TIMER_HIDE);
-        KillTimer(h, TIMER_PEEK);
+        g_shelf.entered_once = true;
+        g_shelf.leave_tick = 0;
+        g_shelf.peek_until = 0;
         shelf_update_hover(pt);
         return 0;
     }
     case WM_MOUSELEAVE:
-        g_shelf.hover_idx = -1;
-        g_shelf.hover_clip = false;
-        g_shelf.hover_del = false;
-        g_shelf.hover_nav = 0;
-        g_shelf.hover_hdr = 0;
-        KillTimer(h, TIMER_PREVIEW);
-        InvalidateRect(h, NULL, FALSE);
-        if (!g_shelf.pinned_open && !g_shelf.drop_cue && !g_shelf.dragging && !g_shelf.in_menu)
-            SetTimer(h, TIMER_HIDE, 480, NULL);
+        shelf_clear_hover(!cursor_in_shelf_area());
         return 0;
     case WM_LBUTTONDOWN: {
         if (g_shelf.drop_cue)
@@ -1057,6 +1186,7 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (down_hdr == 1 && PtInRect(&g_shelf.btn_dir_rc, pt)) {
             if (g_shelf.cache_dir[0])
                 shell_open(g_shelf.cache_dir, NULL);
+            shelf_close();
         } else if (down_hdr == 2 && PtInRect(&g_shelf.btn_clear_rc, pt)) {
             shelf_clear_all();
         } else if (down_hdr == 3 && PtInRect(&g_shelf.btn_close_rc, pt)) {
@@ -1131,7 +1261,7 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                     g_shelf.animating = false;
                     KillTimer(h, TIMER_ANIM);
                     ShowWindow(h, SW_HIDE);
-                    shelf_sync_edges_visibility();
+                    shelf_sync_watch_timer();
                     SetTimer(h, TIMER_IDLE, 20000, NULL);
                 } else {
                     shelf_position_window(false);
@@ -1139,18 +1269,11 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
-        if (wp == TIMER_HIDE) {
-            KillTimer(h, TIMER_HIDE);
-            if (!g_shelf.pinned_open && !g_shelf.drop_cue && !g_shelf.dragging && !g_shelf.in_menu &&
-                !cursor_in_shelf_area())
-                shelf_close();
-            return 0;
-        }
-        if (wp == TIMER_PEEK) {
-            KillTimer(h, TIMER_PEEK);
-            if (!g_shelf.pinned_open && !g_shelf.drop_cue && !g_shelf.dragging && !g_shelf.in_menu &&
-                !cursor_in_shelf_area())
-                shelf_close();
+        if (wp == TIMER_WATCH) {
+            if (shelf_is_open())
+                shelf_watch_open();
+            else
+                shelf_watch_closed();
             return 0;
         }
         if (wp == TIMER_PREVIEW) {
@@ -1185,6 +1308,8 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         DestroyWindow(h);
         return 0;
     case WM_DESTROY:
+        KillTimer(h, TIMER_WATCH);
+        g_shelf.watch_ms = 0;
         if (g_shelf.fg_hook) {
             UnhookWinEvent(g_shelf.fg_hook);
             g_shelf.fg_hook = NULL;
@@ -1234,16 +1359,10 @@ static LRESULT CALLBACK preview_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_PRINTCLIENT:
         shelf_preview_paint(&g_shelf, (HDC)wp);
         return 0;
-    case WM_MOUSEMOVE: {
-        TRACKMOUSEEVENT tme = {sizeof tme, TME_LEAVE, h, 0};
-        TrackMouseEvent(&tme);
-        if (g_shelf.hwnd)
-            KillTimer(g_shelf.hwnd, TIMER_HIDE);
-        return 0;
-    }
-    case WM_MOUSELEAVE:
-        if (g_shelf.hwnd && !g_shelf.pinned_open && !g_shelf.drop_cue && !g_shelf.dragging && !g_shelf.in_menu)
-            SetTimer(g_shelf.hwnd, TIMER_HIDE, 480, NULL);
+    case WM_MOUSEMOVE:
+        g_shelf.entered_once = true;
+        g_shelf.leave_tick = 0;
+        g_shelf.peek_until = 0;
         return 0;
     }
     return DefWindowProcW(h, m, wp, lp);
@@ -1285,6 +1404,7 @@ int shelf_main(HINSTANCE inst, int argc, WCHAR **argv)
     g_shelf.hover_idx = -1;
     g_shelf.drag_idx = -1;
     g_shelf.preview_idx = -1;
+    g_shelf.edge_hover_idx = -1;
     g_shelf.dwm_dark = -1;
     g_shelf.preview_dwm_dark = -1;
     ocr_refresh(NULL);
@@ -1297,10 +1417,6 @@ int shelf_main(HINSTANCE inst, int argc, WCHAR **argv)
     wc.lpszClassName = SHELF_CLASS;
     if (!RegisterClassW(&wc))
         return 1;
-
-    wc.lpfnWndProc = edge_proc;
-    wc.lpszClassName = SHELF_EDGE_CLASS;
-    RegisterClassW(&wc);
 
     wc.lpfnWndProc = preview_proc;
     wc.lpszClassName = SHELF_PREVIEW_CLASS;
@@ -1519,12 +1635,12 @@ bool shelf_pin_drag_check(POINT screen_pt, const RECT *pin_rc, bool dragging, bo
         if (sc < 1.f)
             sc = 1.f;
         int w = mi.rcWork.right - mi.rcWork.left;
-        int margin = w * 10 / 100;
+        int margin = w * 20 / 100;
         int check_x = pin_rc ? (pin_rc->left + pin_rc->right) / 2 : screen_pt.x;
         bool in_x = check_x >= mi.rcWork.left + margin && check_x < mi.rcWork.right - margin;
-        bool by_cursor = screen_pt.y <= mi.rcWork.top + (int)lroundf(48.f * sc);
-        bool by_pin = pin_rc && pin_rc->top <= mi.rcWork.top + 8 &&
-                      screen_pt.y <= mi.rcWork.top + (int)lroundf(200.f * sc);
+        bool by_cursor = screen_pt.y <= mi.rcWork.top + (int)lroundf(36.f * sc);
+        bool by_pin = pin_rc && pin_rc->top <= mi.rcWork.top + 2 &&
+                      screen_pt.y <= mi.rcWork.top + (int)lroundf(120.f * sc);
         in_zone = in_x && (by_cursor || by_pin);
     }
 

@@ -35,12 +35,10 @@ typedef struct {
 
 typedef struct {
     HMONITOR mon;
-    HWND hwnd;
     RECT mon_rc;
     RECT work_rc;
     RECT edge_rc;
     bool fs_hidden;
-    bool hover_armed;
 } ShelfEdge;
 
 typedef struct {
@@ -100,6 +98,15 @@ typedef struct {
     bool dragging;
     POINT drag_start;
     int drag_idx;
+    UINT watch_ms;
+    int edge_hover_idx;
+    POINT edge_hover_pt;
+    DWORD edge_hover_tick;
+    bool edge_rearm;
+    DWORD leave_tick;
+    DWORD peek_until;
+    bool entered_once;
+    bool outside_btn_down;
 
     int hover_idx;
     bool hover_clip;
