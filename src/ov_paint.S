@@ -71,8 +71,8 @@
 #define PB_MOSAIC 16                    /* pixelate / Gaussian blur */
 #define PB_FILL 8                       /* shape styles for rectangles and ellipses */
 #define PB_SPOT 32                      /* spotlight and area highlighter modes */
-/* Reserve room for both bars, including the 18 property buttons of a picked shape. */
-#define BAR_ITEMS_BYTES (((TB_ITEMS + 18) * ITEM_BYTES + 15) & -16)
+/* Reserve room for both bars, including the property buttons of a picked shape. */
+#define BAR_ITEMS_BYTES (((TB_ITEMS + 20) * ITEM_BYTES + 15) & -16)
 /* present.h parts */
 #define PR_TOP 0
 #define PR_LABEL 1
@@ -198,6 +198,7 @@ ovp_scale_key:
 .Ls28:  .space 4
 .Ls30:  .space 4
 .Ls32:  .space 4
+.Ls40:  .space 4
 .Ls46:  .space 4
 .Ls56:  .space 4
 .Lborder:       .space 4                /* border_t() */
@@ -331,6 +332,7 @@ SFUNC scale_tab
         SVAL 28, .Ls28
         SVAL 30, .Ls30
         SVAL 32, .Ls32
+        SVAL 40, .Ls40
         SVAL 46, .Ls46
         SVAL 56, .Ls56
         movss xmm0, dword ptr [rip + .Lf_1_5]   /* border_t(): MAXI(1, lroundf(1.5f * O.s)) */
@@ -397,9 +399,7 @@ SFUNC scale_tab
         sub eax, dword ptr [rip + .Ls9]
         test edx, PB_SIZES
         jz 3f
-        add eax, dword ptr [rip + .Ls22]        /* '-' */
-        add eax, dword ptr [rip + .Ls56]        /* dot + size indicator */
-        add eax, dword ptr [rip + .Ls22]        /* '+' */
+        add eax, dword ptr [rip + .Ls46]        /* compact size pill */
         add eax, dword ptr [rip + .Ls9]
 3:      test edx, PB_COLORS
         jz 4f
@@ -424,8 +424,11 @@ SFUNC scale_tab
         lea eax, [rax + rcx*2]
         add eax, dword ptr [rip + .Ls9]
         test edx, PB_MOSAIC
-        jz 7f
+        jz 61f
         add eax, ecx
+61:     test edx, PB_ARROW
+        jz 7f
+        add eax, dword ptr [rip + .Ls40]
 7:      test edx, PB_STROKE
         jz 8f
         add eax, ecx
@@ -1165,12 +1168,8 @@ FUNC tb_items
         mov eax, dword ptr [rbx + VIS_PB_RUNS]  /* each run, a S(9) separator between two */
         test al, PB_SIZES
         jz 4f
-        mov r10d, dword ptr [rip + .Ls22]
+        mov r10d, dword ptr [rip + .Ls46]
         TB_ITEM B_SIZE
-        mov r10d, dword ptr [rip + .Ls56]
-        TB_ITEM B_SIZE + 1
-        mov r10d, dword ptr [rip + .Ls22]
-        TB_ITEM B_SIZE + 2
         mov r10d, dword ptr [rip + .Ls28]
         test eax, (PB_COLORS | PB_ORDER | PB_FILL | PB_MOSAIC | PB_SPOT | PB_ARROW | PB_STROKE)
         jz 4f
@@ -1204,6 +1203,9 @@ FUNC tb_items
         add r8d, dword ptr [rip + .Ls9]
 9:      test al, PB_ARROW
         jz 8f
+        mov r10d, dword ptr [rip + .Ls40]
+        TB_ITEM B_ARROW_HEAD
+        mov r10d, dword ptr [rip + .Ls28]
         TB_ITEM B_ARROW_SOLID
         TB_ITEM B_ARROW_DASHED
         test eax, (PB_MOSAIC | PB_FILL | PB_ORDER)
@@ -1321,17 +1323,8 @@ HFUNC tb_hit, 16
         mov r10d, dword ptr Ov(OV_VIS + VIS_PB_RUNS)    /* the property bar: its runs */
         test r10d, PB_SIZES
         jz 10f
-        mov r11d, dword ptr [rip + .Ls22]
+        mov r11d, dword ptr [rip + .Ls46]
         mov eax, B_SIZE
-        cmp edx, r11d
-        jl 9f
-        sub edx, r11d
-        inc eax
-        mov ecx, dword ptr [rip + .Ls56]
-        cmp edx, ecx
-        jl 9f
-        sub edx, ecx
-        inc eax
         cmp edx, r11d
         jl 9f
         sub edx, r11d
@@ -1360,6 +1353,11 @@ HFUNC tb_hit, 16
         HIT_RUN B_STROKE_GRADIENT, 1
 14:     test r10d, PB_ARROW
         jz 13f
+        mov r11d, dword ptr [rip + .Ls40]
+        mov eax, B_ARROW_HEAD
+        cmp edx, r11d
+        jl 9f
+        sub edx, r11d
         HIT_RUN B_ARROW_SOLID, 2
 13:     test r10d, PB_MOSAIC
         jz 15f
@@ -5018,8 +5016,6 @@ FUNC draw_toolbar
         call ov_style_disabled
         movzx eax, al
         or r13d, eax
-        cmp ebp, B_SIZE + 1
-        je 6f
         cmp ebp, B_OK                           /* B_OK: solid green pill */
         jne 17f
         test r13d, r13d

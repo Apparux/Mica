@@ -561,7 +561,7 @@ FUNC on_lbutton_down
         test eax, eax
         jz .Lld_canvas
         jns .Lld_button
-        call ov_more_hide
+        call ov_popup_hide_all
         mov ecx, 1                      /* the bar's background (a button decides on release) */
         call text_end
         jmp .Lld_refresh
@@ -569,12 +569,11 @@ FUNC on_lbutton_down
         mov dword ptr [rip + O + OV_DRAG], DR_BUTTON
         mov dword ptr [rip + O + OV_BTN_DOWN], eax
         mov dword ptr [rip + O + OV_HOVER], eax
-        cmp eax, B_MORE
-        je .Lld_refresh
-        call ov_more_hide
+        mov ecx, eax
+        call ov_popup_hide_except
         jmp .Lld_refresh
 .Lld_canvas:
-        call ov_more_hide
+        call ov_popup_hide_all
         call ov_preview_hide
         mov dword ptr [rip + O + OV_TIP], 0
         cmp byte ptr [rip + O + OV_TE_ON], 0
@@ -1049,12 +1048,10 @@ FUNC on_rbutton_up
         je .Lru_drag
         cmp byte ptr [rip + O + OV_EXPANDING], 0
         jne .Lru_expand
-        call ov_more_visible
+        call ov_popup_dismiss_top
         test al, al
-        jz 1f
-        call ov_more_hide
-        jmp .Lru_refresh
-1:      add rsp, 40
+        jnz .Lru_refresh
+        add rsp, 40
         jmp back_to_select
 .Lru_expand:                            /* cancel the auto-expand drag, restoring the previous selection */
         mov byte ptr [rip + O + OV_EXPANDING], 0
@@ -1373,10 +1370,9 @@ FUNC on_key
         jne 3f
         cmp dword ptr [rip + O + OV_PHASE], PH_EDIT
         jne .Lky_cancel
-        call ov_more_visible
+        call ov_popup_dismiss_top
         test al, al
         jz .Lky_cancel
-        call ov_more_hide
         jmp .Lky_refresh
 3:      mov ecx, ebx
         mov edx, r13d
@@ -1391,7 +1387,7 @@ FUNC on_key
         ja .Lky_tb_act
         cmp dword ptr [rip + O + OV_DRAG], DR_NONE
         jne .Lky_ret
-        call ov_more_hide
+        call ov_popup_hide_all
         cmp dword ptr [rip + O + OV_PHASE], PH_SELECT
         jne .Lky_tool
         cmp byte ptr [rip + O + OV_LDOWN], 0    /* choosing: take the highlight first */
@@ -1413,7 +1409,7 @@ FUNC on_key
         call set_tool
         jmp .Lky_refresh
 .Lky_tb_act:
-        call ov_more_hide
+        call ov_popup_hide_all
         call ov_preview_hide
         cmp ebx, B_OCR
         je .Lky_ocr

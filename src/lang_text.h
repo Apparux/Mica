@@ -1337,17 +1337,17 @@ X(TIP_PRIVACY, "隐私截图  Ctrl+Shift+O", "隱私截圖  Ctrl+Shift+O", "Priv
   "プライバシー保護  Ctrl+Shift+O", "개인정보 가림  Ctrl+Shift+O", "Capture privée  Ctrl+Shift+O",
   "Datenschutzaufnahme  Ctrl+Shift+O", "Captura privada  Ctrl+Shift+O")
 X(TIP_MORE, "更多", "更多", "More", "その他", "더보기", "Plus", "Mehr", "Más")
-/* size controls: -, indicator, + */
-X(TIP_SIZE0, "减小粗细  (滚轮)", "減小粗細  (滾輪)", "Decrease size  (wheel)", "細くする  (ホイール)",
-  "굵기 줄이기  (휠)", "Réduire la taille  (molette)", "Dünner  (Mausrad)", "Reducir grosor  (rueda)")
+/* size controls */
+X(TIP_SIZE0, "粗细  (点击选择 / 滚轮)", "粗細  (點擊選擇 / 滾輪)", "Size  (click or wheel)", "太さ  (クリック / ホイール)",
+  "굵기  (클릭 또는 휠)", "Taille  (cliquer ou molette)", "Stärke  (Klick oder Mausrad)", "Grosor  (clic o rueda)")
 X(TIP_SIZE1, "粗细  (滚轮调节)", "粗細  (滾輪調整)", "Size  (wheel to change)", "太さ  (ホイールで調整)",
   "굵기  (휠로 조절)", "Taille  (molette pour changer)", "Stärke  (Mausrad zum Ändern)",
   "Grosor  (rueda para cambiar)")
 X(TIP_SIZE2, "增大粗细  (滚轮)", "增大粗細  (滾輪)", "Increase size  (wheel)", "太くする  (ホイール)",
   "굵기 키우기  (휠)", "Agrandir la taille  (molette)", "Dicker  (Mausrad)", "Aumentar grosor  (rueda)")
-/* the magnifier's zoom controls: -, indicator, + */
-X(TIP_ZOOM2, "缩小倍率  (滚轮)", "縮小倍率  (滾輪)", "Decrease zoom  (wheel)", "倍率を下げる  (ホイール)",
-  "배율 줄이기  (휠)", "Réduire le zoom  (molette)", "Zoom verringern  (Mausrad)", "Reducir zoom  (rueda)")
+/* the magnifier's zoom controls */
+X(TIP_ZOOM2, "放大倍率  (点击选择 / 滚轮)", "放大倍率  (點擊選擇 / 滾輪)", "Zoom  (click or wheel)", "倍率  (クリック / ホイール)",
+  "배율  (클릭 또는 휠)", "Zoom  (cliquer ou molette)", "Zoom  (Klick oder Mausrad)", "Zoom  (clic o rueda)")
 X(TIP_ZOOM3, "放大倍率  (滚轮调节)", "放大倍率  (滾輪調整)", "Zoom  (wheel to change)", "倍率  (ホイールで調整)",
   "배율  (휠로 조절)", "Zoom  (molette pour changer)", "Zoom  (Mausrad zum Ändern)",
   "Zoom  (rueda para cambiar)")
@@ -1367,6 +1367,15 @@ X(COLOR_SAMPLE, "屏幕取色（Esc 或右键取消）", "螢幕取色（Esc 或
 X(MOSAIC_PIXELATE, "方块马赛克", "方塊馬賽克", "Pixelate", "モザイク", "픽셀화", "Pixellisation", "Verpixeln", "Pixelar")
 X(MOSAIC_BRUSH_LABEL, "马赛克画笔", "馬賽克畫筆", "Mosaic brush", "モザイクブラシ", "모자이크 브러시", "Pinceau mosaïque", "Mosaikpinsel", "Pincel de mosaico")
 X(MOSAIC_GAUSSIAN, "高斯模糊（在区域内滚轮调节强度）", "高斯模糊（在區域內滾動滾輪調整強度）", "Gaussian blur (scroll over the area to adjust)", "ガウスぼかし（領域内でホイールを回して調整）", "가우시안 흐림 (영역 위에서 휠로 강도 조절)", "Flou gaussien (régler avec la molette sur la zone)", "Gaußscher Weichzeichner (Stärke im Bereich mit dem Mausrad ändern)", "Desenfoque gaussiano (ajusta con la rueda sobre el área)")
+X(ARROW_STYLE, "箭头样式", "箭頭樣式", "Arrow style", "矢印スタイル", "화살표 스타일", "Style de flèche", "Pfeilstil", "Estilo de flecha")
+X(ARROW_HEAD_0, "实心三角", "實心三角", "Solid triangle", "塗りつぶし三角", "채워진 삼각형", "Triangle plein", "Gefülltes Dreieck", "Triángulo relleno")
+X(ARROW_HEAD_1, "实心渐宽", "實心漸寬", "Tapered solid", "先太矢印", "테이퍼 채움", "Flèche effilée", "Verjüngt gefüllt", "Flecha cónica")
+X(ARROW_HEAD_2, "空心渐宽", "空心漸寬", "Tapered hollow", "中抜き先太矢印", "테이퍼 윤곽", "Flèche effilée creuse", "Verjüngt hohl", "Flecha cónica hueca")
+X(ARROW_HEAD_3, "燕尾箭头", "燕尾箭頭", "Barbed dart", "燕尾矢印", "미늘 화살표", "Flèche barbelée", "Widerhakenpfeil", "Flecha con púa")
+X(ARROW_HEAD_4, "空心三角", "空心三角", "Hollow triangle", "中抜き三角", "빈 삼각형", "Triangle creux", "Hohles Dreieck", "Triángulo hueco")
+X(ARROW_HEAD_5, "开口箭头", "開口箭頭", "Open chevron", "オープン矢印", "열린 화살표", "Chevron ouvert", "Offener Pfeil", "Chevrón abierto")
+X(ARROW_HEAD_6, "双向箭头", "雙向箭頭", "Double-headed", "両端矢印", "양방향 화살표", "Double flèche", "Doppelpfeil", "Doble flecha")
+X(ARROW_HEAD_7, "圆点起止", "圓點起止", "Dot & arrow", "ドット付き矢印", "점과 화살표", "Point et flèche", "Punkt & Pfeil", "Punto y flecha")
 X(ARROW_SOLID, "实线箭头", "實線箭頭", "Solid arrow", "実線矢印", "실선 화살표", "Flèche en trait plein", "Durchgezogener Pfeil", "Flecha continua")
 X(GRADIENT_STROKE, "渐变线条", "漸層線條", "Gradient stroke", "グラデーション線", "그라데이션 선", "Trait dégradé", "Linie mit Farbverlauf", "Trazo degradado")
 X(ARROW_DASHED, "虚线箭头", "虛線箭頭", "Dashed arrow", "破線矢印", "파선 화살표", "Flèche en tirets", "Gestrichelter Pfeil", "Flecha discontinua")

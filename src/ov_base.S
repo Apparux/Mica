@@ -1453,6 +1453,16 @@ FUNC anno_bounds
 .Lab_seg:
         mov ecx, dword ptr [rsi + AN_SIZE]
         lea ecx, [rcx + rcx*2 + 12]
+        cmp dword ptr [rsi + AN_TOOL], T_ARROW
+        jne .Lab_inflate
+        mov r10d, dword ptr [rsi + AN_STROKE]
+        and r10d, STROKE_HEAD_MASK
+        cmp r10d, ARROW_HEAD_TAPERED << STROKE_HEAD_SHIFT
+        je 2f
+        cmp r10d, ARROW_HEAD_TAPERED_HOLLOW << STROKE_HEAD_SHIFT
+        jne .Lab_inflate
+2:      mov r10d, dword ptr [rsi + AN_SIZE]
+        lea ecx, [rcx + r10 + 40]
         jmp .Lab_inflate
 .Lab_ellipse:                           /* a flat one is a thick line reaching past its box */
         mov ecx, r8d

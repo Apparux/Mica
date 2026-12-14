@@ -589,8 +589,9 @@ FUNC ov_cancel
         mov byte ptr OV(OV_EXPANDING), 0
         mov byte ptr OV(OV_EXPAND_SKIP), 0
         SNAP_END
-        call ov_more_hide
+        call ov_popup_hide_all
         call ov_preview_hide
+        call ov_style_flush
         mov byte ptr [rip + ov_esc_down], 0
         cmp byte ptr [rip + ocr_panel_on], 0
         je .Lca_nopanel
@@ -959,12 +960,10 @@ FUNC ov_begin_ex
         mov dword ptr OV(OV_TOOL), T_NONE
         call ov_toolbar_begin
         call ov_style_reset
-        mov dword ptr OV(OV_COLOR_IDX), 0
         mov byte ptr OV(OV_STYLE_PICK), 0
         mov byte ptr OV(OV_STYLE_SKIP), 0
         mov byte ptr OV(OV_EXPANDING), 0
         mov byte ptr OV(OV_EXPAND_SKIP), 0
-        mov dword ptr OV(OV_FILL), 0
         mov qword ptr OV(OV_HOVER), 0   /* hover, tip */
         mov dword ptr OV(OV_LEVEL), 0
         mov byte ptr OV(OV_HAS_ACT), 0
@@ -1642,7 +1641,7 @@ ENDF
 FUNC back_to_select
         ALLOC 40
         ENDPROLOG
-        call ov_more_hide
+        call ov_popup_hide_all
         call ov_preview_hide
         mov byte ptr [rip + ov_esc_down], 0
         xor ecx, ecx
@@ -1767,7 +1766,7 @@ FUNC set_tool
         ALLOC 32
         ENDPROLOG
         mov ebx, ecx
-        call ov_more_hide
+        call ov_popup_hide_all
         call ov_preview_hide
         mov byte ptr [rip + ov_esc_down], 0
         mov ecx, 1
@@ -2852,9 +2851,8 @@ FUNC on_button
         call log_ov_btn
 .Lob_nolog:
         call ov_preview_hide
-        cmp ebx, B_MORE
-        je 0f
-        call ov_more_hide
+        mov ecx, ebx
+        call ov_popup_hide_except
 0:      mov ecx, ebx
         call ov_style_command
         test al, al

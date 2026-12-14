@@ -184,6 +184,73 @@ bool toolbar_unpack_key(ToolbarLayout *layout, uint64_t packed)
     return true;
 }
 
+static const struct {
+    int min, max, def;
+} kAnnoSizes[ANNO_SZ_COUNT] = {
+    [ANNO_SZ_STROKE] = {1, 30, 4},
+    [ANNO_SZ_MARKER] = {4, 60, 16},
+    [ANNO_SZ_MOSAIC] = {3, 40, 10},
+    [ANNO_SZ_TEXT]   = {10, 72, 24},
+    [ANNO_SZ_NUMBER] = {8, 32, 13},
+    [ANNO_SZ_LENS]   = {2, 6, 3},
+};
+_Static_assert(COUNTOF(kAnnoSizes) == ANNO_SZ_COUNT, "annotation size specs");
+
+static void sanitize_anno_style(AnnoStyle *a)
+{
+    for (int i = 0; i < ANNO_SZ_COUNT; i++)
+        a->size[i] = CLAMPI(a->size[i], kAnnoSizes[i].min, kAnnoSizes[i].max);
+    a->color_idx = CLAMPI(a->color_idx, 0, 8);
+    a->custom_color &= 0xFFFFFFu;
+    a->fill = CLAMPI(a->fill, 0, SHAPE_GRADIENT);
+    a->mosaic = CLAMPI(a->mosaic, 0, MOSAIC_BRUSH);
+    int head = (a->stroke & STROKE_HEAD_MASK) >> STROKE_HEAD_SHIFT;
+    if (head < 0 || head >= ARROW_HEAD_COUNT)
+        head = ARROW_HEAD_TRIANGLE;
+    a->stroke = (a->stroke & (STROKE_DASHED | STROKE_GRADIENT)) | (head << STROKE_HEAD_SHIFT);
+    a->highlight = !!a->highlight;
+}
+
+static WCHAR *trim_ws(WCHAR *s)
+{
+    while (*s == L' ' || *s == L'\t')
+        s++;
+    int n = lstrlenW(s);
+    while (n > 0 && (s[n - 1] == L' ' || s[n - 1] == L'\t'))
+        s[--n] = 0;
+    return s;
+}
+
+static void load_anno_sizes(AnnoStyle *a, const WCHAR *path)
+{
+    WCHAR buf[128];
+    DWORD n = GetPrivateProfileStringW(L"CapGo", L"anno_sizes", L"", buf, COUNTOF(buf), path);
+    if (!n || n == COUNTOF(buf) - 1)
+        return;
+    int i = 0;
+    for (WCHAR *tok = buf, *next; tok && i < ANNO_SZ_COUNT; tok = next, i++) {
+        next = wcschr(tok, L',');
+        if (next)
+            *next++ = 0;
+        WCHAR *p = trim_ws(tok);
+        if (!*p)
+            continue;
+        int val = 0;
+        bool ok = true;
+        for (; *p; p++) {
+            if (*p < L'0' || *p > L'9') {
+                ok = false;
+                break;
+            }
+            val = val * 10 + (*p - L'0');
+            if (val > 1000)
+                val = 1000;
+        }
+        if (ok)
+            a->size[i] = CLAMPI(val, kAnnoSizes[i].min, kAnnoSizes[i].max);
+    }
+}
+
 void config_defaults(Config *c)
 {
     memset(c, 0, sizeof *c);
@@ -208,6 +275,14 @@ void config_defaults(Config *c)
     }
     c->toolbar.action_folded = (1u << TB_ACT_TRANSLATE) | (1u << TB_ACT_OCRCOPY) | (1u << TB_ACT_GIF);
     c->toolbar.fold = true;
+    for (int i = 0; i < ANNO_SZ_COUNT; i++)
+        c->anno.size[i] = kAnnoSizes[i].def;
+    c->anno.color_idx = 0;
+    c->anno.custom_color = 0x2563EB;
+    c->anno.fill = 0;
+    c->anno.stroke = 0;
+    c->anno.mosaic = 0;
+    c->anno.highlight = false;
     c->tray = true;
     c->pin_top = true;
     c->pin_frame = true;
@@ -537,16 +612,6 @@ static void save_toolbar_more(Str *s, const WCHAR *prefix, const WCHAR *const *n
     str_add(s, L"\r\n");
 }
 
-static WCHAR *trim_ws(WCHAR *s)
-{
-    while (*s == L' ' || *s == L'\t')
-        s++;
-    int n = lstrlenW(s);
-    while (n > 0 && (s[n - 1] == L' ' || s[n - 1] == L'\t'))
-        s[--n] = 0;
-    return s;
-}
-
 static void load_toolbar_keys(TbKey *keys, unsigned *custom_mask, const WCHAR *key, const WCHAR *const *names,
                               int first, int last, const WCHAR *path)
 {
@@ -658,6 +723,15 @@ bool config_load(Config *c)
     c->rec_cursor = GetPrivateProfileIntW(L"CapGo", L"rec_cursor", 1, path) != 0;
     c->rec_click_fx = GetPrivateProfileIntW(L"CapGo", L"rec_click_fx", 0, path) != 0;
     c->rec_audio = ini_pick(path, L"rec_audio", kRecAudios, COUNTOF(kRecAudios), REC_AUD_OFF);
+    load_anno_sizes(&c->anno, path);
+    c->anno.color_idx = (int)GetPrivateProfileIntW(L"CapGo", L"anno_color_idx", c->anno.color_idx, path);
+    GetPrivateProfileStringW(L"CapGo", L"anno_custom_color", L"2563EB", v, COUNTOF(v), path);
+    c->anno.custom_color = color_value(v, 0x2563EB);
+    c->anno.fill = (int)GetPrivateProfileIntW(L"CapGo", L"anno_fill", c->anno.fill, path);
+    c->anno.stroke = (int)GetPrivateProfileIntW(L"CapGo", L"anno_stroke", c->anno.stroke, path);
+    c->anno.mosaic = (int)GetPrivateProfileIntW(L"CapGo", L"anno_mosaic", c->anno.mosaic, path);
+    c->anno.highlight = GetPrivateProfileIntW(L"CapGo", L"anno_highlight", c->anno.highlight ? 1 : 0, path) != 0;
+    sanitize_anno_style(&c->anno);
     char *text = ini_text(path);
     ini_utf8(text, "save_dir", c->save_dir, COUNTOF(c->save_dir));
     if (!c->save_dir[0]) /* as 1.4 called it */
@@ -735,6 +809,15 @@ bool config_save(const Config *c)
     str_addf(&s, L"\r\nrec_format=%s\r\nrec_fps=%d\r\nrec_countdown=%d\r\nrec_cursor=%d\r\nrec_click_fx=%d\r\nrec_audio=%s",
              kRecFormats[CLAMPI(c->rec_format, 0, 1)], c->rec_fps, c->rec_countdown, c->rec_cursor ? 1 : 0,
              c->rec_click_fx ? 1 : 0, kRecAudios[CLAMPI(c->rec_audio, 0, 3)]);
+    AnnoStyle anno = c->anno;
+    sanitize_anno_style(&anno);
+    WCHAR anno_col[16];
+    wsprintfW(anno_col, L"%06X", (unsigned)anno.custom_color);
+    str_addf(&s,
+             L"\r\nanno_sizes=%d,%d,%d,%d,%d,%d\r\nanno_color_idx=%d\r\nanno_custom_color=%s\r\n"
+             L"anno_fill=%d\r\nanno_stroke=%d\r\nanno_mosaic=%d\r\nanno_highlight=%d",
+             anno.size[0], anno.size[1], anno.size[2], anno.size[3], anno.size[4], anno.size[5],
+             anno.color_idx, anno_col, anno.fill, anno.stroke, anno.mosaic, anno.highlight ? 1 : 0);
     str_add(&s, L"\r\nlast_dir=");
     str_add(&s, c->last_dir);
     str_add(&s, L"\r\n");
@@ -825,5 +908,14 @@ void config_set_rec(int format, int fps, int countdown, bool cursor, bool click_
     c.rec_cursor = cursor;
     c.rec_click_fx = click_fx;
     c.rec_audio = CLAMPI(audio, REC_AUD_OFF, REC_AUD_BOTH);
+    config_save(&c);
+}
+
+void config_set_anno_style(const AnnoStyle *a)
+{
+    Config c;
+    config_load(&c);
+    c.anno = *a;
+    sanitize_anno_style(&c.anno);
     config_save(&c);
 }

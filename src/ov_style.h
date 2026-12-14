@@ -1,5 +1,6 @@
 /* Drawing styles shared with the assembly overlay. */
 #pragma once
+#include "config.h"
 #include "draw.h"
 #include "ov_layout.inc"
 #include <stddef.h>
@@ -26,13 +27,29 @@ int ov_arrow_handles(POINT *handles, int *codes, const OvAnno *a);
 void ov_arrow_bend(OvAnno *a, const OvAnno *orig, int code, POINT delta);
 void ov_stroke_draw(const OvAnno *a, const Surf *s);
 bool ov_arrow_hit(const OvAnno *a, POINT p, int margin);
+void ov_arrow_icon_draw(const Surf *s, RECT r, int head, uint32_t ink, float sc);
 
 void ov_arrow_straighten(void);
 void ov_style_reset(void);
+void ov_style_load(const AnnoStyle *a);
+void ov_style_flush(void);
 bool ov_privacy_add(const RECT *boxes, int count, RECT selection);
 int ov_style_tool_px(int tool);
 int ov_style_prop_size(void);
 void ov_style_wheel_at(int dir, POINT screen);
+int ov_style_size_info(int *out_min, int *out_max, int *out_step, int *out_presets, bool *out_is_lens);
+void ov_style_set_size(int val, bool push_undo);
+void ov_style_size_step(int dir);
+int ov_style_arrow_head(void);
+void ov_style_set_arrow_head(int head);
+void ov_style_popup_toggle(int kind);
+void ov_style_popup_hide(void);
+bool ov_style_popup_visible(void);
+int ov_style_popup_kind(void);
+void ov_style_popup_sync(void);
+void ov_popup_hide_all(void);
+void ov_popup_hide_except(int id);
+bool ov_popup_dismiss_top(void);
 bool ov_style_disabled(int id);
 bool ov_blur_stack_needed(void);
 void ov_style_begin(OvAnno *a);

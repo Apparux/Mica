@@ -1,5 +1,6 @@
 /* Folded toolbar overflow popup: shows overflow annotation tools and secondary capture actions. */
 #include "ov_more.h"
+#include "ov_style.h"
 #include "ui_chrome.h"
 #include "config.h"
 #include "ov_layout.inc"
@@ -325,6 +326,7 @@ void ov_more_toggle(void)
         ov_more_hide();
         return;
     }
+    ov_style_popup_hide();
     HWND owner = get_hwnd(OV_HWND);
     if (!owner || !build_layout())
         return;

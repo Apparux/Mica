@@ -40,9 +40,22 @@ static const SizeSpec kSizeSpec[SZ_COUNT] = {
     [SZ_NUMBER] = {8, 32, 13, 1},
     [SZ_LENS]   = {2, 6, 3, 1},
 };
+_Static_assert((int)SZ_COUNT == (int)ANNO_SZ_COUNT, "size categories match config");
+_Static_assert(S_ARROW_HEAD_7 - S_ARROW_HEAD_0 == ARROW_HEAD_COUNT - 1, "arrow head strings");
+
+static const int kSizePresets[SZ_COUNT][4] = {
+    [SZ_STROKE] = {2, 4, 8, 16},
+    [SZ_MARKER] = {8, 16, 28, 44},
+    [SZ_MOSAIC] = {6, 10, 18, 30},
+    [SZ_TEXT]   = {14, 20, 28, 42},
+    [SZ_NUMBER] = {10, 13, 18, 24},
+    [SZ_LENS]   = {2, 3, 4, 6},
+};
 
 static int tool_size[SZ_COUNT] = {4, 16, 10, 24, 13, 3};
 static int mosaic_style;
+static AnnoStyle saved_style;
+static bool style_loaded;
 static unsigned color_revision;
 static COLORREF custom_colors[16];
 static bool preview_on;
@@ -151,14 +164,55 @@ static int size_cat(int tool)
     }
 }
 
+void ov_style_load(const AnnoStyle *a)
+{
+    if (!a) return;
+    for (int i = 0; i < SZ_COUNT; ++i)
+        tool_size[i] = CLAMPI(a->size[i], kSizeSpec[i].min, kSizeSpec[i].max);
+    mosaic_style = CLAMPI(a->mosaic, 0, MOSAIC_BRUSH);
+    O[OV_HIGHLIGHT] = a->highlight ? 1 : 0;
+    put_int(OV_FILL, CLAMPI(a->fill, 0, SHAPE_GRADIENT));
+    int head = (a->stroke & STROKE_HEAD_MASK) >> STROKE_HEAD_SHIFT;
+    if (head < 0 || head >= ARROW_HEAD_COUNT) head = ARROW_HEAD_TRIANGLE;
+    put_int(OV_STROKE, (a->stroke & (STROKE_DASHED | STROKE_GRADIENT)) | (head << STROKE_HEAD_SHIFT));
+    put_int(OV_COLOR_IDX, CLAMPI(a->color_idx, 0, 8));
+    kColors[8] = a->custom_color & 0xFFFFFFu;
+    ++color_revision;
+    saved_style = *a;
+    style_loaded = true;
+}
+
+void ov_style_flush(void)
+{
+    AnnoStyle cur = {0};
+    for (int i = 0; i < SZ_COUNT; ++i)
+        cur.size[i] = CLAMPI(tool_size[i], kSizeSpec[i].min, kSizeSpec[i].max);
+    cur.color_idx = CLAMPI(get_int(OV_COLOR_IDX), 0, 8);
+    cur.custom_color = kColors[8] & 0xFFFFFFu;
+    cur.fill = CLAMPI(get_int(OV_FILL), 0, SHAPE_GRADIENT);
+    cur.stroke = get_int(OV_STROKE);
+    cur.mosaic = CLAMPI(mosaic_style, 0, MOSAIC_BRUSH);
+    cur.highlight = O[OV_HIGHLIGHT] != 0;
+    if (!style_loaded || memcmp(&cur, &saved_style, sizeof cur) != 0) {
+        config_set_anno_style(&cur);
+        saved_style = cur;
+        style_loaded = true;
+    }
+}
+
 void ov_style_reset(void)
 {
     ov_preview_hide();
-    mosaic_style = 0;
-    O[OV_HIGHLIGHT] = 0;
-    put_int(OV_STROKE, 0);
-    for (int i = 0; i < SZ_COUNT; ++i)
-        tool_size[i] = kSizeSpec[i].def;
+    ov_style_popup_hide();
+    if (!style_loaded) {
+        mosaic_style = 0;
+        O[OV_HIGHLIGHT] = 0;
+        put_int(OV_FILL, 0);
+        put_int(OV_STROKE, 0);
+        put_int(OV_COLOR_IDX, 0);
+        for (int i = 0; i < SZ_COUNT; ++i)
+            tool_size[i] = kSizeSpec[i].def;
+    }
 }
 
 int ov_style_tool_px(int tool)
@@ -195,14 +249,27 @@ int ov_style_prop_size(void)
     return cat >= 0 ? tool_size[cat] : 0;
 }
 
-static void ov_style_wheel(int dir)
+int ov_style_size_info(int *out_min, int *out_max, int *out_step, int *out_presets, bool *out_is_lens)
 {
-    int step_dir = dir > 0 ? 1 : -1;
+    int tool = O[OV_TE_ON] ? T_TEXT : prop_tool();
+    int cat = size_cat(tool);
+    if (cat < 0) cat = SZ_STROKE;
+    const SizeSpec *sp = &kSizeSpec[cat];
+    if (out_min) *out_min = sp->min;
+    if (out_max) *out_max = sp->max;
+    if (out_step) *out_step = sp->step;
+    if (out_is_lens) *out_is_lens = (tool == T_LENS);
+    if (out_presets)
+        memcpy(out_presets, kSizePresets[cat], sizeof kSizePresets[cat]);
+    return ov_style_prop_size();
+}
+
+void ov_style_set_size(int val, bool push_undo)
+{
+    float s = ov_scale();
     if (O[OV_TE_ON]) {
         const SizeSpec *sp = &kSizeSpec[SZ_TEXT];
-        float s = ov_scale();
-        int cur = CLAMPI((int)lroundf((float)get_int(OV_TE_PX) / s), sp->min, sp->max);
-        int v = CLAMPI(cur + step_dir * sp->step, sp->min, sp->max);
+        int v = CLAMPI(val, sp->min, sp->max);
         tool_size[SZ_TEXT] = v;
         int px = MAXI(1, (int)lroundf((float)v * s));
         if (px != get_int(OV_TE_PX)) {
@@ -217,29 +284,37 @@ static void ov_style_wheel(int dir)
     int cat = size_cat(tool);
     if (cat < 0) return;
     const SizeSpec *sp = &kSizeSpec[cat];
-    float s = ov_scale();
+    int v = CLAMPI(val, sp->min, sp->max);
+    tool_size[cat] = v;
     OvAnno *a = picked();
     if (a && get_int(OV_DRAG) == DR_NONE) {
-        int cur = (tool == T_LENS) ? CLAMPI(a->size, sp->min, sp->max)
-                                   : CLAMPI((int)lroundf((float)a->size / s), sp->min, sp->max);
-        int v = CLAMPI(cur + step_dir * sp->step, sp->min, sp->max);
-        tool_size[cat] = v;
         int px = (tool == T_LENS) ? v : MAXI(1, (int)lroundf((float)v * s));
         if (px != a->size) {
-            OvAnno old = {0};
-            if (!anno_copy(&old, a) || !op_push(OP_EDIT, get_int(OV_PICK), &old)) return;
+            if (push_undo) {
+                OvAnno old = {0};
+                if (!anno_copy(&old, a) || !op_push(OP_EDIT, get_int(OV_PICK), &old)) return;
+            }
             a->size = px;
             put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
         }
-    } else {
-        int v = CLAMPI(tool_size[cat] + step_dir * sp->step, sp->min, sp->max);
-        tool_size[cat] = v;
-        if (get_int(OV_DRAG) == DR_DRAW && O[OV_HAS_ACT]) {
-            OvAnno *act = (OvAnno *)(O + OV_ACT);
-            act->size = ov_style_tool_px(act->tool);
-            put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
-        }
+    } else if (get_int(OV_DRAG) == DR_DRAW && O[OV_HAS_ACT]) {
+        OvAnno *act = (OvAnno *)(O + OV_ACT);
+        act->size = ov_style_tool_px(act->tool);
+        put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
     }
+}
+
+void ov_style_size_step(int dir)
+{
+    int min_v = 1, max_v = 30, step = 1;
+    int cur = ov_style_size_info(&min_v, &max_v, &step, NULL, NULL);
+    ov_style_set_size(cur + (dir > 0 ? 1 : -1) * step, true);
+}
+
+static void ov_style_wheel(int dir)
+{
+    ov_style_size_step(dir);
+    ov_style_popup_sync();
 }
 
 void ov_style_wheel_at(int dir, POINT screen)
@@ -282,12 +357,7 @@ void ov_style_wheel_at(int dir, POINT screen)
 
 bool ov_style_disabled(int id)
 {
-    if (id != B_SIZE && id != B_SIZE + 2) return false;
-    int cat = size_cat(O[OV_TE_ON] ? T_TEXT : prop_tool());
-    if (cat < 0) return true;
-    const SizeSpec *sp = &kSizeSpec[cat];
-    int sz = ov_style_prop_size();
-    return id == B_SIZE ? sz <= sp->min : sz >= sp->max;
+    return false;
 }
 
 static bool is_shape(const OvAnno *a) { return a && (a->tool == T_RECT || a->tool == T_ELLIPSE); }
@@ -350,6 +420,31 @@ static void apply_color(uint32_t color)
     }
 }
 
+int ov_style_arrow_head(void)
+{
+    int st = fill_style();
+    int h = (st & STROKE_HEAD_MASK) >> STROKE_HEAD_SHIFT;
+    return (h >= 0 && h < ARROW_HEAD_COUNT) ? h : ARROW_HEAD_TRIANGLE;
+}
+
+void ov_style_set_arrow_head(int head)
+{
+    if (head < 0 || head >= ARROW_HEAD_COUNT)
+        head = ARROW_HEAD_TRIANGLE;
+    if (prop_tool() != T_ARROW)
+        return;
+    int fill = (fill_style() & ~STROKE_HEAD_MASK) | (head << STROKE_HEAD_SHIFT);
+    OvAnno *a = picked();
+    if (a && a->stroke != fill) {
+        OvAnno old = {0};
+        if (!anno_copy(&old, a) || !op_push(OP_EDIT, get_int(OV_PICK), &old))
+            return;
+        a->stroke = fill;
+        put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+    }
+    put_int(OV_STROKE, (get_int(OV_STROKE) & ~STROKE_HEAD_MASK) | (fill & STROKE_HEAD_MASK));
+}
+
 bool ov_style_command(int id)
 {
     if (id == B_MORE) {
@@ -364,13 +459,11 @@ bool ov_style_command(int id)
         return true;
     }
     if (id == B_SIZE) {
-        ov_style_wheel(-1);
+        ov_style_popup_toggle(1);
         return true;
     }
-    if (id == B_SIZE + 1)
-        return true;
-    if (id == B_SIZE + 2) {
-        ov_style_wheel(1);
+    if (id == B_ARROW_HEAD) {
+        ov_style_popup_toggle(2);
         return true;
     }
     if (id == B_CUSTOM) {
@@ -408,7 +501,7 @@ bool ov_style_command(int id)
             fill = fill_style() ^ mask;
         } else if (arrow) {
             if (tool != T_ARROW) return true;
-            fill = (fill_style() & STROKE_GRADIENT) | (id == B_ARROW_DASHED ? STROKE_DASHED : 0);
+            fill = (fill_style() & ~STROKE_DASHED) | (id == B_ARROW_DASHED ? STROKE_DASHED : 0);
         } else if (mosaic) {
             if (tool != T_MOSAIC) return true;
             fill = id - B_PIXELATE;
@@ -464,19 +557,25 @@ void ov_style_sample(POINT p)
 
 uint64_t ov_style_key(void)
 {
-    /* Bits 0..38 belong to place_toolbar. High bits track style and size changes too. */
+    /* Bits 0..38 belong to place_toolbar. High bits track style, popup and size changes too. */
     uint32_t ch = (color_revision * 2654435761u) ^ current_color();
     if (ov_more_visible()) ch ^= 0x9E3779B9u;
     if (ov_more_has_tool(get_int(OV_TOOL))) ch ^= 0x85EBCA6Bu;
-    uint32_t color_tag = (ch ^ (ch >> 16)) & 0x7FFFu;
+    uint32_t color_tag = (ch ^ (ch >> 16)) & 0x3FFu;
     uint32_t sz = (uint32_t)ov_style_prop_size() & 0x7Fu;
-    return ((uint64_t)fill_style() << 39) | ((uint64_t)(O[OV_STYLE_PICK] != 0) << 41) |
-           ((uint64_t)color_tag << 42) | ((uint64_t)sz << 57);
+    uint32_t pop = (uint32_t)ov_style_popup_kind() & 3u;
+    return ((uint64_t)(fill_style() & 0x1Fu) << 39) |
+           ((uint64_t)(O[OV_STYLE_PICK] != 0) << 44) |
+           ((uint64_t)pop << 45) |
+           ((uint64_t)color_tag << 47) |
+           ((uint64_t)sz << 57);
 }
 
 bool ov_style_active(int id)
 {
     if (id == B_MORE) return ov_more_visible() || ov_more_has_tool(get_int(OV_TOOL));
+    if (id == B_SIZE) return ov_style_popup_kind() == 1;
+    if (id == B_ARROW_HEAD) return ov_style_popup_kind() == 2;
     if (id == B_STROKE_GRADIENT) return (fill_style() & STROKE_GRADIENT) != 0;
     if (id == B_ARROW_SOLID || id == B_ARROW_DASHED) return !!(fill_style() & STROKE_DASHED) == (id == B_ARROW_DASHED);
     if (id >= B_PIXELATE && id <= B_MOSAIC_BRUSH) return fill_style() == id - B_PIXELATE;
@@ -494,6 +593,7 @@ const WCHAR *ov_style_tip(int id)
 {
     switch (id) {
     case B_STROKE_GRADIENT: return T(GRADIENT_STROKE);
+    case B_ARROW_HEAD: return T(ARROW_STYLE);
     case B_ARROW_SOLID: return T(ARROW_SOLID);
     case B_ARROW_DASHED: return T(ARROW_DASHED);
     case B_PIXELATE: return T(MOSAIC_PIXELATE);
@@ -511,6 +611,13 @@ const WCHAR *ov_style_tip(int id)
     }
 }
 
+static void draw_chevron(const Surf *s, float cx, float cy, float sc, uint32_t col)
+{
+    float cw = 2.4f * sc, ch = 1.6f * sc, w = MAXI(1.2f, 1.3f * sc);
+    d_line(s, cx - cw, cy - ch * 0.5f, cx, cy + ch * 0.6f, w, col, 255);
+    d_line(s, cx, cy + ch * 0.6f, cx + cw, cy - ch * 0.5f, w, col, 255);
+}
+
 bool ov_style_button(const Surf *s, int id, const RECT *button, const RECT *band)
 {
     if (id == B_MORE) {
@@ -525,38 +632,38 @@ bool ov_style_button(const Surf *s, int id, const RECT *button, const RECT *band
         d_disc(s, cx + step, cy, r, fg, 255);
         return true;
     }
-    if (id >= B_SIZE && id <= B_SIZE + 2) {
+    if (id == B_SIZE) {
         float sc = ov_scale();
-        if (id == B_SIZE || id == B_SIZE + 2) {
-            float cx = (button->left + button->right) * 0.5f;
-            float cy = (button->top + button->bottom) * 0.5f;
-            float arm = (button->right - button->left) * 0.22f;
-            float w = 1.5f * sc;
-            if (w < 1.5f) w = 1.5f;
-            uint32_t fg = ui_pal[ov_style_disabled(id) ? P_ICON_OFF : P_ICON];
-            d_line(s, cx - arm, cy, cx + arm, cy, w, fg, 255);
-            if (id == B_SIZE + 2)
-                d_line(s, cx, cy - arm, cx, cy + arm, w, fg, 255);
-            return true;
-        }
         int tool = O[OV_TE_ON] ? T_TEXT : prop_tool();
         int cat = size_cat(tool);
         int sz = ov_style_prop_size();
         if (cat < 0 || sz <= 0)
             return true;
+        bool active = ov_style_active(id);
         const SizeSpec *sp = &kSizeSpec[cat];
         float t = sp->max > sp->min ? (float)(sz - sp->min) / (float)(sp->max - sp->min) : 0.5f;
         t = t < 0.f ? 0.f : t > 1.f ? 1.f : t;
-        float r = (1.8f + t * 4.2f) * sc;
-        ui_size_dot_draw(s, (float)button->left + 11.5f * sc, (button->top + button->bottom) * 0.5f, r,
-                         ui_pal[P_ICON_ON], ui_pal[P_ON], 2.5f * sc, true);
-        int text_x = button->left + (int)lroundf(22.f * sc);
-        int pad = (int)lroundf(3.f * sc);
-        RECT tr = {text_x, button->top, button->right - pad, button->bottom};
+        float cy = (button->top + button->bottom) * 0.5f;
+        float r = (1.6f + t * 3.0f) * sc;
+        ui_size_dot_draw(s, (float)button->left + 9.5f * sc, cy, r,
+                         ui_pal[P_ICON_ON], ui_pal[P_ON], 2.2f * sc, !active);
+        RECT tr = {button->left + (int)lroundf(15.f * sc), button->top,
+                   button->right - (int)lroundf(11.f * sc), button->bottom};
         WCHAR txt[16];
-        wsprintfW(txt, tool == T_LENS ? L"\x00D7%d" : L"%dpx", sz);
-        draw_text_in(band, &tr, txt, ui_pal[P_NOTE]);
+        wsprintfW(txt, tool == T_LENS ? L"\x00D7%d" : L"%d", sz);
+        draw_text_in(band, &tr, txt, ui_pal[active ? P_ICON_ON : P_NOTE]);
         GdiFlush();
+        draw_chevron(s, (float)button->right - 7.f * sc, cy, sc, ui_pal[active ? P_ICON_ON : P_ICON]);
+        return true;
+    }
+    if (id == B_ARROW_HEAD) {
+        float sc = ov_scale();
+        bool active = ov_style_active(id);
+        uint32_t ink = ui_pal[active ? P_ICON_ON : P_ICON];
+        RECT pr = {button->left + (int)lroundf(3.f * sc), button->top + (int)lroundf(4.f * sc),
+                   button->right - (int)lroundf(11.f * sc), button->bottom - (int)lroundf(4.f * sc)};
+        ov_arrow_icon_draw(s, pr, ov_style_arrow_head(), ink, sc);
+        draw_chevron(s, (float)button->right - 6.5f * sc, (button->top + button->bottom) * 0.5f, sc, ink);
         return true;
     }
     if (id == B_STROKE_GRADIENT) {
@@ -1115,9 +1222,10 @@ static void preview_geom(PreviewGeom *g)
         int hw = ceil_int(hl + r + 2.5f), hh = ceil_int(r + 2.5f);
         g->shape = (RECT){g->px0 - hw, g->py0 - hh, g->px0 + hw + 1, g->py0 + hh + 1};
     } else if (g->tool == T_ARROW) {
-        float r = MAXI(.5f, g->px * .5f), head = 3.f * g->px + 8.f;
-        float shaft = MAXI(20.f * g->sc, head * .7f), hr = head * .5f;
-        int hw = ceil_int((shaft + head) * .5f + r + 2.5f);
+        int hk = (g->style & STROKE_HEAD_MASK) >> STROKE_HEAD_SHIFT;
+        float r = MAXI(.5f, g->px * .5f), head = (3.f * g->px + 8.f) * (hk == ARROW_HEAD_BARBED ? 1.12f : 1.f);
+        float shaft = MAXI(20.f * g->sc, head * .7f), hr = head * .55f;
+        int hw = ceil_int((shaft + head) * .5f + head * .3f + r + 2.5f);
         int hh = ceil_int(MAXI(hr, r) + 2.5f);
         g->shape = (RECT){g->px0 - hw, g->py0 - hh, g->px0 + hw + 1, g->py0 + hh + 1};
     } else if (g->tool == T_RECT || g->tool == T_ELLIPSE) {
@@ -1198,18 +1306,70 @@ void ov_preview_draw(const Surf *s)
         break;
     }
     case T_ARROW: {
-        float r = MAXI(.5f, g.px * .5f), head = 3.f * g.px + 8.f;
+        int hk = (g.style & STROKE_HEAD_MASK) >> STROKE_HEAD_SHIFT;
+        float r = MAXI(.5f, g.px * .5f), head = (3.f * g.px + 8.f) * (hk == ARROW_HEAD_BARBED ? 1.12f : 1.f);
         float shaft = MAXI(20.f * g.sc, head * .7f), tot = shaft + head;
         float x0 = g.cx - tot * .5f, tip = g.cx + tot * .5f, base = tip - head, hr = head * .5f;
-        if (g.dashed) {
-            float seg = MAXI(2.f, (base - x0) * .42f);
-            pm_line(s, x0, g.cy, x0 + seg, g.cy, r, g.color, 255, g.grad, x0, tot);
-            if (base - (x0 + seg * 1.45f) > 1.f)
-                pm_line(s, x0 + seg * 1.45f, g.cy, base + 1.5f, g.cy, r, g.color, 255, g.grad, x0, tot);
-        } else {
-            pm_line(s, x0, g.cy, base + 2.f, g.cy, r, g.color, 255, g.grad, x0, tot);
+        if (hk == ARROW_HEAD_TAPERED) {
+            float notch = tip - head * .78f, nhr = CLAMPI(hr * .32f, 1.5f, hr * .45f);
+            pm_tri(s, x0, g.cy, notch, g.cy - nhr, notch, g.cy + nhr, g.color, 255, g.grad, x0, tot);
+            pm_tri(s, tip, g.cy, base, g.cy - hr, notch, g.cy - nhr, g.color, 255, g.grad, x0, tot);
+            pm_tri(s, tip, g.cy, notch, g.cy - nhr, notch, g.cy + nhr, g.color, 255, g.grad, x0, tot);
+            pm_tri(s, tip, g.cy, notch, g.cy + nhr, base, g.cy + hr, g.color, 255, g.grad, x0, tot);
+            break;
         }
-        pm_tri(s, tip, g.cy, base, g.cy + hr, base, g.cy - hr, g.color, 255, g.grad, x0, tot);
+        if (hk == ARROW_HEAD_TAPERED_HOLLOW) {
+            float ow = CLAMPI(g.px * 0.34f + 0.3f, 0.9f, hr * 0.25f);
+            float notch = tip - head * .78f, nhr = CLAMPI(hr * .32f, 1.5f, hr * .45f);
+            pm_line(s, x0, g.cy, notch, g.cy - nhr, ow, g.color, 255, g.grad, x0, tot);
+            pm_line(s, notch, g.cy - nhr, base, g.cy - hr, ow, g.color, 255, g.grad, x0, tot);
+            pm_line(s, base, g.cy - hr, tip, g.cy, ow, g.color, 255, g.grad, x0, tot);
+            pm_line(s, x0, g.cy, notch, g.cy + nhr, ow, g.color, 255, g.grad, x0, tot);
+            pm_line(s, notch, g.cy + nhr, base, g.cy + hr, ow, g.color, 255, g.grad, x0, tot);
+            pm_line(s, base, g.cy + hr, tip, g.cy, ow, g.color, 255, g.grad, x0, tot);
+            break;
+        }
+        float shaft_s = x0, shaft_e = base + 2.f;
+        if (hk == ARROW_HEAD_OPEN) shaft_e = tip;
+        else if (hk == ARROW_HEAD_BARBED) shaft_e = tip - head * .70f;
+        else if (hk == ARROW_HEAD_HOLLOW) shaft_e = MAXI(x0, base - r);
+        else if (hk == ARROW_HEAD_DOUBLE) {
+            float dh = MINI(head * .78f, tot * .32f);
+            shaft_s = x0 + dh - 2.f;
+            shaft_e = tip - dh + 2.f;
+            float dhr = dh * .5f;
+            pm_tri(s, x0, g.cy, x0 + dh, g.cy + dhr, x0 + dh, g.cy - dhr, g.color, 255, g.grad, x0, tot);
+            pm_tri(s, tip, g.cy, tip - dh, g.cy + dhr, tip - dh, g.cy - dhr, g.color, 255, g.grad, x0, tot);
+        } else if (hk == ARROW_HEAD_DOT) {
+            float dr = MAXI(g.px * 1.15f, r + 2.5f);
+            pm_disc(s, x0 + dr * .4f, g.cy, dr, g.grad ? ov_gradient_color(0, 10001) : g.color, 255);
+            shaft_s = x0 + dr * .4f;
+        }
+        if (shaft_e > shaft_s) {
+            if (g.dashed) {
+                float seg = MAXI(2.f, (shaft_e - shaft_s) * .42f);
+                pm_line(s, shaft_s, g.cy, shaft_s + seg, g.cy, r, g.color, 255, g.grad, x0, tot);
+                if (shaft_e - (shaft_s + seg * 1.45f) > 1.f)
+                    pm_line(s, shaft_s + seg * 1.45f, g.cy, shaft_e, g.cy, r, g.color, 255, g.grad, x0, tot);
+            } else {
+                pm_line(s, shaft_s, g.cy, shaft_e, g.cy, r, g.color, 255, g.grad, x0, tot);
+            }
+        }
+        if (hk == ARROW_HEAD_BARBED) {
+            float notch = tip - head * .70f;
+            pm_tri(s, tip, g.cy, base, g.cy - hr, notch, g.cy, g.color, 255, g.grad, x0, tot);
+            pm_tri(s, tip, g.cy, notch, g.cy, base, g.cy + hr, g.color, 255, g.grad, x0, tot);
+        } else if (hk == ARROW_HEAD_HOLLOW) {
+            float ow = CLAMPI(g.px * 0.42f, 0.8f, head * 0.12f);
+            pm_line(s, base, g.cy - hr, base, g.cy + hr, ow, g.color, 255, g.grad, x0, tot);
+            pm_line(s, base, g.cy - hr, tip, g.cy, ow, g.color, 255, g.grad, x0, tot);
+            pm_line(s, base, g.cy + hr, tip, g.cy, ow, g.color, 255, g.grad, x0, tot);
+        } else if (hk == ARROW_HEAD_OPEN) {
+            pm_line(s, base, g.cy - hr, tip, g.cy, r, g.color, 255, g.grad, x0, tot);
+            pm_line(s, base, g.cy + hr, tip, g.cy, r, g.color, 255, g.grad, x0, tot);
+        } else if (hk != ARROW_HEAD_DOUBLE) {
+            pm_tri(s, tip, g.cy, base, g.cy + hr, base, g.cy - hr, g.color, 255, g.grad, x0, tot);
+        }
         break;
     }
     case T_RECT: {

@@ -10,6 +10,7 @@
 #include "lang.h"
 #include "ocr.h"
 #include "overlay.h"
+#include "ov_style.h"
 #include "pin.h"
 #include "rec.h"
 #include "ruler_win.h"
@@ -780,6 +781,11 @@ static void apply_config(const Config *in, bool force_keys)
     }
     O[OV_DETECT] = (uint8_t)c->detect;
     O[OV_HEX] = c->color_hex ? 1 : 0;
+    static bool anno_loaded;
+    if (!anno_loaded) {
+        ov_style_load(&c->anno);
+        anno_loaded = true;
+    }
     edge_ruler_set_color(c->cross_color);
     bool shelf_changed = D.cfg.shelf_enabled != c->shelf_enabled;
     D.cfg.shelf_enabled = c->shelf_enabled;

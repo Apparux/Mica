@@ -73,13 +73,25 @@
 #define SHAPE_GRADIENT               2
 #define B_PIXELATE                   63
 #define B_BLUR                       64
+#define B_MOSAIC_BRUSH               65
+#define B_ARROW_HEAD                 66
 #define B_ARROW_SOLID                67
 #define B_ARROW_DASHED               68
 #define B_STROKE_GRADIENT            69
 #define B_MORE                       70
-#define B_MOSAIC_BRUSH               65
 #define STROKE_DASHED                1
 #define STROKE_GRADIENT              2
+#define STROKE_HEAD_SHIFT            2
+#define STROKE_HEAD_MASK             (7 << STROKE_HEAD_SHIFT)
+#define ARROW_HEAD_TRIANGLE          0 /* classic filled triangle (default) */
+#define ARROW_HEAD_TAPERED           1 /* length-adaptive solid tapered wedge + barbed head */
+#define ARROW_HEAD_TAPERED_HOLLOW    2 /* length-adaptive hollow outline of entire tapered arrow */
+#define ARROW_HEAD_BARBED            3 /* notched / stealth filled dart */
+#define ARROW_HEAD_HOLLOW            4 /* hollow outlined triangle */
+#define ARROW_HEAD_OPEN              5 /* open V-shaped chevron */
+#define ARROW_HEAD_DOUBLE            6 /* double-headed solid triangle */
+#define ARROW_HEAD_DOT               7 /* dot at origin + solid triangle at tip */
+#define ARROW_HEAD_COUNT             8
 #define MOSAIC_BLUR                  1
 #define MOSAIC_BRUSH                 2
 #define ACT_COPY                     0

@@ -50,6 +50,17 @@ typedef struct {
     unsigned action_key_custom;       /* bit 1 << TB_ACT_*: differs from default */
 } ToolbarLayout;
 
+enum { ANNO_SZ_STROKE, ANNO_SZ_MARKER, ANNO_SZ_MOSAIC, ANNO_SZ_TEXT, ANNO_SZ_NUMBER, ANNO_SZ_LENS, ANNO_SZ_COUNT };
+typedef struct {
+    int size[ANNO_SZ_COUNT]; /* logical px (lens: zoom factor 2..6) */
+    int color_idx;           /* 0..8 (8 = custom_color) */
+    uint32_t custom_color;   /* 0xRRGGBB */
+    int fill;                /* 0 outline, 1 solid, 2 gradient */
+    int stroke;              /* STROKE_DASHED | STROKE_GRADIENT | (head << STROKE_HEAD_SHIFT) */
+    int mosaic;              /* 0 pixelate, 1 blur, 2 brush */
+    bool highlight;          /* false spotlight, true area highlighter */
+} AnnoStyle;
+
 typedef struct {
     UINT mod[HK_COUNT], vk[HK_COUNT]; /* index HK_*; vk 0 = no hotkey */
     bool gdi;                         /* GDI capture instead of DXGI */
@@ -69,6 +80,7 @@ typedef struct {
     uint32_t cross_color;             /* edge ruler crosshair and coordinate box, 0xRRGGBB */
     int theme;                        /* THEME_* */
     ToolbarLayout toolbar;
+    AnnoStyle anno;
     int detect;                       /* DETECT_* (ov_layout.inc) */
     bool ocr_small;
     int privacy_whole_line;           /* 0: sensitive values only, 1: their whole OCR line */
@@ -98,6 +110,7 @@ void config_set_exit_ask(bool on);           /* and that one, from the question 
 void config_set_last_dir(const WCHAR *dir);  /* and the save dialog's folder, after it closed */
 void config_set_color_hex(bool on);          /* and the picker's HEX / RGB, from the picker */
 void config_set_rec(int format, int fps, int countdown, bool cursor, bool click_fx, int audio);
+void config_set_anno_style(const AnnoStyle *a);
 void config_path(WCHAR *out, int cap);
 void config_log_path(WCHAR *out, int cap);
 /* Where captures (record: recordings) go when the settings name no folder: Downloads\CapGo\Screenshots or
