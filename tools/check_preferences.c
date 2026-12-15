@@ -99,22 +99,17 @@ static void tool_row_set_seg(HWND list, int row, int part)
     int rh = toollist_row_height(list);
     RECT rc;
     GetClientRect(list, &rc);
-    int seg = part == HIT_SEG_BAR ? 0 : (part == HIT_SEG_MORE && S.cfg.toolbar.fold) ? 1 : (S.cfg.toolbar.fold ? 2 : 1);
-    RECT sr = toollist_seg_rect(list, (RECT){0, row * rh, rc.right, (row + 1) * rh}, seg);
-    LPARAM pos = MAKELPARAM((sr.left + sr.right) / 2, (sr.top + sr.bottom) / 2);
-    SendMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, pos);
-    SendMessageW(list, WM_LBUTTONUP, 0, pos);
+    RECT r = {0, row * rh, rc.right, (row + 1) * rh};
+    RECT sr = toollist_state_rect(list, r), mr = toollist_more_rect(list, r);
+    check(toollist_hit_part(list, row, (sr.left + sr.right) / 2) == HIT_STATE &&
+              toollist_hit_part(list, row, (mr.left + mr.right) / 2) == HIT_MORE,
+          "Toolbar row status button or menu button hit area mismatch");
+    toollist_set_part(list, row, part);
 }
 
 static void tool_row_move_btn(HWND list, int row, bool down)
 {
-    int rh = toollist_row_height(list);
-    RECT rc;
-    GetClientRect(list, &rc);
-    RECT ar = toollist_arrow_rect(list, (RECT){0, row * rh, rc.right, (row + 1) * rh}, down);
-    LPARAM pos = MAKELPARAM((ar.left + ar.right) / 2, (ar.top + ar.bottom) / 2);
-    SendMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, pos);
-    SendMessageW(list, WM_LBUTTONUP, 0, pos);
+    toollist_set_part(list, row, down ? HIT_DOWN : HIT_UP);
 }
 
 static void tool_row_toggle(HWND list, int row)

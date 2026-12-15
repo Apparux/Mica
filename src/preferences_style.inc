@@ -1,8 +1,8 @@
 #include "ripple.h"
 /* Preferences owns one palette, one active ink animation and no idle timer.
  * The sidebar uses the same 24x24 Lucide outline icons as the capture toolbar
- * and a tinted selection pill with an accent bar; cards group controls on a
- * light canvas with switches and popup buttons. High contrast keeps system colors. */
+ * and a subtle selection pill; cards group controls on a bright white canvas
+ * with switches and popup buttons. High contrast keeps system colors. */
 typedef struct {
     DWORD *px;  /* top-down 32-bit pixels */
     int w, h;
@@ -85,33 +85,33 @@ static void pref_palette(void)
         style.slate = RGB(248, 250, 252);
         style.muted = RGB(148, 163, 184);
         style.nav_icon = RGB(148, 163, 184);
-        style.accent = RGB(37, 99, 235);
-        style.selected = RGB(23, 43, 77);
-        style.sel_accent = RGB(96, 165, 250);
+        style.accent = RGB(32, 196, 133);
+        style.selected = RGB(30, 41, 59);
+        style.sel_accent = RGB(52, 211, 153);
         style.on_accent = RGB(255, 255, 255);
         style.danger = RGB(248, 113, 113);
-        style.chip_done_bg = RGB(29, 58, 114);
-        style.chip_done_fg = RGB(147, 197, 253);
+        style.chip_done_bg = RGB(15, 46, 36);
+        style.chip_done_fg = RGB(110, 231, 183);
     } else {
-        style.rail = RGB(237, 237, 240);
-        style.paper = RGB(245, 245, 247);
+        style.rail = RGB(255, 255, 255);
+        style.paper = RGB(252, 252, 253);
         style.card = RGB(255, 255, 255);
-        style.line = RGB(229, 229, 234);
-        style.hairline = RGB(242, 242, 247);
-        style.field = RGB(242, 242, 247);
-        style.well = RGB(250, 250, 252);
-        style.off = RGB(209, 213, 219);
-        style.ink = RGB(29, 29, 31);
-        style.slate = RGB(15, 23, 42);
-        style.muted = RGB(110, 110, 115);
-        style.nav_icon = RGB(71, 85, 105);
-        style.accent = RGB(0, 122, 255);
-        style.selected = RGB(220, 232, 248);
-        style.sel_accent = RGB(0, 95, 184);
+        style.line = RGB(229, 231, 235);
+        style.hairline = RGB(243, 244, 246);
+        style.field = RGB(244, 245, 246);
+        style.well = RGB(250, 250, 250);
+        style.off = RGB(226, 229, 233);
+        style.ink = RGB(17, 24, 39);
+        style.slate = RGB(17, 24, 39);
+        style.muted = RGB(107, 114, 128);
+        style.nav_icon = RGB(75, 85, 99);
+        style.accent = RGB(21, 172, 112);
+        style.selected = RGB(244, 245, 246);
+        style.sel_accent = RGB(21, 172, 112);
         style.on_accent = RGB(255, 255, 255);
-        style.danger = RGB(215, 0, 21);
-        style.chip_done_bg = RGB(239, 246, 255);
-        style.chip_done_fg = RGB(29, 78, 216);
+        style.danger = RGB(220, 38, 38);
+        style.chip_done_bg = RGB(234, 248, 242);
+        style.chip_done_fg = RGB(16, 138, 89);
     }
     HBRUSH *brushes[] = {&style.paper_brush, &style.rail_brush, &style.field_brush, &style.card_brush, &style.well_brush};
     COLORREF colors[] = {style.paper, style.rail, style.field, style.card, style.well};
@@ -142,15 +142,16 @@ static void pref_fonts(HWND h)
     if (style.nav_sel)
         DeleteObject(style.nav_sel);
     style.nav_sel = CreateFontIndirectW(&lf);
-    lf.lfHeight = -dip(h, 13);
+    lf.lfHeight = -dip(h, 12);
     if (style.heading)
         DeleteObject(style.heading);
     style.heading = CreateFontIndirectW(&lf);
+    lf.lfHeight = -dip(h, 13);
     lf.lfWeight = FW_BOLD;
     if (style.brand)
         DeleteObject(style.brand);
     style.brand = CreateFontIndirectW(&lf);
-    lf.lfHeight = -dip(h, 24);
+    lf.lfHeight = -dip(h, 21);
     if (style.title)
         DeleteObject(style.title);
     style.title = CreateFontIndirectW(&lf);
@@ -270,13 +271,11 @@ static void px_check(RECT box, float w, COLORREF c) /* a check mark filling box 
     px_line(l + s * .14f, t + s * .54f, l + s * .40f, t + s * .78f, w, c);
     px_line(l + s * .40f, t + s * .78f, l + s * .88f, t + s * .24f, w, c);
 }
-static void px_chevrons(HWND h, int cx, int cy, COLORREF c) /* the up and down marks of a popup button */
+static void px_chevrons(HWND h, int cx, int cy, COLORREF c) /* downward chevron of a popup button */
 {
-    float d = (float)dip(h, 3), g = (float)dip(h, 2), w = MAXI(1.f, dip(h, 15) / 10.f);
-    px_line(cx - d, cy - g, (float)cx, cy - g - d, w, c);
-    px_line((float)cx, cy - g - d, cx + d, cy - g, w, c);
-    px_line(cx - d, cy + g, (float)cx, cy + g + d, w, c);
-    px_line((float)cx, cy + g + d, cx + d, cy + g, w, c);
+    float d = (float)dip(h, 4), dy = (float)dip(h, 2), w = MAXI(1.3f, dip(h, 15) / 10.f);
+    px_line(cx - d, cy - dy, (float)cx, cy + dy, w, c);
+    px_line((float)cx, cy + dy, cx + d, cy - dy, w, c);
 }
 
 static void start_wave(HWND h, int x, int y)
@@ -390,7 +389,7 @@ static void draw_switch(HWND h, RECT r, bool on, bool enabled, COLORREF bg)
 }
 static void box_mark(HWND h, RECT box, bool checked, bool enabled, COLORREF bg)
 {
-    float l = (float)box.left, t = (float)box.top, r = (float)box.right, b = (float)box.bottom, rad = (float)dip(h, 4);
+    float l = (float)box.left, t = (float)box.top, r = (float)box.right, b = (float)box.bottom, rad = (float)dip(h, 5);
     if (checked) {
         px_round(l, t, r, b, rad, enabled ? style.accent : style.muted);
         RECT in = box;
@@ -398,7 +397,7 @@ static void box_mark(HWND h, RECT box, bool checked, bool enabled, COLORREF bg)
         px_check(in, MAXI(1.4f, dip(h, 17) / 10.f), style.on_accent);
         return;
     }
-    px_round(l, t, r, b, rad, style.high ? style.ink : tone(bg, style.ink, style.dark ? 90 : 60));
+    px_round(l, t, r, b, rad, style.high ? style.ink : style.dark ? tone(bg, style.ink, 90) : tone(bg, style.ink, 45));
     px_round(l + 1.f, t + 1.f, r - 1.f, b - 1.f, rad - 1.f, bg);
 }
 static void text_in(HDC dc, const WCHAR *text, RECT box, COLORREF fg, UINT flags)
@@ -462,16 +461,20 @@ static void draw_pref_button(HWND h, HDC dc)
         RECT glyph = {x, 0, x + side, r.bottom};
         pref_icon(glyph, IC_HELP, lit ? style.sel_accent : style.muted);
     } else if (nav) {
-        float top = (float)dip(h, 2), bottom = (float)(r.bottom - dip(h, 2)), rad = (float)dip(h, 7);
+        float top = (float)dip(h, 2), bottom = (float)(r.bottom - dip(h, 2)), rad = (float)dip(h, 8);
         if (sel) {
-            COLORREF pill = style.high ? style.selected : hot ? tone(style.selected, style.accent, 14) : style.selected;
+            COLORREF pill = style.high ? style.selected : hot ? tone(style.selected, style.ink, style.dark ? 12 : 6) : style.selected;
             px_round(0.f, top, (float)r.right, bottom, rad, pill);
-            float iw = MAXI(3.f, (float)dip(h, 3));
-            float ih = MINI((float)dip(h, 18), (bottom - top) * 0.56f);
-            float ix = (float)dip(h, 2), iy = (top + bottom - ih) * 0.5f;
-            px_round(ix, iy, ix + iw, iy + ih, iw * 0.5f, style.high ? style.on_accent : style.sel_accent);
+            if (style.high) {
+                float iw = MAXI(3.f, (float)dip(h, 3));
+                float ih = MINI((float)dip(h, 18), (bottom - top) * 0.56f);
+                float ix = (float)dip(h, 2), iy = (top + bottom - ih) * 0.5f;
+                px_round(ix, iy, ix + iw, iy + ih, iw * 0.5f, style.on_accent);
+            } else if (style.dark) {
+                px_shape(0.f, top, (float)r.right, bottom, rad, 1.f, style.line);
+            }
         } else if (hot)
-            px_round(0.f, top, (float)r.right, bottom, rad, tone(bg, style.ink, style.dark ? 16 : 10));
+            px_round(0.f, top, (float)r.right, bottom, rad, tone(bg, style.ink, style.dark ? 16 : 8));
         COLORREF ink = sel ? (style.high ? style.on_accent : style.slate) : style.ink;
         COLORREF icon_fg = style.high ? ink : sel ? style.sel_accent : hot ? style.ink : style.nav_icon;
         int left = dip(h, 10);
@@ -486,7 +489,7 @@ static void draw_pref_button(HWND h, HDC dc)
         SetTextColor(dc, ink);
         DrawTextW(dc, text, -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         focus_box = (RECT){0, (int)top, r.right, (int)bottom};
-        focus_radius = dip(h, 7);
+        focus_radius = dip(h, 8);
         focus_color = style.high ? style.ink : style.sel_accent;
     } else if (check && look == LOOK_CHIP) {
         int icon = (int)(INT_PTR)GetPropW(h, kRowIcon) - 1;
@@ -526,7 +529,7 @@ static void draw_pref_button(HWND h, HDC dc)
         RECT label = {tleft, 0, MAXI(tleft + 1, label_right), r.bottom};
         SelectObject(dc, style.body);
         text_in(dc, text, label, fg, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
-        float rad = (float)dip(h, 6);
+        float rad = (float)dip(h, 7);
         COLORREF cbg, cfg;
         if (checked) {
             cbg = style.high ? style.selected
@@ -545,10 +548,11 @@ static void draw_pref_button(HWND h, HDC dc)
             SetTextColor(dc, cfg);
             DrawTextW(dc, chip_txt, -1, &cl, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         } else {
+            COLORREF base = (!style.dark && !style.high) ? style.card : style.field;
             cbg = style.high ? style.card
-                : pushed     ? tone(style.field, style.ink, 24)
-                : hot        ? tone(style.field, style.ink, 10)
-                             : style.field;
+                : pushed     ? tone(base, style.ink, style.dark ? 24 : 18)
+                : hot        ? tone(base, style.ink, style.dark ? 10 : 8)
+                             : base;
             COLORREF cbd = style.high ? style.ink : hot ? tone(style.line, style.ink, 30) : style.line;
             cfg = enabled ? style.ink : style.muted;
             px_round((float)chip.left, (float)chip.top, (float)chip.right, (float)chip.bottom, rad, cbd);
@@ -626,8 +630,8 @@ static void draw_pref_button(HWND h, HDC dc)
         else if (pushed)
             face = tone(face, style.ink, 45);
         else if (hot)
-            face = tone(face, RGB(255, 255, 255), 24);
-        float rad = (float)dip(h, 6);
+            face = style.dark ? tone(face, RGB(255, 255, 255), 20) : tone(face, style.ink, 18);
+        float rad = (float)dip(h, 8);
         px_round(0.f, 0.f, (float)r.right, (float)r.bottom, rad, face);
         if (style.high)
             px_shape(0.f, 0.f, (float)r.right, (float)r.bottom, rad, 1.f, enabled ? style.ink : style.muted);
@@ -641,14 +645,14 @@ static void draw_pref_button(HWND h, HDC dc)
                                   : tone(style.muted, style.sel_accent, 100);
         text_in(dc, text, label, pfg, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
     } else if (look == LOOK_ICON) {
-        COLORREF face = bg == style.card ? style.field : style.card;
+        COLORREF face = (!style.dark && !style.high) ? style.card : (bg == style.card ? style.field : style.card);
         if (enabled) {
             if (pushed)
-                face = tone(face, style.ink, 30);
+                face = tone(face, style.ink, style.dark ? 30 : 18);
             else if (hot)
-                face = tone(face, style.ink, 12);
+                face = tone(face, style.ink, style.dark ? 12 : 8);
         }
-        float rad = (float)dip(h, 6);
+        float rad = (float)dip(h, 8);
         COLORREF border = style.high ? style.ink
                         : (enabled && hot) ? tone(style.line, style.ink, style.dark ? 45 : 30)
                                            : style.line;
@@ -668,7 +672,7 @@ static void draw_pref_button(HWND h, HDC dc)
         }
     } else {
         bool danger = look == LOOK_DANGER;
-        COLORREF face = bg == style.card ? style.field : style.card;
+        COLORREF face = (!style.dark && !style.high) ? style.card : (bg == style.card ? style.field : style.card);
         if (danger && enabled) {
             if (pushed)
                 face = tone(face, style.danger, style.dark ? 65 : 38);
@@ -676,11 +680,11 @@ static void draw_pref_button(HWND h, HDC dc)
                 face = tone(face, style.danger, style.dark ? 40 : 22);
         } else if (enabled) {
             if (pushed)
-                face = tone(face, style.ink, 30);
+                face = tone(face, style.ink, style.dark ? 30 : 18);
             else if (hot)
-                face = tone(face, style.ink, 12);
+                face = tone(face, style.ink, style.dark ? 12 : 8);
         }
-        float rad = (float)dip(h, 6);
+        float rad = (float)dip(h, 8);
         COLORREF border = style.high ? style.ink
                         : (danger && enabled && (hot || pushed)) ? tone(style.line, style.danger, 120)
                                                                  : style.line;
@@ -882,8 +886,8 @@ static LRESULT CALLBACK pref_button_proc(HWND h, UINT m, WPARAM w, LPARAM l, UIN
 static void combo_row(HWND h, HDC dc, RECT r, int index, UINT state)
 {
     bool selected = !!(state & ODS_SELECTED), enabled = IsWindowEnabled(h);
-    COLORREF bg = selected ? style.selected : style.card;
-    COLORREF fg = !enabled ? style.muted : selected && style.high ? style.on_accent : style.ink;
+    COLORREF bg = selected ? (style.high ? style.selected : style.chip_done_bg) : style.card;
+    COLORREF fg = !enabled ? style.muted : selected ? (style.high ? style.on_accent : style.chip_done_fg) : style.ink;
     SetDCBrushColor(dc, bg);
     FillRect(dc, &r, GetStockObject(DC_BRUSH));
     int len = (int)SendMessageW(h, CB_GETLBTEXTLEN, index, 0);
@@ -907,9 +911,9 @@ static void combo_face(HWND h, HDC dc)
     SetDCBrushColor(dc, bg);
     FillRect(dc, &r, GetStockObject(DC_BRUSH));
     bool enabled = IsWindowEnabled(h);
-    COLORREF face = bg == style.card ? style.field : style.card;
+    COLORREF face = (!style.dark && !style.high) ? style.card : (bg == style.card ? style.field : style.card);
     COLORREF fg = enabled ? style.ink : style.muted;
-    float rad = (float)dip(h, 6);
+    float rad = (float)dip(h, 8);
     px_round(0.f, 0.f, (float)r.right, (float)r.bottom, rad, style.high ? style.ink : style.line);
     px_round(1.f, 1.f, r.right - 1.f, r.bottom - 1.f, rad - 1.f, face);
     WCHAR txt[256];
@@ -921,10 +925,10 @@ static void combo_face(HWND h, HDC dc)
     label.left += dip(h, 10);
     label.right -= dip(h, 26);
     DrawTextW(dc, txt, -1, &label, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
-    px_chevrons(h, r.right - dip(h, 13), r.bottom / 2, enabled ? tone(style.muted, style.ink, 110) : style.muted);
+    px_chevrons(h, r.right - dip(h, 13), r.bottom / 2, enabled ? style.muted : tone(bg, style.muted, 130));
     SelectObject(dc, old);
     if (show_focus(h))
-        focus_ring(h, dc, r, dip(h, 7), style.high ? style.ink : style.accent);
+        focus_ring(h, dc, r, dip(h, 8), style.high ? style.ink : style.accent);
 }
 /* The native combo draws its depressed face directly to a DC when its popup
  * releases capture. A transparent-to-input child owns the displayed pixels,

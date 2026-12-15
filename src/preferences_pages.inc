@@ -297,7 +297,7 @@ static void line_pair(Flow *f, int label, int label_kind, const WCHAR *text, int
     int field = MINI(f->w * 46 / 100, dip(p, kind == ROW_KEY ? 200 : 240));
     int width = MAXI(1, f->w - field - gap), inset = label_kind == ROW_CHECK ? dip(p, 24) : 0;
     int lines = measured(f, text, MAXI(1, width - inset), style.body);
-    int h = MAXI(dip(p, 44), lines + dip(p, 18)), control = dip(p, 28);
+    int h = MAXI(dip(p, 44), lines + dip(p, 18)), control = dip(p, 30);
     if (label_kind == ROW_CHECK)
         look(widget(f, label, ROW_CHECK, text, f->x, y, width, h), LOOK_BOX);
     else
@@ -777,26 +777,25 @@ static int compose_page(int which, int width, bool create)
     case PG_TOOLBAR: {
         head_help(f, T(P_TOOL_PREVIEW), S_P_TOOLBAR_HINT);
         card_open(f);
-        int py = row(f), ph = dip(p, 96);
-        widget(f, PREF_TOOL_PREVIEW, ROW_TOOL_PREVIEW, NULL, f->x, py + dip(p, 8), f->w, ph);
-        f->y += ph + dip(p, 16);
+        int py = row(f), ph = dip(p, 98);
+        widget(f, PREF_TOOL_PREVIEW, ROW_TOOL_PREVIEW, NULL, f->x, py + dip(p, 10), f->w, ph);
+        f->y += ph + dip(p, 18);
         line_switch(f, PREF_TOOL_FOLD, T(P_TOOL_FOLD), 0);
         card_close(f);
 
-        int th = dip(p, 36);
-        widget(f, PREF_TOOL_TABS, ROW_TOOL_TABS, NULL, f->left, f->y, f->width, th);
-        f->y += th + dip(p, 10);
-
         card_open(f);
+        int ty = row(f), th = dip(p, 40);
+        widget(f, PREF_TOOL_TABS, ROW_TOOL_TABS, NULL, f->x, ty, f->w, th);
+        f->y += th;
         int list_y = f->y, list_rows = f->rows, list_lines = deck[which].lines, rh = toollist_row_height(p);
         if (S.toolbar_tab == 0) {
             line_tool_list(f, PREF_TOOL_LIST, T_LAST);
-            HWND other = widget(f, PREF_ACTION_LIST, ROW_TOOL_LIST, NULL, f->x, list_y, f->w, TB_ACT_COUNT * rh);
+            HWND other = widget(f, PREF_ACTION_LIST, ROW_TOOL_LIST, NULL, f->x, list_y + 1, f->w, TB_ACT_COUNT * rh);
             HWND active = GetDlgItem(p, PREF_TOOL_LIST);
             if (active) ShowWindow(active, SW_SHOW);
             if (other) ShowWindow(other, SW_HIDE);
         } else {
-            HWND other = widget(f, PREF_TOOL_LIST, ROW_TOOL_LIST, NULL, f->x, list_y, f->w, T_LAST * rh);
+            HWND other = widget(f, PREF_TOOL_LIST, ROW_TOOL_LIST, NULL, f->x, list_y + 1, f->w, T_LAST * rh);
             f->y = list_y;
             f->rows = list_rows;
             deck[which].lines = list_lines;
@@ -1174,7 +1173,7 @@ static void paint_deck(HWND page, HDC dc)
         bits[i] = fill;
     Pix saved = style.pix;
     style.pix = (Pix){bits, w, h, clip.left, clip.top};
-    float radius = (float)dip(page, 11), well = (float)dip(page, 7);
+    float radius = (float)dip(page, 12), well = (float)dip(page, 8);
     RECT r;
     for (int k = 0; k < deck[which].cards; k++) {
         RECT c = deck[which].card[k];
@@ -1203,7 +1202,7 @@ static void paint_deck(HWND page, HDC dc)
                           : err        ? style.danger
                           : focused    ? (style.dark ? style.sel_accent : style.accent)
                           : hot        ? tone(style.line, style.ink, style.dark ? 55 : 40)
-                                       : (style.dark ? style.line : tone(style.line, style.ink, 18));
+                                       : style.line;
         px_round((float)l.left, (float)l.top, (float)l.right, (float)l.bottom, well, border_c);
         float bw = (focused || err) && !style.high ? MAXI(1.5f, dip(page, 15) / 10.f) : 1.f;
         px_round(l.left + bw, l.top + bw, l.right - bw, l.bottom - bw, MAXI(0.f, well - bw), fill_c);
