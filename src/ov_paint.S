@@ -222,6 +222,8 @@ ovp_scale_key:
 .Llab_w:        .space 4                /* for this bright size */
 .Llab_h:        .space 4
 .Llab_cx:       .space 4
+.Lmag_hint_ok:  .space 4                /* .Lmag_hint_cx is valid for the current font/language */
+.Lmag_hint_cx:  .space 4                /* max measured width of MAG_HINT_COPY and MAG_HINT_FMT */
 .Ltip_cx:       .space 4 * 64           /* by tooltip id; the magnifier's sizes at their ids + 3 */
 .Ltip_ok:       .space 64
 .Lclipped:      .space 1                /* band_clip ran since the band DC's clip was last reset */
@@ -1090,6 +1092,7 @@ SFUNC tx_check
         mov eax, dword ptr [rip + tb_tip_gen]
         mov dword ptr [rip + .Ltx_tbgen], eax
         mov dword ptr [rip + .Llab_ok], 0
+        mov dword ptr [rip + .Lmag_hint_ok], 0
         xor eax, eax
         mov ecx, 8
         lea rax, [rip + .Ltip_ok]
@@ -1609,6 +1612,8 @@ ENDF
 /* void place_magnifier(Visual *v): beside the cursor, on its monitor */
 FUNC place_magnifier
         PUSHREG rbx
+        PUSHREG rsi
+        PUSHREG rdi
         ALLOC 48                                /* [rsp + 32]: monitor */
         ENDPROLOG
         mov rbx, rcx
@@ -1617,8 +1622,61 @@ FUNC place_magnifier
         mov edx, dword ptr Ov(OV_CUR + PT_X)
         mov r8d, dword ptr Ov(OV_CUR + PT_Y)
         call mon_rect_at
+        xor esi, esi
+        cmp byte ptr Ov(OV_RULER), 0
+        jne .Lpm_size
+        cmp byte ptr Ov(OV_STYLE_PICK), 0
+        jne .Lpm_size
+        mov esi, 1
+        call tx_check
+        cmp dword ptr [rip + .Lmag_hint_ok], 0
+        jne .Lpm_size
+        TR rdx, MAG_HINT_COPY
+        mov rax, rdx
+.Lpm_len1:
+        cmp word ptr [rax], 0
+        je .Lpm_len1_done
+        add rax, 2
+        jmp .Lpm_len1
+.Lpm_len1_done:
+        sub rax, rdx
+        shr eax, 1
+        mov r8d, eax
+        mov rcx, qword ptr Ov(OV_FONT_UI)
+        call text_size
+        mov edi, eax
+        TR rdx, MAG_HINT_FMT
+        mov rax, rdx
+.Lpm_len2:
+        cmp word ptr [rax], 0
+        je .Lpm_len2_done
+        add rax, 2
+        jmp .Lpm_len2
+.Lpm_len2_done:
+        sub rax, rdx
+        shr eax, 1
+        mov r8d, eax
+        mov rcx, qword ptr Ov(OV_FONT_UI)
+        call text_size
+        cmp eax, edi
+        cmovl eax, edi
+        mov dword ptr [rip + .Lmag_hint_cx], eax
+        mov dword ptr [rip + .Lmag_hint_ok], 1
+.Lpm_size:
         mov r8d, dword ptr [rip + .Lmag_w]
         mov r9d, dword ptr [rip + .Lmag_h]
+        test esi, esi
+        jz .Lpm_place
+        mov eax, dword ptr [rip + .Ls9]
+        lea eax, [rax*2 + 2]
+        add eax, dword ptr [rip + .Lmag_hint_cx]
+        cmp r8d, eax
+        cmovl r8d, eax
+        mov eax, dword ptr [rip + .Ls18]
+        lea eax, [rax*2]
+        add eax, dword ptr [rip + .Ls10]
+        add r9d, eax
+.Lpm_place:
         mov eax, dword ptr Ov(OV_CUR + PT_X)
         add eax, dword ptr [rip + .Ls20]        /* x */
         lea ecx, [rax + r8]
@@ -1653,7 +1711,10 @@ FUNC place_magnifier
         mov qword ptr [rbx + VIS_MAG_PT], rax
         mov al, byte ptr Ov(OV_HEX)
         mov byte ptr [rbx + VIS_MAG_HEX], al
+        mov byte ptr [rbx + VIS_MAG_HINT], sil
         add rsp, 48
+        pop rdi
+        pop rsi
         pop rbx
         ret
 ENDF
@@ -1938,6 +1999,56 @@ FUNC place_toolbar
         ret
 ENDF
 
+/* bool edit_picker_on(const Visual *v): idle inside the selection with no tool -> color picker */
+SFUNC edit_picker_on
+        PUSHREG rbx
+        ALLOC 32
+        ENDPROLOG
+        mov rbx, rcx
+        cmp byte ptr Ov(OV_PIXELS), 0
+        je .Lepo_no
+        cmp dword ptr Ov(OV_TOOL), T_NONE
+        jne .Lepo_no
+        cmp dword ptr Ov(OV_DRAG), DR_NONE
+        jne .Lepo_no
+        cmp byte ptr Ov(OV_TE_ON), 0
+        jne .Lepo_no
+        cmp dword ptr Ov(OV_PICK), 0
+        jge .Lepo_no
+        mov edx, dword ptr Ov(OV_CUR + PT_X)
+        mov ecx, dword ptr Ov(OV_CUR + PT_Y)
+        lea r8, Ov(OV_SEL)
+        INSIDE r8, .Lepo_no
+        lea r8, [rbx + VIS_TB]
+        INSIDE r8, 1f
+        jmp .Lepo_no
+1:      lea r8, [rbx + VIS_PB]
+        INSIDE r8, 2f
+        jmp .Lepo_no
+2:      call ov_more_visible
+        test al, al
+        jnz .Lepo_no
+        call ov_style_popup_visible
+        test al, al
+        jnz .Lepo_no
+        mov rcx, qword ptr Ov(OV_CUR)
+        call hit_edges
+        test eax, eax
+        jnz .Lepo_no
+        mov rcx, qword ptr Ov(OV_CUR)
+        call anno_at
+        test eax, eax
+        jns .Lepo_no
+        mov eax, 1
+        jmp .Lepo_ret
+.Lepo_no:
+        xor eax, eax
+.Lepo_ret:
+        add rsp, 32
+        pop rbx
+        ret
+ENDF
+
 /* void compute_visual(Visual *v): what the overlay shows for the current state */
 #define CV_A 64
 #define CV_T 80
@@ -2032,7 +2143,12 @@ FUNC compute_visual
         mov rcx, rbx
         call place_toolbar
         cmp byte ptr Ov(OV_STYLE_PICK), 0
-        je .Lcv_not_sample
+        jne .Lcv_edit_mag
+        mov rcx, rbx
+        call edit_picker_on
+        test eax, eax
+        jz .Lcv_not_sample
+.Lcv_edit_mag:
         mov rcx, rbx
         call place_magnifier
 .Lcv_not_sample:
@@ -2514,6 +2630,9 @@ HFUNC refresh, 32
         jne 1f
         mov al, byte ptr [rsp + RF_N + VIS_MAG_HEX]
         cmp al, byte ptr [rbx + VIS_MAG_HEX]
+        jne 1f
+        mov al, byte ptr [rsp + RF_N + VIS_MAG_HINT]
+        cmp al, byte ptr [rbx + VIS_MAG_HINT]
         je .Lrf_tb
 1:      lea rcx, [rbx + VIS_MAG]
         call inv_rect
@@ -3164,6 +3283,9 @@ SFUNC ovp_sync
         jne .Lsy_draw
         mov al, byte ptr [rbx + VIS_MAG_HEX]
         cmp al, byte ptr [r12 + SH_VIS + VIS_MAG_HEX]
+        jne .Lsy_draw
+        mov al, byte ptr [rbx + VIS_MAG_HINT]
+        cmp al, byte ptr [r12 + SH_VIS + VIS_MAG_HINT]
         jne .Lsy_draw
         jmp .Lsy_place
 .Lsy_opaque:                                    /* the bars and the tooltip: their look only */
@@ -4486,13 +4608,16 @@ FUNC draw_magnifier
         lea rdx, [rsp + DM_TMP]
         call ui_round_panel
         mov r15d, dword ptr [rip + .Lcell]      /* cell */
-        mov edx, dword ptr [rip + .Ls9]
-        mov eax, dword ptr [rsi + VIS_MAG + RC_L]       /* grid inside card padding */
-        lea eax, [rax + rdx + 1]
+        imul ecx, r15d, MAG_COLS                /* grid inside card padding, centered if widened */
+        mov eax, dword ptr [rsi + VIS_MAG + RC_R]
+        sub eax, dword ptr [rsi + VIS_MAG + RC_L]
+        sub eax, ecx
+        sar eax, 1
+        add eax, dword ptr [rsi + VIS_MAG + RC_L]
         mov dword ptr [rsp + DM_GRID + RC_L], eax
-        imul ecx, r15d, MAG_COLS
         add eax, ecx
         mov dword ptr [rsp + DM_GRID + RC_R], eax
+        mov edx, dword ptr [rip + .Ls9]
         mov eax, dword ptr [rsi + VIS_MAG + RC_T]
         lea eax, [rax + rdx + 1]
         mov dword ptr [rsp + DM_GRID + RC_T], eax
@@ -4735,6 +4860,28 @@ FUNC draw_magnifier
         mov rcx, rbx
         lea rdx, [rsp + DM_TMP]
         call ui_round_panel
+        cmp byte ptr [rsi + VIS_MAG_HINT], 0
+        je .Ldm_no_sep
+        mov eax, dword ptr [rsp + DM_INFO + RC_L]
+        add eax, dword ptr [rip + .Ls9]
+        mov dword ptr [rsp + DM_TMP + RC_L], eax
+        mov eax, dword ptr [rsp + DM_INFO + RC_R]
+        sub eax, dword ptr [rip + .Ls9]
+        mov dword ptr [rsp + DM_TMP + RC_R], eax
+        mov eax, dword ptr [rsp + DM_INFO + RC_T]
+        add eax, dword ptr [rip + .Ls8]
+        mov ecx, dword ptr [rip + .Ls18]
+        lea eax, [rax + rcx*2]
+        add eax, dword ptr [rip + .Ls5]
+        mov dword ptr [rsp + DM_TMP + RC_T], eax
+        inc eax
+        mov dword ptr [rsp + DM_TMP + RC_B], eax
+        mov rcx, rbx
+        lea rdx, [rsp + DM_TMP]
+        mov r8d, 0x334155
+        mov r9d, 180
+        call d_fill_alpha
+.Ldm_no_sep:
         /* ty = info.t + S(8) + (lh - S(16)) / 2; text lines at ty and ty + lh */
         mov eax, dword ptr [rip + .Ls18]
         sub eax, dword ptr [rip + .Ls16]
@@ -4745,8 +4892,8 @@ FUNC draw_magnifier
         add eax, dword ptr [rsp + DM_INFO + RC_T]
         add eax, dword ptr [rip + .Ls8]
         mov dword ptr [rsp + DM_TY], eax
-        /* the text's glyphs stay within [ty, ty + lh + 2 * S(12)): a band farther away
-         * than one em (S(12)) gets no pixel of it, so GDI is not asked */
+        /* the text's glyphs stay within [ty, ty + lh + 2 * S(12)) (or + 2*S(18) + S(10)
+         * when the two hint lines are shown): a band farther away gets no pixel of it */
         mov ecx, dword ptr [rip + .Ls12]
         mov edx, eax
         sub edx, ecx
@@ -4755,6 +4902,12 @@ FUNC draw_magnifier
         lea edx, [rcx + rcx*2]
         add edx, eax
         add edx, dword ptr [rip + .Ls18]
+        cmp byte ptr [rsi + VIS_MAG_HINT], 0
+        je .Ldm_band_cmp
+        mov ecx, dword ptr [rip + .Ls18]
+        lea edx, [rdx + rcx*2]
+        add edx, dword ptr [rip + .Ls10]
+.Ldm_band_cmp:
         cmp dword ptr [rsp + DM_B + RC_T], edx
         jge .Ldm_mask
         lea r8, [rsp + DM_L1]                   /* L"%d, %d" */
@@ -4821,6 +4974,31 @@ FUNC draw_magnifier
         lea r9, [rsp + DM_L2]
         mov dword ptr [rsp + 32], 0xF8FAFC
         call draw_text_at
+        cmp byte ptr [rsi + VIS_MAG_HINT], 0
+        je .Ldm_flush
+        lea rcx, [rsp + DM_B]
+        mov edx, dword ptr [rsp + DM_INFO + RC_L]
+        add edx, dword ptr [rip + .Ls9]
+        mov r8d, dword ptr [rsp + DM_TY]
+        mov eax, dword ptr [rip + .Ls18]
+        add r8d, eax
+        add r8d, eax
+        add r8d, dword ptr [rip + .Ls10]
+        TR r9, MAG_HINT_COPY
+        mov dword ptr [rsp + 32], 0x94A3B8
+        call draw_text_at
+        lea rcx, [rsp + DM_B]
+        mov edx, dword ptr [rsp + DM_INFO + RC_L]
+        add edx, dword ptr [rip + .Ls9]
+        mov r8d, dword ptr [rsp + DM_TY]
+        mov eax, dword ptr [rip + .Ls18]
+        imul eax, eax, 3
+        add r8d, eax
+        add r8d, dword ptr [rip + .Ls10]
+        TR r9, MAG_HINT_FMT
+        mov dword ptr [rsp + 32], 0x94A3B8
+        call draw_text_at
+.Ldm_flush:
         API GdiFlush
 .Ldm_mask:
         cmp byte ptr Ov(OV_DC), 0
@@ -5487,11 +5665,10 @@ SFUNC paint_rect
 4:      cmp dword ptr Ov(OV_PHASE), PH_SELECT
         je .Lpb_mag
         call draw_toolbar
-        cmp byte ptr Ov(OV_STYLE_PICK), 0
-        je 5f
+        lea r8, Ov(OV_VIS)
+        JEMPTY(r8 + VIS_MAG, 5f)
         lea rcx, [rsp + PB_S]
         lea rdx, [rsp + PB_B]
-        lea r8, Ov(OV_VIS)
 .Lpb_mag:
         call draw_magnifier
 5:      test r14d, D_HANDLE                     /* the selection handle, as draw_frame draws it */
@@ -5651,8 +5828,7 @@ SFUNC tall_rows
 31:     lea r11, [r10 + VIS_TIP]                /* draw_toolbar's text */
         OVERLAP rcx, r11, 32f
         jmp 9f
-32:     cmp byte ptr Ov(OV_STYLE_PICK), 0
-        je 5f
+32:
 .Lrows_mag:
         lea r11, [r10 + VIS_MAG]                /* draw_magnifier's */
 4:      OVERLAP rcx, r11, 5f

@@ -2169,7 +2169,19 @@ HFUNC cursor_for, 48
         mov rcx, rbx
         call expand_edges
         test eax, eax
-        jz .Lcf_move                    /* inside the selection: move it */
+        jnz .Lcf_outside
+        cmp byte ptr OV(OV_TE_ON), 0    /* inside the selection, idle: color picker cursor */
+        jne .Lcf_move
+        cmp dword ptr OV(OV_PICK), 0
+        jge .Lcf_move
+        call ov_more_visible
+        test al, al
+        jnz .Lcf_move
+        call ov_style_popup_visible
+        test al, al
+        jnz .Lcf_move
+        jmp .Lcf_cross
+.Lcf_outside:
         cmp byte ptr OV(OV_TE_ON), 0    /* typing text or an annotation is picked: click won't expand */
         jne .Lcf_arrow
         cmp dword ptr OV(OV_PICK), 0

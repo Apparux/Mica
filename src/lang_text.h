@@ -1429,6 +1429,12 @@ X(SHAPE_OUTLINE, "空心", "空心", "Outline", "枠線", "윤곽선", "Contour"
 X(AREA_HIGHLIGHTER, "区域荧光笔", "區域螢光筆", "Area highlighter", "範囲マーカー", "영역 형광펜", "Surligneur de zone", "Flächenmarker", "Resaltador de área")
 X(SHAPE_GRADIENT_OUTLINE, "渐变描边", "漸層外框", "Gradient outline", "グラデーション枠線", "그라데이션 윤곽선", "Contour dégradé", "Farbverlaufskontur", "Contorno degradado")
 X(SHAPE_FILL, "实心填充", "實心填滿", "Solid fill", "塗りつぶし", "단색 채우기", "Remplissage uni", "Vollfüllung", "Relleno sólido")
+X(MAG_HINT_COPY, "按 C 复制颜色值", "按 C 複製顏色值", "Press C to copy color",
+  "C で色値をコピー", "C 키로 색상값 복사", "C : copier la couleur",
+  "C: Farbe kopieren", "C: copiar color")
+X(MAG_HINT_FMT, "按 Shift 切换 RGB/HEX", "按 Shift 切換 RGB/HEX", "Press Shift: RGB/HEX",
+  "Shift で RGB/HEX 切替", "Shift로 RGB/HEX 전환", "Shift : basculer RGB/HEX",
+  "Shift: RGB/HEX wechseln", "Shift: cambiar RGB/HEX")
 X(OV_SAVE_FAILED,
   "保存失败，请检查路径和权限。", "儲存失敗，請檢查路徑和權限。", "Save failed. Check the path and permissions.",
   "保存に失敗しました。パスと権限を確認してください。", "저장 실패. 경로와 권한을 확인하세요.",

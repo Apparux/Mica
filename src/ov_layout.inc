@@ -164,6 +164,7 @@
 #define VIS_MAG                      120
 #define VIS_MAG_PT                   136
 #define VIS_MAG_HEX                  144
+#define VIS_MAG_HINT                 145   /* byte: show C / Shift shortcut hints under the color readout */
 #define VIS_TB                       148
 #define VIS_PB                       164
 #define VIS_TIP                      180

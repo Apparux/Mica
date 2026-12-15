@@ -397,6 +397,8 @@ HFUNC on_mouse_move, 32
         mov dword ptr [rip + O + OV_SEL + RC_R], eax
         add r11d, r9d
         mov dword ptr [rip + O + OV_SEL + RC_B], r11d
+        mov rcx, qword ptr [rip + O + OV_C_MOVE]
+        API SetCursor
         call sel_changed
         jmp .Lmm_refresh
 
@@ -857,6 +859,10 @@ FUNC on_lbutton_up
         je .Llu_grab
         mov dword ptr [rip + O + OV_DRAG], DR_NONE
         call end_expand
+        mov rcx, qword ptr [rip + O + OV_CUR]
+        call cursor_for
+        mov rcx, rax
+        API SetCursor
         jmp .Llu_refresh
 .Llu_draw:
         cmp dword ptr [rip + O + OV_ACT + AN_TOOL], T_MOSAIC
@@ -1489,9 +1495,12 @@ FUNC on_key
         jne .Lky_ret
 2:      mov ebx, eax
         jmp .Lky_arrow
-.Lky_color:                             /* C while choosing: copy the color under the cursor */
+.Lky_color:                             /* C while choosing or color-picking in PH_EDIT */
         cmp dword ptr [rip + O + OV_PHASE], PH_SELECT
-        jne .Lky_ret
+        je .Lky_color_go
+        cmp byte ptr [rip + O + OV_VIS + VIS_MAG_HINT], 0
+        je .Lky_ret
+.Lky_color_go:
         add rsp, 48
         pop r13
         pop r12
@@ -1545,7 +1554,10 @@ FUNC on_key
         jmp .Lky_refresh
 .Lky_shift:                             /* first press only, not auto-repeat: RGB / hex */
         cmp dword ptr [rip + O + OV_PHASE], PH_SELECT
-        jne .Lky_ret
+        je .Lky_shift_go
+        cmp byte ptr [rip + O + OV_VIS + VIS_MAG_HINT], 0
+        je .Lky_ret
+.Lky_shift_go:
         bt rsi, 30
         jc .Lky_ret
         xor byte ptr [rip + O + OV_HEX], 1
