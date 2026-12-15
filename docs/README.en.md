@@ -28,7 +28,7 @@
 ## ✨ Features
 
 - **Capture and annotate** areas, windows and controls with curved arrows, text, rectangular or brush-applied pixelation, and highlights, plus undo / redo.
-- **Pin and scroll**: keep images or text on top, stitch scrolling captures, pick colors and measure with rulers or crosshairs.
+- **Pin and scroll**: keep images or text on top, select and copy text directly from pins, stitch scrolling captures, pick colors and measure with rulers or crosshairs.
 - **OCR and translation**: local recognition with Windows OCR or optional PP-OCR, table extraction, privacy masking, angled and vertical image translation, and online or offline translation.
 - **Record and customize**: MP4 / GIF with pause, audio and cursor settings, themes, hotkeys, a dedicated toolbar settings page with live preview, and a command-line interface.
 - **AI Agent & CLI integration**: `Mica.com` offers monitor/window listing, targeted window and temporary captures, auto-scroll long capture, automatic privacy redaction, batch image annotation & text overlays, MP4/GIF recording, headless local OCR with bounding boxes, clipboard read/export, pin lifecycle control, and a dedicated **AI Agent** settings page with one-click `PATH` setup and bundled Skill installation (`.agents`, Claude Code, Cursor, Antigravity, Codex, Grok), plus a standard [Agent Skill](../skills/mica/SKILL.md).

@@ -813,6 +813,7 @@ static int compose_page(int which, int width, bool create)
         line_switch(f, IDC_PIN_TOP, T(G_PIN_TOP), 0);
         line_switch(f, IDC_PIN_FRAME, T(G_PIN_FRAME), 0);
         line_switch(f, IDC_PIN_TEXT, T(G_PIN_TEXT), 0);
+        line_switch(f, IDC_PIN_LIVE_TEXT, T(G_PIN_LIVE_TEXT), 0);
         card_close(f);
         head(f, T(P_SHELF_HEAD));
         card_open(f);

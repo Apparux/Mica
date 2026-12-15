@@ -49,8 +49,16 @@ int wmain(int argc, WCHAR **argv)
         for (int repeat = 0; repeat < 2; repeat++) {
             double start = now_ms(); OcrOut out;
             bool ok = system ? ocr_system_read(image.px,image.w,image.w,image.h,&out) :
-                ocr_run(image.px,image.w,image.w,image.h,1,false,&out);
+                ocr_run(image.px,image.w,image.w,image.h,1,true,&out);
             if (!ok || !out.n) return 4;
+            if (out.centers.n != out.chars.n) return 8;
+            for (int j = 0; j < out.n; j++) {
+                const OcrLine *l = &out.line[j];
+                if (l->direction == OCR_HORIZONTAL &&
+                    (l->quad[0].x != l->rc.left || l->quad[0].y != l->rc.top ||
+                     l->quad[2].x != l->rc.right || l->quad[2].y != l->rc.bottom)) return 9;
+                if (l->len > 1 && out.centers.p[l->text] >= out.centers.p[l->text + l->len - 1]) return 10;
+            }
             Str text = {0}; ocr_text(&out,L' ',&text);
             ok = text.p && wcsstr(text.p,i == 2 ? L"こんにちは" : L"2026");
             if (!system && i == 1) ok = ok && out.line[0].direction == OCR_SLANTED;

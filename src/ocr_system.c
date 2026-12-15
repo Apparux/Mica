@@ -42,6 +42,7 @@ typedef struct { const struct LineVtbl {
 } *v; } Line;
 typedef struct { const struct WordVtbl {
     void *base[6]; HRESULT (WINAPI *rect)(void *, WordRect *);
+    HRESULT (WINAPI *text)(void *, HSTRING *);
 } *v; } Word;
 static const GUID engine_iid = {0x5bffa85a,0x3384,0x3540,{0x99,0x40,0x69,0x91,0x20,0xd4,0x28,0xa8}};
 static const GUID buffer_iid = {0x71af914d,0xc10f,0x484b,{0xbc,0x50,0x14,0xbc,0x62,0x3b,0x3a,0x27}};
@@ -112,10 +113,48 @@ bool ocr_system_probe(void)
     release(engine); close_runtime(&rt); return ok;
 }
 
-static bool cjk_letter(WCHAR c)
+typedef struct {
+    HSTRING text;
+    float left, right;
+} WordBox;
+
+static bool append_words(Runtime *rt, OcrOut *out, const WordBox *box, UINT32 n, RECT bounds)
 {
-    return (c >= 0x3400 && c <= 0x9fff) || (c >= 0x3040 && c <= 0x30ff) ||
-           (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff);
+    int start = out->chars.n;
+    float scale = 65535.f / (bounds.right - bounds.left);
+    float prev = 0;
+    for (UINT32 j = 0; j < n; j++) {
+        UINT32 len = 0;
+        const WCHAR *s = rt->buffer(box[j].text, &len);
+        if (!len) continue;
+        /* Keep inter-word spaces except the synthetic ones between CJK characters. */
+        if (out->chars.n > start && !(ocr_cjk_letter(out->chars.p[out->chars.n - 1]) && ocr_cjk_letter(s[0]))) {
+            float pos = ((prev + box[j].left) * .5f - bounds.left) * scale;
+            WCHAR x = (WCHAR)CLAMPI(pos, 0, 65535);
+            int before = out->chars.n;
+            str_addn(&out->chars, L" ", 1);
+            str_addn(&out->centers, &x, 1);
+            if (out->chars.n != before + 1 || out->centers.n != out->chars.n) return false;
+        }
+        int before = out->chars.n;
+        str_addn(&out->chars, s, len);
+        float step = (box[j].right - box[j].left) / len;
+        for (UINT32 k = 0; k < len; k++) {
+            float pos = (box[j].left + (k + .5f) * step - bounds.left) * scale;
+            WCHAR x = (WCHAR)CLAMPI(pos, 0, 65535);
+            str_addn(&out->centers, &x, 1);
+        }
+        if ((UINT32)(out->chars.n - before) != len || out->centers.n != out->chars.n) return false;
+        prev = box[j].right;
+    }
+    if (out->chars.n > start) {
+        OcrLine *l = &out->line[out->n++];
+        l->text = start;
+        l->len = out->chars.n - start;
+        l->rc = bounds;
+        ocr_horizontal_quad(l);
+    }
+    return true;
 }
 
 static bool read_lines(Runtime *rt, Result *result, int w, int h, float sx, float sy, OcrOut *out)
@@ -125,46 +164,33 @@ static bool read_lines(Runtime *rt, Result *result, int w, int h, float sx, floa
     if (SUCCEEDED(hr)) hr = lines->v->size(lines, &count);
     if (SUCCEEDED(hr) && count && !(out->line = mem_alloc((size_t)count * sizeof(OcrLine)))) hr = E_OUTOFMEMORY;
     for (UINT32 i = 0; SUCCEEDED(hr) && i < count; i++) {
-        Line *line = NULL; Vector *words = NULL; UINT32 n = 0; HSTRING text = NULL;
+        Line *line = NULL; Vector *words = NULL; UINT32 n = 0; WordBox *box = NULL;
         hr = lines->v->at(lines, i, (void **)&line);
         if (SUCCEEDED(hr)) hr = line->v->words(line, &words);
         if (SUCCEEDED(hr)) hr = words->v->size(words, &n);
+        if (SUCCEEDED(hr) && n && !(box = mem_alloc((size_t)n * sizeof *box))) hr = E_OUTOFMEMORY;
         RECT bounds = {0};
         for (UINT32 j = 0; SUCCEEDED(hr) && j < n; j++) {
             Word *word = NULL; WordRect b;
             hr = words->v->at(words, j, (void **)&word);
             if (SUCCEEDED(hr)) hr = word->v->rect(word, &b);
+            if (SUCCEEDED(hr)) hr = word->v->text(word, &box[j].text);
             if (SUCCEEDED(hr)) {
+                box[j].left = b.x * sx;
+                box[j].right = (b.x + b.w) * sx;
                 RECT r = {MAXI(0,(int)(b.x*sx)), MAXI(0,(int)(b.y*sy)),
                           MINI(w,(int)((b.x+b.w)*sx+.999f)), MINI(h,(int)((b.y+b.h)*sy+.999f))};
                 bounds = j ? rect_union(bounds,r) : r;
             }
             release(word);
         }
-        if (SUCCEEDED(hr) && n) hr = line->v->text(line, &text);
-        if (SUCCEEDED(hr) && text && !rect_empty(&bounds)) {
-            UINT32 len = 0; const WCHAR *s = rt->buffer(text, &len);
-            if (len) {
-                OcrLine *l = out->line + out->n++;
-                l->text = out->chars.n; l->rc = bounds; l->row = i;
-                str_addn(&out->chars, s, len); l->len = out->chars.n - l->text;
-                if ((UINT32)l->len != len) hr = E_OUTOFMEMORY;
-                else {
-                    /* System OCR separates CJK words with a synthetic space. */
-                    WCHAR *raw = out->chars.p + l->text;
-                    int written = 0;
-                    for (int k = 0; k < l->len; k++) {
-                        if (raw[k] == L' ' && written && k+1 < l->len &&
-                            cjk_letter(raw[written-1]) && cjk_letter(raw[k+1])) continue;
-                        raw[written++] = raw[k];
-                    }
-                    raw[written] = 0; l->len = written; out->chars.n = l->text + written;
-                }
-            }
-        }
-        rt->drop_string(text); release(words); release(line);
+        if (SUCCEEDED(hr) && !rect_empty(&bounds) && !append_words(rt, out, box, n, bounds)) hr = E_OUTOFMEMORY;
+        if (box) for (UINT32 j = 0; j < n; j++) rt->drop_string(box[j].text);
+        mem_free(box);
+        release(words); release(line);
     }
-    release(lines); return SUCCEEDED(hr);
+    release(lines);
+    return SUCCEEDED(hr) && ocr_arrange(out);
 }
 
 bool ocr_system_read(const uint32_t *px, int stride, int w, int h, OcrOut *out)

@@ -936,21 +936,30 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     select_page(PG_PIN);
     check(IsDlgButtonChecked(S.page[PG_PIN], IDC_PIN_FRAME) == BST_CHECKED,
           "Pin shadow and border switch should default to on");
+    check(IsDlgButtonChecked(S.page[PG_PIN], IDC_PIN_LIVE_TEXT) == BST_CHECKED, "Live text must default to on");
+    click(PG_PIN, IDC_PIN_LIVE_TEXT);
     click(PG_PIN, IDC_PIN_FRAME);
     Config pin_cfg;
     config_load(&pin_cfg);
     check(!pin_cfg.pin_frame, "Pin shadow and border switch did not persist disabled state");
+    check(!pin_cfg.pin_live_text, "Live text switch did not persist disabled state");
     click(PG_PIN, IDC_DEFAULTS);
     config_load(&pin_cfg);
     check(pin_cfg.pin_frame && IsDlgButtonChecked(S.page[PG_PIN], IDC_PIN_FRAME) == BST_CHECKED,
           "Pin defaults reset did not restore pin shadow and border switch");
+    check(pin_cfg.pin_live_text && IsDlgButtonChecked(S.page[PG_PIN], IDC_PIN_LIVE_TEXT) == BST_CHECKED,
+          "Pin defaults did not restore live text");
+    config_set_pin_live_text(false);
     config_set_pin_frame(false);
     click(PG_PIN, IDC_PIN_TEXT);
     config_load(&pin_cfg);
     check(!pin_cfg.pin_frame, "Preferences overwrote external pin shadow and border change");
+    check(!pin_cfg.pin_live_text, "Preferences overwrote external live text change");
     SendMessageW(window, WM_ACTIVATE, WA_ACTIVE, 0);
     check(IsDlgButtonChecked(S.page[PG_PIN], IDC_PIN_FRAME) == BST_UNCHECKED,
           "Pin shadow and border switch did not refresh after pin menu change");
+    check(IsDlgButtonChecked(S.page[PG_PIN], IDC_PIN_LIVE_TEXT) == BST_UNCHECKED,
+          "Live text switch did not refresh after pin menu change");
     click(PG_PIN, IDC_DEFAULTS);
     config_load(&pin_cfg);
     check(pin_cfg.pin_frame && pin_cfg.pin_text && IsDlgButtonChecked(S.page[PG_PIN], IDC_PIN_FRAME) == BST_CHECKED,

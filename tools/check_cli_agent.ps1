@@ -79,7 +79,7 @@ try {
 
     $exeSrc = @(
         'src/start.S', 'src/main.c', 'src/ov_base.S', 'src/ov_edit.S', 'src/ov_paint.S', 'src/ov_show.S',
-        'src/ov_input.S', 'src/present.S', 'src/shot.S', 'src/draw.S', 'src/blur.c', 'src/pin.c',
+        'src/ov_input.S', 'src/present.S', 'src/shot.S', 'src/draw.S', 'src/blur.c', 'src/pin.c', 'src/pin_text.c',
         'src/image.S', 'src/image_clip.c', 'src/config.c', 'src/delay.c', 'src/ripple.c', 'src/ruler.c', 'src/ruler_win.c',
         'src/settings.c', 'src/update.c', 'src/http.c', 'src/uninstall.c', 'src/util.c', 'src/ipc.c',
         'src/lang.c', 'src/crt.c', 'src/translate.c', 'src/translate_providers.c', 'src/translate_config.c', 'src/translate_ui.c',

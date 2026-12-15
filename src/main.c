@@ -846,6 +846,7 @@ static void apply_config(const Config *in, bool force_keys)
             hotkey_apply(id, c->mod[id], c->vk[id]);
     pin_top_all(c->pin_top);
     pin_set_frame(c->pin_frame);
+    pin_set_live_text(c->pin_live_text);
     pin_set_shelf(c->shelf_enabled, c->shelf_max_items, c->theme);
     shelf_sync_config(c->shelf_enabled, c->shelf_max_items, c->theme, D.once);
     if (c->gdi && gpu_enabled())
@@ -2034,6 +2035,7 @@ static int cmd_run(int argc, WCHAR **argv, const WCHAR *cwd, Str *out)
 static LRESULT ipc_handle(HWND h, HWND reply, const COPYDATASTRUCT *cd)
 {
     if (cd && cd->dwData == IPC_PRIVACY) return IPC_BASE + privacy_receive(reply, cd);
+    if (cd && cd->dwData == IPC_PIN_OCR) return IPC_BASE + (ocr_pin_receive(reply, cd) ? EXIT_OK : EXIT_CANCELLED);
     if (cd && cd->dwData == IPC_PIN) return IPC_BASE + (pin_receive(cd) ? EXIT_OK : EXIT_FAIL);
     if (!cd || cd->dwData != IPC_REQ || cd->cbData < sizeof(WCHAR) || cd->cbData > 256 * 1024)
         return 0;
@@ -4005,10 +4007,12 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_APP_OCR_AVAILABLE:
-        if (ocr_probe_done(wp != 0))
+        if (ocr_probe_done(wp != 0)) {
+            pin_ocr_available();
             for (int id = 1; id < HK_COUNT; id++)
                 if (id == HK_OCR || id == HK_OCRCOPY || id == HK_TRANSLATE_CAPTURE)
                     hotkey_apply(id, D.cfg.mod[id], D.cfg.vk[id]);
+        }
         return 0;
     case WM_APP_PREFERENCES: {
         if (wp == SETTINGS_RELEASE_KEYS) {
@@ -4044,6 +4048,8 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 pin_top_all(on);
             if (id == IDC_PIN_FRAME)
                 pin_set_frame(on);
+            if (id == IDC_PIN_LIVE_TEXT)
+                pin_set_live_text(on);
             if (id == IDC_SHELF_ENABLED) {
                 pin_set_shelf(D.cfg.shelf_enabled, D.cfg.shelf_max_items, D.cfg.theme);
                 hotkey_apply(HK_SHELF_TOGGLE, D.hk[HK_SHELF_TOGGLE].mod, D.hk[HK_SHELF_TOGGLE].vk);

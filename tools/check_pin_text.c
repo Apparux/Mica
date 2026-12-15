@@ -1,0 +1,245 @@
+/* No GUI, engine, live clipboard, or runtime dependencies. */
+#include "pin_text.h"
+
+static int checks, failures;
+static void check(bool ok, const char *what)
+{
+    checks++;
+    if (!ok) {
+        DWORD written;
+        failures++;
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), what, lstrlenA(what), &written, NULL);
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "\r\n", 2, &written, NULL);
+    }
+}
+
+static OcrLine lines[16];
+static OcrOut out = {.line = lines};
+
+static OcrLine *add(const WCHAR *s, int x, int y, int w, int h)
+{
+    OcrLine *l = &lines[out.n++];
+    *l = (OcrLine){.rc = {x, y, x+w, y+h}, .text = out.chars.n, .len = lstrlenW(s)};
+    ocr_horizontal_quad(l);
+    str_add(&out.chars, s);
+    for (int i = 0; i < l->len; i++) {
+        WCHAR pos = (WCHAR)((2*i+1)*65535/(2*l->len));
+        str_addn(&out.centers, &pos, 1);
+    }
+    return l;
+}
+
+static PinOcrWire *pack(DWORD *size)
+{
+    PinOcrWire *w = pin_text_pack(37, &out, size);
+    str_free(&out.chars);
+    str_free(&out.centers);
+    out.n = 0;
+    return w;
+}
+
+static PinText *model(void)
+{
+    DWORD size = 0;
+    PinOcrWire *w = pack(&size);
+    PinText *t = pin_text_from_wire(w, size);
+    mem_free(w);
+    check(t != NULL, "Round trip failed");
+    return t;
+}
+
+static void expect(PinText *t, const WCHAR *text, const char *what)
+{
+    Str s = {0};
+    check(pin_text_copy_sel(t, &s) && s.p && !lstrcmpW(s.p, text), what);
+    str_free(&s);
+}
+
+static void gaps(void)
+{
+    add(L"abcd", 0, 0, 100, 12);
+    for (int i = 0; i < 4; i++) out.centers.p[i] = 19660 + i * 6553;
+    add(L"Z", 0, 30, 100, 10);
+    PinText *t = model();
+    if (!t) return;
+    check(!pin_text_hit(t, 24, 5) && pin_text_hit(t, 26, 5) &&
+          pin_text_hit(t, 64, 5) && !pin_text_hit(t, 66, 5), "Trimmed hit range");
+    check(pin_text_hit(t, 1, 36) && pin_text_hit(t, 99, 36), "Single glyph should use full box");
+    PinPos a, b;
+    check(pin_text_locate(t, -40, 10, true, &a) && !a.line && !a.ch, "Snap left");
+    check(pin_text_locate(t, 160, 10, true, &b) && !b.line && b.ch == 4, "Snap right");
+    check(pin_text_locate(t, 10000, 10, true, &b) && !b.line && b.ch == 4, "Far outside the window");
+    pin_text_select(t, b, a);
+    expect(t, L"abcd", "Reverse line");
+    RECT r = pin_text_sel_bounds(t);
+    check(r.left == 25 && r.right == 65, "Trimmed highlight bounds");
+    check(!pin_text_locate(t, 50, 20, false, &a), "Whitespace cannot begin selection");
+    check(pin_text_locate(t, 50, 18, true, &a) && !a.line, "Snap to preceding row");
+    check(pin_text_locate(t, 50, 28, true, &b) && b.line == 1, "Snap to following row");
+    pin_text_select(t, (PinPos){0,1}, (PinPos){0,3});
+    expect(t, L"bc", "Forward partial selection");
+    pin_text_extend(t, (PinPos){1,0});
+    expect(t, L"bcd", "An empty endpoint must not add a trailing newline");
+    pin_text_clear_sel(t);
+    check(!pin_text_has_sel(t), "Clear selection");
+    pin_text_free(t);
+}
+
+static void unicode_text(void)
+{
+    add(L"A\U0001F600e\u0301B", 0, 0, 120, 14);
+    add(L"foo_42 bar", 0, 24, 100, 14);
+    add(L"文字", 0, 48, 40, 14);
+    add(L"\U0001F600", 0, 72, 40, 14);
+    PinText *t = model();
+    if (!t) return;
+    PinPos a, b;
+    bool intact = true;
+    for (int x = -10; x <= 130; x++)
+        if (!pin_text_locate(t, x, 7, true, &a) || a.ch == 2 || a.ch == 4) intact = false;
+    check(intact, "A gap split a surrogate pair or combining mark");
+    check(pin_text_word_range(t, 42, 7, &a, &b), "Emoji hit");
+    pin_text_select(t, a, b);
+    expect(t, L"\U0001F600", "Emoji copy");
+    check(pin_text_word_range(t, 72, 7, &a, &b), "Combining mark hit");
+    pin_text_select(t, a, b);
+    expect(t, L"e\u0301B", "Combining mark word");
+    check(pin_text_word_range(t, 59, 31, &a, &b), "Right half of word's last glyph");
+    pin_text_select(t, a, b);
+    expect(t, L"foo_42", "Double click must select the actual word");
+    check(pin_text_word_range(t, 26, 55, &a, &b), "CJK hit");
+    pin_text_select(t, a, b);
+    expect(t, L"字", "CJK double click");
+    check(pin_text_word_range(t, 10, 77, &a, &b) && !a.ch && b.ch == 2, "Surrogate at the end of the payload");
+    pin_text_select(t, a, b);
+    expect(t, L"\U0001F600", "Final emoji copy");
+    pin_text_free(t);
+}
+
+static void rows(void)
+{
+    add(L"洛", 0, 0, 12, 12);
+    add(L"杉矶", 14, 1, 24, 12);
+    add(L"City", 42, 0, 40, 12);
+    add(L"of", 86, 0, 20, 12);
+    add(L"Angels", 0, 25, 60, 12);
+    PinText *t = model();
+    if (!t) return;
+    pin_text_select_all(t);
+    expect(t, L"洛杉矶 City of\r\nAngels", "CJK, mixed and Latin separators");
+    pin_text_select(t, (PinPos){4,3}, (PinPos){1,1});
+    expect(t, L"矶 City of\r\nAng", "Reverse multi-block selection");
+    pin_text_select(t, (PinPos){1,1}, (PinPos){4,3});
+    expect(t, L"矶 City of\r\nAng", "Forward multi-block selection");
+    pin_text_free(t);
+}
+
+static void heading(void)
+{
+    add(L"Body", 0, 50, 100, 12);
+    add(L"Title", 200, 0, 100, 12);
+    /* Real OCR output can store the characters in a different order. */
+    OcrLine tmp = lines[0];
+    lines[0] = lines[1];
+    lines[1] = tmp;
+    PinText *t = model();
+    if (!t) return;
+    pin_text_select_all(t);
+    expect(t, L"Title\r\nBody", "Right-aligned heading must stay before the body");
+    pin_text_free(t);
+}
+
+static void cards(bool title)
+{
+    if (title) add(L"Heading", 0, 0, 320, 20);
+    for (int row = 0; row < 3; row++) {
+        for (int col = 0; col < 3; col++) {
+            WCHAR s[] = {L'A' + col, L'1' + row, 0};
+            add(s, 120*col, 40 + 30*row, 80, 12);
+        }
+    }
+    PinText *t = model();
+    if (!t) return;
+    pin_text_select_all(t);
+    const WCHAR *all = L"Heading\r\nA1\r\nA2\r\nA3\r\nB1\r\nB2\r\nB3\r\nC1\r\nC2\r\nC3";
+    expect(t, all + (title ? 0 : 9), "Three columns in reading order");
+    PinPos a, b;
+    check(pin_text_locate(t, 1, 46, false, &a) && pin_text_locate(t, 79, 106, true, &b), "Locate first column");
+    pin_text_select(t, a, b);
+    expect(t, L"A1\r\nA2\r\nA3", "Vertical selection crossed a gutter");
+    pin_text_free(t);
+}
+
+static void rotated(void)
+{
+    OcrLine *l = add(L"tilt", 0, 0, 90, 60);
+    l->direction = OCR_SLANTED;
+    POINT tilt[4] = {{10,0},{90,40},{80,60},{0,20}};
+    memcpy(l->quad, tilt, sizeof tilt);
+    l = add(L"竖排", 110, 0, 16, 80);
+    l->direction = OCR_VERTICAL;
+    POINT vert[4] = {{126,0},{126,80},{110,80},{110,0}};
+    memcpy(l->quad, vert, sizeof vert);
+    PinText *t = model();
+    if (!t) return;
+    PinPos p;
+    check(!pin_text_hit(t, 80, 5) && pin_text_locate(t, 45, 30, false, &p) && !p.line && p.ch == 2,
+          "Slanted inverse transform");
+    const POINT (*q)[4];
+    pin_text_select(t, (PinPos){0}, p);
+    check(pin_text_sel_quads(t, &q) == 1 && q[0][1].x == 50 && q[0][1].y == 20 &&
+          q[0][2].x == 40 && q[0][2].y == 40, "Slanted polygon");
+    check(pin_text_locate(t, 118, 42, false, &p) && p.line == 1 && p.ch == 1, "Vertical inverse transform");
+    pin_text_select(t, (PinPos){1,0}, p);
+    check(pin_text_sel_quads(t, &q) == 1 && q[0][1].y == 40 && q[0][2].x == 110, "Vertical polygon");
+    expect(t, L"竖", "Vertical text");
+    pin_text_free(t);
+}
+
+static void malformed(void)
+{
+    DWORD size;
+    add(L"abc", 0, 0, 30, 10);
+    PinOcrWire *w = pack(&size);
+    if (!w) { check(false, "Packing failed"); return; }
+    check(!pin_text_from_wire(NULL, size), "Missing data");
+    check(!pin_text_from_wire(w, sizeof *w - 1), "Truncated header");
+    check(!pin_text_from_wire(w, size - 1) && !pin_text_from_wire(w, size + 1), "Incorrect payload length");
+    check(!pin_text_from_wire(w, PIN_OCR_WIRE_LIMIT + 1), "Oversized packet");
+    w->nlines = PIN_OCR_MAX_LINES + 1;
+    check(!pin_text_from_wire(w, size), "Line limit");
+    w->nlines = 1;
+    w->nchars = PIN_OCR_MAX_CHARS + 1;
+    check(!pin_text_from_wire(w, size), "Text limit");
+    w->nchars = 3;
+    w->lines[0].text = -1;
+    check(!pin_text_from_wire(w, size), "Negative text index");
+    w->lines[0].text = 0;
+    w->lines[0].len = INT32_MAX;
+    check(!pin_text_from_wire(w, size), "Length overflow");
+    w->lines[0].len = 3;
+    WCHAR *s = (WCHAR *)(w->lines + 1);
+    s[2] = 0xd800;
+    check(!pin_text_from_wire(w, size), "Truncated surrogate pair");
+    s[2] = 'c';
+    w->lines[0].quad[1] = w->lines[0].quad[0];
+    check(!pin_text_from_wire(w, size), "Degenerate reading axis");
+    mem_free(w);
+}
+
+int wmain(int argc, WCHAR **argv)
+{
+    gaps();
+    unicode_text();
+    rows();
+    heading();
+    cards(false);
+    cards(true);
+    rotated();
+    malformed();
+    char msg[80];
+    DWORD n;
+    int len = wsprintfA(msg, "%d pin text checks, %d failures\r\n", checks, failures);
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), msg, len, &n, NULL);
+    return failures != 0;
+}

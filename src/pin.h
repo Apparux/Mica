@@ -16,6 +16,9 @@ void pin_also_save(int x, int y); /* right after pin_add pinned a capture at (x,
 void pin_toggle_all(void);
 void pin_top_all(bool on); /* the setting: every pin above other windows; off, only those switched on by themselves */
 void pin_set_frame(bool on); /* the setting: show drop shadow and border on pinned windows */
+void pin_set_live_text(bool on);
+void pin_ocr_available(void);
+bool pin_text_apply(int pin_id, const void *wire, size_t size);
 void pin_set_shelf(bool enabled, int max_items, int theme);
 bool pin_any_visible(void);
 void pin_close_all(void);

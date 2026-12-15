@@ -19,11 +19,29 @@ typedef struct {
     OcrLine *line; /* in reading order */
     int n;
     Str chars;
-    Str centers;   /* optional CTC positions, one normalized 0..65535 coordinate per UTF-16 unit */
+    Str centers;   /* optional character positions, one normalized 0..65535 coordinate per UTF-16 unit */
     bool system; /* line boxes produced by Windows OCR */
     double ms_find, ms_read; /* finding the lines, reading them */
 } OcrOut;
 
+/* Shared geometry for PP-OCR and Windows OCR. */
+static inline void ocr_horizontal_quad(OcrLine *l)
+{
+    RECT r = l->rc;
+    l->direction = OCR_HORIZONTAL;
+    l->quad[0] = (POINT){r.left, r.top};
+    l->quad[1] = (POINT){r.right, r.top};
+    l->quad[2] = (POINT){r.right, r.bottom};
+    l->quad[3] = (POINT){r.left, r.bottom};
+}
+
+static inline bool ocr_cjk_letter(WCHAR c)
+{
+    return (c >= 0x3400 && c <= 0x9fff) || (c >= 0x3040 && c <= 0x30ff) ||
+           (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff);
+}
+
+bool ocr_arrange(OcrOut *out);
 bool ocr_small_installed(void);
 bool ocr_small_selected(void);
 bool ocr_small_verified(void);
@@ -80,6 +98,9 @@ int privacy_receive(HWND sender, const COPYDATASTRUCT *cd);
  * it goes to the clipboard. False when the module is missing (the preferences open) or the
  * picture could not be handed over. */
 bool ocr_picture(const uint32_t *px, int w, int h, RECT beside, HWND owner);
+void ocr_pin_scan(int pin_id, const uint32_t *px, int w, int h, float screen, HWND daemon);
+void ocr_pin_cancel(int pin_id);
+bool ocr_pin_receive(HWND sender, const COPYDATASTRUCT *cd);
 bool ocr_picture_shown(void); /* false once that panel was closed from its own side, or its helper left before showing it */
 void ocr_picture_hide(void);
 int ocr_helper(int argc, WCHAR **argv); /* body of `Mica.exe --ocr` and `--ocr-file` */

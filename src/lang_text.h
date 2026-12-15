@@ -920,6 +920,10 @@ X(G_PIN_TEXT,
   "剪贴板文字贴图", "剪貼簿文字貼圖", "Pin clipboard text", "クリップボードのテキストをピン留めする",
   "클립보드의 텍스트 고정", "Épingler le texte du presse-papiers", "Text aus der Zwischenablage anheften",
   "Fijar el texto del portapapeles")
+X(G_PIN_LIVE_TEXT,
+  "贴图原位选字", "貼圖原位選字", "Select text on pins", "ピン上のテキストを選択",
+  "고정 이미지에서 텍스트 선택", "Sélection de texte sur les épingles", "Text in Pins auswählen",
+  "Seleccionar texto en imágenes fijadas")
 X(P_SHELF_HEAD,
   "贴图架", "貼圖架", "Pin shelf", "ピンシェルフ", "핀 선반",
   "Tablette d'épingles", "Pin-Ablage", "Estante de pines")
@@ -1484,11 +1488,18 @@ X(REC_COPY_PATH, "复制路径", "複製路徑", "Copy path", "パスをコピ�
 X(PIN_OPACITY, "不透明度 %d%%", "不透明度 %d%%", "Opacity %d%%", "不透明度 %d%%", "불투명도 %d%%", "Opacité %d%%",
   "Deckkraft %d%%", "Opacidad %d%%")
 X(PIN_COPIED, "已复制", "已複製", "Copied", "コピーしました", "복사됨", "Copié", "Kopiert", "Copiado")
+X(PIN_TEXT_COPIED, "已复制文字", "已複製文字", "Text copied", "テキストをコピーしました", "텍스트 복사됨",
+  "Texte copié", "Text kopiert", "Texto copiado")
 X(PIN_SAVED, "已保存", "已儲存", "Saved", "保存しました", "저장됨", "Enregistré", "Gespeichert", "Guardado")
 X(PIN_SAVE_FAILED, "保存失败", "儲存失敗", "Save failed", "保存できません", "저장 실패", "Échec", "Fehlgeschlagen",
   "Error al guardar")
 X(PM_COPY, "复制\tCtrl+C", "複製\tCtrl+C", "Copy\tCtrl+C", "コピー\tCtrl+C", "복사\tCtrl+C", "Copier\tCtrl+C",
   "Kopieren\tCtrl+C", "Copiar\tCtrl+C")
+X(PM_COPY_TEXT, "复制选中文字\tCtrl+C", "複製選取的文字\tCtrl+C", "Copy selected text\tCtrl+C",
+  "選択したテキストをコピー\tCtrl+C", "선택한 텍스트 복사\tCtrl+C", "Copier le texte sélectionné\tCtrl+C",
+  "Ausgewählten Text kopieren\tCtrl+C", "Copiar texto seleccionado\tCtrl+C")
+X(PM_COPY_IMAGE, "复制图片", "複製圖片", "Copy image", "画像をコピー", "이미지 복사",
+  "Copier l’image", "Bild kopieren", "Copiar imagen")
 X(PM_SAVE,
   "另存为...\tCtrl+S", "另存新檔...\tCtrl+S", "Save as...\tCtrl+S", "名前を付けて保存...\tCtrl+S",
   "다른 이름으로 저장...\tCtrl+S", "Enregistrer sous...\tCtrl+S", "Speichern unter...\tCtrl+S",

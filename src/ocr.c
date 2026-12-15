@@ -885,7 +885,8 @@ static bool read_one(Reading *j, int at, int who)
     ln->row = who;
     ln->rc = (RECT){b->l, b->t, b->r, b->b};
     ln->direction = b->direction;
-    if (ln->direction != OCR_HORIZONTAL) memcpy(ln->quad,b->quad,sizeof ln->quad);
+    if (ln->direction == OCR_HORIZONTAL) ocr_horizontal_quad(ln);
+    else memcpy(ln->quad, b->quad, sizeof ln->quad);
     G.o.ReleaseValue(res);
     return !j->locate_chars || sc->centers.n == sc->chars.n || fail(L"out of memory");
 }
@@ -967,7 +968,7 @@ static void sort_by(int *idx, int n, const float *key)
 /* Reading order: top to bottom; lines that overlap by half their height are one row
  * and go left to right. Without the memory for it, false and the lines freed: their
  * rows would still be the reading threads'. */
-static bool arrange(OcrOut *o)
+bool ocr_arrange(OcrOut *o)
 {
     int n = o->n;
     if (n < 2)
@@ -1075,7 +1076,7 @@ bool ocr_run(const uint32_t *px, int stride, int w, int h, float screen, bool lo
 {
     int band = CLAMPI(BAND_AREA / MAXI(w, 1), 512, 2400);
     if (h <= band + BAND_LAP)
-        return run_band(px, stride, w, h, screen, locate_chars, out) && arrange(out);
+        return run_band(px, stride, w, h, screen, locate_chars, out) && ocr_arrange(out);
     memset(out, 0, sizeof *out);
     int cap = 0;
     for (int y0 = 0;; y0 += band - BAND_LAP) {
@@ -1093,7 +1094,7 @@ bool ocr_run(const uint32_t *px, int stride, int w, int h, float screen, bool lo
             if (mid < from || mid >= to)
                 continue;
             ln.rc.top += y0, ln.rc.bottom += y0;
-            if (ln.direction) for (int k = 0; k < 4; k++) ln.quad[k].y += y0;
+            for (int k = 0; k < 4; k++) ln.quad[k].y += y0;
             ln.text = out->chars.n;
             str_addn(&out->chars, part.chars.p + part.line[i].text, ln.len);
             if (locate_chars) str_addn(&out->centers, part.centers.p + part.line[i].text, ln.len);
@@ -1115,7 +1116,7 @@ bool ocr_run(const uint32_t *px, int stride, int w, int h, float screen, bool lo
         if (last)
             break;
     }
-    return arrange(out);
+    return ocr_arrange(out);
 }
 
 void ocr_text(const OcrOut *o, WCHAR between, Str *s)

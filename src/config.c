@@ -288,6 +288,7 @@ void config_defaults(Config *c)
     c->pin_top = true;
     c->pin_frame = true;
     c->pin_text = true;
+    c->pin_live_text = true;
     c->shelf_enabled = true;
     c->shelf_auto_capture = false;
     c->shelf_max_items = 24;
@@ -731,6 +732,7 @@ bool config_load(Config *c)
     c->pin_top = GetPrivateProfileIntW(L"Mica", L"pin_top", 1, path) != 0;
     c->pin_frame = GetPrivateProfileIntW(L"Mica", L"pin_frame", 1, path) != 0;
     c->pin_text = GetPrivateProfileIntW(L"Mica", L"pin_text", 1, path) != 0;
+    c->pin_live_text = GetPrivateProfileIntW(L"Mica", L"pin_live_text", 1, path) != 0;
     c->shelf_enabled = GetPrivateProfileIntW(L"Mica", L"shelf_enabled", 1, path) != 0;
     c->shelf_auto_capture = GetPrivateProfileIntW(L"Mica", L"shelf_auto_capture", 0, path) != 0;
     int smax = (int)GetPrivateProfileIntW(L"Mica", L"shelf_max_items", 24, path);
@@ -802,10 +804,11 @@ bool config_save(const Config *c)
     }
     str_addf(&s, L"block_fullscreen=%d\r\nblock_apps=%s\r\n", c->block_fullscreen ? 1 : 0, c->block_apps);
     str_addf(&s, L"capture=%s\r\ntray=%d\r\nauto_update=%d\r\nauto_install=%d\r\nskip_update=%s\r\npin_top=%d\r\npin_frame=%d\r\npin_text=%d\r\n"
-             L"shelf_enabled=%d\r\nshelf_auto_capture=%d\r\nshelf_max_items=%d\r\n",
+             L"pin_live_text=%d\r\nshelf_enabled=%d\r\nshelf_auto_capture=%d\r\nshelf_max_items=%d\r\n",
              c->gdi ? L"gdi" : L"dxgi", c->tray ? 1 : 0, c->auto_update ? 1 : 0, c->auto_install ? 1 : 0,
              c->skip_update, c->pin_top ? 1 : 0,
-             c->pin_frame ? 1 : 0, c->pin_text ? 1 : 0, c->shelf_enabled ? 1 : 0, c->shelf_auto_capture ? 1 : 0,
+             c->pin_frame ? 1 : 0, c->pin_text ? 1 : 0, c->pin_live_text ? 1 : 0,
+             c->shelf_enabled ? 1 : 0, c->shelf_auto_capture ? 1 : 0,
              CLAMPI(c->shelf_max_items, 5, 100));
     str_addf(&s, L"ocr_small=%d\r\n", c->ocr_small);
     str_addf(&s, L"privacy_whole_line=%d\r\n", c->privacy_whole_line);
@@ -914,6 +917,14 @@ void config_set_pin_frame(bool on)
     Config c;
     config_load(&c);
     c.pin_frame = on;
+    config_save(&c);
+}
+
+void config_set_pin_live_text(bool on)
+{
+    Config c;
+    config_load(&c);
+    c.pin_live_text = on;
     config_save(&c);
 }
 

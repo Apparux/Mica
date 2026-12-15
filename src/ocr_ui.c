@@ -28,6 +28,8 @@
  * on standard output): for scripts. */
 #include "ocr.h"
 #include "privacy.h"
+#include "pin.h"
+#include "pin_text.h"
 #include "draw.h"
 #include "ov_style.h"
 #include "translate.h"
@@ -53,7 +55,7 @@ extern const uint32_t *ui_pal;
 #define HUB_CLASS L"Mica.ocr"
 #define HELPER_IDLE_MS 30000 /* how long a helper with nothing to do stays */
 
-enum { OP_PANEL = 1, OP_COPY, OP_HIDE, OP_TRANSLATE, OP_PAUSE, OP_RESUME, OP_PRIVACY };
+enum { OP_PANEL = 1, OP_COPY, OP_HIDE, OP_TRANSLATE, OP_PAUSE, OP_RESUME, OP_PRIVACY, OP_PIN_OCR, OP_PIN_CANCEL };
 
 typedef struct {
     uint32_t op;
@@ -62,6 +64,8 @@ typedef struct {
     RECT at;        /* what it shows, on the screen: the panel goes beside it, a notice into its middle */
     uint64_t owner; /* OP_PANEL, OP_TRANSLATE: the window the panel or the card belongs to */
     uint32_t serial;
+    int32_t pin_id;
+    float screen;
     bool whole_line;
     HWND reply;     /* daemon that owns this capture, including a --once instance */
 } Wire;
@@ -208,12 +212,10 @@ typedef struct {
     int w, h;
 } Pic;
 
-static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
+static bool send_wire(Wire wire, const Pic *pic)
 {
-    Wire wire = {op, 0, 0, 0, {0, 0, 0, 0}, (uint64_t)(UINT_PTR)owner};
+    uint32_t op = wire.op;
     HANDLE map = NULL;
-    if (at)
-        wire.at = *at;
     if (op == OP_PRIVACY) {
         wire.serial = ++H.serial;
         wire.whole_line = capture_privacy_whole_line();
@@ -241,7 +243,8 @@ static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
     bool ok = false;
     AcquireSRWLockExclusive(&H.lock);
     for (int attempt = 0; attempt < 2 && !ok; attempt++) {
-        if (op == OP_HIDE || op == OP_PAUSE || op == OP_RESUME ? !H.proc : !helper_start())
+        bool existing = op == OP_HIDE || op == OP_PAUSE || op == OP_RESUME || op == OP_PIN_CANCEL;
+        if (existing ? !H.proc || WaitForSingleObject(H.proc, 0) != WAIT_TIMEOUT : !helper_start())
             break; /* nobody to tell, or no helper to be had */
         HANDLE theirs = NULL;
         DWORD wrote;
@@ -258,6 +261,43 @@ static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
     if (map)
         CloseHandle(map);
     return ok;
+}
+
+static bool job_send(uint32_t op, const Pic *pic, const RECT *at, HWND owner)
+{
+    Wire wire = {.op = op, .owner = (uint64_t)(UINT_PTR)owner};
+    if (at) wire.at = *at;
+    return send_wire(wire, pic);
+}
+
+void ocr_pin_scan(int pin_id, const uint32_t *px, int w, int h, float screen, HWND daemon)
+{
+    if (!ocr_there || w < 8 || h < 8) return;
+    Pic pic = {.px = px, .w = w, .h = h};
+    send_wire((Wire){.op = OP_PIN_OCR, .pin_id = pin_id, .screen = screen, .reply = daemon}, &pic);
+}
+
+void ocr_pin_cancel(int pin_id)
+{
+    send_wire((Wire){.op = OP_PIN_CANCEL, .pin_id = pin_id}, NULL);
+}
+
+static bool helper_sender(HWND sender)
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(sender, &pid);
+    AcquireSRWLockShared(&H.lock);
+    bool ours = H.proc && pid && pid == GetProcessId(H.proc) && WaitForSingleObject(H.proc, 0) == WAIT_TIMEOUT;
+    ReleaseSRWLockShared(&H.lock);
+    return ours;
+}
+
+bool ocr_pin_receive(HWND sender, const COPYDATASTRUCT *cd)
+{
+    if (!cd->lpData || cd->cbData < sizeof(PinOcrWire) || cd->cbData > PIN_OCR_WIRE_LIMIT ||
+        !helper_sender(sender)) return false;
+    const PinOcrWire *w = cd->lpData;
+    return pin_text_apply(w->pin_id, w, cd->cbData);
 }
 
 /* false once the panel or the card was closed from its own side (Esc, a button) */
@@ -391,12 +431,7 @@ int privacy_receive(HWND sender, const COPYDATASTRUCT *cd)
         !cd->lpData || cd->cbData < sizeof(uint32_t) || cd->cbData > sizeof(PrivacyMasks) ||
         (cd->cbData - sizeof(uint32_t)) % sizeof(RECT)) return EXIT_CANCELLED;
     const PrivacyMasks *m = cd->lpData;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(sender, &pid);
-    AcquireSRWLockShared(&H.lock);
-    bool ours = H.proc && pid && pid == GetProcessId(H.proc);
-    ReleaseSRWLockShared(&H.lock);
-    if (!ours || m->selection != H.serial) return EXIT_CANCELLED;
+    if (!helper_sender(sender) || m->selection != H.serial) return EXIT_CANCELLED;
     if (OV_I32(OV_DRAG) != DR_NONE || !rect_eq(&H.sent, OV_RC(OV_SEL))) {
         SetRectEmpty(&H.sent); /* refresh resubmits once the drag ends */
         return EXIT_CANCELLED;
@@ -534,6 +569,8 @@ typedef struct {
     Img image; OcrOut layout;
     PrivacyMasks *masks;
     int mask_count;
+    PinOcrWire *pin;
+    DWORD pin_size;
     WCHAR why[160];
 } Result;
 
@@ -562,7 +599,9 @@ static struct {
     int table_px; /* how wide the table's columns are together */
     const WCHAR *status; /* a line at the bottom left, or NULL */
     Wire *next;   /* the newest job not started; an older one waiting is dropped */
-    bool running; /* the reading thread is at work */
+    Wire *bg[16]; /* pending pin scans, oldest first */
+    int bg_head, bg_count;
+    uint32_t running; /* the reading thread's operation, or 0 */
     bool eof;
     DWORD idle; /* tick of the last sign of work */
 } U;
@@ -2058,13 +2097,21 @@ static DWORD WINAPI read_thread(void *arg)
 {
     Result *r = arg;
     const Wire *w = &r->wire;
+    bool pin = w->op == OP_PIN_OCR;
+    if (pin) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     HANDLE map = (HANDLE)(UINT_PTR)w->map;
     const uint32_t *pic = MapViewOfFile(map, FILE_MAP_READ, 0, 0, (SIZE_T)w->w * w->h * 4);
     OcrOut out;
     POINT mid = {(w->at.left + w->at.right) / 2, (w->at.top + w->at.bottom) / 2};
     bool system = w->op != OP_PRIVACY && !ocr_installed() && !ocr_packed();
-    r->good = system ? pic && ocr_system_read(pic, w->w, w->w, w->h, &out) : pic && ocr_run(pic, w->w, w->w, w->h, dpi_scale_at(mid), w->op == OP_PRIVACY && !w->whole_line, &out);
-    if (r->good && w->op == OP_PRIVACY) {
+    bool locate = pin || (w->op == OP_PRIVACY && !w->whole_line);
+    r->good = pic && (system ? ocr_system_read(pic, w->w, w->w, w->h, &out) :
+                      ocr_run(pic, w->w, w->w, w->h, pin ? w->screen : dpi_scale_at(mid), locate, &out));
+    if (r->good && pin) {
+        r->pin = pin_text_pack(w->pin_id, &out, &r->pin_size);
+        r->good = r->pin != NULL;
+        ocr_free(&out);
+    } else if (r->good && w->op == OP_PRIVACY) {
         Img im = {.px = (uint32_t *)pic, .w = w->w, .h = w->h};
         r->masks = mem_alloc(sizeof *r->masks);
         r->mask_count = r->masks ? privacy_detect(&im, &out, w->whole_line, r->masks) : -1;
@@ -2107,31 +2154,61 @@ static void privacy_reply(const Wire *wire, PrivacyMasks *masks, int count)
     notice_show(line, NULL, 2500);
 }
 
+static Wire *bg_pop(void)
+{
+    Wire *w = U.bg[U.bg_head];
+    U.bg_head = (U.bg_head + 1) % COUNTOF(U.bg);
+    U.bg_count--;
+    return w;
+}
+
+static void bg_push(Wire *w)
+{
+    if (U.bg_count == COUNTOF(U.bg)) job_drop(bg_pop());
+    U.bg[(U.bg_head + U.bg_count) % COUNTOF(U.bg)] = w;
+    U.bg_count++;
+}
+
 static void job_pump(void)
 {
-    if (U.running || !U.next)
-        return;
-    Result *r = mem_alloc(sizeof *r);
-    HANDLE th = NULL;
-    if (r) {
-        r->wire = *U.next;
-        th = CreateThread(NULL, 0, read_thread, r, 0, NULL);
+    while (!U.running && (U.next || U.bg_count)) {
+        Wire *w = U.next ? U.next : bg_pop();
+        U.next = NULL;
+        Result *r = mem_alloc(sizeof *r);
+        HANDLE th = NULL;
+        if (r) {
+            r->wire = *w;
+            th = CreateThread(NULL, 0, read_thread, r, 0, NULL);
+        }
+        if (th) {
+            CloseHandle(th);
+            U.running = w->op;
+            if (w->op != OP_PIN_OCR) SetTimer(U.hub, TIMER_SLOW, 350, NULL);
+            mem_free(w); /* the thread owns the mapping */
+        } else {
+            if (w->op == OP_PRIVACY) privacy_reply(w, NULL, -1);
+            mem_free(r);
+            job_drop(w);
+        }
     }
-    if (th) {
-        CloseHandle(th);
-        mem_free(U.next);
-        U.running = true;
-        SetTimer(U.hub, TIMER_SLOW, 350, NULL);
-    } else {
-        if (U.next->op == OP_PRIVACY) privacy_reply(U.next, NULL, -1);
-        mem_free(r);
-        job_drop(U.next);
-    }
-    U.next = NULL;
 }
 
 static void job_take(Wire *w)
 {
+    if (w->op == OP_PIN_OCR) {
+        bg_push(w);
+        job_pump();
+        return;
+    }
+    if (w->op == OP_PIN_CANCEL) {
+        for (int n = U.bg_count; n; n--) {
+            Wire *pending = bg_pop();
+            if (pending->pin_id == w->pin_id) job_drop(pending);
+            else bg_push(pending);
+        }
+        mem_free(w);
+        return;
+    }
     if (w->op == OP_PAUSE || w->op == OP_RESUME) {
         tr_card_pause(w->op == OP_PAUSE);
         mem_free(w);
@@ -2169,7 +2246,19 @@ static void job_take(Wire *w)
 
 static void job_done(Result *r)
 {
-    U.running = false;
+    U.running = 0;
+    if (r->wire.op == OP_PIN_OCR) {
+        if (r->good) {
+            COPYDATASTRUCT cd = {IPC_PIN_OCR, r->pin_size, r->pin};
+            DWORD_PTR result;
+            SendMessageTimeoutW(r->wire.reply, WM_COPYDATA, (WPARAM)U.hub, (LPARAM)&cd,
+                                SMTO_ABORTIFHUNG, 2000, &result);
+        }
+        mem_free(r->pin);
+        mem_free(r);
+        job_pump();
+        return;
+    }
     KillTimer(U.hub, TIMER_SLOW);
     if (r->wire.op == OP_PRIVACY) {
         privacy_reply(&r->wire, r->masks, r->good ? r->mask_count : -1);
@@ -2210,7 +2299,7 @@ static void job_done(Result *r)
  * here: the pipe's thread posts it, and posted messages come before timers. */
 static bool at_work(void)
 {
-    return translate_busy() || tr_card_busy() || U.running || U.next || (U.panel && IsWindowVisible(U.panel)) ||
+    return translate_busy() || tr_card_busy() || U.running || U.next || U.bg_count || (U.panel && IsWindowVisible(U.panel)) ||
            (N.hwnd && IsWindowVisible(N.hwnd));
 }
 
@@ -2223,6 +2312,7 @@ static LRESULT CALLBACK hub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         if (wp == TIMER_SLOW) { /* long enough to wonder: say that it is being read */
             KillTimer(h, TIMER_SLOW);
+            if (!U.running || U.running == OP_PIN_OCR) return 0;
             if (U.panel && IsWindowVisible(U.panel))
                 panel_status(T(OCR_WORKING));
             else if (U.running && !tr_card_busy()) /* the card says so itself */
@@ -2244,9 +2334,11 @@ static DWORD WINAPI pipe_thread(void *arg)
     for (;;) {
         Wire *w = mem_alloc(sizeof *w);
         DWORD got = 0;
-        if (!w || !ReadFile(in, w, sizeof *w, &got, NULL) || got != sizeof *w)
+        if (!w || !ReadFile(in, w, sizeof *w, &got, NULL) || got != sizeof *w) {
+            mem_free(w);
             break;
-        PostMessageW(U.hub, WM_APP_JOB, 0, (LPARAM)w);
+        }
+        if (!PostMessageW(U.hub, WM_APP_JOB, 0, (LPARAM)w)) job_drop(w);
     }
     PostMessageW(U.hub, WM_APP_EOF, 0, 0);
     return 0;

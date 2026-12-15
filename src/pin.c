@@ -1,12 +1,15 @@
 /* Pin windows: drag to move, wheel to zoom, Ctrl+wheel for opacity,
- * double-click or Esc to close, right-click for a menu. */
+ * select text over the image, Esc to clear or close, right-click for a menu. */
 #include "pin.h"
+#include "pin_text.h"
 #include "image.h"
+#include "draw.h"
 #include "lang.h"
 #include "ocr.h"
 #include "overlay.h"
 #include "config.h"
 #include "settings.h"
+#include "resource.h"
 #include "shelf/shelf.h"
 #include <dwmapi.h>
 #include <math.h>
@@ -32,12 +35,18 @@
 #define TIMER_LABEL 1
 #define TIMER_REST 2 /* the wheel has stopped zooming */
 #define WM_APP_OUTLINE (WM_APP + 7)
-enum { CM_COPY = 1, CM_SAVE, CM_OCR, CM_TO_SHELF, CM_RESET, CM_TOP_ALL, CM_TOP, CM_FRAME, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS };
+enum { CM_COPY = 1, CM_SAVE, CM_OCR, CM_TO_SHELF, CM_RESET, CM_TOP_ALL, CM_TOP, CM_FRAME, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS,
+       CM_COPY_TEXT, CM_LIVE_TEXT };
 
 typedef struct Pin {
     int id;
     HWND hwnd; /* NULL: the window is gone, a save still holds the picture */
     Img img;
+    PinText *text;
+    bool selecting;
+    PinPos focus;
+    Img scaled_cache;
+    bool cache_rough;
     float zoom;
     int alpha; /* percent, 10..100 */
     bool top;  /* this pin above other windows, whatever the setting for all of them says */
@@ -69,6 +78,7 @@ static struct {
     int count;
     int next_id;
     bool top_all; /* the setting: every pin above other windows */
+    bool live_text, ocr_ready;
     bool frame;   /* the setting: show drop shadow and border */
     bool shelf_enabled;
     int shelf_max;
@@ -215,6 +225,70 @@ static Pin *pin_of(HWND h) { return (Pin *)GetWindowLongPtrW(h, GWLP_USERDATA); 
 
 static float pin_scale(Pin *p) { return (float)GetDpiForWindow(p->hwnd) / 96.f; }
 
+static void pin_scan(Pin *p)
+{
+    if (P.live_text && ocr_there && !p->text)
+        ocr_pin_scan(p->id, p->img.px, p->img.w, p->img.h, pin_scale(p), P.daemon);
+}
+
+bool pin_text_apply(int pin_id, const void *wire, size_t size)
+{
+    if (!P.live_text) return false;
+    for (Pin *p = P.list; p; p = p->next) {
+        if (p->id != pin_id || !p->hwnd || p->text) continue;
+        p->text = pin_text_from_wire(wire, size);
+        return p->text != NULL;
+    }
+    return false;
+}
+
+static void selection_changed(Pin *p, RECT before)
+{
+    if (!pin_text_has_sel(p->text)) img_destroy(&p->scaled_cache);
+    RECT r = rect_union(before, pin_text_sel_bounds(p->text)), rc;
+    if (rect_empty(&r)) return;
+    GetClientRect(p->hwnd, &rc);
+    r.left = MulDiv(r.left, rc.right, p->img.w);
+    r.top = MulDiv(r.top, rc.bottom, p->img.h);
+    r.right = MulDiv(r.right, rc.right, p->img.w);
+    r.bottom = MulDiv(r.bottom, rc.bottom, p->img.h);
+    InflateRect(&r, 2, 2);
+    InvalidateRect(p->hwnd, &r, FALSE);
+}
+
+static void clear_selection(Pin *p)
+{
+    if (p->selecting) {
+        p->selecting = false;
+        if (GetCapture() == p->hwnd) ReleaseCapture();
+    }
+    if (!pin_text_has_sel(p->text)) return;
+    RECT before = pin_text_sel_bounds(p->text);
+    pin_text_clear_sel(p->text);
+    selection_changed(p, before);
+}
+
+void pin_ocr_available(void)
+{
+    bool ready = P.live_text && ocr_there;
+    if (P.ocr_ready == ready) return;
+    P.ocr_ready = ready;
+    if (ready)
+        for (Pin *p = P.list; p; p = p->next) pin_scan(p);
+}
+
+void pin_set_live_text(bool on)
+{
+    if (P.live_text && !on) {
+        for (Pin *p = P.list; p; p = p->next) {
+            clear_selection(p);
+            ocr_pin_cancel(p->id);
+        }
+    }
+    P.live_text = on;
+    pin_ocr_available();
+}
+
 static bool text_is_ascii(const WCHAR *s)
 {
     for (; *s; s++)
@@ -321,8 +395,18 @@ static void pin_copy(Pin *p)
     flash_label(p, T(PIN_COPIED));
 }
 
+static void copy_selection(Pin *p)
+{
+    Str text = {0};
+    bool ok = pin_text_copy_sel(p->text, &text) && clip_put_text(P.daemon, text.p);
+    str_free(&text);
+    flash_label(p, ok ? T(PIN_TEXT_COPIED) : T(COPY_FAILED));
+}
+
 static void pin_free(Pin *p)
 {
+    pin_text_free(p->text);
+    img_destroy(&p->scaled_cache);
     img_destroy(&p->img);
     mem_free(p);
 }
@@ -349,7 +433,9 @@ static void pin_save(Pin *p)
 static void pin_menu(Pin *p, POINT at)
 {
     HMENU m = CreatePopupMenu();
-    AppendMenuW(m, MF_STRING, CM_COPY, T(PM_COPY));
+    bool selected = pin_text_has_sel(p->text);
+    if (selected) AppendMenuW(m, MF_STRING, CM_COPY_TEXT, T(PM_COPY_TEXT));
+    AppendMenuW(m, MF_STRING, CM_COPY, selected ? T(PM_COPY_IMAGE) : T(PM_COPY));
     AppendMenuW(m, MF_STRING, CM_SAVE, T(PM_SAVE));
     if (ocr_there)
         AppendMenuW(m, MF_STRING, CM_OCR, T(PM_OCR));
@@ -358,6 +444,7 @@ static void pin_menu(Pin *p, POINT at)
     AppendMenuW(m, MF_STRING | (p->zoom == 1.f && p->alpha == 100 ? MF_GRAYED : 0), CM_RESET, T(PM_RESET));
     AppendMenuW(m, MF_STRING | (P.top_all ? MF_CHECKED : 0), CM_TOP_ALL, T(PM_TOP_ALL));
     AppendMenuW(m, MF_STRING | (p->top ? MF_CHECKED : 0), CM_TOP, T(PM_TOP));
+    AppendMenuW(m, MF_STRING | (P.live_text ? MF_CHECKED : 0), CM_LIVE_TEXT, T(G_PIN_LIVE_TEXT));
     AppendMenuW(m, MF_STRING | (P.frame ? MF_CHECKED : 0), CM_FRAME, T(G_PIN_FRAME));
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, CM_CLOSE, T(PM_CLOSE));
@@ -372,6 +459,7 @@ static void pin_menu(Pin *p, POINT at)
     if (!IsWindow(h))
         return;
     switch (cmd) {
+    case CM_COPY_TEXT: copy_selection(p); break;
     case CM_COPY: pin_copy(p); break;
     case CM_SAVE: pin_save(p); break;
     case CM_OCR: { /* the text of the picture as it was pinned, to the clipboard */
@@ -401,6 +489,11 @@ static void pin_menu(Pin *p, POINT at)
         p->top = !p->top;
         pin_layer(p);
         break;
+    case CM_LIVE_TEXT:
+        /* Keep the daemon's Config in sync for later command-line start overrides. */
+        SendMessageW(P.daemon, WM_APP_PREFERENCES, IDC_PIN_LIVE_TEXT, !P.live_text);
+        config_set_pin_live_text(P.live_text);
+        break;
     case CM_FRAME: /* the setting of the preferences, from here */
         pin_set_frame(!P.frame);
         config_set_pin_frame(P.frame);
@@ -411,14 +504,14 @@ static void pin_menu(Pin *p, POINT at)
     }
 }
 
-static void paint_picture(Pin *p, HDC dc, const RECT *rc)
+static bool paint_picture(Pin *p, HDC dc, const RECT *rc)
 {
     if (rc->right == p->img.w && rc->bottom == p->img.h) {
-        BitBlt(dc, 0, 0, rc->right, rc->bottom, p->img.dc, 0, 0, SRCCOPY);
+        return BitBlt(dc, 0, 0, rc->right, rc->bottom, p->img.dc, 0, 0, SRCCOPY);
     } else {
         SetStretchBltMode(dc, enlarged(p, rc) || p->rough ? COLORONCOLOR : HALFTONE);
         SetBrushOrgEx(dc, 0, 0, NULL);
-        StretchBlt(dc, 0, 0, rc->right, rc->bottom, p->img.dc, 0, 0, p->img.w, p->img.h, SRCCOPY);
+        return StretchBlt(dc, 0, 0, rc->right, rc->bottom, p->img.dc, 0, 0, p->img.w, p->img.h, SRCCOPY);
     }
 }
 
@@ -527,68 +620,105 @@ static void paint_outline(Pin *p, HDC dc, const RECT *rc)
     StretchDIBits(dc, 0, rc->bottom - 1, rc->right, 1, 0, 0, 1, 1, &c, &bi, DIB_RGB_COLORS, SRCCOPY);
 }
 
-/* The label, composed off-screen so it never flickers: by itself, or with all of an enlarged pin.
- * What is painted afterwards goes around what was composed; false when nothing is left for it. */
-static bool compose_label(Pin *p, HDC dc, const RECT *rc)
+static void paint_selection(Pin *p, Img *tmp, RECT part, const RECT *rc)
 {
-    RECT pill = rect_isect(p->label_rc, *rc);
-    if (rect_empty(&pill))
-        return true;
-
-    bool all = enlarged(p, rc), more = true;
-    RECT part = all ? *rc : pill;
-    int part_w = part.right - part.left, part_h = part.bottom - part.top;
-    Img tmp = {0};
-    if (img_create(&tmp, part_w, part_h)) {
-        if (all) {
-            paint_picture(p, tmp.dc, rc);
-            if (P.frame && !p->win11_border)
-                paint_outline(p, tmp.dc, rc);
-        } else if (rc->right == p->img.w && rc->bottom == p->img.h) {
-            BitBlt(tmp.dc, 0, 0, part_w, part_h, p->img.dc, part.left, part.top, SRCCOPY);
-            if (P.frame && !p->win11_border &&
-                (part.left == 0 || part.top == 0 || part.right == rc->right || part.bottom == rc->bottom)) {
-                SetViewportOrgEx(tmp.dc, -part.left, -part.top, NULL);
-                paint_outline(p, tmp.dc, rc);
-                SetViewportOrgEx(tmp.dc, 0, 0, NULL);
-            }
+    Surf dst = surf_img(tmp, part.left, part.top);
+    const POINT (*quads)[4];
+    int n = pin_text_sel_quads(p->text, &quads);
+    float sx = (float)rc->right / p->img.w, sy = (float)rc->bottom / p->img.h;
+    for (int i = 0; i < n; i++) {
+        const POINT *q = quads[i];
+        if (q[0].y == q[1].y && q[2].y == q[3].y && q[0].x == q[3].x && q[1].x == q[2].x) {
+            RECT r = {lroundf(q[0].x*sx), lroundf(q[0].y*sy), lroundf(q[2].x*sx), lroundf(q[2].y*sy)};
+            d_fill_alpha(&dst, r, PIN_COL_ACCENT, 88);
         } else {
-            SetViewportOrgEx(tmp.dc, -part.left, -part.top, NULL);
-            SetStretchBltMode(tmp.dc, p->rough ? COLORONCOLOR : HALFTONE);
-            SetBrushOrgEx(tmp.dc, -part.left, -part.top, NULL);
-            StretchBlt(tmp.dc, 0, 0, rc->right, rc->bottom, p->img.dc, 0, 0, p->img.w, p->img.h, SRCCOPY);
-            if (P.frame && !p->win11_border)
-                paint_outline(p, tmp.dc, rc);
-            SetViewportOrgEx(tmp.dc, 0, 0, NULL);
+            float xy[8];
+            for (int j = 0; j < 4; j++) {
+                xy[2*j] = q[j].x * sx;
+                xy[2*j+1] = q[j].y * sy;
+            }
+            d_convex(&dst, xy, 4, PIN_COL_ACCENT, 88);
         }
-        GdiFlush();
-
-        RECT local = {pill.left - part.left, pill.top - part.top, pill.right - part.left, pill.bottom - part.top};
-        float rad = fminf(6.f * p->label_s,
-                          fminf((float)(local.right - local.left), (float)(local.bottom - local.top)) * 0.5f);
-        pin_sdf_round(&tmp, local, rad, 0.f, PIN_HUD_BG, 244);
-        pin_sdf_round(&tmp, local, rad, 1.f, PIN_HUD_BORDER, 220);
-
-        HFONT f = label_font(p->label_s, p->label);
-        HGDIOBJ of = SelectObject(tmp.dc, f);
-        SetBkMode(tmp.dc, TRANSPARENT);
-        SetTextColor(tmp.dc, pin_rgb(PIN_HUD_TEXT));
-        RECT tr = local;
-        DrawTextW(tmp.dc, p->label, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-        SelectObject(tmp.dc, of);
-        DeleteObject(f);
-        GdiFlush();
-
-        if (P.frame && part.bottom == rc->bottom && part_h > 0) {
-            uint32_t *last = tmp.px + (size_t)(part_h - 1) * (size_t)part_w;
-            for (int x = 0; x < part_w; x++)
-                last[x] |= 0xFF000000u;
-        }
-        BitBlt(dc, part.left, part.top, part_w, part_h, tmp.dc, 0, 0, SRCCOPY);
-        img_destroy(&tmp);
-        more = ExcludeClipRect(dc, part.left, part.top, part.right, part.bottom) != NULLREGION;
     }
-    return more;
+}
+
+static void paint_label(Pin *p, Img *tmp, RECT part)
+{
+    RECT local = p->label_rc;
+    OffsetRect(&local, -part.left, -part.top);
+    float rad = fminf(6.f * p->label_s,
+                      fminf((float)(local.right - local.left), (float)(local.bottom - local.top)) * 0.5f);
+    pin_sdf_round(tmp, local, rad, 0.f, PIN_HUD_BG, 244);
+    pin_sdf_round(tmp, local, rad, 1.f, PIN_HUD_BORDER, 220);
+    HFONT f = label_font(p->label_s, p->label);
+    HGDIOBJ of = SelectObject(tmp->dc, f);
+    SetBkMode(tmp->dc, TRANSPARENT);
+    SetTextColor(tmp->dc, pin_rgb(PIN_HUD_TEXT));
+    DrawTextW(tmp->dc, p->label, -1, &local, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(tmp->dc, of);
+    DeleteObject(f);
+}
+
+/* Keep only the scaled, unmarked pixels. A failed cache allocation still
+ * permits stretching just the dirty slice into the composition buffer. */
+static HDC selection_base(Pin *p, const RECT *rc)
+{
+    Img *cache = &p->scaled_cache;
+    if (rc->right == p->img.w && rc->bottom == p->img.h) {
+        if (cache->dc) img_destroy(cache);
+        return p->img.dc;
+    }
+    if (!pin_text_has_sel(p->text)) return NULL;
+    if (cache->w != rc->right || cache->h != rc->bottom) img_destroy(cache);
+    if (!cache->dc || p->cache_rough != p->rough) {
+        if (!cache->dc && !img_create(cache, rc->right, rc->bottom)) return NULL;
+        if (!paint_picture(p, cache->dc, rc)) {
+            img_destroy(cache);
+            return NULL;
+        }
+        p->cache_rough = p->rough;
+    }
+    return cache->dc;
+}
+
+static bool compose(Pin *p, HDC dc, const RECT *rc, RECT part)
+{
+    Img tmp = {0};
+    int w = part.right - part.left, h = part.bottom - part.top;
+    if (!img_create(&tmp, w, h)) return false;
+    HDC base = selection_base(p, rc);
+    bool copied;
+    if (base) {
+        copied = BitBlt(tmp.dc, 0, 0, w, h, base, part.left, part.top, SRCCOPY);
+    } else {
+        SetViewportOrgEx(tmp.dc, -part.left, -part.top, NULL);
+        copied = paint_picture(p, tmp.dc, rc);
+        SetViewportOrgEx(tmp.dc, 0, 0, NULL);
+    }
+    if (!copied) {
+        img_destroy(&tmp);
+        return false;
+    }
+    GdiFlush();
+    if (pin_text_has_sel(p->text)) paint_selection(p, &tmp, part, rc);
+    if (P.frame && !p->win11_border) {
+        SetViewportOrgEx(tmp.dc, -part.left, -part.top, NULL);
+        paint_outline(p, tmp.dc, rc);
+        SetViewportOrgEx(tmp.dc, 0, 0, NULL);
+        GdiFlush();
+    }
+    RECT pill = rect_isect(p->label_rc, part);
+    if (!rect_empty(&pill)) {
+        paint_label(p, &tmp, part);
+        GdiFlush();
+    }
+    if (P.frame && part.bottom == rc->bottom) {
+        uint32_t *last = tmp.px + (size_t)(h - 1) * w;
+        for (int x = 0; x < w; x++) last[x] |= 0xFF000000u;
+    }
+    bool shown = BitBlt(dc, part.left, part.top, w, h, tmp.dc, 0, 0, SRCCOPY);
+    img_destroy(&tmp);
+    return shown;
 }
 
 static void paint(Pin *p)
@@ -597,7 +727,7 @@ static void paint(Pin *p)
     HDC dc = BeginPaint(p->hwnd, &ps);
     RECT rc;
     GetClientRect(p->hwnd, &rc);
-    if (rect_empty(&p->label_rc) || compose_label(p, dc, &rc)) {
+    if ((!pin_text_has_sel(p->text) && rect_empty(&p->label_rc)) || !compose(p, dc, &rc, ps.rcPaint)) {
         paint_picture(p, dc, &rc);
         paint_outline(p, dc, &rc);
     }
@@ -643,6 +773,30 @@ static const WCHAR *pin_edge_cursor(int e)
     if (e & (PIN_EDGE_T | PIN_EDGE_B))
         return IDC_SIZENS;
     return IDC_SIZEALL;
+}
+
+static bool text_point(Pin *p, POINT pt, float *x, float *y)
+{
+    if (!P.live_text || !p->text) return false;
+    RECT rc;
+    GetClientRect(p->hwnd, &rc);
+    if (rect_empty(&rc)) return false;
+    *x = (float)pt.x * p->img.w / rc.right;
+    *y = (float)pt.y * p->img.h / rc.bottom;
+    return true;
+}
+
+static void extend_selection(Pin *p, LPARAM lp)
+{
+    POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+    float x, y;
+    PinPos focus;
+    if (!text_point(p, pt, &x, &y) || !pin_text_locate(p->text, x, y, true, &focus) ||
+        (focus.line == p->focus.line && focus.ch == p->focus.ch)) return;
+    RECT before = pin_text_sel_bounds(p->text);
+    p->focus = focus;
+    pin_text_extend(p->text, focus);
+    selection_changed(p, before);
 }
 
 static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
@@ -696,7 +850,10 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             GetCursorPos(&pt);
             ScreenToClient(h, &pt);
             int e = p->drag ? p->resize_edge : pin_edge_hit(p, pt);
-            SetCursor(LoadCursorW(NULL, pin_edge_cursor(e)));
+            float x, y;
+            bool text = !e && !p->drag && GetKeyState(VK_MENU) >= 0 &&
+                        text_point(p, pt, &x, &y) && pin_text_hit(p->text, x, y);
+            SetCursor(LoadCursorW(NULL, text ? IDC_IBEAM : pin_edge_cursor(e)));
             return TRUE;
         }
         break;
@@ -706,6 +863,21 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN: {
         POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         p->resize_edge = pin_edge_hit(p, pt);
+        if (!p->resize_edge) {
+            float x, y;
+            if (GetKeyState(VK_MENU) >= 0 && text_point(p, pt, &x, &y) &&
+                pin_text_locate(p->text, x, y, false, &p->focus)) {
+                RECT before = pin_text_sel_bounds(p->text);
+                pin_text_select(p->text, p->focus, p->focus);
+                selection_changed(p, before);
+                SetForegroundWindow(h);
+                SetCapture(h);
+                p->selecting = true;
+                SetCursor(LoadCursorW(NULL, IDC_IBEAM));
+                return 0;
+            }
+            clear_selection(p);
+        }
         SetCapture(h);
         p->drag = true;
         pin_sync_chrome(p, true);
@@ -717,6 +889,10 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_MOUSEMOVE:
+        if (p->selecting) {
+            extend_selection(p, lp);
+            return 0;
+        }
         if (!p->hovered) {
             p->hovered = true;
             TRACKMOUSEEVENT tme = {sizeof tme, TME_LEAVE, h, 0};
@@ -784,6 +960,14 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     case WM_LBUTTONUP:
     case WM_CAPTURECHANGED:
+        if (p->selecting) {
+            p->selecting = false;
+            if (m == WM_LBUTTONUP) {
+                extend_selection(p, lp);
+                if (GetCapture() == h) ReleaseCapture();
+            }
+            return 0;
+        }
         if (p->drag) {
             bool was_rough = p->rough;
             bool drop_shelf = p->shelf_over;
@@ -831,9 +1015,23 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             pin_sync_chrome(p, true);
         }
         return 0;
-    case WM_LBUTTONDBLCLK:
-        DestroyWindow(h);
+    case WM_LBUTTONDBLCLK: {
+        if (!P.live_text) {
+            DestroyWindow(h);
+            return 0;
+        }
+        POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        float x, y;
+        PinPos a, b;
+        if (GetKeyState(VK_MENU) >= 0 && !pin_edge_hit(p, pt) && text_point(p, pt, &x, &y) &&
+            pin_text_word_range(p->text, x, y, &a, &b)) {
+            RECT before = pin_text_sel_bounds(p->text);
+            pin_text_select(p->text, a, b);
+            selection_changed(p, before);
+            SetForegroundWindow(h);
+        }
         return 0;
+    }
     case WM_MOUSEWHEEL: {
         int d = GET_WHEEL_DELTA_WPARAM(wp);
         if (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL) {
@@ -853,11 +1051,18 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_KEYDOWN: {
         bool ctrl = GetKeyState(VK_CONTROL) < 0;
         if (wp == VK_ESCAPE) {
-            if (!(lp & (1L << 30)))
-                p->esc_down = true;
-        } else if (ctrl && wp == 'C')
-            pin_copy(p);
-        else if (ctrl && wp == 'S')
+            if (!(lp & (1L << 30))) {
+                p->esc_down = !p->selecting && !pin_text_has_sel(p->text);
+                if (!p->esc_down) clear_selection(p);
+            }
+        } else if (ctrl && wp == 'C') {
+            if (pin_text_has_sel(p->text)) copy_selection(p);
+            else pin_copy(p);
+        } else if (ctrl && wp == 'A' && P.live_text && p->text) {
+            RECT before = pin_text_sel_bounds(p->text);
+            pin_text_select_all(p->text);
+            selection_changed(p, before);
+        } else if (ctrl && wp == 'S')
             pin_save(p);
         return 0;
     }
@@ -900,6 +1105,7 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (*pp) { /* not listed yet = creation failed; pin_add frees it */
             *pp = p->next;
             P.count--;
+            ocr_pin_cancel(p->id);
             p->hwnd = NULL;
             if (!p->saving)
                 pin_free(p);
@@ -917,6 +1123,7 @@ bool pin_init(HINSTANCE inst, HWND daemon)
     P.daemon = daemon;
     P.top_all = true; /* until the settings say otherwise */
     P.frame = true;
+    P.live_text = true;
     WNDCLASSW wc = {0};
     wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = pin_proc;
@@ -975,6 +1182,7 @@ int pin_add_id(Img *img, int x, int y, bool at_cursor, RECT *out_rc)
     pin_sync_chrome(p, true);
     if (out_rc)
         SetRect(out_rc, x, y, x + w, y + h);
+    pin_scan(p);
     return p->id;
 }
 

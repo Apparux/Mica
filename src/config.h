@@ -67,6 +67,7 @@ typedef struct {
     bool tray;                        /* show the notification-area icon */
     bool pin_top;                     /* every pin stays above other windows */
     bool pin_frame;                   /* show drop shadow and border on pinned windows */
+    bool pin_live_text;               /* select recognized text directly on pins */
     bool pin_text;                    /* a clipboard that holds text and no picture can be pinned too */
     bool shelf_enabled;               /* top-edge pin shelf helper enabled */
     bool shelf_auto_capture;          /* automatically add copied/saved captures to the shelf */
@@ -109,6 +110,7 @@ void config_defaults(Config *c);             /* Snipaste-compatible: F1 / F3 / S
 bool config_load(Config *c);                 /* defaults + Mica.ini if present */
 bool config_save(const Config *c);
 void config_set_pin_top(bool on);            /* that one setting, changed from a pin's menu: into the file */
+void config_set_pin_live_text(bool on);
 void config_set_pin_frame(bool on);          /* and pin shadow/border, changed from a pin's menu */
 void config_set_exit_ask(bool on);           /* and that one, from the question itself */
 void config_set_last_dir(const WCHAR *dir);  /* and the save dialog's folder, after it closed */
