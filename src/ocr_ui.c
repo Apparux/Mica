@@ -805,7 +805,7 @@ static struct {
     WCHAR path[2 * MAX_PATH];
     WCHAR name[MAX_PATH];
     WCHAR meta[64];
-    WCHAR flash[32];
+    int title; /* S_REC_SAVED, S_REC_SAVED_COPIED or S_PIN_COPIED */
     int alpha;
     int hover, down;
     bool mouse_in;
@@ -847,7 +847,7 @@ static void rc_paint(HWND h)
         uint32_t fg = ui_pal[P_ICON], note = ui_pal[P_NOTE];
         SetTextColor(RC.img.dc, RGB(fg >> 16, fg >> 8 & 255, fg & 255));
         RECT tr = {pad + rc_px(22), rc_px(9), RC.btn[RCB_CLOSE - 1].left - rc_px(4), rc_px(29)};
-        DrawTextW(RC.img.dc, RC.flash[0] ? RC.flash : T(REC_SAVED), -1, &tr,
+        DrawTextW(RC.img.dc, g_tr[RC.title], -1, &tr,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         /* Close button */
@@ -941,11 +941,11 @@ static LRESULT CALLBACK rc_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (at != RCB_NONE && at == was) {
             if (at == RCB_COPY_FILE) {
                 if (clip_put_file(h, RC.path))
-                    lstrcpynW(RC.flash, T(PIN_COPIED), COUNTOF(RC.flash));
+                    RC.title = S_PIN_COPIED;
                 InvalidateRect(h, NULL, FALSE);
             } else if (at == RCB_COPY_PATH) {
                 if (clip_put_text(h, RC.path))
-                    lstrcpynW(RC.flash, T(PIN_COPIED), COUNTOF(RC.flash));
+                    RC.title = S_PIN_COPIED;
                 InvalidateRect(h, NULL, FALSE);
             } else if (at == RCB_OPEN_DIR) {
                 shell_reveal_file(RC.path);
@@ -974,14 +974,14 @@ static LRESULT CALLBACK rc_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcW(h, m, wp, lp);
 }
 
-void notice_record_saved(const WCHAR *path, int duration_ms, POINT on_monitor)
+void notice_record_saved(const WCHAR *path, int duration_ms, POINT on_monitor, bool copied)
 {
     if (!path || !path[0])
         return;
     lstrcpynW(RC.path, path, COUNTOF(RC.path));
     const WCHAR *base = wcsrchr(path, L'\\');
     lstrcpynW(RC.name, base ? base + 1 : path, COUNTOF(RC.name));
-    RC.flash[0] = 0;
+    RC.title = copied ? S_REC_SAVED_COPIED : S_REC_SAVED;
     RC.at = on_monitor;
     RC.s = dpi_scale_at(on_monitor);
     if (RC.s < 1.f)

@@ -1044,6 +1044,7 @@ static DWORD WINAPI rec_worker(void *arg)
     p.click_fx = R.click_fx;
     p.cursor = &R.opt_cursor;
     p.mute = &R.opt_mute;
+    LOGF("rec", "start format=%s fps=%d", p.format == REC_FMT_GIF ? "gif" : "mp4", p.fps);
     HRESULT hr = rec_session_run(&p, R.stop_ev, R.pause_ev, 0, R.bar, REC_WM_STARTED, NULL);
     PostMessageW(R.bar, REC_WM_DONE, SUCCEEDED(hr) ? 1 : 0, 0);
     return 0;
@@ -1394,6 +1395,7 @@ static LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         rec_bar_update(NULL);
         return 0;
     case REC_WM_DONE:
+        LOGF("rec", "done ok=%d discard=%d duration_ms=%d", (int)wp, R.discard, R.final_ms);
         if (R.discard) {
             DeleteFileW(R.out_path);
             R.ok = false;
@@ -1446,6 +1448,11 @@ int rec_main(int argc, WCHAR **argv)
     memset(&R, 0, sizeof R);
     Config cfg;
     config_load(&cfg);
+    if (cfg.debug_log) {
+        WCHAR log_path[MAX_PATH];
+        config_log_path(log_path, COUNTOF(log_path));
+        log_configure(log_path, true);
+    }
     ui_pal = theme_is_dark(cfg.theme) ? kPalDark : kPalLight;
 
     R.format = cfg.rec_format;

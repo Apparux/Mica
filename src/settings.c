@@ -1890,6 +1890,8 @@ static void page_command(HWND page, int id, int code, HWND ctl)
         return;
     if (ctl && ((DWORD)GetWindowLongPtrW(ctl, GWL_STYLE) & BS_TYPEMASK) == BS_AUTOCHECKBOX) {
         bool on = IsDlgButtonChecked(page, id) == BST_CHECKED;
+        if (is_switch(ctl))
+            switch_feedback(ctl, on);
         if (settings_set_switch(&S.cfg, id, on)) {
             if (id == IDC_OPEN_CAPTURE)
                 EnableWindow(GetDlgItem(page, IDC_OPEN_CAPTURE_HOTKEYS), on);

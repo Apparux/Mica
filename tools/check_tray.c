@@ -319,8 +319,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
         tc.open_capture_hotkeys = false;
         tray_check(tray_wanted(&tc), "Tray icon should be wanted when background hotkeys are off");
         tc.open_capture_hotkeys = true;
-        tray_check(!tray_wanted(&tc), "Tray icon must be hidden when open_capture and background hotkeys are both on");
+        tray_check(tray_wanted(&tc), "Background hotkeys must respect the enabled tray switch");
         tc.tray = false;
+        tray_check(!tray_wanted(&tc), "Background hotkeys must respect the disabled tray switch");
         tc.open_capture = false;
         tray_check(!tray_wanted(&tc), "Tray icon must be hidden when tray switch is off");
         D.once = true;

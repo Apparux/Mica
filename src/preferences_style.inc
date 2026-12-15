@@ -25,7 +25,7 @@ static struct {
     HFONT title, brand, heading, body, nav_sel, small, small_sel, mono;
     HWND wave, hover, flip, well_hover, well_error;
     Ripple ripple;
-    double last_ink, flip_began;
+    double last_ink, flip_from;
     bool motion, high, dark, key_focus;
 } style;
 /* Sidebar icons share the same Lucide outline set as the capture toolbar. */
@@ -359,20 +359,38 @@ static bool is_switch(HWND h)
     return ((DWORD)GetWindowLongPtrW(h, GWL_STYLE) & BS_TYPEMASK) == BS_AUTOCHECKBOX &&
            look != LOOK_BOX && look != LOOK_CHIP;
 }
+static double switch_position(HWND h, bool on)
+{
+    double target = on ? 1.0 : 0.0;
+    if (style.motion && style.flip == h && style.wave == h) {
+        double k = (now_ms() - style.ripple.began) / 150.0;
+        if (k >= 0.0 && k < 1.0)
+            return style.flip_from + (target - style.flip_from) * k * (2.0 - k);
+    }
+    return target;
+}
+
+/* BN_CLICKED sees the new value. Paint before saving the INI or changing a startup link. */
+static void switch_feedback(HWND h, bool on)
+{
+    if (!IsWindowVisible(h))
+        return;
+    if (style.motion) {
+        style.flip_from = switch_position(h, !on);
+        start_wave(h, 0, 0);
+        style.flip = style.wave == h ? h : NULL;
+    } else
+        style.flip = NULL;
+    RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_NOERASE);
+}
+
 /* On the right of the row: an accent track when on, a gray one when off, and a white knob
  * that slides between them once the value changed. */
 static void draw_switch(HWND h, RECT r, bool on, bool enabled, COLORREF bg)
 {
     float w = (float)dip(h, 38), ht = (float)dip(h, 22);
     float x = r.right - w, y = (float)((r.top + r.bottom - (int)ht) / 2);
-    double t = on ? 1.0 : 0.0;
-    if (h == style.flip) {
-        double k = (now_ms() - style.flip_began) / 150.0;
-        if (k >= 0.0 && k < 1.0) {
-            k = k * (2.0 - k);
-            t = on ? k : 1.0 - k;
-        }
-    }
+    double t = switch_position(h, on);
     COLORREF track = tone(style.off, style.accent, (int)(t * 255.0 + .5));
     if (!enabled)
         track = tone(track, bg, 110);
@@ -866,15 +884,7 @@ static LRESULT CALLBACK pref_button_proc(HWND h, UINT m, WPARAM w, LPARAM l, UIN
         RemovePropW(h, kRowIcon);
         RemovePropW(h, kExpanded);
     }
-    /* Only input and BM_CLICK turn a switch; BM_SETCHECK from code jumps. */
-    bool turns = sw && (m == WM_LBUTTONUP || m == WM_KEYUP || m == BM_CLICK);
-    LRESULT before = turns ? SendMessageW(h, BM_GETCHECK, 0, 0) : 0;
     LRESULT result = S.subclass_default(h, m, w, l);
-    if (turns && IsWindow(h) && SendMessageW(h, BM_GETCHECK, 0, 0) != before && IsWindowVisible(h)) {
-        style.flip = h;
-        style.flip_began = now_ms();
-        start_wave(h, 0, 0);
-    }
     if (m == BM_SETCHECK || m == WM_SETFOCUS || m == WM_KILLFOCUS || m == WM_ENABLE || m == WM_SETTEXT ||
         m == WM_UPDATEUISTATE || m == BM_SETSTATE || m == WM_LBUTTONUP || m == WM_CAPTURECHANGED)
         InvalidateRect(h, NULL, FALSE);

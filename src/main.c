@@ -696,7 +696,7 @@ static void tray_tip(WCHAR *tip, int cap)
 
 static bool tray_wanted(const Config *c)
 {
-    return !D.once && c->tray && !(c->open_capture && c->open_capture_hotkeys);
+    return !D.once && c->tray;
 }
 
 static void tray_add(void)
@@ -2835,6 +2835,7 @@ typedef struct {
 typedef struct {
     int code;
     int duration_ms;
+    bool copied;
     POINT at;
     WCHAR path[2 * MAX_PATH];
 } RecDone;
@@ -2913,10 +2914,14 @@ static DWORD WINAPI rec_start_thread(void *arg)
             DWORD code = 1;
             GetExitCodeProcess(pi.hProcess, &code);
             CloseHandle(pi.hProcess);
+            /* The helper can switch formats before recording. Copy only its confirmed output. */
+            bool copied = code == EXIT_OK && out_buf[0] && clip_put_file(D.hwnd, path);
+            LOGF("rec", "exit=%lu copied=%d", (unsigned long)code, copied);
             RecDone *d = mem_alloc(sizeof *d);
             if (d) {
                 d->code = (int)code;
                 d->duration_ms = dur_ms;
+                d->copied = copied;
                 d->at = rs->at;
                 lstrcpynW(d->path, path, COUNTOF(d->path));
             }
@@ -3890,7 +3895,7 @@ static __attribute__((noinline)) void rec_message(WPARAM failed, LPARAM lp)
         notice_corner(T(REC_FAILED), L"", at, 4000);
     } else if (d) {
         if (d->code == 0) {
-            notice_record_saved(d->path, d->duration_ms, d->at);
+            notice_record_saved(d->path, d->duration_ms, d->at, d->copied);
         } else if (d->code != EXIT_CANCELLED) {
             DeleteFileW(d->path); /* a helper that crashed can leave it half written */
             notice_corner(T(REC_FAILED), L"", d->at, 4000);

@@ -54,6 +54,16 @@ static void check(bool ok, const char *message)
     }
 }
 
+/* Simulate a working duplication object that never supplies a desktop image. */
+static HRESULT WINAPI empty_frame(IDXGIOutputDuplication *self, UINT timeout,
+                                  DXGI_OUTDUPL_FRAME_INFO *info, IDXGIResource **resource)
+{
+    Sleep(timeout);
+    return DXGI_ERROR_WAIT_TIMEOUT;
+}
+
+static ULONG WINAPI release_empty(IDXGIOutputDuplication *self) { return 0; }
+
 static void capture_checks(HMONITOR mon, const MONITORINFO *mi)
 {
     RECT region = {mi->rcMonitor.left + 16, mi->rcMonitor.top + 18,
@@ -84,7 +94,22 @@ static void capture_checks(HMONITOR mon, const MONITORINFO *mi)
     r.region = region;
     r.out_w = 128;
     r.out_h = 96;
-    hr = rec_reopen(&r);
+    IDXGIOutputDuplicationVtbl methods = {.AcquireNextFrame = empty_frame, .Release = release_empty};
+    IDXGIOutputDuplication empty = {&methods};
+    r.dupl = &empty;
+    r.clean_bgra = mem_alloc((size_t)r.out_w * r.out_h * 4);
+    bool got = false;
+    hr = rec_grab_first(&r, &got);
+    check(SUCCEEDED(hr) && got && r.gdi_mode && !r.dupl && r.out_w == 128 && r.out_h == 96,
+          "Missing first DXGI image switches to GDI and supplies a frame to the encoder");
+    rec_close(&r);
+
+    memset(&r, 0, sizeof r);
+    r.mon = mon;
+    r.region = region;
+    r.out_w = 128;
+    r.out_h = 96;
+    hr = rec_reopen(&r, false);
     check(SUCCEEDED(hr) && r.gdi_mode && r.out_w == 128 && r.out_h == 96,
           "DXGI recovery can switch to GDI without changing encoder dimensions");
     rec_close(&r);
@@ -94,7 +119,7 @@ static void capture_checks(HMONITOR mon, const MONITORINFO *mi)
     r.region = region;
     r.out_w = 130;
     r.out_h = 96;
-    check(rec_reopen(&r) == E_ABORT, "recovery rejects changed encoder dimensions");
+    check(rec_reopen(&r, true) == E_ABORT, "recovery rejects changed encoder dimensions");
     rec_close(&r);
 
     memset(&r, 0, sizeof r);
