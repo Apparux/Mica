@@ -27,7 +27,7 @@ Mica 面向 Windows 10/11 x64，使用 C11 和 x86-64 汇编，直接调用 Win3
 | --- | --- |
 | 桌面捕获 | `shot.S` / `shot.h`：多显示器截图，优先 DXGI，必要时回退 GDI；`snap.c`：窗口与 UI Automation 元素探测 |
 | 截图覆盖层 | `ov_base.S`：状态、基础对象及标注渲染；`ov_input.S`：窗口消息、键鼠输入；`ov_edit.S`：标注编辑、文字、撤销与重做；`ov_show.S`：显示、状态切换和输出；`ov_paint.S`：工具栏、布局、命中检测和重绘 |
-| 合成与绘图 | `present.S`：GPU 合成与呈现；`draw.S` / `draw.h`：软件光栅绘制；`blur.c`：马赛克的高斯模糊样式；`ov_style.c`：图形样式、填充和取色；`ov_arrow.c`：三次贝塞尔箭头的控制点、绘制和命中检测；`icons.c`：图标绘制 |
+| 合成与绘图 | `present.S`：GPU 合成与呈现；`draw.S` / `draw.h`：软件光栅绘制；`blur.c`：马赛克的高斯模糊样式；`ov_style.c`：图形样式、填充和取色；`ov_number.c`：序号标注、牵引文字框、独立拖拽与删除重排；`ov_arrow.c`：三次贝塞尔箭头的控制点、绘制和命中检测；`icons.c`：图标绘制 |
 | 图片与贴图 | `image.S` / `image.h`：图片编解码、剪贴板、保存对话框；`image_clip.c`：剪贴板 PNG 内存编码；`pin.c`：贴图窗口 |
 | 扩展工具 | `scroll.c`：滚动拼接长截图；`ruler.c` / `ruler_win.c`：测量、边缘刻度尺和十字线 |
 | OCR | `ocr.c`：PP-OCRv6 Tiny / Small 本地推理与方向校正；`ocr_system.c`：辅助进程内的 Windows OCR 探测与识别；`ocr_ui.c`：交互；`ocr_table.c`：表格输出；`privacy.c`：微信、QQ 聊天头像、群昵称和敏感文本区域识别。隐私截图由 OCR 辅助进程返回当前选区的矩形，覆盖层将其加入马赛克标注与撤销历史；`ocr_get.c`：模块下载、校验和解包；`ort.h`：所需 ONNX Runtime C 接口声明 |

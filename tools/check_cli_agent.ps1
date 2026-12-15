@@ -86,7 +86,7 @@ try {
         'src/translate_picture.c', 'src/translate_layout.c', 'src/line2para.c', 'src/translate_offline.c', 'src/module_archive.c',
         'src/json.c', 'src/ocr.c', 'src/ocr_system.c', 'src/ocr_ui.c', 'src/privacy.c', 'src/annotate.c', 'src/ocr_table.c', 'src/ocr_get.c',
         'src/scroll.c', 'src/scroll_edit.c', 'src/snap.c', 'src/rec.c', 'src/rec_av.c', 'src/ov_style.c', 'src/ov_style_popup.c',
-        'src/ov_arrow.c', 'src/ov_more.c', 'src/ui_chrome.c', 'src/icons.c',
+        'src/ov_number.c', 'src/ov_arrow.c', 'src/ov_more.c', 'src/ui_chrome.c', 'src/icons.c',
         'src/shelf/shelf.c', 'src/shelf/shelf_ui.c', 'src/shelf/ole_drag.c', "$isoDir/Mica.res"
     )
     & gcc @cf '-Wl,--subsystem,windows' -o "$isoDir/Mica.exe" @exeSrc @ld -lkernel32 -luser32 -lgdi32 -ldwmapi -limm32 -luuid -lgcc
@@ -250,6 +250,50 @@ try {
         Check ($pBorder.R -gt 200 -and $pBorder.G -lt 50 -and $pBorder.A -eq 255) 'annotate rect draws red border with opaque alpha'
         Check ($pCenter.A -eq 255) 'annotate preserves opaque 255 alpha after DrawTextW'
     } finally { $abmp.Dispose() }
+
+    $annNumOut = (Resolve-Path $isoDir).Path + '\ann_number_callout.png'
+    $tempFiles.Add($annNumOut)
+    $numOpsJson = '{"ops":[{"type":"number","x":30,"y":30,"value":1,"radius":14,"color":"#FF3B30","tx":112,"ty":18,"text":"Callout 1"},{"type":"number","x":30,"y":90,"value":2,"radius":12,"color":"#007AFF","callout_color":"#FFFFFF","bold":true,"italic":true,"underline":true,"tx":112,"ty":76,"text":"Card 2","card":true},{"type":"text","x":220,"y":20,"text":"BIU","font_size":18,"color":"#111111","bold":true,"italic":true,"underline":true}]}'
+    $rAnnNum = Invoke-Cli $isoCom @('annotate', '--image', $samplePng, '--ops', $numOpsJson, '--out', $annNumOut, '--json')
+    $jAnnNum = $rAnnNum.Out | ConvertFrom-Json
+    Check ($rAnnNum.Code -eq 0 -and $jAnnNum.ok -eq $true -and $jAnnNum.applied -eq 3 -and $jAnnNum.width -eq 320 -and $jAnnNum.height -eq 120 -and (Test-Path $annNumOut)) 'annotate number callout supports outline, dark card, and formatted text'
+    $nbmp = [System.Drawing.Bitmap]::FromFile($annNumOut)
+    try {
+        $hasRedLeader = $false
+        $hasRedBox = $false
+        $hasBlueLeader = $false
+        $hasDarkCard = $false
+        $allOpaque = ($nbmp.GetPixel(319, 119).A -eq 255)
+        for ($yy = 18; $yy -le 42 -and -not $hasRedLeader; $yy++) {
+            for ($xx = 48; $xx -le 98; $xx++) {
+                $px = $nbmp.GetPixel($xx, $yy)
+                if ($px.A -ne 255) { $allOpaque = $false }
+                if ($px.R -gt 180 -and $px.G -lt 80 -and $px.B -lt 80) { $hasRedLeader = $true; break }
+            }
+        }
+        for ($yy = 10; $yy -le 48 -and -not $hasRedBox; $yy++) {
+            for ($xx = 100; $xx -le 210; $xx++) {
+                $px = $nbmp.GetPixel($xx, $yy)
+                if ($px.A -ne 255) { $allOpaque = $false }
+                if ($px.R -gt 180 -and $px.G -lt 80 -and $px.B -lt 80) { $hasRedBox = $true; break }
+            }
+        }
+        for ($yy = 74; $yy -le 104 -and -not $hasBlueLeader; $yy++) {
+            for ($xx = 46; $xx -le 98; $xx++) {
+                $px = $nbmp.GetPixel($xx, $yy)
+                if ($px.A -ne 255) { $allOpaque = $false }
+                if ($px.B -gt 180 -and $px.R -lt 80) { $hasBlueLeader = $true; break }
+            }
+        }
+        for ($yy = 76; $yy -le 96 -and -not $hasDarkCard; $yy++) {
+            for ($xx = 105; $xx -le 110; $xx++) {
+                $px = $nbmp.GetPixel($xx, $yy)
+                if ($px.A -ne 255) { $allOpaque = $false }
+                if ($px.R -lt 45 -and $px.G -lt 55 -and $px.B -lt 75) { $hasDarkCard = $true; break }
+            }
+        }
+        Check ($hasRedLeader -and $hasRedBox -and $hasBlueLeader -and $hasDarkCard -and $allOpaque) 'annotate number callout renders leader lines, box border, dark card interior, and opaque alpha'
+    } finally { $nbmp.Dispose() }
 
     $specFile = (Resolve-Path $isoDir).Path + '\ann_spec.json'
     $tempFiles.Add($specFile)

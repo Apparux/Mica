@@ -240,11 +240,14 @@
         addss \d, \t
 .endm
 
-/* text_box(rcx, te.buf, r8d, te.pos, te.px, rsp + c, rsp + lh) */
+/* text_box(rcx, te.buf, r8d, te.pos, te.px | (te.style << 16), rsp + c, rsp + lh) */
 .macro TEXTBOX_N c, lh
         mov rdx, qword ptr OV(OV_TE_BUF)
         mov r9, qword ptr OV(OV_TE_POS)
-        mov eax, dword ptr OV(OV_TE_PX)
+        movzx eax, byte ptr OV(OV_TE_STYLE)
+        and eax, TEXT_STYLE_MASK
+        shl eax, TEXT_STYLE_SHIFT
+        or eax, dword ptr OV(OV_TE_PX)
         mov dword ptr [rsp + 32], eax
         lea rax, [rsp + \c]
         mov qword ptr [rsp + 40], rax
@@ -526,6 +529,8 @@ ENDF
 FUNC op_apply
         ENDPROLOG
         mov eax, dword ptr [rcx + OPR_KIND]
+        cmp eax, OP_DEL_RENUM
+        je ov_number_apply_del_renum
         mov r8, rcx
         mov ecx, dword ptr [r8 + OPR_IDX]
         cmp eax, OP_SEL
@@ -600,6 +605,7 @@ FUNC annos_reset
         lea rbx, OV(OV_ACT)
         AFREE rbx
         mov byte ptr OV(OV_HAS_ACT), 0
+        call ov_number_reset
         add rsp, 40
         pop rsi
         pop rbx
@@ -659,6 +665,7 @@ FUNC undo
         add rcx, qword ptr OV(OV_OPS)
         mov edx, 1
         call op_apply
+        call ov_number_clear_override
         add rsp, 40
         jmp canvas_rebuild
 .Lun_ret:
@@ -687,6 +694,7 @@ FUNC redo
         add rcx, qword ptr OV(OV_OPS)
         xor edx, edx
         call op_apply
+        call ov_number_clear_override
         add rsp, 40
         jmp canvas_rebuild
 .Lre_ret:
@@ -748,7 +756,8 @@ ENDF
 /* void pick_delete(void) */
 FUNC pick_delete
         PUSHREG rbx
-        ALLOC 80
+        PUSHREG rsi
+        ALLOC 88
         ENDPROLOG
         mov ebx, dword ptr OV(OV_PICK)
         test ebx, ebx
@@ -758,7 +767,13 @@ FUNC pick_delete
         mov ecx, ebx
         lea rdx, [rsp + 32]
         call list_remove
+        lea rcx, [rsp + 32]
+        call ov_number_on_delete
+        movzx esi, al
         mov ecx, OP_DEL
+        mov eax, OP_DEL_RENUM
+        test esi, esi
+        cmovnz ecx, eax
         mov edx, ebx
         lea r8, [rsp + 32]
         cmp ebx, dword ptr OV(OV_NANN)  /* rebuilt if some were above it (drawn live) */
@@ -766,14 +781,17 @@ FUNC pick_delete
         cmp dword ptr [r8 + AN_TOOL], T_SPOT    /* or it was a spotlight (the dim layer) */
         sete al
         or bl, al
+        or bl, sil
         call op_push
         test bl, bl
         jz .Lpd_ret
-        add rsp, 80
+        add rsp, 88
+        pop rsi
         pop rbx
         jmp canvas_rebuild
 .Lpd_ret:
-        add rsp, 80
+        add rsp, 88
+        pop rsi
         pop rbx
         ret
 ENDF
@@ -827,24 +845,7 @@ ENDF
 /* int next_number(void) */
 FUNC next_number
         ENDPROLOG
-        mov rcx, qword ptr OV(OV_ANN)
-        mov edx, dword ptr OV(OV_NANN)
-        xor eax, eax
-        test edx, edx
-        jle .Lnn_done
-.Lnn_loop:
-        cmp dword ptr [rcx + AN_TOOL], T_NUMBER
-        jne .Lnn_next
-        mov r8d, dword ptr [rcx + AN_NUM]
-        cmp r8d, eax
-        cmovg eax, r8d
-.Lnn_next:
-        add rcx, AN_BYTES
-        dec edx
-        jnz .Lnn_loop
-.Lnn_done:
-        inc eax
-        ret
+        jmp ov_number_next
 ENDF
 
 /* ---- hit testing ------------------------------------------------------------------- */
@@ -1125,23 +1126,12 @@ FUNC ove_hit
         jb .Lh_seg
         jmp .Lh_no
 
-.Lh_number:                                     /* in the disc of radius size + S(3) */
-        movq xmm1, qword ptr [rdi]
-        cvtdq2ps xmm1, xmm1
-        addps xmm1, xmmword ptr [rip + .Lhalf2]
-        movaps xmm0, xmmword ptr [rsi + CX_P]
-        subps xmm0, xmm1
-        mulps xmm0, xmm0
-        pshufd xmm1, xmm0, 0x55
-        addss xmm0, xmm1                        /* dx * dx + dy * dy */
-        mov eax, dword ptr [rbx + AN_SIZE]
-        add eax, dword ptr [rsi + CX_S3]
-        xorps xmm1, xmm1
-        cvtsi2ss xmm1, eax
-        mulss xmm1, xmm1
-        xor eax, eax
-        comiss xmm1, xmm0
-        setae al
+.Lh_number:
+        mov rcx, rbx
+        mov rdx, qword ptr [rsi + CX_PX]
+        mov r8d, dword ptr [rsi + CX_S3]
+        call ov_number_hit
+        movzx eax, al
         jmp .Lh_ret
 
 .Lh_text:                                       /* in its text box inflated by S(3) */
@@ -1158,7 +1148,10 @@ FUNC ove_hit
         mov rdx, qword ptr [rbx + AN_TEXT]
         mov r8d, dword ptr [rbx + AN_NTEXT]
         mov r9, qword ptr [rdi]
-        mov eax, dword ptr [rbx + AN_SIZE]
+        mov eax, dword ptr [rbx + AN_STYLE]
+        and eax, TEXT_STYLE_MASK
+        shl eax, TEXT_STYLE_SHIFT
+        or eax, dword ptr [rbx + AN_SIZE]
         mov dword ptr [rsp + 32], eax
         xor eax, eax
         mov qword ptr [rsp + 40], rax
@@ -1479,6 +1472,8 @@ FUNC pick_body_has
         js .Lpb_ret
         ANNP r8, rdx
         mov r9d, dword ptr [r8 + AN_TOOL]
+        cmp r9d, T_NUMBER
+        je .Lpb_ret
         sub r9d, T_LINE
         cmp r9d, 1
         jbe .Lpb_ret
@@ -1691,17 +1686,23 @@ FUNC text_begin
         mov dword ptr OV(OV_TE_CARET), eax      /* the caret and the anchor */
         mov ecx, T_TEXT
         call ov_style_tool_px
-        mov ecx, eax
-        mov dword ptr OV(OV_TE_PX), ecx
+        mov dword ptr OV(OV_TE_PX), eax
+        call ov_text_style
+        and eax, TEXT_STYLE_MASK
+        mov byte ptr OV(OV_TE_STYLE), al
         movsxd rax, dword ptr OV(OV_COLOR_IDX)
         lea rdx, [rip + kColors]
         mov eax, dword ptr [rdx + rax*4]
         mov dword ptr OV(OV_TE_COLOR), eax
-        lea rax, [rsp + 80]             /* text_box(L"", 0, p, px, NULL, &lh) */
+        lea rax, [rsp + 80]             /* text_box(L"", 0, p, px | (style << 16), NULL, &lh) */
         mov qword ptr [rsp + 48], rax
         xor eax, eax
         mov qword ptr [rsp + 40], rax
-        mov dword ptr [rsp + 32], ecx
+        movzx eax, byte ptr OV(OV_TE_STYLE)
+        and eax, TEXT_STYLE_MASK
+        shl eax, TEXT_STYLE_SHIFT
+        or eax, dword ptr OV(OV_TE_PX)
+        mov dword ptr [rsp + 32], eax
         mov r9, rbx
         xor r8d, r8d
         lea rdx, [rip + .Lempty]
@@ -1772,6 +1773,9 @@ FUNC text_edit
         ANNP rax, rbx
         mov ecx, dword ptr [rax + AN_SIZE]
         mov dword ptr OV(OV_TE_PX), ecx
+        mov ecx, dword ptr [rax + AN_STYLE]
+        and ecx, TEXT_STYLE_MASK
+        mov byte ptr OV(OV_TE_STYLE), cl
         mov ecx, dword ptr [rax + AN_COLOR]
         mov dword ptr OV(OV_TE_COLOR), ecx
         mov rcx, qword ptr [rax + AN_PT]
@@ -1814,7 +1818,13 @@ FUNC text_end
         cmp byte ptr OV(OV_TE_ON), 0
         je .Ltn_ret
         movzx r12d, cl                  /* keep */
-        mov byte ptr OV(OV_TE_ON), 0
+        call ov_number_te_active
+        test al, al
+        jz 0f
+        mov ecx, r12d
+        call ov_number_te_end
+        jmp .Ltn_ret
+0:      mov byte ptr OV(OV_TE_ON), 0
         API DestroyCaret
         mov rcx, qword ptr OV(OV_HWND)
         mov edx, TIMER_CARET
@@ -1868,6 +1878,10 @@ FUNC text_end
         mov ecx, dword ptr OV(OV_TE_COLOR)
         cmp dword ptr [rdi + AN_COLOR], ecx
         jne .Ltn_store
+        movzx ecx, byte ptr OV(OV_TE_STYLE)
+        and ecx, TEXT_STYLE_MASK
+        cmp dword ptr [rdi + AN_STYLE], ecx
+        jne .Ltn_store
         mov rcx, qword ptr [rdi + AN_TEXT]
         mov rdx, qword ptr OV(OV_TE_BUF)
         xor r8d, r8d                    /* len > 0: not blank */
@@ -1900,6 +1914,9 @@ FUNC text_end
         mov dword ptr [rdi + AN_SIZE], eax
         mov eax, dword ptr OV(OV_TE_COLOR)
         mov dword ptr [rdi + AN_COLOR], eax
+        movzx eax, byte ptr OV(OV_TE_STYLE)
+        and eax, TEXT_STYLE_MASK
+        mov dword ptr [rdi + AN_STYLE], eax
         mov ecx, OP_EDIT
         mov edx, ebx
         lea r8, [rsp + 32]
@@ -1925,6 +1942,9 @@ FUNC text_end
         mov dword ptr [rdi + AN_COLOR], eax
         mov eax, dword ptr OV(OV_TE_PX)
         mov dword ptr [rdi + AN_SIZE], eax
+        movzx eax, byte ptr OV(OV_TE_STYLE)
+        and eax, TEXT_STYLE_MASK
+        mov dword ptr [rdi + AN_STYLE], eax
         mov rcx, qword ptr OV(OV_TE_BUF)
         mov edx, dword ptr OV(OV_TE_LEN)
         call wcs_dup
@@ -2189,7 +2209,8 @@ FUNC text_index_at
         test r14d, r14d
         cmovs r14d, ecx
         mov ecx, dword ptr OV(OV_TE_PX)
-        xor edx, edx
+        movzx edx, byte ptr OV(OV_TE_STYLE)
+        and edx, TEXT_STYLE_MASK
         call get_font
         mov rcx, qword ptr OV(OV_MDC)
         mov rdx, rax
@@ -2289,10 +2310,16 @@ FUNC text_press
         ENDPROLOG
         mov rbx, rcx
         lea rcx, [rsp + 56]
+        call ov_number_te_box
+        test al, al
+        jz 0f
+        SCALE r8d, .Lk2, xmm0, xmm1
+        jmp 3f
+0:      lea rcx, [rsp + 56]
         mov r8d, dword ptr OV(OV_TE_LEN)
         TEXTBOX_N 72, 80
         SCALE r8d, .Lk4, xmm0, xmm1
-        mov ecx, dword ptr [rsp + 56 + RC_L]
+3:      mov ecx, dword ptr [rsp + 56 + RC_L]
         sub ecx, r8d
         cmp ebx, ecx
         jl 1f
@@ -2519,7 +2546,8 @@ FUNC text_sel_paint
         shr eax, 8
         mov dword ptr [rsp + SP_HT], eax
         mov ecx, dword ptr OV(OV_TE_PX)
-        xor edx, edx
+        movzx edx, byte ptr OV(OV_TE_STYLE)
+        and edx, TEXT_STYLE_MASK
         call get_font
         mov rcx, qword ptr OV(OV_MDC)
         mov rdx, rax
@@ -2572,7 +2600,10 @@ FUNC text_sel_paint
         lea rdx, [rsp + SP_RC]
         mov r8d, dword ptr [rsp + SP_HL]
         call d_fill
-        mov eax, dword ptr OV(OV_TE_PX)
+        movzx eax, byte ptr OV(OV_TE_STYLE)
+        and eax, TEXT_STYLE_MASK
+        shl eax, TEXT_STYLE_SHIFT
+        or eax, dword ptr OV(OV_TE_PX)
         mov dword ptr [rsp + 32], eax
         mov eax, dword ptr [rsp + SP_HT]
         mov dword ptr [rsp + 40], eax

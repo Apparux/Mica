@@ -1429,6 +1429,19 @@ X(SHAPE_OUTLINE, "空心", "空心", "Outline", "枠線", "윤곽선", "Contour"
 X(AREA_HIGHLIGHTER, "区域荧光笔", "區域螢光筆", "Area highlighter", "範囲マーカー", "영역 형광펜", "Surligneur de zone", "Flächenmarker", "Resaltador de área")
 X(SHAPE_GRADIENT_OUTLINE, "渐变描边", "漸層外框", "Gradient outline", "グラデーション枠線", "그라데이션 윤곽선", "Contour dégradé", "Farbverlaufskontur", "Contorno degradado")
 X(SHAPE_FILL, "实心填充", "實心填滿", "Solid fill", "塗りつぶし", "단색 채우기", "Remplissage uni", "Vollfüllung", "Relleno sólido")
+X(TIP_NUMBER_OPT, "序号大小与样式  (点击设置 / 滚轮)", "序號大小與樣式  (點擊設定 / 滾輪)", "Number size & style  (click or wheel)",
+  "番号サイズとスタイル  (クリック / ホイール)", "번호 크기 및 스타일  (클릭 또는 휠)",
+  "Taille et style de numéro  (cliquer ou molette)", "Nummerngröße & Stil  (Klick oder Mausrad)",
+  "Tamaño y estilo de número  (clic o rueda)")
+X(NUM_STYLE_PLAIN, "纯序号", "純序號", "Plain", "番号のみ", "번호만", "Simple", "Nur Nr.", "Simple")
+X(NUM_STYLE_OUTLINE, "透明框", "透明框", "Outline", "枠線", "테두리", "Contour", "Rahmen", "Borde")
+X(NUM_STYLE_CARD, "填充框", "填色框", "Card", "背景付", "배경", "Fond", "Karte", "Fondo")
+X(NUM_VALUE_LABEL, "序号", "序號", "Number", "番号", "번호", "Numéro", "Nummer", "Número")
+X(TIP_TEXT_OPT, "字号与样式  (点击设置 / 滚轮)", "字號與樣式  (點擊設定 / 滾輪)", "Font size & style  (click or wheel)",
+  "文字サイズとスタイル  (クリック / ホイール)", "글자 크기 및 스타일  (클릭 또는 휠)",
+  "Taille et style du texte  (cliquer ou molette)", "Schriftgröße & Stil  (Klick oder Mausrad)",
+  "Tamaño y estilo de texto  (clic o rueda)")
+X(NUM_TEXT_AUTO, "自动", "自動", "Auto", "自動", "자동", "Auto", "Auto", "Auto")
 X(MAG_HINT_COPY, "按 C 复制颜色值", "按 C 複製顏色值", "Press C to copy color",
   "C で色値をコピー", "C 키로 색상값 복사", "C : copier la couleur",
   "C: Farbe kopieren", "C: copiar color")

@@ -18,6 +18,12 @@
 #define DETECT_WINDOWS               1 /* whole windows only, */
 #define DETECT_ELEMENTS              2 /* or the elements UI Automation knows too (snap.c) */
 #define TEXT_MAX                     20000
+#define TEXT_BOLD                    1
+#define TEXT_ITALIC                  2
+#define TEXT_UNDERLINE               4
+#define TEXT_STYLE_MASK              7
+#define TEXT_PX_MASK                 0xFFFF
+#define TEXT_STYLE_SHIFT             16
 #define PH_SELECT                    1
 #define PH_EDIT                      2
 #include "annotation_tools.h"
@@ -45,6 +51,7 @@
 #define OP_FRONT                     3
 #define OP_BACK                      4
 #define OP_SEL                       5     /* selection rect before auto-expand; RECT in OPR_A[0..15] */
+#define OP_DEL_RENUM                 6     /* deleted a T_NUMBER and shifted higher numbers down by 1 */
 #define B_UNDO                       20
 #define B_REDO                       21
 #define B_PIN                        22
@@ -94,6 +101,14 @@
 #define ARROW_HEAD_COUNT             8
 #define MOSAIC_BLUR                  1
 #define MOSAIC_BRUSH                 2
+#define NUM_STYLE_PLAIN              0
+#define NUM_STYLE_OUTLINE            1
+#define NUM_STYLE_CARD               2
+#define NUM_BOX_CARD                 0x01  /* bit 0 of OvAnno.radius: opaque card fill */
+#define NUM_TEXT_STYLE_SHIFT         1     /* bits 1..3: TEXT_BOLD | TEXT_ITALIC | TEXT_UNDERLINE */
+#define NUM_TEXT_STYLE_MASK          0x0E
+#define NUM_TEXT_COLOR_ON            0x10  /* bit 4: independent callout text color in bits 8..31 */
+#define NUM_TEXT_COLOR_SHIFT         8
 #define ACT_COPY                     0
 #define ACT_SAVE                     1
 #define ACT_PIN                      2
@@ -147,6 +162,7 @@
 #define AN_NUM                       44
 #define AN_FILL                      44 /* rectangle/ellipse/mosaic style; shares the number tool's field */
 #define AN_STROKE                    44 /* STROKE_* flags for lines and arrows */
+#define AN_STYLE                     44 /* TEXT_* style bitmask for text annotations */
 #define AN_BYTES                     48
 
 /* Op */
@@ -250,6 +266,7 @@
 #define OV_TE_COLOR                  2220
 #define OV_TE_EDIT1                  2224
 #define OV_TE_CARET_OFF              2228
+#define OV_TE_STYLE                  2229 /* byte: TEXT_* style flags during text editing */
 #define OV_HOVER                     2232
 #define OV_TIP                       2236
 #define OV_HEX                       2240

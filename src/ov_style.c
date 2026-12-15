@@ -55,6 +55,7 @@ static const int kSizePresets[SZ_COUNT][4] = {
 
 static int tool_size[SZ_COUNT] = {4, 16, 10, 24, 13, 3};
 static int mosaic_style;
+static int text_style;
 static AnnoStyle saved_style;
 static bool style_loaded;
 static unsigned color_revision;
@@ -178,6 +179,9 @@ void ov_style_load(const AnnoStyle *a)
     put_int(OV_STROKE, (a->stroke & (STROKE_DASHED | STROKE_GRADIENT)) | (head << STROKE_HEAD_SHIFT));
     put_int(OV_COLOR_IDX, CLAMPI(a->color_idx, 0, 8));
     kColors[8] = a->custom_color & 0xFFFFFFu;
+    ov_number_style_load(a->number_style);
+    text_style = a->text_style & TEXT_STYLE_MASK;
+    ov_number_text_color_load(a->number_text_color);
     ++color_revision;
     saved_style = *a;
     style_loaded = true;
@@ -194,6 +198,9 @@ void ov_style_flush(void)
     cur.stroke = get_int(OV_STROKE);
     cur.mosaic = CLAMPI(mosaic_style, 0, MOSAIC_BRUSH);
     cur.highlight = O[OV_HIGHLIGHT] != 0;
+    cur.number_style = ov_number_style();
+    cur.text_style = text_style & TEXT_STYLE_MASK;
+    cur.number_text_color = ov_number_text_color_default();
     if (!style_loaded || memcmp(&cur, &saved_style, sizeof cur) != 0) {
         config_set_anno_style(&cur);
         saved_style = cur;
@@ -205,6 +212,7 @@ void ov_style_reset(void)
 {
     ov_preview_hide();
     ov_style_popup_hide();
+    ov_number_reset();
     if (!style_loaded) {
         mosaic_style = 0;
         O[OV_HIGHLIGHT] = 0;
@@ -213,6 +221,9 @@ void ov_style_reset(void)
         put_int(OV_COLOR_IDX, 0);
         for (int i = 0; i < SZ_COUNT; ++i)
             tool_size[i] = kSizeSpec[i].def;
+        ov_number_style_load(NUM_STYLE_PLAIN);
+        text_style = 0;
+        ov_number_text_color_load(-1);
     }
 }
 
@@ -235,6 +246,10 @@ static OvAnno *picked(void)
 int ov_style_prop_size(void)
 {
     if (O[OV_TE_ON]) {
+        if (ov_number_te_active()) {
+            const SizeSpec *sp = &kSizeSpec[SZ_NUMBER];
+            return CLAMPI((int)lroundf((float)ov_number_te_radius() / ov_scale()), sp->min, sp->max);
+        }
         const SizeSpec *sp = &kSizeSpec[SZ_TEXT];
         return CLAMPI((int)lroundf((float)get_int(OV_TE_PX) / ov_scale()), sp->min, sp->max);
     }
@@ -252,7 +267,7 @@ int ov_style_prop_size(void)
 
 int ov_style_size_info(int *out_min, int *out_max, int *out_step, int *out_presets, bool *out_is_lens)
 {
-    int tool = O[OV_TE_ON] ? T_TEXT : prop_tool();
+    int tool = O[OV_TE_ON] ? (ov_number_te_active() ? T_NUMBER : T_TEXT) : prop_tool();
     int cat = size_cat(tool);
     if (cat < 0) cat = SZ_STROKE;
     const SizeSpec *sp = &kSizeSpec[cat];
@@ -269,6 +284,14 @@ void ov_style_set_size(int val, bool push_undo)
 {
     float s = ov_scale();
     if (O[OV_TE_ON]) {
+        if (ov_number_te_active()) {
+            const SizeSpec *sp = &kSizeSpec[SZ_NUMBER];
+            int v = CLAMPI(val, sp->min, sp->max);
+            tool_size[SZ_NUMBER] = v;
+            int px = MAXI(1, (int)lroundf((float)v * s));
+            ov_number_te_set_radius(px);
+            return;
+        }
         const SizeSpec *sp = &kSizeSpec[SZ_TEXT];
         int v = CLAMPI(val, sp->min, sp->max);
         tool_size[SZ_TEXT] = v;
@@ -395,6 +418,10 @@ void ov_style_begin(OvAnno *a)
     if (a->tool == T_LINE) a->stroke = get_int(OV_STROKE) & STROKE_GRADIENT;
     if (is_shape(a)) a->fill = get_int(OV_FILL);
     if (a->tool == T_MOSAIC) a->fill = mosaic_style;
+    if (a->tool == T_NUMBER) {
+        a->num = ov_number_next();
+        a->radius = ov_number_card_default() ? NUM_BOX_CARD : 0;
+    }
     if (a->tool == T_SPOT && O[OV_HIGHLIGHT]) {
         a->tool = T_HIGHLIGHT;
         a->radius = (int)lroundf(4.f * ov_scale());
@@ -446,6 +473,26 @@ void ov_style_set_arrow_head(int head)
     put_int(OV_STROKE, (get_int(OV_STROKE) & ~STROKE_HEAD_MASK) | (fill & STROKE_HEAD_MASK));
 }
 
+bool ov_style_choose_color(HWND hw, uint32_t init, uint32_t *out)
+{
+    HMODULE dll = LoadLibraryW(L"comdlg32.dll");
+    if (!dll) return false;
+    BOOL (WINAPI *choose)(LPCHOOSECOLORW) = (void *)GetProcAddress(dll, "ChooseColorW");
+    CHOOSECOLORW cc = {0};
+    cc.lStructSize = sizeof cc;
+    cc.hwndOwner = hw ? hw : owner();
+    cc.rgbResult = RGB((init >> 16) & 255, (init >> 8) & 255, init & 255);
+    cc.lpCustColors = custom_colors;
+    cc.Flags = CC_FULLOPEN | CC_RGBINIT;
+    bool ok = choose && choose(&cc);
+    if (ok && out)
+        *out = ((uint32_t)GetRValue(cc.rgbResult) << 16) |
+               ((uint32_t)GetGValue(cc.rgbResult) << 8) |
+               (uint32_t)GetBValue(cc.rgbResult);
+    FreeLibrary(dll);
+    return ok;
+}
+
 bool ov_style_command(int id)
 {
     if (id == B_MORE) {
@@ -468,19 +515,9 @@ bool ov_style_command(int id)
         return true;
     }
     if (id == B_CUSTOM) {
-        HMODULE dll = LoadLibraryW(L"comdlg32.dll");
-        if (!dll) return true;
-        BOOL (WINAPI *choose)(LPCHOOSECOLORW) = (void *)GetProcAddress(dll, "ChooseColorW");
-        uint32_t c = current_color();
-        CHOOSECOLORW cc = {0};
-        cc.lStructSize = sizeof cc;
-        cc.hwndOwner = owner();
-        cc.rgbResult = RGB((c >> 16) & 255, (c >> 8) & 255, c & 255);
-        cc.lpCustColors = custom_colors;
-        cc.Flags = CC_FULLOPEN | CC_RGBINIT;
-        if (choose && choose(&cc))
-            apply_color((GetRValue(cc.rgbResult) << 16) | (GetGValue(cc.rgbResult) << 8) | GetBValue(cc.rgbResult));
-        FreeLibrary(dll);
+        uint32_t chosen = 0;
+        if (ov_style_choose_color(owner(), current_color(), &chosen))
+            apply_color(chosen);
         return true;
     }
     if (id == B_SAMPLE) {
@@ -531,6 +568,79 @@ bool ov_style_command(int id)
     return false;
 }
 
+int ov_text_style(void)
+{
+    return text_style & TEXT_STYLE_MASK;
+}
+
+int ov_text_active_style(void)
+{
+    if (O[OV_TE_ON])
+        return O[OV_TE_STYLE] & TEXT_STYLE_MASK;
+    const OvAnno *a = picked();
+    if (a && a->tool == T_TEXT)
+        return a->style & TEXT_STYLE_MASK;
+    if (a && a->tool == T_NUMBER)
+        return ov_number_active_text_style();
+    return text_style & TEXT_STYLE_MASK;
+}
+
+void ov_text_toggle_style(int bit)
+{
+    bit &= TEXT_STYLE_MASK;
+    if (!bit)
+        return;
+    if (O[OV_TE_ON]) {
+        int next = ((int)O[OV_TE_STYLE] ^ bit) & TEXT_STYLE_MASK;
+        O[OV_TE_STYLE] = (unsigned char)next;
+        text_style = next;
+        DestroyCaret();
+        text_caret_create();
+        put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+        return;
+    }
+    OvAnno *a = picked();
+    if (a && a->tool == T_TEXT) {
+        int next = (a->style ^ bit) & TEXT_STYLE_MASK;
+        OvAnno old = {0};
+        if (!anno_copy(&old, a) || !op_push(OP_EDIT, get_int(OV_PICK), &old))
+            return;
+        a->style = next;
+        text_style = next;
+        put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+        return;
+    }
+    if (a && a->tool == T_NUMBER) {
+        ov_number_toggle_text_style(bit);
+        text_style = ov_number_active_text_style();
+        return;
+    }
+    text_style = (text_style ^ bit) & TEXT_STYLE_MASK;
+}
+
+bool ov_text_key(UINT vk, unsigned mods)
+{
+    if (get_int(OV_PHASE) != PH_EDIT || get_int(OV_DRAG) != DR_NONE)
+        return false;
+    if (mods != MOD_CONTROL)
+        return false;
+    const OvAnno *a = picked();
+    bool editable = O[OV_TE_ON] != 0 ||
+                    (a && (a->tool == T_TEXT || a->tool == T_NUMBER)) ||
+                    (!a && (get_int(OV_TOOL) == T_TEXT || get_int(OV_TOOL) == T_NUMBER));
+    if (!editable)
+        return false;
+    int bit = 0;
+    if (vk == 0x42) bit = TEXT_BOLD;
+    else if (vk == 0x49) bit = TEXT_ITALIC;
+    else if (vk == 0x55) bit = TEXT_UNDERLINE;
+    if (!bit)
+        return false;
+    ov_text_toggle_style(bit);
+    ov_style_popup_sync();
+    return true;
+}
+
 /* on_dblclick has selected the four-point arrow under the mouse. */
 void ov_arrow_straighten(void)
 {
@@ -560,6 +670,9 @@ uint64_t ov_style_key(void)
 {
     /* Bits 0..38 belong to place_toolbar. High bits track style, popup and size changes too. */
     uint32_t ch = (color_revision * 2654435761u) ^ current_color();
+    ch ^= (uint32_t)(ov_number_active_style() + 1) * 0x45D9F3Bu;
+    ch ^= (uint32_t)(ov_text_active_style() + 1) * 0x119DE1F3u;
+    ch ^= (uint32_t)(ov_number_active_text_color() + 2) * 0x27D4EB2Du;
     if (ov_more_visible()) ch ^= 0x9E3779B9u;
     if (ov_more_has_tool(get_int(OV_TOOL))) ch ^= 0x85EBCA6Bu;
     uint32_t color_tag = (ch ^ (ch >> 16)) & 0x3FFu;
@@ -635,7 +748,7 @@ bool ov_style_button(const Surf *s, int id, const RECT *button, const RECT *band
     }
     if (id == B_SIZE) {
         float sc = ov_scale();
-        int tool = O[OV_TE_ON] ? T_TEXT : prop_tool();
+        int tool = O[OV_TE_ON] ? (ov_number_te_active() ? T_NUMBER : T_TEXT) : prop_tool();
         int cat = size_cat(tool);
         int sz = ov_style_prop_size();
         if (cat < 0 || sz <= 0)

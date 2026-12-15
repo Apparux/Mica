@@ -209,6 +209,10 @@ static void sanitize_anno_style(AnnoStyle *a)
         head = ARROW_HEAD_TRIANGLE;
     a->stroke = (a->stroke & (STROKE_DASHED | STROKE_GRADIENT)) | (head << STROKE_HEAD_SHIFT);
     a->highlight = !!a->highlight;
+    a->number_style = CLAMPI(a->number_style, NUM_STYLE_PLAIN, NUM_STYLE_CARD);
+    a->text_style &= TEXT_STYLE_MASK;
+    if (a->number_text_color < 0 || a->number_text_color > 0xFFFFFF)
+        a->number_text_color = -1;
 }
 
 static WCHAR *trim_ws(WCHAR *s)
@@ -284,6 +288,8 @@ void config_defaults(Config *c)
     c->anno.stroke = 0;
     c->anno.mosaic = 0;
     c->anno.highlight = false;
+    c->anno.text_style = 0;
+    c->anno.number_text_color = -1;
     c->tray = true;
     c->pin_top = true;
     c->pin_frame = true;
@@ -772,6 +778,11 @@ bool config_load(Config *c)
     c->anno.stroke = (int)GetPrivateProfileIntW(L"Mica", L"anno_stroke", c->anno.stroke, path);
     c->anno.mosaic = (int)GetPrivateProfileIntW(L"Mica", L"anno_mosaic", c->anno.mosaic, path);
     c->anno.highlight = GetPrivateProfileIntW(L"Mica", L"anno_highlight", c->anno.highlight ? 1 : 0, path) != 0;
+    c->anno.number_style = (int)GetPrivateProfileIntW(L"Mica", L"anno_number", c->anno.number_style, path);
+    c->anno.text_style = (int)GetPrivateProfileIntW(L"Mica", L"anno_text_style", c->anno.text_style, path);
+    GetPrivateProfileStringW(L"Mica", L"anno_number_text_color", L"auto", v, COUNTOF(v), path);
+    uint32_t ntc = color_value(v, 0xFFFFFFFFu);
+    c->anno.number_text_color = (ntc <= 0xFFFFFFu) ? (int)ntc : -1;
     sanitize_anno_style(&c->anno);
     char *text = ini_text(path);
     ini_utf8(text, "save_dir", c->save_dir, COUNTOF(c->save_dir));
@@ -854,13 +865,19 @@ bool config_save(const Config *c)
              c->rec_click_fx ? 1 : 0, kRecAudios[CLAMPI(c->rec_audio, 0, 3)]);
     AnnoStyle anno = c->anno;
     sanitize_anno_style(&anno);
-    WCHAR anno_col[16];
+    WCHAR anno_col[16], num_tcol[16];
     wsprintfW(anno_col, L"%06X", (unsigned)anno.custom_color);
+    if (anno.number_text_color >= 0)
+        wsprintfW(num_tcol, L"%06X", (unsigned)anno.number_text_color);
+    else
+        lstrcpynW(num_tcol, L"auto", COUNTOF(num_tcol));
     str_addf(&s,
              L"\r\nanno_sizes=%d,%d,%d,%d,%d,%d\r\nanno_color_idx=%d\r\nanno_custom_color=%s\r\n"
-             L"anno_fill=%d\r\nanno_stroke=%d\r\nanno_mosaic=%d\r\nanno_highlight=%d",
+             L"anno_fill=%d\r\nanno_stroke=%d\r\nanno_mosaic=%d\r\nanno_highlight=%d\r\nanno_number=%d\r\n"
+             L"anno_text_style=%d\r\nanno_number_text_color=%s",
              anno.size[0], anno.size[1], anno.size[2], anno.size[3], anno.size[4], anno.size[5],
-             anno.color_idx, anno_col, anno.fill, anno.stroke, anno.mosaic, anno.highlight ? 1 : 0);
+             anno.color_idx, anno_col, anno.fill, anno.stroke, anno.mosaic, anno.highlight ? 1 : 0,
+             anno.number_style, anno.text_style, num_tcol);
     str_add(&s, L"\r\nlast_dir=");
     str_add(&s, c->last_dir);
     str_add(&s, L"\r\n");

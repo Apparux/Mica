@@ -510,8 +510,8 @@ FUNC ring_w
         ret
 ENDF
 
-/* rax = CreateFontW(ecx, 0, 0, 0, edx, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
- * CLIP_DEFAULT_PRECIS, r8d, DEFAULT_PITCH, the font of the language in use) */
+/* rax = CreateFontW(ecx, 0, 0, 0, edx, (r9d>>1)&1, (r9d>>2)&1, 0, DEFAULT_CHARSET,
+ * OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, r8d, DEFAULT_PITCH, the font of the language in use) */
 SFUNC ovb_font
 #ifdef OB_TEST                          /* a global name, for tracing in tests */
         .globl ovb_font_t
@@ -520,10 +520,16 @@ ovb_font_t:
         ALLOC 120
         ENDPROLOG
         mov dword ptr [rsp + 32], edx   /* weight */
+        mov eax, r9d
+        shr eax, 1
+        and eax, 1
+        mov dword ptr [rsp + 40], eax   /* italic */
+        mov eax, r9d
+        shr eax, 2
+        and eax, 1
+        mov dword ptr [rsp + 48], eax   /* underline */
         xor eax, eax
-        mov dword ptr [rsp + 40], eax   /* italic, underline, strike-out */
-        mov dword ptr [rsp + 48], eax
-        mov dword ptr [rsp + 56], eax
+        mov dword ptr [rsp + 56], eax   /* strike-out */
         mov dword ptr [rsp + 64], OB_DEFAULT_CHARSET
         mov dword ptr [rsp + 72], eax   /* OUT_DEFAULT_PRECIS */
         mov dword ptr [rsp + 80], eax   /* CLIP_DEFAULT_PRECIS */
@@ -539,8 +545,8 @@ ovb_font_t:
         ret
 ENDF
 
-/* HFONT get_font(int px, bool bold): cached in O.fonts (6 entries; when full,
- * the first is replaced) */
+/* HFONT get_font(int px, int style): cached in O.fonts (6 entries; when full,
+ * the first is replaced). style bitmask: TEXT_BOLD | TEXT_ITALIC | TEXT_UNDERLINE */
 FUNC get_font
         PUSHREG rbx
         PUSHREG rsi
@@ -549,6 +555,7 @@ FUNC get_font
         ENDPROLOG
         mov esi, ecx
         movzx edi, dl
+        and edi, TEXT_STYLE_MASK
         lea rbx, o(OV_FONTS)
         xor eax, eax                    /* entry offset */
         mov r9, -1                      /* first free entry */
@@ -581,9 +588,10 @@ FUNC get_font
         neg ecx
         mov edx, OB_FW_NORMAL
         mov eax, OB_FW_BOLD
-        test edi, edi
+        test edi, TEXT_BOLD
         cmovnz edx, eax
         mov r8d, OB_ANTIALIASED_QUALITY
+        mov r9d, edi
         call ovb_font
         mov dword ptr [rbx + OB_FONT_PX], esi
         mov byte ptr [rbx + OB_FONT_BOLD], dil
@@ -668,6 +676,7 @@ FUNC ensure_ui_font
         neg ecx
         mov edx, OB_FW_NORMAL
         mov r8d, OB_CLEARTYPE_QUALITY
+        xor r9d, r9d
         call ovb_font
         mov qword ptr o(OV_FONT_UI), rax
         mov eax, dword ptr o(OV_S)
@@ -1248,8 +1257,12 @@ FUNC text_box
         jb .Ltb_look
 .Ltb_measure:
         mov dword ptr [rsp + TB_FAIL], 0
-        mov ecx, dword ptr [rsp + TB_PX]
-        xor edx, edx
+        mov eax, dword ptr [rsp + TB_PX]
+        mov ecx, eax
+        and ecx, TEXT_PX_MASK
+        shr eax, TEXT_STYLE_SHIFT
+        and eax, TEXT_STYLE_MASK
+        mov edx, eax
         call get_font
         test rax, rax
         setz byte ptr [rsp + TB_FAIL]
@@ -1484,19 +1497,23 @@ FUNC anno_bounds
         mov ecx, r10d
         jmp .Lab_inflate
 .Lab_number:
-        mov eax, dword ptr [r11 + PT_X]
-        mov edx, dword ptr [r11 + PT_Y]
-        lea r8d, [rax + 1]
-        lea r9d, [rdx + 1]
-        mov ecx, dword ptr [rsi + AN_SIZE]
-        add ecx, 3
-        jmp .Lab_inflate
+        mov rcx, rbx
+        mov rdx, rsi
+        call ov_number_bounds
+        mov rax, rbx
+        add rsp, AB_FRAME
+        pop rsi
+        pop rbx
+        ret
 .Lab_text:                              /* glyphs like j and f overhang the measured box */
         lea rcx, [rsp + AB_TMP]
         mov rdx, qword ptr [rsi + AN_TEXT]
         mov r8d, dword ptr [rsi + AN_NTEXT]
         mov r9, qword ptr [r11]
-        mov eax, dword ptr [rsi + AN_SIZE]
+        mov eax, dword ptr [rsi + AN_STYLE]
+        and eax, TEXT_STYLE_MASK
+        shl eax, TEXT_STYLE_SHIFT
+        or eax, dword ptr [rsi + AN_SIZE]
         mov dword ptr [rsp + 32], eax
         mov qword ptr [rsp + 40], 0
         mov qword ptr [rsp + 48], 0
@@ -1663,8 +1680,12 @@ FUNC text_draw
         mov rsi, rdx
         mov edi, r8d
         mov r12, r9
-        mov ecx, dword ptr [rsp + TD_PX]
-        xor edx, edx
+        mov eax, dword ptr [rsp + TD_PX]
+        mov ecx, eax
+        and ecx, TEXT_PX_MASK
+        shr eax, TEXT_STYLE_SHIFT
+        and eax, TEXT_STYLE_MASK
+        mov edx, eax
         call get_font
         mov rcx, rbx
         mov rdx, rax
@@ -1982,112 +2003,21 @@ FUNC anno_render
         mov rdx, qword ptr [rbx + AN_TEXT]
         mov r8d, dword ptr [rbx + AN_NTEXT]
         mov r9, qword ptr [r11]
-        mov eax, dword ptr [rbx + AN_SIZE]
+        mov eax, dword ptr [rbx + AN_STYLE]
+        and eax, TEXT_STYLE_MASK
+        shl eax, TEXT_STYLE_SHIFT
+        or eax, dword ptr [rbx + AN_SIZE]
         mov dword ptr [rsp + 32], eax
         mov eax, dword ptr [rbx + AN_COLOR]
         mov dword ptr [rsp + 40], eax
         call text_draw
         jmp .Lar_flush
 .Lar_number:
-        movq xmm0, qword ptr [r11]
-        cvtdq2ps xmm0, xmm0
-        addps xmm0, xmmword ptr [rip + .Lhalf4]
-        movaps xmm1, xmm0                               /* cx */
-        pshufd xmm2, xmm0, 0x55                         /* cy */
-        xorps xmm3, xmm3
-        cvtsi2ss xmm3, dword ptr [rbx + AN_SIZE]        /* r */
-        mov eax, dword ptr [rbx + AN_COLOR]
-        mov dword ptr [rsp + 32], eax
-        mov dword ptr [rsp + 40], 255
-        mov ecx, eax                    /* luma = R * 3 + G * 6 + B */
-        shr ecx, 16
-        movzx ecx, cl
-        lea r13d, [rcx + rcx*2]
-        movzx ecx, ah
-        lea ecx, [rcx + rcx*2]
-        lea r13d, [r13 + rcx*2]
-        movzx ecx, al
-        add r13d, ecx
-        mov rcx, rsi
-        call d_disc
-        /* the digits of a->num (wsprintfW L"%d"), backwards from AR_NUM + 24 */
-        lea r12, [rsp + AR_NUM + 24]
-        mov eax, dword ptr [rbx + AN_NUM]
-        mov r8d, eax
-        test eax, eax
-        jns 1f
-        neg eax
-1:      mov r9d, 0xCCCCCCCD
-2:      mov edx, eax
-        imul rdx, r9
-        shr rdx, 35                     /* eax / 10 */
-        lea ecx, [rdx + rdx*4]
-        add ecx, ecx
-        sub eax, ecx
-        add eax, 0x30
-        sub r12, 2
-        mov word ptr [r12], ax
-        mov eax, edx
-        test eax, eax
-        jnz 2b
-        test r8d, r8d
-        jns 3f
-        sub r12, 2
-        mov word ptr [r12], 0x2D        /* '-' */
-3:      lea rax, [rsp + AR_NUM + 24]
-        sub rax, r12
-        shr eax, 1
-        mov dword ptr [rsp + AR_N], eax
-        /* get_font(MAXI(8, (int)(r * (n > 1 ? 1.05f : 1.25f))), true) */
-        movss xmm0, dword ptr [rip + .Lf_1_25]
-        cmp eax, 1
-        jle 4f
-        movss xmm0, dword ptr [rip + .Lf_1_05]
-4:      xorps xmm1, xmm1
-        cvtsi2ss xmm1, dword ptr [rbx + AN_SIZE]
-        mulss xmm0, xmm1
-        cvttss2si ecx, xmm0
-        mov eax, 8
-        cmp ecx, eax
-        cmovl ecx, eax
-        mov edx, 1
-        call get_font
-        mov rcx, rdi
-        mov rdx, rax
-        API SelectObject
-        mov qword ptr [rsp + AR_OLD], rax
-        mov rcx, rdi
-        mov edx, OB_TRANSPARENT
-        API SetBkMode
-        mov edx, 0xFFFFFF               /* white on dark discs, black on light ones */
-        xor eax, eax
-        cmp r13d, 1600
-        cmovg edx, eax
-        mov rcx, rdi
-        API SetTextColor
-        mov r11, qword ptr [rbx + AN_PT]
-        mov ecx, dword ptr [rbx + AN_SIZE]
-        mov eax, dword ptr [r11 + PT_X]
-        mov edx, dword ptr [r11 + PT_Y]
-        mov r8d, eax
-        sub r8d, ecx
-        mov dword ptr [rsp + AR_RC + RC_L], r8d
-        mov r8d, edx
-        sub r8d, ecx
-        mov dword ptr [rsp + AR_RC + RC_T], r8d
-        lea eax, [rax + rcx + 1]
-        mov dword ptr [rsp + AR_RC + RC_R], eax
-        lea edx, [rdx + rcx + 1]
-        mov dword ptr [rsp + AR_RC + RC_B], edx
-        mov rcx, rdi
-        mov rdx, r12
-        mov r8d, dword ptr [rsp + AR_N]
-        lea r9, [rsp + AR_RC]
-        mov dword ptr [rsp + 32], OB_DT_NUMBER
-        API DrawTextW
-        mov rcx, rdi
-        mov rdx, qword ptr [rsp + AR_OLD]
-        API SelectObject
+        mov rcx, rbx
+        mov rdx, rsi
+        mov r8, rdi
+        call ov_number_render
+        jmp .Lar_ret
 .Lar_flush:
         add rsp, AR_FRAME
         pop r13

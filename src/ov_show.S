@@ -2153,7 +2153,13 @@ HFUNC cursor_for, 48
         call hit_edges
         test eax, eax
         jnz .Lcf_edge
-        mov eax, dword ptr OV(OV_TOOL)
+        cmp byte ptr OV(OV_TE_ON), 0
+        je 1f
+        mov rcx, rbx
+        call ov_number_te_hit
+        test al, al
+        jnz .Lcf_ibeam
+1:      mov eax, dword ptr OV(OV_TOOL)
         cmp eax, T_TEXT
         je .Lcf_text
         test eax, eax
@@ -2228,7 +2234,16 @@ HFUNC cursor_for, 48
         jge .Lcf_arrow
         jmp .Lcf_ret
 .Lcf_tool:                              /* with a tool only the pick can be taken; */
-        cmp dword ptr OV(OV_PICK), 0    /* typing, a press only ends the text */
+        cmp dword ptr OV(OV_TOOL), T_NUMBER
+        jne 2f
+        cmp byte ptr OV(OV_TE_ON), 0
+        jne .Lcf_cross
+        mov rcx, rbx
+        call ov_number_at
+        test eax, eax
+        jns .Lcf_move
+        jmp .Lcf_cross
+2:      cmp dword ptr OV(OV_PICK), 0    /* typing, a press only ends the text */
         jl .Lcf_cross
         cmp byte ptr OV(OV_TE_ON), 0
         jne .Lcf_cross
@@ -2381,6 +2396,8 @@ FUNC begin_draw
         mov rdx, rbx
         call anno_push
         mov eax, dword ptr OV(OV_TOOL)
+        cmp eax, T_NUMBER
+        je 2f
         cmp eax, T_MOSAIC
         jne 1f
         cmp dword ptr OV(OV_ACT + AN_FILL), MOSAIC_BRUSH
@@ -2418,7 +2435,12 @@ FUNC end_draw
         mov dword ptr OV(OV_DRAG), DR_NONE
         cmp byte ptr OV(OV_HAS_ACT), 0
         je .Led_ret
-        mov rbx, qword ptr OV(OV_ACT + AN_PT)   /* &pt[0] */
+        cmp dword ptr OV(OV_ACT + AN_TOOL), T_NUMBER
+        jne 0f
+        xor ecx, ecx
+        call ov_number_end_draw
+        jmp .Led_ret
+0:      mov rbx, qword ptr OV(OV_ACT + AN_PT)   /* &pt[0] */
         movsxd rsi, dword ptr OV(OV_ACT + AN_NPT)
         lea rsi, [rbx + rsi*8 - 8]              /* &pt[npt - 1] */
         mov ecx, dword ptr [rbx + PT_X]         /* p0 */
@@ -2627,7 +2649,17 @@ FUNC grab_update
         jmp .Lgu_done
 .Lgu_handle:
         mov edx, dword ptr OV(OV_GRAB)
-        cmp edx, GRAB_RADIUS
+        cmp dword ptr [rbx + AN_TOOL], T_NUMBER
+        jne 8f
+        mov r9d, eax
+        shl rcx, 32
+        or r9, rcx
+        mov r8d, edx
+        lea rdx, OV(OV_ORIG)
+        mov rcx, rbx
+        call ov_number_grab
+        jmp .Lgu_done
+8:      cmp edx, GRAB_RADIUS
         jne 9f
         mov edx, eax
         mov rcx, rbx

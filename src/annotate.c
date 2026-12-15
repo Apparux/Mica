@@ -4,6 +4,10 @@
 #include "image.h"
 #include "json.h"
 #include "lang.h"
+#include "ov_layout.inc"
+#include "ui_chrome.h"
+#include <math.h>
+#include <xmmintrin.h>
 
 static void ann_write_utf8(const WCHAR *p, int len)
 {
@@ -239,11 +243,38 @@ static uint32_t contrast_ink(uint32_t c)
     return luma > 150 ? 0x111111u : 0xFFFFFFu;
 }
 
-static void gdi_draw_text(HDC dc, const WCHAR *text, RECT rc, int fsz, bool bold, uint32_t col, UINT flags)
+static HFONT create_text_font(int fsz, int tstyle)
 {
-    HFONT f = CreateFontW(-fsz, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, 0, 0, 0,
-                          DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                          CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+    return CreateFontW(-fsz, 0, 0, 0, (tstyle & TEXT_BOLD) ? FW_BOLD : FW_NORMAL,
+                       (tstyle & TEXT_ITALIC) ? 1 : 0, (tstyle & TEXT_UNDERLINE) ? 1 : 0, 0,
+                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                       CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+}
+
+static int read_text_style(const Json *j, int op, bool *ok)
+{
+    int st = 0;
+    static const struct { const WCHAR *key; int bit; } keys[] = {
+        {L"bold", TEXT_BOLD},
+        {L"italic", TEXT_ITALIC},
+        {L"underline", TEXT_UNDERLINE},
+    };
+    for (int i = 0; i < COUNTOF(keys); i++) {
+        int tok = obj_find(j, op, keys[i].key);
+        if (tok >= 0) {
+            bool on = false;
+            if (!tok_bool(j, tok, &on))
+                *ok = false;
+            else if (on)
+                st |= keys[i].bit;
+        }
+    }
+    return st;
+}
+
+static void gdi_draw_text(HDC dc, const WCHAR *text, RECT rc, int fsz, int tstyle, uint32_t col, UINT flags)
+{
+    HFONT f = create_text_font(fsz, tstyle);
     HGDIOBJ old = SelectObject(dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, cref_of(col));
@@ -252,6 +283,38 @@ static void gdi_draw_text(HDC dc, const WCHAR *text, RECT rc, int fsz, bool bold
     if (f)
         DeleteObject(f);
     GdiFlush();
+}
+
+static bool draw_number_connector(const Surf *dst, int cx_i, int cy_i, int rad, RECT box, float corner_r,
+                                  float line_w, uint32_t color)
+{
+    float cx = (float)cx_i + 0.5f, cy = (float)cy_i + 0.5f;
+    float hw = (float)(box.right - box.left) * 0.5f;
+    float hh = (float)(box.bottom - box.top) * 0.5f;
+    if (hw <= 0.f || hh <= 0.f)
+        return false;
+    float bcx = (float)box.left + hw, bcy = (float)box.top + hh;
+    float cr = MINI(corner_r, MINI(hw, hh));
+    float ix = hw - cr, iy = hh - cr;
+    float relx = cx - bcx, rely = cy - bcy;
+    float kx = relx < -ix ? -ix : relx > ix ? ix : relx;
+    float ky = rely < -iy ? -iy : rely > iy ? iy : rely;
+    float vx = relx - kx, vy = rely - ky;
+    float vlen = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(vx * vx + vy * vy)));
+    if (vlen <= cr)
+        return false;
+
+    float target_r = MAXI(0.f, cr - line_w * 0.5f);
+    float qx = bcx + kx + vx * (target_r / vlen);
+    float py = bcy + ky + vy * (target_r / vlen);
+    float dx = qx - cx, dy = py - cy;
+    float dist = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(dx * dx + dy * dy)));
+    if (dist <= (float)rad + 0.5f)
+        return false;
+
+    float start_r = (float)rad > 0.5f ? (float)rad - 0.5f : 0.f;
+    d_line(dst, cx + dx * (start_r / dist), cy + dy * (start_r / dist), qx, py, line_w, color, 255);
+    return true;
 }
 
 static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Surf *orig_s, int *next_num)
@@ -413,14 +476,130 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
             uint32_t fg = contrast_ink(color);
             if (!obj_color(j, op, L"text_color", &fg))
                 ok = false;
-            else {
+
+            Str txt = {0};
+            int txt_tok = obj_find(j, op, L"text");
+            if (ok && txt_tok >= 0 && !json_string(j, txt_tok, &txt))
+                ok = false;
+
+            if (ok && txt.n > 0 && txt.p) {
+                int fsz = MAXI(10, (int)lroundf((float)rad * 1.45f));
+                int fsz_tok = obj_find(j, op, L"font_size");
+                if (fsz_tok >= 0 && !tok_int(j, fsz_tok, &fsz))
+                    ok = false;
+                fsz = CLAMPI(fsz, 8, 200);
+
+                int max_w = 0;
+                int mw_tok = obj_find(j, op, L"max_width");
+                if (mw_tok >= 0 && !tok_int(j, mw_tok, &max_w))
+                    ok = false;
+
+                bool card = false;
+                int card_tok = obj_find(j, op, L"card");
+                if (card_tok >= 0 && !tok_bool(j, card_tok, &card))
+                    ok = false;
+
+                int bg_tok = obj_find(j, op, L"bg");
+                if (bg_tok < 0)
+                    bg_tok = obj_find(j, op, L"background");
+                uint32_t bg_col = 0;
+                bool has_bg = false;
+                if (bg_tok >= 0) {
+                    Str bgs = {0};
+                    has_bg = json_string(j, bg_tok, &bgs) && bgs.p && parse_hex_color(bgs.p, &bg_col);
+                    str_free(&bgs);
+                    if (!has_bg)
+                        ok = false;
+                }
+                int bga = 255;
+                int bga_tok = obj_find(j, op, L"bg_alpha");
+                if (bga_tok >= 0 && !tok_int(j, bga_tok, &bga))
+                    ok = false;
+                bga = CLAMPI(bga, 0, 255);
+
+                int tx_tok = obj_find(j, op, L"tx");
+                if (tx_tok < 0)
+                    tx_tok = obj_find(j, op, L"text_x");
+                int ty_tok = obj_find(j, op, L"ty");
+                if (ty_tok < 0)
+                    ty_tok = obj_find(j, op, L"text_y");
+                bool has_tx = false;
+                int tx = 0, ty = 0;
+                if (tx_tok >= 0 || ty_tok >= 0) {
+                    if (!tok_int(j, tx_tok, &tx) || !tok_int(j, ty_tok, &ty))
+                        ok = false;
+                    else
+                        has_tx = true;
+                }
+
+                uint32_t callout_col = color;
+                if (obj_find(j, op, L"callout_color") >= 0) {
+                    if (!obj_color(j, op, L"callout_color", &callout_col))
+                        ok = false;
+                } else if (!obj_color(j, op, L"label_color", &callout_col)) {
+                    ok = false;
+                }
+                int tstyle = read_text_style(j, op, &ok);
+
+                if (ok) {
+                    if (card && !has_bg) {
+                        int luma = (int)(((callout_col >> 16) & 255u) * 3u +
+                                         ((callout_col >> 8) & 255u) * 6u + (callout_col & 255u));
+                        bg_col = luma > 1600 ? 0x1E293Bu : 0xFFFFFFu;
+                        has_bg = true;
+                    }
+                    UINT fmt = DT_LEFT | DT_TOP | DT_NOPREFIX | (max_w > 0 ? DT_WORDBREAK : DT_NOCLIP);
+                    RECT calc = {0, 0, max_w > 0 ? max_w : 1, 1};
+                    HFONT f = create_text_font(fsz, tstyle);
+                    HGDIOBJ old = SelectObject(img->dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
+                    DrawTextW(img->dc, txt.p, txt.n, &calc, fmt | DT_CALCRECT);
+                    SelectObject(img->dc, old);
+                    if (f) DeleteObject(f);
+
+                    int ital_r = (tstyle & TEXT_ITALIC) ? MAXI(2, fsz / 7) : 0;
+                    int tw = MAXI(1, calc.right - calc.left + ital_r);
+                    int th = MAXI(fsz, calc.bottom - calc.top);
+                    int pad_x = MAXI(6, (int)lroundf((float)rad * 0.72f));
+                    int pad_y = MAXI(4, (int)lroundf((float)rad * 0.45f));
+                    if (!has_tx) {
+                        int bw = tw + pad_x * 2, bh = th + pad_y * 2;
+                        int gap = MAXI(24, (int)lroundf((float)rad * 2.0f));
+                        int bl = x + rad + gap;
+                        if (bl + bw > img->w - 4 && x - rad - gap - bw >= 4)
+                            bl = x - rad - gap - bw;
+                        int bt = y - bh / 2;
+                        bl = CLAMPI(bl, 4, MAXI(4, img->w - 4 - bw));
+                        bt = CLAMPI(bt, 4, MAXI(4, img->h - 4 - bh));
+                        tx = bl + pad_x;
+                        ty = bt + pad_y;
+                    }
+                    RECT box = {tx - pad_x, ty - pad_y, tx + tw + pad_x, ty + th + pad_y};
+                    float corner_r = CLAMPI((float)rad * 0.18f, 2.0f, 6.0f);
+                    float line_w = CLAMPI((float)rad * 0.12f, 1.5f, 4.0f);
+
+                    draw_number_connector(dst, x, y, rad, box, corner_r, line_w, color);
+                    d_disc(dst, (float)x + 0.5f, (float)y + 0.5f, (float)rad, color, 255);
+                    WCHAR nbuf[16];
+                    wsprintfW(nbuf, L"%d", num);
+                    RECT ntr = {x - rad, y - rad, x + rad + 1, y + rad + 1};
+                    gdi_draw_text(img->dc, nbuf, ntr, MAXI(8, rad * 13 / 10), TEXT_BOLD, fg,
+                                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+
+                    if (has_bg && bga > 0)
+                        ui_round_fill(dst, box, corner_r, bg_col, bga);
+                    ui_round_border(dst, box, corner_r, line_w, color, 255);
+                    RECT btr = {tx, ty, max_w > 0 ? tx + max_w + ital_r : tx + tw + 2, ty + th + 2};
+                    gdi_draw_text(img->dc, txt.p, btr, fsz, tstyle, callout_col, fmt);
+                }
+            } else if (ok) {
                 d_disc(dst, (float)x + 0.5f, (float)y + 0.5f, (float)rad, color, 255);
                 WCHAR nbuf[16];
                 wsprintfW(nbuf, L"%d", num);
                 RECT tr = {x - rad, y - rad, x + rad + 1, y + rad + 1};
-                gdi_draw_text(img->dc, nbuf, tr, MAXI(8, rad * 13 / 10), true, fg,
+                gdi_draw_text(img->dc, nbuf, tr, MAXI(8, rad * 13 / 10), TEXT_BOLD, fg,
                               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
             }
+            str_free(&txt);
         }
     } else if (arg_eq(type.p, L"text")) {
         int x, y;
@@ -432,8 +611,7 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
             int fsz = has_stroke ? stroke : 20;
             obj_int(j, op, L"font_size", NULL, &fsz);
             fsz = CLAMPI(fsz, 8, 200);
-            bool bold = false;
-            tok_bool(j, obj_find(j, op, L"bold"), &bold);
+            int tstyle = read_text_style(j, op, &ok);
             int max_w = 0;
             obj_int(j, op, L"max_width", NULL, &max_w);
             int bg_tok = obj_find(j, op, L"bg");
@@ -451,23 +629,22 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
             if (ok) {
                 UINT fmt = DT_LEFT | DT_TOP | DT_NOPREFIX | (max_w > 0 ? DT_WORDBREAK : DT_NOCLIP);
                 RECT calc = {x, y, max_w > 0 ? x + max_w : x + 1, y + 1};
-                HFONT f = CreateFontW(-fsz, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, 0, 0, 0,
-                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                      CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+                HFONT f = create_text_font(fsz, tstyle);
                 HGDIOBJ old = SelectObject(img->dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
                 DrawTextW(img->dc, txt.p, txt.n, &calc, fmt | DT_CALCRECT);
                 SelectObject(img->dc, old);
                 if (f) DeleteObject(f);
 
+                int ital_r = (tstyle & TEXT_ITALIC) ? MAXI(2, fsz / 7) : 0;
                 if (has_bg) {
                     int bga = 200;
                     obj_int(j, op, L"bg_alpha", NULL, &bga);
                     bga = CLAMPI(bga, 0, 255);
-                    RECT bgr = {calc.left - 6, calc.top - 4, calc.right + 6, calc.bottom + 4};
+                    RECT bgr = {calc.left - 6, calc.top - 4, calc.right + ital_r + 6, calc.bottom + 4};
                     d_fill_alpha(dst, bgr, bg_col, bga);
                 }
-                RECT tr = {x, y, max_w > 0 ? x + max_w : calc.right + 2, calc.bottom + 2};
-                gdi_draw_text(img->dc, txt.p, tr, fsz, bold, color, fmt);
+                RECT tr = {x, y, max_w > 0 ? x + max_w + ital_r : calc.right + ital_r + 2, calc.bottom + 2};
+                gdi_draw_text(img->dc, txt.p, tr, fsz, tstyle, color, fmt);
             }
         }
         str_free(&txt);

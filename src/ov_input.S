@@ -344,7 +344,12 @@ HFUNC on_mouse_move, 32
         cmp byte ptr [rip + O + OV_HAS_ACT], 0
         je .Lmm_refresh
         mov r8d, dword ptr [rip + O + OV_ACT + AN_TOOL]
-        mov rdx, qword ptr [rip + O + OV_ACT + AN_PT]
+        cmp r8d, T_NUMBER
+        jne 0f
+        mov rcx, rbx
+        call ov_number_drag_update
+        jmp .Lmm_refresh
+0:      mov rdx, qword ptr [rip + O + OV_ACT + AN_PT]
         cmp r8d, T_MOSAIC
         jne 1f
         cmp dword ptr [rip + O + OV_ACT + AN_FILL], MOSAIC_BRUSH
@@ -635,8 +640,17 @@ FUNC on_lbutton_down
         pop rbx
         jmp size_dialog
 .Lld_tool:
-        cmp dword ptr [rip + O + OV_TOOL], T_TEXT
+        mov eax, dword ptr [rip + O + OV_TOOL]
+        cmp eax, T_TEXT
+        je .Lld_text_tool
+        cmp eax, T_NUMBER
         jne .Lld_target
+        mov rcx, rbx
+        call ov_number_at
+        test eax, eax
+        jns .Lld_pick
+        jmp .Lld_new
+.Lld_text_tool:
         call pick_clear
 .Lld_blank:
         or dword ptr [rsp + LD_A], -1   /* no text being typed */
@@ -658,7 +672,10 @@ FUNC on_lbutton_down
 .Lld_pick:
         mov ecx, eax
         call pick_set
-        xor ecx, ecx
+        mov ecx, dword ptr [rip + O + OV_PICK]
+        mov rdx, rbx
+        call ov_number_grab_code_for
+        mov ecx, eax
         mov rdx, rbx
         call begin_grab
         jmp .Lld_refresh
@@ -728,32 +745,11 @@ FUNC on_lbutton_down
         mov byte ptr [rip + O + OV_EXPANDING], 1
         call sel_changed
         jmp .Lld_drag0
-.Lld_number:                            /* the number tool places its disc at once */
+.Lld_number:                            /* the number tool begins placing or dragging a callout */
         SEL_HAS_RBX .Lld_refresh
-        xorps xmm0, xmm0
-        movups xmmword ptr [rsp + LD_A], xmm0
-        movups xmmword ptr [rsp + LD_A + 16], xmm0
-        movups xmmword ptr [rsp + LD_A + 32], xmm0
-        mov dword ptr [rsp + LD_A + AN_TOOL], T_NUMBER
-        movsxd rax, dword ptr [rip + O + OV_COLOR_IDX]
-        lea rcx, [rip + kColors]
-        mov eax, dword ptr [rcx + rax*4]
-        mov dword ptr [rsp + LD_A + AN_COLOR], eax
-        mov ecx, T_NUMBER
-        call ov_style_tool_px
-        mov dword ptr [rsp + LD_A + AN_SIZE], eax
-        call next_number
-        mov dword ptr [rsp + LD_A + AN_NUM], eax
-        lea rcx, [rsp + LD_A]
-        mov rdx, rbx
-        call anno_push
-        lea rcx, [rsp + LD_A]
-        test al, al
-        jz 1f
-        xor edx, edx
-        call commit_anno
+        mov rcx, rbx
+        call begin_draw
         jmp .Lld_refresh
-1:      call anno_free
 .Lld_refresh:
         add rsp, 80
         pop rbx
@@ -865,7 +861,12 @@ FUNC on_lbutton_up
         API SetCursor
         jmp .Llu_refresh
 .Llu_draw:
-        cmp dword ptr [rip + O + OV_ACT + AN_TOOL], T_MOSAIC
+        cmp dword ptr [rip + O + OV_ACT + AN_TOOL], T_NUMBER
+        jne 2f
+        mov ecx, 1
+        call ov_number_end_draw
+        jmp .Llu_refresh
+2:      cmp dword ptr [rip + O + OV_ACT + AN_TOOL], T_MOSAIC
         jne 1f
         cmp dword ptr [rip + O + OV_ACT + AN_FILL], MOSAIC_BRUSH
         jne 1f
@@ -988,8 +989,14 @@ FUNC on_dblclick
         jmp .Ldc_refresh
 2:
         cmp dword ptr [rcx + AN_TOOL], T_TEXT
+        je 3f
+        cmp dword ptr [rcx + AN_TOOL], T_NUMBER
         jne .Ldc_none
         mov ecx, eax
+        mov rdx, rbx
+        call ov_number_dblclick
+        jmp .Ldc_refresh
+3:      mov ecx, eax
         call text_edit
 .Ldc_refresh:
         add rsp, 32
@@ -1361,9 +1368,14 @@ FUNC on_key
 1:      test edi, edi
         jz 2f
         cmp ebx, K_V
-        jne 2f
+        jne 11f
         call text_paste
         jmp .Lky_refresh
+11:     mov ecx, ebx
+        mov edx, r13d
+        call ov_text_key
+        test al, al
+        jnz .Lky_refresh
 2:      mov ecx, ebx
         mov edx, edi
         mov r8d, r12d
@@ -1445,6 +1457,16 @@ FUNC on_key
 .Lky_fixed:
         test r13d, W_MOD_ALT | W_MOD_WIN
         jnz .Lky_ret
+        mov ecx, ebx
+        mov edx, r13d
+        call ov_number_key
+        test al, al
+        jnz .Lky_refresh
+        mov ecx, ebx
+        mov edx, r13d
+        call ov_text_key
+        test al, al
+        jnz .Lky_refresh
         cmp ebx, W_VK_RETURN
         je .Lky_copy
         cmp ebx, W_VK_DELETE
