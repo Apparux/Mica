@@ -889,7 +889,7 @@ static void bar_draw(void)
                           kind == 0 ? FW_NORMAL : FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
                           OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                           mono ? (FIXED_PITCH | FF_MODERN) : DEFAULT_PITCH,
-                          mono ? L"Consolas" : T(FONT));
+                          mono ? L"Consolas" : ui_font_face());
     HGDIOBJ old = SelectObject(L.barimg.dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
     RECT tr = bar_text_rect();
     SIZE tsz = {0, 0};

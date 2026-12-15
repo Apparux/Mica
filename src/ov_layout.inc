@@ -24,6 +24,11 @@
 #define TEXT_STYLE_MASK              7
 #define TEXT_PX_MASK                 0xFFFF
 #define TEXT_STYLE_SHIFT             16
+#define TEXT_FONT_SHIFT              19
+#define TEXT_FONT_MASK               0x1FFF
+#define AN_FONT_SHIFT                16
+#define AN_FONT_MASK                 0x1FFF
+#define AN_NUM_MASK                  0xFFFF
 #define PH_SELECT                    1
 #define PH_EDIT                      2
 #include "annotation_tools.h"
@@ -70,8 +75,8 @@
 #define B_LAST                       B_PRIVACY /* the commands are B_UNDO .. B_LAST */
 #define TB_ITEMS                     26    /* maximum toolbar entries, separators included */
 #define B_SIZE                       40
-#define B_COLOR                      50
-#define B_CUSTOM                     58 /* custom color swatch and color dialog */
+#define B_COLOR                      80 /* up to ANNO_PALETTE_MAX (12) swatches: 80..91 */
+#define B_CUSTOM                     92 /* custom color swatch and color dialog */
 #define B_SAMPLE                     59 /* pick an annotation color from the screenshot */
 #define B_FILL                       60 /* shape style buttons, indexed by SHAPE_* */
 #define B_SPOT_MODE                  71
@@ -109,6 +114,10 @@
 #define NUM_TEXT_STYLE_MASK          0x0E
 #define NUM_TEXT_COLOR_ON            0x10  /* bit 4: independent callout text color in bits 8..31 */
 #define NUM_TEXT_COLOR_SHIFT         8
+#define OV_REEDIT_ON                 0
+#define OV_REEDIT_OFF                1
+#define OV_REEDIT_NEVER              2
+#define OV_REEDIT_TEXT_ONLY          3
 #define ACT_COPY                     0
 #define ACT_SAVE                     1
 #define ACT_PIN                      2
@@ -267,6 +276,7 @@
 #define OV_TE_EDIT1                  2224
 #define OV_TE_CARET_OFF              2228
 #define OV_TE_STYLE                  2229 /* byte: TEXT_* style flags during text editing */
+#define OV_TE_FONT                   2230 /* WORD: interned annotation font ID during text editing */
 #define OV_HOVER                     2232
 #define OV_TIP                       2236
 #define OV_HEX                       2240

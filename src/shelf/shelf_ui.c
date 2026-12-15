@@ -326,7 +326,7 @@ static HFONT shelf_font_face(float s, float size, int weight, const WCHAR *face)
 
 static HFONT shelf_font_w(float s, float size, int weight)
 {
-    return shelf_font_face(s, size, weight, T(FONT));
+    return shelf_font_face(s, size, weight, ui_font_face());
 }
 
 static HFONT shelf_font_mono(float s, float size, int weight)

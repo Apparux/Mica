@@ -30,9 +30,10 @@ static struct {
 } style;
 /* Sidebar icons share the same Lucide outline set as the capture toolbar. */
 static const int kPageIcon[PG_COUNT] = {
-    [PG_GENERAL] = IC_SLIDERS,   [PG_CAPTURE] = IC_CAPTURE, [PG_TOOLBAR] = IC_PEN,   [PG_PIN] = IC_PIN,
-    [PG_RECORD] = IC_VIDEO,      [PG_PICKER] = IC_EYEDROPPER, [PG_OCR] = IC_OCR,     [PG_TRANSLATE] = IC_TRANSLATE,
-    [PG_AGENT] = IC_AGENT,       [PG_HOTKEYS] = IC_KEYBOARD,  [PG_ABOUT] = IC_INFO,
+    [PG_GENERAL] = IC_SLIDERS,      [PG_CAPTURE] = IC_CAPTURE,   [PG_ANNOTATION] = IC_PEN,
+    [PG_TOOLBAR] = IC_TOOLBAR,      [PG_PIN] = IC_PIN,           [PG_RECORD] = IC_VIDEO,
+    [PG_PICKER] = IC_EYEDROPPER,    [PG_OCR] = IC_OCR,           [PG_TRANSLATE] = IC_TRANSLATE,
+    [PG_AGENT] = IC_AGENT,          [PG_HOTKEYS] = IC_KEYBOARD,  [PG_ABOUT] = IC_INFO,
 };
 _Static_assert(COUNTOF(kPageIcon) == PG_COUNT, "one icon per page");
 static COLORREF ground(HWND h); /* the color a control stands on (preferences_pages.inc) */
@@ -127,12 +128,13 @@ static void pref_palette(void)
 }
 static void pref_fonts(HWND h)
 {
-    HFONT base = (HFONT)SendMessageW(h, WM_GETFONT, 0, 0);
     LOGFONTW lf = {0};
-    if (base)
-        GetObjectW(base, sizeof lf, &lf);
-    lstrcpynW(lf.lfFaceName, T(FONT), LF_FACESIZE);
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfOutPrecision = OUT_DEFAULT_PRECIS;
+    lf.lfClipPrecision = CLIP_DEFAULT_PRECIS;
     lf.lfQuality = CLEARTYPE_QUALITY;
+    lf.lfPitchAndFamily = DEFAULT_PITCH;
+    lstrcpynW(lf.lfFaceName, ui_font_face(), LF_FACESIZE);
     lf.lfHeight = -dip(h, 14);
     lf.lfWeight = FW_NORMAL;
     if (style.body)
@@ -165,6 +167,7 @@ static void pref_fonts(HWND h)
         DeleteObject(style.small_sel);
     style.small_sel = CreateFontIndirectW(&lf);
     LOGFONTW mlf = lf;
+    mlf.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
     lstrcpynW(mlf.lfFaceName, L"Consolas", LF_FACESIZE);
     mlf.lfHeight = -dip(h, 13);
     mlf.lfWeight = FW_NORMAL;
@@ -271,11 +274,16 @@ static void px_check(RECT box, float w, COLORREF c) /* a check mark filling box 
     px_line(l + s * .14f, t + s * .54f, l + s * .40f, t + s * .78f, w, c);
     px_line(l + s * .40f, t + s * .78f, l + s * .88f, t + s * .24f, w, c);
 }
-static void px_chevrons(HWND h, int cx, int cy, COLORREF c) /* downward chevron of a popup button */
+static void px_chevrons(HWND h, int cx, int cy, COLORREF c, bool up) /* dropdown chevron of a popup button */
 {
     float d = (float)dip(h, 4), dy = (float)dip(h, 2), w = MAXI(1.3f, dip(h, 15) / 10.f);
-    px_line(cx - d, cy - dy, (float)cx, cy + dy, w, c);
-    px_line((float)cx, cy + dy, cx + d, cy - dy, w, c);
+    if (up) {
+        px_line(cx - d, cy + dy, (float)cx, cy - dy, w, c);
+        px_line((float)cx, cy - dy, cx + d, cy + dy, w, c);
+    } else {
+        px_line(cx - d, cy - dy, (float)cx, cy + dy, w, c);
+        px_line((float)cx, cy + dy, cx + d, cy - dy, w, c);
+    }
 }
 
 static void start_wave(HWND h, int x, int y)
@@ -912,6 +920,31 @@ static void combo_row(HWND h, HDC dc, RECT r, int index, UINT state)
     SetTextColor(dc, fg);
     DrawTextW(dc, txt, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(dc, old);
+    if (GetDlgCtrlID(h) == PREF_UI_FONT && S.ui_font_rec_end > 0 && index == S.ui_font_rec_end) {
+        RECT sep = {r.left - dip(h, 2), r.bottom - 1, r.right + dip(h, 2), r.bottom};
+        SetDCBrushColor(dc, style.high ? style.ink : style.line);
+        FillRect(dc, &sep, GetStockObject(DC_BRUSH));
+    }
+}
+static void pref_dropdown_theme(HWND combo, UiDropdownTheme *out)
+{
+    memset(out, 0, sizeof *out);
+    out->bg = style.card;
+    out->border = style.high ? style.ink : style.line;
+    out->ink = style.ink;
+    out->muted = style.muted;
+    out->hover_bg = style.high ? style.selected : (style.dark ? style.field : style.selected);
+    out->hover_fg = style.high ? style.on_accent : style.ink;
+    out->sel_bg = style.high ? style.selected : style.chip_done_bg;
+    out->sel_fg = style.high ? style.on_accent : style.chip_done_fg;
+    out->check_fg = style.high ? style.on_accent : style.accent;
+    out->sep = style.high ? style.ink : style.line;
+    out->thumb = style.high ? style.ink : tone(style.card, style.ink, style.dark ? 90 : 70);
+    out->font = style.body;
+    out->sep_after = (GetDlgCtrlID(combo) == PREF_UI_FONT && S.ui_font_rec_end > 0) ? S.ui_font_rec_end : -1;
+    out->dark = style.dark;
+    out->high = style.high;
+    out->topmost = false;
 }
 static void combo_face(HWND h, HDC dc)
 {
@@ -921,10 +954,17 @@ static void combo_face(HWND h, HDC dc)
     SetDCBrushColor(dc, bg);
     FillRect(dc, &r, GetStockObject(DC_BRUSH));
     bool enabled = IsWindowEnabled(h);
-    COLORREF face = (!style.dark && !style.high) ? style.card : (bg == style.card ? style.field : style.card);
+    bool open = ui_dropdown_is_open(h);
+    bool hot = enabled && (style.hover == h || open);
+    COLORREF base = (!style.dark && !style.high) ? style.card : (bg == style.card ? style.field : style.card);
+    COLORREF face = (hot && !open && !style.high) ? tone(base, style.ink, style.dark ? 14 : 8) : base;
+    COLORREF border = open ? (style.high ? style.ink : style.accent)
+                    : style.high ? style.ink
+                    : hot ? tone(style.line, style.ink, style.dark ? 45 : 30)
+                          : style.line;
     COLORREF fg = enabled ? style.ink : style.muted;
     float rad = (float)dip(h, 8);
-    px_round(0.f, 0.f, (float)r.right, (float)r.bottom, rad, style.high ? style.ink : style.line);
+    px_round(0.f, 0.f, (float)r.right, (float)r.bottom, rad, border);
     px_round(1.f, 1.f, r.right - 1.f, r.bottom - 1.f, rad - 1.f, face);
     WCHAR txt[256];
     GetWindowTextW(h, txt, COUNTOF(txt));
@@ -935,7 +975,10 @@ static void combo_face(HWND h, HDC dc)
     label.left += dip(h, 10);
     label.right -= dip(h, 26);
     DrawTextW(dc, txt, -1, &label, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
-    px_chevrons(h, r.right - dip(h, 13), r.bottom / 2, enabled ? style.muted : tone(bg, style.muted, 130));
+    COLORREF chev = open ? (style.high ? style.ink : style.accent)
+                  : enabled ? style.muted
+                            : tone(bg, style.muted, 130);
+    px_chevrons(h, r.right - dip(h, 13), r.bottom / 2, chev, open);
     SelectObject(dc, old);
     if (show_focus(h))
         focus_ring(h, dc, r, dip(h, 8), style.high ? style.ink : style.accent);
@@ -966,6 +1009,13 @@ static void fit_combo_cover(HWND h, HWND cover)
         SetWindowPos(cover, HWND_TOP, 0, 0, r.right, r.bottom, SWP_NOACTIVATE);
 }
 #define PREF_COMBO_COVER 1
+static void pref_combo_invalidate(HWND h)
+{
+    if (!IsWindow(h))
+        return;
+    HWND cover = GetDlgItem(h, PREF_COMBO_COVER);
+    InvalidateRect(cover ? cover : h, NULL, FALSE);
+}
 static LRESULT CALLBACK pref_combo_proc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data)
 {
     if (msg == WM_PAINT || msg == WM_PRINTCLIENT || (msg == WM_PRINT && (l & PRF_CLIENT))) {
@@ -978,12 +1028,71 @@ static LRESULT CALLBACK pref_combo_proc(HWND h, UINT msg, WPARAM w, LPARAM l, UI
     }
     if (msg == WM_ERASEBKGND)
         return 1;
+    if (msg == WM_SETCURSOR && IsWindowEnabled(h)) {
+        SetCursor(LoadCursorW(NULL, IDC_HAND));
+        return TRUE;
+    }
+    if (msg == WM_MOUSEMOVE && style.hover != h) {
+        HWND old = style.hover;
+        style.hover = h;
+        TRACKMOUSEEVENT t = {sizeof t, TME_LEAVE, h, 0};
+        TrackMouseEvent(&t);
+        if (old && IsWindow(old))
+            RedrawWindow(old, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        pref_combo_invalidate(h);
+    }
+    if (msg == WM_MOUSELEAVE && style.hover == h) {
+        style.hover = NULL;
+        pref_combo_invalidate(h);
+    }
+    if (msg == WM_NCDESTROY) {
+        if (style.hover == h)
+            style.hover = NULL;
+        if (ui_dropdown_is_open(h))
+            ui_dropdown_close();
+    }
     track_key_focus(msg, w);
-    if (msg == WM_LBUTTONDOWN && style.key_focus) {
-        HWND prev = GetFocus();
-        style.key_focus = false;
-        if (prev)
-            InvalidateRect(prev, NULL, FALSE);
+    if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {
+        if (style.key_focus) {
+            HWND prev = GetFocus();
+            style.key_focus = false;
+            if (prev)
+                InvalidateRect(prev, NULL, FALSE);
+        }
+        SetFocus(h);
+        if (IsWindowEnabled(h)) {
+            UiDropdownTheme theme;
+            pref_dropdown_theme(h, &theme);
+            ui_dropdown_open(h, &theme);
+        }
+        return 0;
+    }
+    if (msg == CB_SHOWDROPDOWN) {
+        if (w) {
+            if (IsWindowEnabled(h)) {
+                UiDropdownTheme theme;
+                pref_dropdown_theme(h, &theme);
+                ui_dropdown_open(h, &theme);
+            }
+        } else if (ui_dropdown_is_open(h)) {
+            ui_dropdown_close();
+        }
+        return TRUE;
+    }
+    if (msg == CB_GETDROPPEDSTATE)
+        return ui_dropdown_is_open(h) ? TRUE : FALSE;
+    if (msg == WM_KEYDOWN && (w == VK_F4 || w == VK_SPACE) && !(l & (1L << 30)) && IsWindowEnabled(h)) {
+        UiDropdownTheme theme;
+        pref_dropdown_theme(h, &theme);
+        ui_dropdown_open(h, &theme);
+        return 0;
+    }
+    if (msg == WM_SYSKEYDOWN && (w == VK_DOWN || w == VK_UP) &&
+        ((l & (1L << 29)) != 0 || GetKeyState(VK_MENU) < 0) && IsWindowEnabled(h)) {
+        UiDropdownTheme theme;
+        pref_dropdown_theme(h, &theme);
+        ui_dropdown_open(h, &theme);
+        return 0;
     }
     LRESULT result = S.subclass_default(h, msg, w, l);
     HWND cover = IsWindow(h) ? GetDlgItem(h, PREF_COMBO_COVER) : NULL;

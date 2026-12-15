@@ -8,8 +8,8 @@ try {
     & windres --input-format=rc -O coff -I res res/Mica.rc build/preferences-check/app.res
     if ($LASTEXITCODE -ne 0) { throw 'Preferences resources failed.' }
     & gcc @flags '-Wl,--subsystem,console' -o build/preferences-check/check.exe `
-        src/start.S tools/check_preferences.c src/config.c src/ripple.c src/lang.c src/util.c src/ipc.c `
-        src/update.c src/http.c src/translate.c src/translate_providers.c src/translate_config.c src/translate_ui.c src/translate_offline.c src/module_archive.c src/json.c src/ocr_get.c src/ocr.c src/draw.S src/icons.c src/crt.c build/preferences-check/app.res `
+        src/start.S tools/check_preferences.c src/config.c src/ripple.c src/lang.c src/font_list.c src/util.c src/ipc.c `
+        src/update.c src/http.c src/translate.c src/translate_providers.c src/translate_config.c src/translate_ui.c src/translate_offline.c src/module_archive.c src/json.c src/ocr_get.c src/ocr.c src/draw.S src/ui_dropdown.c src/icons.c src/crt.c build/preferences-check/app.res `
         -nostdlib -nostartfiles -e start '-Wl,--gc-sections' -lkernel32 -luser32 -lgdi32 -ldwmapi -luuid -lgcc
     if ($LASTEXITCODE -ne 0) { throw 'Preferences check compilation failed.' }
     & ./build/preferences-check/check.exe

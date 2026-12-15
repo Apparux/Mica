@@ -9,6 +9,7 @@
 #include "image.h"
 #include "install.h"
 #include "lang.h"
+#include "font_list.h"
 #include "ocr.h"
 #include "overlay.h"
 #include "ov_style.h"
@@ -16,6 +17,8 @@
 #include "rec.h"
 #include "ruler_win.h"
 #include "settings.h"
+#include "ui_chrome.h"
+#include "ui_dropdown.h"
 #include "shelf/shelf.h"
 #include "translate.h"
 #include "translate_offline.h"
@@ -837,6 +840,7 @@ static void apply_config(const Config *in, bool force_keys)
         ov_style_load(&c->anno);
         anno_loaded = true;
     }
+    ov_style_apply_prefs(&c->anno_prefs);
     edge_ruler_set_color(c->cross_color);
     bool shelf_changed = D.cfg.shelf_enabled != c->shelf_enabled;
     D.cfg.shelf_enabled = c->shelf_enabled;
@@ -1992,7 +1996,7 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
     /* Mica was started while it runs (_again), or `settings`; `settings update`, `settings ocr`,
      * `settings about`: on that tab */
     if (arg_eq(c, L"_again") || arg_eq(c, L"settings")) {
-        static const WCHAR *pages[] = {L"update", L"update-install", L"ocr", L"about", L"hotkeys", L"capture", L"toolbar", L"pin", L"record", L"picker", L"translate", L"agent"};
+        static const WCHAR *pages[] = {L"update", L"update-install", L"ocr", L"about", L"hotkeys", L"capture", L"annotation", L"toolbar", L"pin", L"record", L"picker", L"translate", L"agent"};
         const WCHAR *page = NULL;
         for (int i = 0; argc > 1 && i < COUNTOF(pages); i++)
             if (arg_eq(argv[1], pages[i]))
@@ -3345,7 +3349,7 @@ static int leave_popup(HWND owner)
     lv_palette();
 
     LOGFONTW lf = {0};
-    lstrcpynW(lf.lfFaceName, T(FONT), LF_FACESIZE);
+    lstrcpynW(lf.lfFaceName, ui_font_face(), LF_FACESIZE);
     lf.lfQuality = CLEARTYPE_QUALITY;
     lf.lfHeight = -lv_dip(14);
     lf.lfWeight = FW_NORMAL;
@@ -3524,13 +3528,239 @@ static RECT size_clamp(const int *v, int vx, int vy, int vw, int vh)
     return (RECT){x, y, x + w, y + h};
 }
 
+#define SZ_COMBO_COVER 1
+static HWND sz_combo_dlg, sz_combo_hwnd, sz_combo_cover;
+static WNDPROC sz_combo_base, sz_cover_base;
+static bool sz_combo_hover;
+
+static uint32_t sz_sys_rgb(int idx)
+{
+    COLORREF c = GetSysColor(idx);
+    return ((uint32_t)GetRValue(c) << 16) | ((uint32_t)GetGValue(c) << 8) | (uint32_t)GetBValue(c);
+}
+
+static uint32_t sz_rgb(COLORREF c)
+{
+    return ((uint32_t)GetRValue(c) << 16) | ((uint32_t)GetGValue(c) << 8) | (uint32_t)GetBValue(c);
+}
+
+static void sz_dropdown_theme(HWND dlg, HWND cb, UiDropdownTheme *out)
+{
+    memset(out, 0, sizeof *out);
+    HIGHCONTRASTW hc = {sizeof hc};
+    bool high = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
+    bool dark = !high && theme_is_dark(D.cfg.theme);
+    out->high = high;
+    out->dark = dark;
+    out->topmost = true;
+    out->sep_after = -1;
+    out->font = (HFONT)SendMessageW(cb, WM_GETFONT, 0, 0);
+    if (!out->font && dlg)
+        out->font = (HFONT)SendMessageW(dlg, WM_GETFONT, 0, 0);
+    if (high) {
+        out->bg = GetSysColor(COLOR_WINDOW);
+        out->border = GetSysColor(COLOR_WINDOWTEXT);
+        out->ink = GetSysColor(COLOR_WINDOWTEXT);
+        out->muted = GetSysColor(COLOR_GRAYTEXT);
+        out->hover_bg = GetSysColor(COLOR_HIGHLIGHT);
+        out->hover_fg = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        out->sel_bg = GetSysColor(COLOR_HIGHLIGHT);
+        out->sel_fg = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        out->check_fg = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        out->sep = GetSysColor(COLOR_WINDOWTEXT);
+        out->thumb = GetSysColor(COLOR_WINDOWTEXT);
+    } else if (dark) {
+        out->bg = RGB(30, 41, 59);
+        out->border = RGB(51, 65, 85);
+        out->ink = RGB(248, 250, 252);
+        out->muted = RGB(148, 163, 184);
+        out->hover_bg = RGB(42, 55, 76);
+        out->hover_fg = RGB(248, 250, 252);
+        out->sel_bg = RGB(15, 46, 36);
+        out->sel_fg = RGB(110, 231, 183);
+        out->check_fg = RGB(32, 196, 133);
+        out->sep = RGB(51, 65, 85);
+        out->thumb = RGB(107, 114, 128);
+    } else {
+        out->bg = RGB(255, 255, 255);
+        out->border = RGB(229, 231, 235);
+        out->ink = RGB(17, 24, 39);
+        out->muted = RGB(107, 114, 128);
+        out->hover_bg = RGB(244, 245, 246);
+        out->hover_fg = RGB(17, 24, 39);
+        out->sel_bg = RGB(234, 248, 242);
+        out->sel_fg = RGB(16, 138, 89);
+        out->check_fg = RGB(21, 172, 112);
+        out->sep = RGB(229, 231, 235);
+        out->thumb = RGB(180, 186, 196);
+    }
+}
+
+static void sz_fit_cover(HWND cb, HWND cover)
+{
+    RECT r;
+    if (cb && cover && GetClientRect(cb, &r))
+        SetWindowPos(cover, HWND_TOP, 0, 0, r.right, r.bottom, SWP_NOACTIVATE);
+}
+
+static LRESULT CALLBACK sz_cover_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    WNDPROC base = sz_cover_base;
+    if (m == WM_NCHITTEST)
+        return HTTRANSPARENT;
+    if (m == WM_ERASEBKGND)
+        return 1;
+    if (m == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC win = BeginPaint(h, &ps);
+        HWND cb = GetParent(h);
+        RECT r;
+        if (cb && GetClientRect(cb, &r) && r.right > 0 && r.bottom > 0) {
+            int w = r.right, ht = r.bottom;
+            Img im = {0};
+            if (img_create(&im, w, ht)) {
+                UINT dpi = GetDpiForWindow(cb);
+                float sc = (dpi ? (float)dpi : 96.f) / 96.f;
+                UiDropdownTheme th;
+                sz_dropdown_theme(sz_combo_dlg, cb, &th);
+                bool enabled = IsWindowEnabled(cb) != 0;
+                bool open = ui_dropdown_is_open(cb);
+                bool hot = enabled && (sz_combo_hover || open);
+                Surf s = surf_img(&im, 0, 0);
+                d_fill(&s, (RECT){0, 0, w, ht}, sz_sys_rgb(COLOR_3DFACE));
+                uint32_t face = th.high ? sz_rgb(th.bg)
+                              : th.dark ? (hot && !open ? 0x334155u : 0x2A374Cu)
+                                        : (hot && !open ? 0xF8FAFCu : 0xFFFFFFu);
+                uint32_t border = open    ? sz_rgb(th.high ? th.ink : th.check_fg)
+                                : th.high ? sz_rgb(th.ink)
+                                : hot     ? (th.dark ? 0x64748Bu : 0x9CA3AFu)
+                                          : (th.dark ? 0x334155u : 0xD1D5DBu);
+                float rad = 6.f * sc;
+                ui_round_fill(&s, (RECT){0, 0, w, ht}, rad, face, 255);
+                ui_round_border(&s, (RECT){0, 0, w, ht}, rad, (open || GetFocus() == cb) ? 1.5f : 1.f,
+                                (GetFocus() == cb && !open && !th.high) ? sz_rgb(th.check_fg) : border, 255);
+                WCHAR txt[128];
+                GetWindowTextW(cb, txt, COUNTOF(txt));
+                HGDIOBJ old = SelectObject(im.dc, th.font ? th.font : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+                SetBkMode(im.dc, TRANSPARENT);
+                SetTextColor(im.dc, enabled ? th.ink : th.muted);
+                RECT tr = {(int)(9.f * sc), 0, MAXI((int)(10.f * sc), w - (int)(22.f * sc)), ht};
+                DrawTextW(im.dc, txt, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                SelectObject(im.dc, old);
+                float cx = (float)w - 12.f * sc, cy = (float)ht * 0.5f, d = 3.5f * sc;
+                float lw = fmaxf(1.2f, 1.3f * sc);
+                uint32_t cc = open ? sz_rgb(th.high ? th.ink : th.check_fg) : sz_rgb(enabled ? th.muted : th.border);
+                if (open) {
+                    d_line(&s, cx - d, cy + d * 0.45f, cx, cy - d * 0.45f, lw, cc, 255);
+                    d_line(&s, cx, cy - d * 0.45f, cx + d, cy + d * 0.45f, lw, cc, 255);
+                } else {
+                    d_line(&s, cx - d, cy - d * 0.45f, cx, cy + d * 0.45f, lw, cc, 255);
+                    d_line(&s, cx, cy + d * 0.45f, cx + d, cy - d * 0.45f, lw, cc, 255);
+                }
+                GdiFlush();
+                BitBlt(win, 0, 0, w, ht, im.dc, 0, 0, SRCCOPY);
+                img_destroy(&im);
+            }
+        }
+        EndPaint(h, &ps);
+        return 0;
+    }
+    if (m == WM_NCDESTROY) {
+        if (sz_combo_cover == h)
+            sz_combo_cover = NULL;
+        sz_cover_base = NULL;
+    }
+    return base ? CallWindowProcW(base, h, m, wp, lp) : DefWindowProcW(h, m, wp, lp);
+}
+
+static LRESULT CALLBACK sz_combo_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    WNDPROC base = sz_combo_base;
+    HWND cover = GetDlgItem(h, SZ_COMBO_COVER);
+    if (m == WM_ERASEBKGND)
+        return 1;
+    if (m == WM_PAINT) {
+        PAINTSTRUCT ps;
+        BeginPaint(h, &ps);
+        EndPaint(h, &ps);
+        if (cover)
+            InvalidateRect(cover, NULL, FALSE);
+        return 0;
+    }
+    if (m == WM_SETCURSOR && IsWindowEnabled(h)) {
+        SetCursor(LoadCursorW(NULL, IDC_HAND));
+        return TRUE;
+    }
+    if (m == WM_MOUSEMOVE && !sz_combo_hover) {
+        sz_combo_hover = true;
+        TRACKMOUSEEVENT t = {sizeof t, TME_LEAVE, h, 0};
+        TrackMouseEvent(&t);
+        if (cover)
+            InvalidateRect(cover, NULL, FALSE);
+    } else if (m == WM_MOUSELEAVE && sz_combo_hover) {
+        sz_combo_hover = false;
+        if (cover)
+            InvalidateRect(cover, NULL, FALSE);
+    } else if (m == WM_NCDESTROY) {
+        if (ui_dropdown_is_open(h))
+            ui_dropdown_close();
+        sz_combo_hover = false;
+        if (sz_combo_hwnd == h)
+            sz_combo_hwnd = NULL;
+        sz_combo_base = NULL;
+    }
+    if (m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK) {
+        SetFocus(h);
+        if (IsWindowEnabled(h)) {
+            UiDropdownTheme theme;
+            sz_dropdown_theme(sz_combo_dlg, h, &theme);
+            ui_dropdown_open(h, &theme);
+        }
+        return 0;
+    }
+    if (m == CB_SHOWDROPDOWN) {
+        if (wp) {
+            if (IsWindowEnabled(h)) {
+                UiDropdownTheme theme;
+                sz_dropdown_theme(sz_combo_dlg, h, &theme);
+                ui_dropdown_open(h, &theme);
+            }
+        } else if (ui_dropdown_is_open(h)) {
+            ui_dropdown_close();
+        }
+        return TRUE;
+    }
+    if (m == CB_GETDROPPEDSTATE)
+        return ui_dropdown_is_open(h) ? TRUE : FALSE;
+    if (m == WM_KEYDOWN && (wp == VK_F4 || wp == VK_SPACE) && !(lp & (1L << 30)) && IsWindowEnabled(h)) {
+        UiDropdownTheme theme;
+        sz_dropdown_theme(sz_combo_dlg, h, &theme);
+        ui_dropdown_open(h, &theme);
+        return 0;
+    }
+    if (m == WM_SYSKEYDOWN && (wp == VK_DOWN || wp == VK_UP) &&
+        ((lp & (1L << 29)) != 0 || GetKeyState(VK_MENU) < 0) && IsWindowEnabled(h)) {
+        UiDropdownTheme theme;
+        sz_dropdown_theme(sz_combo_dlg, h, &theme);
+        ui_dropdown_open(h, &theme);
+        return 0;
+    }
+    LRESULT res = base ? CallWindowProcW(base, h, m, wp, lp) : DefWindowProcW(h, m, wp, lp);
+    if (m == WM_SIZE && cover)
+        sz_fit_cover(h, cover);
+    if (cover && (m == CB_SETCURSEL || m == WM_SETFOCUS || m == WM_KILLFOCUS || m == WM_ENABLE ||
+                  m == CB_SHOWDROPDOWN || m == WM_KEYUP || m == WM_LBUTTONUP || m == WM_SETFONT))
+        InvalidateRect(cover, NULL, FALSE);
+    return res;
+}
+
 static INT_PTR CALLBACK size_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     static const int ids[4] = {IDC_SZ_X, IDC_SZ_Y, IDC_SZ_W, IDC_SZ_H};
     WCHAR t[24];
     (void)lp;
     switch (m) {
-    case WM_INITDIALOG:
+    case WM_INITDIALOG: {
         SetWindowTextW(h, T(SC_SIZE));
         SetDlgItemTextW(h, IDC_SZ_POS, T(SZ_POS));
         SetDlgItemTextW(h, IDC_SZ_SIZE, T(SZ_SIZE));
@@ -3540,11 +3770,32 @@ static INT_PTR CALLBACK size_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         SetDlgItemTextW(h, IDCANCEL, T(O_CANCEL_BTN));
         for (int i = 0; i < 4; i++)
             SetDlgItemInt(h, ids[i], (UINT)g_size[i], TRUE);
+        HWND cb = GetDlgItem(h, IDC_SZ_PRESET);
         for (int i = 0; i < COUNTOF(kPresets); i++) {
             wsprintfW(t, L"%d \x00D7 %d", kPresets[i][0], kPresets[i][1]);
-            SendDlgItemMessageW(h, IDC_SZ_PRESET, CB_ADDSTRING, 0, (LPARAM)t);
+            SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)t);
+        }
+        if (cb) {
+            sz_combo_dlg = h;
+            sz_combo_hwnd = cb;
+            sz_combo_hover = false;
+            SetWindowLongPtrW(cb, GWL_STYLE, GetWindowLongPtrW(cb, GWL_STYLE) | WS_CLIPCHILDREN);
+            sz_combo_base = (WNDPROC)SetWindowLongPtrW(cb, GWLP_WNDPROC, (LONG_PTR)sz_combo_proc);
+            HWND cover = CreateWindowW(L"STATIC", NULL, WS_CHILD | WS_VISIBLE | WS_DISABLED, 0, 0, 0, 0,
+                                       cb, (HMENU)(INT_PTR)SZ_COMBO_COVER, D.inst, NULL);
+            if (cover) {
+                sz_combo_cover = cover;
+                sz_cover_base = (WNDPROC)SetWindowLongPtrW(cover, GWLP_WNDPROC, (LONG_PTR)sz_cover_proc);
+                sz_fit_cover(cb, cover);
+            }
         }
         return TRUE;
+    }
+    case WM_DESTROY:
+        ui_dropdown_close();
+        sz_combo_dlg = NULL;
+        sz_combo_hover = false;
+        return FALSE;
     case WM_COMMAND:
         if (LOWORD(wp) == IDC_SZ_PRESET && HIWORD(wp) == CBN_SELCHANGE) { /* its width and height; the place stays */
             int i = (int)SendDlgItemMessageW(h, IDC_SZ_PRESET, CB_GETCURSEL, 0, 0);
@@ -3560,6 +3811,7 @@ static INT_PTR CALLBACK size_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 size_num(t, &g_size[i]);
             }
         if (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL) {
+            ui_dropdown_close();
             EndDialog(h, LOWORD(wp));
             return TRUE;
         }
@@ -4004,6 +4256,10 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             shelf_sync_config(D.cfg.shelf_enabled, D.cfg.shelf_max_items, D.cfg.theme, D.once);
         }
         return 0;
+    case WM_FONTCHANGE:
+        font_list_invalidate();
+        ui_font_choose(D.cfg.ui_font);
+        return 0;
     case WM_APP_OCR_AVAILABLE:
         if (ocr_probe_done(wp != 0))
             for (int id = 1; id < HK_COUNT; id++)
@@ -4068,6 +4324,9 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 update_schedule(&D.cfg);
             if (id == IDC_HK_FULLSCREEN)
                 watch_apply();
+            if (id == PREF_ANNO_SAME_COLOR || id == PREF_ANNO_PIN_REMEMBER ||
+                id == PREF_ANNO_CAP_REMEMBER || id == PREF_ANNO_CLIP_SEL)
+                ov_style_apply_prefs(&D.cfg.anno_prefs);
         }
         _Static_assert(2 * (HK_COUNT - 1) < sizeof(LRESULT) * 8, "hotkey states fit in the reply");
         LRESULT states = 0;

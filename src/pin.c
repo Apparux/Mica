@@ -225,7 +225,7 @@ static bool text_is_ascii(const WCHAR *s)
 
 static HFONT label_font(float s, const WCHAR *text)
 {
-    const WCHAR *face = (text && text_is_ascii(text)) ? L"Consolas" : T(FONT);
+    const WCHAR *face = (text && text_is_ascii(text)) ? L"Consolas" : ui_font_face();
     return CreateFontW(-(int)lroundf(11.5f * s), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, face);
 }

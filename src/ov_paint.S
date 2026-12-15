@@ -72,7 +72,7 @@
 #define PB_FILL 8                       /* shape styles for rectangles and ellipses */
 #define PB_SPOT 32                      /* spotlight and area highlighter modes */
 /* Reserve room for both bars, including the property buttons of a picked shape. */
-#define BAR_ITEMS_BYTES (((TB_ITEMS + 20) * ITEM_BYTES + 15) & -16)
+#define BAR_ITEMS_BYTES (((TB_ITEMS + 24) * ITEM_BYTES + 15) & -16)
 /* present.h parts */
 #define PR_TOP 0
 #define PR_LABEL 1
@@ -124,6 +124,7 @@
         .balign 4
 .Lf_half:       .long 0x3F000000                /* 0.5f */
 .Lf_1_5:        .long 0x3FC00000                /* 1.5f */
+.Lf_1_75:       .long 0x3FE00000                /* 1.75f */
 .Lf_3:          .long 0x40400000                /* 3.0f */
 .Lf_4:          .long 0x40800000                /* 4.0f */
 .Lf_6:          .long 0x40C00000                /* 6.0f */
@@ -157,7 +158,7 @@
 /* by tool: the runs of its property bar (a mosaic has no color, a spotlight neither
  * size nor color; the magnifier's sizes are its factors) */
 .Lpb_of: .byte 0, PB_SIZES | PB_COLORS | PB_FILL, PB_SIZES | PB_COLORS | PB_FILL, PB_SIZES | PB_COLORS | PB_STROKE, PB_SIZES | PB_COLORS | PB_ARROW | PB_STROKE
-         .byte PB_SIZES | PB_COLORS, PB_SIZES | PB_COLORS, PB_SIZES | PB_MOSAIC, PB_SIZES | PB_COLORS, PB_SIZES | PB_COLORS
+         .byte PB_SIZES | PB_COLORS, PB_SIZES | PB_COLORS, PB_SIZES | PB_MOSAIC, PB_SIZES | PB_COLORS, PB_SIZES | PB_COLORS | PB_FILL
          .byte PB_SPOT, PB_SIZES | PB_COLORS, PB_SPOT | PB_COLORS
         .if . - .Lpb_of != T_HIGHLIGHT + 1
         .error "one entry per tool"
@@ -218,6 +219,7 @@ ovp_scale_key:
 .Ltx_mdc:       .space 8
 .Ltx_fs:        .space 4
 .Ltx_tbgen:     .space 4
+.Ltx_fgen:      .space 4
 .Llab_ok:       .space 4                /* the label's width below is valid */
 .Llab_w:        .space 4                /* for this bright size */
 .Llab_h:        .space 4
@@ -227,6 +229,8 @@ ovp_scale_key:
 .Ltip_cx:       .space 4 * 64           /* by tooltip id; the magnifier's sizes at their ids + 3 */
 .Ltip_ok:       .space 64
 .Lclipped:      .space 1                /* band_clip ran since the band DC's clip was last reset */
+        .globl ovp_pass
+ovp_pass:
 .Lpass:         .space 1                /* composition mode: PASS_* of the band being painted */
 .Lsent:         .space 1                /* refresh changed what is shown: a commit is due */
         .balign 16
@@ -344,7 +348,7 @@ SFUNC scale_tab
         cmp eax, edx
         cmovl eax, edx
         mov dword ptr [rip + .Lborder], eax
-        mov edx, dword ptr [rip + .Ls8]         /* handle_sz(): S(8) */
+        mov edx, dword ptr [rip + .Ls12]        /* handle_sz(): S(12) */
         mov dword ptr [rip + .Lhs], edx
         lea eax, [rax + rdx + 3]                /* ring_w() */
         mov dword ptr [rip + .Lring], eax
@@ -405,11 +409,8 @@ SFUNC scale_tab
         add eax, dword ptr [rip + .Ls9]
 3:      test edx, PB_COLORS
         jz 4f
-        mov ecx, dword ptr [rip + .Ls24]
-        imul ecx, ecx, 9                        /* eight swatches + custom color */
-        add eax, ecx
         mov ecx, dword ptr [rip + .Ls28]
-        add eax, ecx                            /* screen sampler */
+        add eax, ecx                            /* screen sampler (swatches + custom added dynamically) */
         add eax, dword ptr [rip + .Ls9]
 4:      mov ecx, dword ptr [rip + .Ls28]
         test edx, PB_ORDER
@@ -986,8 +987,11 @@ ENDF
  * the text is the run's first one plus the id's place in the run. Clobbers rcx. */
 FUNC tip_text
         ENDPROLOG
-        lea eax, [rcx - B_CUSTOM]
-        cmp eax, B_HIGHLIGHT_MODE - B_CUSTOM
+        lea eax, [rcx - B_SAMPLE]
+        cmp eax, B_HIGHLIGHT_MODE - B_SAMPLE
+        jbe .Ltip_style
+        lea eax, [rcx - B_COLOR]
+        cmp eax, B_CUSTOM - B_COLOR
         jbe .Ltip_style
         lea eax, [rcx - T_RECT]
         cmp eax, T_LAST - T_RECT
@@ -997,7 +1001,7 @@ FUNC tip_text
         jbe .Ltip_tb
 2:      lea eax, [rcx - B_SIZE]
         cmp eax, 2
-        ja 3f
+        ja 4f
         cmp ecx, B_SIZE
         jne 21f
         cmp edx, T_NUMBER
@@ -1016,12 +1020,6 @@ FUNC tip_text
         ret
 71:     mov rcx, qword ptr [rip + g_tr]
         mov rax, qword ptr [rcx + 8 * S_TIP_TEXT_OPT]
-        ret
-3:      lea eax, [rcx - B_COLOR]
-        cmp eax, 7
-        ja 4f
-        mov rcx, qword ptr [rip + g_tr]
-        mov rax, qword ptr [rcx + rax*8 + 8 * S_COLOR_RED]
         ret
 4:      lea rax, [rip + .Lw_empty]
         ret
@@ -1066,6 +1064,8 @@ SFUNC pb_runs
         jnz 6f
 5:      test eax, PB_FILL
         jz 3f
+        cmp ecx, T_NUMBER
+        je 3f
         cmp edx, SHAPE_GRADIENT
         jne 3f
 6:      and eax, ~PB_COLORS
@@ -1092,6 +1092,9 @@ SFUNC tx_check
         mov eax, dword ptr [rip + tb_tip_gen]
         cmp eax, dword ptr [rip + .Ltx_tbgen]
         jne 1f
+        mov eax, dword ptr [rip + g_ui_font_gen]
+        cmp eax, dword ptr [rip + .Ltx_fgen]
+        jne 1f
         ret
 1:      mov rax, qword ptr [rip + g_tr]
         mov qword ptr [rip + .Ltx_tr], rax
@@ -1103,6 +1106,8 @@ SFUNC tx_check
         mov dword ptr [rip + .Ltx_fs], eax
         mov eax, dword ptr [rip + tb_tip_gen]
         mov dword ptr [rip + .Ltx_tbgen], eax
+        mov eax, dword ptr [rip + g_ui_font_gen]
+        mov dword ptr [rip + .Ltx_fgen], eax
         mov dword ptr [rip + .Llab_ok], 0
         mov dword ptr [rip + .Lmag_hint_ok], 0
         xor eax, eax
@@ -1198,12 +1203,22 @@ FUNC tb_items
         add r8d, dword ptr [rip + .Ls9]
 7:      test al, PB_COLORS
         jz .Lti_fill
+        mov edi, r8d                            /* save x across call */
+        call ov_style_palette_count
+        mov ecx, eax                            /* n (1..12) */
+        mov r8d, edi
+        mov r9d, dword ptr [rbx + VIS_PB + RC_T]
+        add r9d, dword ptr [rip + .Ls4]
+        mov eax, dword ptr [rbx + VIS_PB_RUNS]
         mov r10d, dword ptr [rip + .Ls24]
         mov edx, B_COLOR
-5:      TB_ITEM edx
+        add ecx, edx                            /* B_COLOR + n */
+5:      cmp edx, ecx
+        jae 51f
+        TB_ITEM edx
         inc edx
-        cmp edx, B_CUSTOM
-        jbe 5b
+        jmp 5b
+51:     TB_ITEM B_CUSTOM
         mov r10d, dword ptr [rip + .Ls28]
         TB_ITEM B_SAMPLE
         test eax, (PB_ORDER | PB_FILL | PB_MOSAIC | PB_ARROW | PB_STROKE)
@@ -1350,14 +1365,27 @@ HFUNC tb_hit, 16
         HIT_RUN B_SPOT_MODE, 2
 12:     test r10d, PB_COLORS
         jz 11f
+        mov dword ptr [rsp + 32], edx
+        call ov_style_palette_count
+        mov ecx, eax                            /* n (1..12) */
+        mov edx, dword ptr [rsp + 32]
+        mov r9d, dword ptr [rip + .Ls28]
+        mov r10d, dword ptr Ov(OV_VIS + VIS_PB_RUNS)
         mov r11d, dword ptr [rip + .Ls24]
         mov eax, B_COLOR
-16:     cmp edx, r11d
+        add ecx, eax                            /* B_COLOR + n */
+16:     cmp eax, ecx
+        jae 161f
+        cmp edx, r11d
         jl 9f
         sub edx, r11d
         inc eax
-        cmp eax, B_CUSTOM
-        jbe 16b
+        jmp 16b
+161:    mov eax, B_CUSTOM
+        cmp edx, r11d
+        jl 9f
+        sub edx, r11d
+        mov eax, B_SAMPLE
         cmp edx, r9d                            /* B_SAMPLE */
         jl 9f
         sub edx, r9d
@@ -1758,6 +1786,13 @@ FUNC place_toolbar
         mov r14d, dword ptr [rip + .Ltw]        /* tw */
         lea rcx, [rip + .Lpw]
         mov r15d, dword ptr [rcx + rax*4]       /* pw, 0: no property bar */
+        test dword ptr [rbx + VIS_PB_RUNS], PB_COLORS
+        jz .Lpt_pw_ok
+        call ov_style_palette_count
+        inc eax                                 /* n swatches + custom slot */
+        imul eax, dword ptr [rip + .Ls24]
+        add r15d, eax
+.Lpt_pw_ok:
         mov esi, dword ptr [rip + .Ls8]         /* sel gap */
         mov edi, r13d                           /* total = th + (pw ? S(7) + ph : 0) */
         test r15d, r15d
@@ -1867,8 +1902,8 @@ FUNC place_toolbar
         add edi, 7
         jmp 15f
 141:    add edi, 6
-15:     cmp edi, 63
-        ja 7f
+15:     cmp edi, B_FILL
+        jae 7f
         lea rax, [rip + .Ltip_ok]
         cmp byte ptr [rax + rdi], 0
         je 7f
@@ -1888,8 +1923,8 @@ FUNC place_toolbar
         shr r8d, 1
         mov rcx, qword ptr Ov(OV_FONT_UI)
         call text_size
-        cmp edi, 63
-        ja 8f
+        cmp edi, B_FILL
+        jae 8f
         lea rdx, [rip + .Ltip_cx]
         mov dword ptr [rdx + rdi*4], eax
         lea rdx, [rip + .Ltip_ok]
@@ -1956,6 +1991,7 @@ FUNC place_toolbar
         xor esi, esi
         call prop_color_idx
         inc eax
+        and eax, 15
         movsxd rax, eax
         shl rax, 6
         or rsi, rax
@@ -2195,7 +2231,13 @@ FUNC compute_visual
         movzx eax, byte ptr Ov(OV_TE_STYLE)
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr Ov(OV_TE_PX)
+        movzx r10d, word ptr Ov(OV_TE_FONT)
+        and r10d, TEXT_FONT_MASK
+        shl r10d, TEXT_FONT_SHIFT
+        or eax, r10d
+        mov r10d, dword ptr Ov(OV_TE_PX)
+        and r10d, TEXT_PX_MASK
+        or eax, r10d
         mov dword ptr [rsp + 32], eax
         mov qword ptr [rsp + 40], 0
         mov qword ptr [rsp + 48], 0
@@ -2203,6 +2245,14 @@ FUNC compute_visual
         lea rcx, [rsp + CV_T]
         mov rdx, rcx
         mov r8d, dword ptr [rip + .Ls4]
+        mov eax, dword ptr Ov(OV_TE_PX)
+        mov r10d, eax
+        sar r10d, 31
+        shr r10d, 30
+        add eax, r10d
+        sar eax, 2
+        cmp r8d, eax
+        cmovl r8d, eax
         add r8d, 2
         call ovp_inflate
 41:     lea rcx, [rsp + CV_A]
@@ -2420,7 +2470,7 @@ ENDF
         .endif
 SFUNC item_look
         ENDPROLOG
-        cmp ecx, B_CUSTOM
+        cmp ecx, B_SAMPLE
         jae .Lil_style
         xor r8d, r8d                            /* active */
         mov eax, edx
@@ -2467,18 +2517,8 @@ SFUNC item_look
         lea r11d, [rcx - B_SIZE]
         cmp r11d, 2
         jbe .Lil_style
-        lea r11d, [rcx - B_COLOR]
-        cmp r11d, 7
-        ja 9f
-        mov r10, rdx                            /* a swatch: framed when chosen */
-        shr r10, 6
-        and r10d, 15
-        dec r10d
-        cmp r11d, r10d
-        jne 9f
-        or eax, 0x200
-9:      ret
-.Lil_style:                              /* styles and the custom swatch depend on the high key bits */
+        ret
+.Lil_style:                              /* styles and swatches depend on the high key bits */
         mov rax, rdx
         ret
 ENDF
@@ -2845,7 +2885,13 @@ SFUNC live_area
         movzx eax, byte ptr Ov(OV_TE_STYLE)
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr Ov(OV_TE_PX)
+        movzx r10d, word ptr Ov(OV_TE_FONT)
+        and r10d, TEXT_FONT_MASK
+        shl r10d, TEXT_FONT_SHIFT
+        or eax, r10d
+        mov r10d, dword ptr Ov(OV_TE_PX)
+        and r10d, TEXT_PX_MASK
+        or eax, r10d
         mov dword ptr [rsp + 32], eax
         mov qword ptr [rsp + 40], 0
         mov qword ptr [rsp + 48], 0
@@ -2853,6 +2899,14 @@ SFUNC live_area
         lea rcx, [rsp + LA_T]
         mov rdx, rcx
         mov r8d, dword ptr [rip + .Ls4]
+        mov eax, dword ptr Ov(OV_TE_PX)
+        mov r10d, eax
+        sar r10d, 31
+        shr r10d, 30
+        add eax, r10d
+        sar eax, 2
+        cmp r8d, eax
+        cmovl r8d, eax
         add r8d, 2
         call ovp_inflate
 11:     mov rcx, rbx
@@ -4286,10 +4340,11 @@ FUNC draw_frame
         call touches
         test eax, eax
         jz 5f
-        movss xmm0, dword ptr [rip + .Lf_1_5]
-        mulss xmm0, dword ptr Ov(OV_S)
-        movaps xmm2, xmm0
-        movaps xmm3, xmm0
+        movss xmm0, dword ptr Ov(OV_S)
+        movss xmm2, dword ptr [rip + .Lf_6]
+        mulss xmm2, xmm0
+        movss xmm3, dword ptr [rip + .Lf_1_75]
+        mulss xmm3, xmm0
         mov dword ptr [rsp + 32], 0xFFFFFF
         mov dword ptr [rsp + 40], ACCENT
         mov dword ptr [rsp + 48], 0
@@ -4361,10 +4416,17 @@ FUNC draw_pick
         mov r8d, dword ptr [r14 + AN_NTEXT]
         mov rax, qword ptr [r14 + AN_PT]
         mov r9, qword ptr [rax]
-        mov eax, dword ptr [r14 + AN_STYLE]
+        mov r10d, dword ptr [r14 + AN_STYLE]
+        mov eax, r10d
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr [r14 + AN_SIZE]
+        shr r10d, AN_FONT_SHIFT
+        and r10d, TEXT_FONT_MASK
+        shl r10d, TEXT_FONT_SHIFT
+        or eax, r10d
+        mov r10d, dword ptr [r14 + AN_SIZE]
+        and r10d, TEXT_PX_MASK
+        or eax, r10d
         mov dword ptr [rsp + 32], eax
         mov qword ptr [rsp + 40], 0
         mov qword ptr [rsp + 48], 0
@@ -4421,10 +4483,11 @@ FUNC draw_pick
         cmp byte ptr Ov(OV_DC), 0
         setne al
         mov dword ptr [rsp + 48], eax
-        movss xmm0, dword ptr [rip + .Lf_1_5]
-        mulss xmm0, dword ptr Ov(OV_S)
-        movaps xmm2, xmm0
-        movaps xmm3, xmm0
+        movss xmm0, dword ptr Ov(OV_S)
+        movss xmm2, dword ptr [rip + .Lf_6]
+        mulss xmm2, xmm0
+        movss xmm3, dword ptr [rip + .Lf_1_75]
+        mulss xmm3, xmm0
         mov rcx, rbx
         lea rdx, [rsp + DP_BOX]
         call ui_handle_draw
@@ -5263,7 +5326,7 @@ FUNC draw_toolbar
         mov r8d, edx
         jmp 5f
 17:     lea eax, [rbp - B_COLOR]                /* swatches show selection ring, never P_ON fill */
-        cmp eax, 8
+        cmp eax, B_CUSTOM - B_COLOR
         jbe 18f
         mov rax, qword ptr [rip + ui_pal]
         mov r8d, dword ptr [rax + P_ON*4]
@@ -5354,9 +5417,11 @@ FUNC draw_toolbar
         call d_icon
         jmp .Ldt_next
 11:     lea ecx, [rbp - B_COLOR]
-        cmp ecx, 7
+        cmp ecx, B_CUSTOM - B_COLOR - 1
         ja .Ldt_next
         mov r12d, ecx                           /* 15x15 centered rounded swatch */
+        call ov_style_swatch_color
+        mov r13d, eax
         mov r8d, dword ptr [rdi + ITEM_RC + RC_R]
         sub r8d, dword ptr [rdi + ITEM_RC + RC_L]       /* bw */
         mov r9d, dword ptr [rdi + ITEM_RC + RC_B]
@@ -5398,8 +5463,7 @@ FUNC draw_toolbar
         mov dword ptr [rsp + 56], eax
         mov eax, dword ptr Ov(OV_S)
         mov dword ptr [rsp + 64], eax
-        lea rax, [rip + kColors]
-        mov r9d, dword ptr [rax + r12*4]
+        mov r9d, r13d
         movss xmm2, dword ptr [rip + .Lf_4]
         mulss xmm2, dword ptr Ov(OV_S)
         mov rcx, rbx
@@ -5623,7 +5687,13 @@ SFUNC paint_rect
         movzx eax, byte ptr Ov(OV_TE_STYLE)
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr Ov(OV_TE_PX)
+        movzx r10d, word ptr Ov(OV_TE_FONT)
+        and r10d, TEXT_FONT_MASK
+        shl r10d, TEXT_FONT_SHIFT
+        or eax, r10d
+        mov r10d, dword ptr Ov(OV_TE_PX)
+        and r10d, TEXT_PX_MASK
+        or eax, r10d
         mov dword ptr [rsp + 32], eax
         mov rcx, qword ptr Ov(OV_BAND + IMG_DC)
         mov rdx, qword ptr Ov(OV_TE_BUF)
@@ -5653,7 +5723,13 @@ SFUNC paint_rect
         movzx eax, byte ptr Ov(OV_TE_STYLE)
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr Ov(OV_TE_PX)
+        movzx r10d, word ptr Ov(OV_TE_FONT)
+        and r10d, TEXT_FONT_MASK
+        shl r10d, TEXT_FONT_SHIFT
+        or eax, r10d
+        mov r10d, dword ptr Ov(OV_TE_PX)
+        and r10d, TEXT_PX_MASK
+        or eax, r10d
         mov dword ptr [rsp + 32], eax
         lea rax, [rsp + PB_C]
         mov qword ptr [rsp + 40], rax
@@ -5691,8 +5767,26 @@ SFUNC paint_rect
         jz 2f
         cmp dword ptr Ov(OV_PHASE), PH_EDIT
         jne 2f
+        call ov_clip_selection
+        test al, al
+        jz .Lpb_pick_unclipped
+        lea rcx, [rsp + PB_CS]
+        lea rdx, [rsp + PB_B]
+        lea r8, Ov(OV_SEL)
+        call ovp_isect
+        JEMPTY(rsp + PB_CS, .Lpb_pick_preview)
+        RCOPY([rsp+PB_SC], [rsp+PB_S])
+        RCOPY([rsp+PB_SC+16], [rsp+PB_S+16])
+        mov rax, qword ptr [rsp + PB_S + 32]
+        mov qword ptr [rsp + PB_SC + 32], rax
+        RCOPY([rsp+PB_SC+SURF_CL], [rsp+PB_CS])
+        lea rcx, [rsp + PB_SC]
+        jmp .Lpb_pick_go
+.Lpb_pick_unclipped:
         lea rcx, [rsp + PB_S]
+.Lpb_pick_go:
         call draw_pick
+.Lpb_pick_preview:
         lea rcx, [rsp + PB_S]
         call ov_preview_draw
 2:      cmp byte ptr Ov(OV_RULER_ON), 0
@@ -5737,10 +5831,11 @@ SFUNC paint_rect
 5:      test r14d, D_HANDLE                     /* the selection handle, as draw_frame draws it */
         jz 6f
         RCOPY([rsp+PB_TMP], [rsp+PB_B])
-        movss xmm0, dword ptr [rip + .Lf_1_5]
-        mulss xmm0, dword ptr Ov(OV_S)
-        movaps xmm2, xmm0
-        movaps xmm3, xmm0
+        movss xmm0, dword ptr Ov(OV_S)
+        movss xmm2, dword ptr [rip + .Lf_6]
+        mulss xmm2, xmm0
+        movss xmm3, dword ptr [rip + .Lf_1_75]
+        mulss xmm3, xmm0
         mov dword ptr [rsp + 32], 0xFFFFFF
         mov dword ptr [rsp + 40], ACCENT
         mov dword ptr [rsp + 48], 1

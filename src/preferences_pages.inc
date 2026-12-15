@@ -309,6 +309,24 @@ static void line_pair_text(Flow *f, int label, const WCHAR *text, int id, int ki
 {
     line_pair(f, label, ROW_TEXT, text, id, kind, NULL);
 }
+static void line_pair_text_help(Flow *f, int label, const WCHAR *text, int id, int kind, int hint)
+{
+    if (!hint) {
+        line_pair_text(f, label, text, id, kind);
+        return;
+    }
+    HWND p = f->page;
+    int y = row(f), gap = dip(p, 12), side = dip(p, 22), hgap = dip(p, 4);
+    int field = MINI(f->w * 46 / 100, dip(p, kind == ROW_KEY ? 200 : 240));
+    int avail = MAXI(1, f->w - field - gap);
+    int text_w = MAXI(1, MINI(text_width(f, text, style.body) + 1, avail - side - hgap));
+    int lines = measured(f, text, text_w, style.body);
+    int h = MAXI(dip(p, 44), lines + dip(p, 18)), control = dip(p, 30);
+    widget(f, label, ROW_TEXT, text, f->x, y + (h - lines) / 2, text_w, lines + 1);
+    widget(f, PREF_HELP + hint, ROW_ACTION, g_tr[hint], f->x + text_w + hgap, y + (h - side) / 2, side, side);
+    widget(f, id, kind, NULL, f->x + f->w - field, y + (h - control) / 2, field, control);
+    f->y += h;
+}
 static void line_radio(Flow *f, int id, const WCHAR *text)
 {
     HWND p = f->page;
@@ -331,6 +349,46 @@ static int button_height(Flow *f, const WCHAR *text, int width)
     if (style.nav_sel)
         th = MAXI(th, measured(f, text, avail, style.nav_sel));
     return MAXI(dip(f->page, 28), th + dip(f->page, 8));
+}
+static void line_check_action(Flow *f, int check_id, const WCHAR *label, int btn_id, const WCHAR *btn_label, int hint)
+{
+    HWND p = f->page;
+    int gap = dip(p, 12), inset = dip(p, 24), side = dip(p, 22), hgap = dip(p, 4);
+    int bw = action_width(f, btn_label), bh = button_height(f, btn_label, bw);
+    bool stacked = f->w < bw + gap + dip(p, hint ? 164 : 140);
+    int y = row(f);
+    if (stacked) {
+        int text_w = hint ? MAXI(1, MINI(text_width(f, label, style.body) + 1, f->w - inset - side - hgap))
+                          : MAXI(1, f->w - inset);
+        int lines = measured(f, label, text_w, style.body);
+        int ch = MAXI(dip(p, 36), lines + dip(p, 16));
+        int cb_w = hint ? MAXI(1, MINI(f->w - side - hgap, inset + text_w)) : f->w;
+        look(widget(f, check_id, ROW_CHECK, label, f->x, y, cb_w, ch), LOOK_BOX);
+        if (hint)
+            widget(f, PREF_HELP + hint, ROW_ACTION, g_tr[hint], f->x + cb_w + hgap, y + (ch - side) / 2, side, side);
+        int bx = f->x + inset;
+        if (bx + bw > f->x + f->w)
+            bx = f->x;
+        int by = y + ch + dip(p, 4);
+        HWND bt = widget(f, btn_id, ROW_ACTION, btn_label, bx, by, MINI(bw, f->w), bh);
+        look(bt, LOOK_PLAIN);
+        sync_text(bt, btn_label);
+        f->y += ch + dip(p, 4) + bh + dip(p, 10);
+    } else {
+        int avail = MAXI(1, f->w - bw - gap);
+        int text_w = hint ? MAXI(1, MINI(text_width(f, label, style.body) + 1, avail - inset - side - hgap))
+                          : MAXI(1, avail - inset);
+        int lines = measured(f, label, text_w, style.body);
+        int h = MAXI(dip(p, 44), MAXI(lines, bh) + dip(p, 18));
+        int cb_w = hint ? MAXI(1, MINI(avail - side - hgap, inset + text_w)) : avail;
+        look(widget(f, check_id, ROW_CHECK, label, f->x, y, cb_w, h), LOOK_BOX);
+        if (hint)
+            widget(f, PREF_HELP + hint, ROW_ACTION, g_tr[hint], f->x + cb_w + hgap, y + (h - side) / 2, side, side);
+        HWND bt = widget(f, btn_id, ROW_ACTION, btn_label, f->x + f->w - bw, y + (h - bh) / 2, bw, bh);
+        look(bt, LOOK_PLAIN);
+        sync_text(bt, btn_label);
+        f->y += h;
+    }
 }
 static void line_buttons(Flow *f, int first, const WCHAR *one, int second, const WCHAR *two)
 {
@@ -521,7 +579,8 @@ static void line_edit_well(Flow *f, int label_id, const WCHAR *label, int edit_i
     int field = MINI(f->w * 56 / 100, max_field);
     int width = MAXI(1, f->w - field - gap);
     int lines = measured(f, label, width, style.body);
-    int h = MAXI(dip(p, 44), lines + dip(p, 18)), control = dip(p, 30), line = dip(p, 20);
+    int h = MAXI(dip(p, 44), lines + dip(p, 18)), control = dip(p, 30);
+    int line = MINI(control - dip(p, 4), body_line_height(f) + dip(p, 2));
     HWND lbl = widget(f, label_id, ROW_TEXT, label, f->x, y + (h - lines) / 2, width, lines + 1);
     if (lbl) {
         SetWindowTextW(lbl, label);
@@ -726,6 +785,7 @@ static int compose_page(int which, int width, bool create)
         card_open(f);
         line_pair_text(f, IDC_LANG_LABEL, T(G_LANG), IDC_LANG, ROW_COMBO);
         line_pair_text(f, IDC_THEME_LABEL, T(G_THEME), IDC_THEME, ROW_COMBO);
+        line_pair_text(f, P_FONT_LABEL, T(G_FONT), PREF_UI_FONT, ROW_COMBO);
         card_close(f);
         head(f, T(G_STARTUP_GROUP));
         card_open(f);
@@ -772,6 +832,22 @@ static int compose_page(int which, int width, bool create)
         card_open(f);
         line_radio(f, IDC_DXGI, T(C_DXGI));
         line_radio(f, IDC_GDI, T(C_GDI));
+        card_close(f);
+        break;
+    case PG_ANNOTATION:
+        card_open(f);
+        line_check_action(f, PREF_ANNO_SAME_COLOR, T(P_ANNO_SAME_COLOR), PREF_ANNO_PALETTE_BTN, T(P_ANNO_EDIT_PALETTE),
+                          S_P_ANNO_SAME_COLOR_TIP);
+        line_pair_text_help(f, P_ANNO_REEDIT_LABEL, T(P_ANNO_REEDIT), PREF_ANNO_REEDIT, ROW_COMBO, S_P_ANNO_REEDIT_TIP);
+        line_pair_text_help(f, P_ANNO_QUICK_LABEL, T(P_ANNO_QUICK_MARK), PREF_ANNO_QUICK_MARK, ROW_COMBO,
+                            S_P_ANNO_QUICK_MARK_TIP);
+        line_pair_text_help(f, P_ANNO_CURSOR_LABEL, T(P_ANNO_PEN_CURSOR), PREF_ANNO_PEN_CURSOR, ROW_COMBO,
+                            S_P_ANNO_PEN_CURSOR_TIP);
+        card_close(f);
+        card_open(f);
+        line_switch(f, PREF_ANNO_PIN_REMEMBER, T(P_ANNO_PIN_REMEMBER), S_P_ANNO_PIN_REMEMBER_TIP);
+        line_switch(f, PREF_ANNO_CAP_REMEMBER, T(P_ANNO_CAP_REMEMBER), S_P_ANNO_CAP_REMEMBER_TIP);
+        line_switch(f, PREF_ANNO_CLIP_SEL, T(P_ANNO_CLIP_SEL), S_P_ANNO_CLIP_SEL_TIP);
         card_close(f);
         break;
     case PG_TOOLBAR: {

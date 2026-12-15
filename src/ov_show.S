@@ -32,6 +32,7 @@
 #define W_SI_NPROC 32                   /* SYSTEM_INFO.dwNumberOfProcessors */
 #define W_SI_BYTES 48
 #define W_VK_SHIFT 0x10
+#define W_VK_MENU 0x12
 #define W_MB_SAVEFAIL 0x40010           /* MB_OK | MB_ICONERROR | MB_TOPMOST */
 #define W_PATH_CAP 520                  /* MAX_PATH * 2 */
 
@@ -591,7 +592,9 @@ FUNC ov_cancel
         SNAP_END
         call ov_popup_hide_all
         call ov_preview_hide
+        call ov_quick_mark_cancel
         call ov_style_flush
+        call ov_pen_cursor_free
         mov byte ptr [rip + ov_esc_down], 0
         cmp byte ptr [rip + ocr_panel_on], 0
         je .Lca_nopanel
@@ -1241,6 +1244,7 @@ FUNC finish
         SNAP_END
         call canvas_free
 .Lfi_edit:
+        SNAP_END
         call ocr_hide                   /* the text panel belongs to the capture window */
         cmp ebx, ACT_OCR
         jne .Lfi_notocr
@@ -1592,7 +1596,20 @@ SFUNC take_sel
         mov byte ptr OV(OV_EXPANDING), 0
         mov byte ptr OV(OV_EXPAND_SKIP), 0
         mov byte ptr [rip + ov_auto_copy], 0
+        cmp byte ptr OV(OV_DETECT), DETECT_ELEMENTS
+        jne .Lts_snap_end
+        cmp byte ptr OV(OV_RECORD), 0
+        jne .Lts_snap_end
+        cmp byte ptr OV(OV_PICKER), 0
+        jne .Lts_snap_end
+        cmp byte ptr OV(OV_RULER), 0
+        jne .Lts_snap_end
+        call ov_quick_mark_enabled
+        test al, al
+        jnz .Lts_snap_keep
+.Lts_snap_end:
         SNAP_END
+.Lts_snap_keep:
         call canvas_free
         mov al, 1
 .Lts_ret:
@@ -1610,6 +1627,17 @@ FUNC enter_edit
         cmp byte ptr OV(OV_RECORD), 0
         jne .Lee_record
         call update_scale
+        cmp byte ptr OV(OV_PICKER), 0
+        jne .Lee_ref
+        cmp byte ptr OV(OV_RULER), 0
+        jne .Lee_ref
+        call ov_style_restore_last_tool
+        test eax, eax
+        jz .Lee_ref
+        mov dword ptr OV(OV_TOOL), eax
+        mov ecx, eax
+        call ov_style_on_tool_change
+.Lee_ref:
         add rsp, 40
         jmp refresh
 .Lee_record:
@@ -1643,6 +1671,7 @@ FUNC back_to_select
         ENDPROLOG
         call ov_popup_hide_all
         call ov_preview_hide
+        call ov_quick_mark_cancel
         mov byte ptr [rip + ov_esc_down], 0
         xor ecx, ecx
         call text_end
@@ -1768,6 +1797,7 @@ FUNC set_tool
         mov ebx, ecx
         call ov_popup_hide_all
         call ov_preview_hide
+        call ov_quick_mark_cancel
         mov byte ptr [rip + ov_esc_down], 0
         mov ecx, 1
         call text_end
@@ -1776,6 +1806,13 @@ FUNC set_tool
         cmp dword ptr OV(OV_TOOL), ebx
         cmovne eax, ebx
         mov dword ptr OV(OV_TOOL), eax
+        mov ebx, eax
+        test eax, eax
+        jz 1f
+        mov ecx, eax
+        call ov_style_set_last_tool
+1:      mov ecx, ebx
+        call ov_style_on_tool_change
         add rsp, 32
         pop rbx
         ret
@@ -2035,84 +2072,197 @@ FUNC edge_cursor
         ret
 ENDF
 
-/* int grab_target(POINT p): which annotation a press at p grabs. With no tool the one
- * under p. With a tool only the picked one, by its outline: the tool draws over the rest. */
-#define GT_A 32                         /* Anno */
-FUNC grab_target
-        PUSHREG rbx
-        ALLOC 80
+/* bool grab_hit_outline(const Anno *a, POINT p): hit-test a with a drawing tool active.
+ * Solid shapes, non-brush mosaics, magnifiers and highlights are grabbed by their frame
+ * outline only (leaving their interior open for drawing); spotlights use anno_hit (border only). */
+#define GHO_A 32                        /* Anno copy (48 bytes) */
+SFUNC grab_hit_outline
+        ALLOC 88
         ENDPROLOG
-        mov rbx, rcx
-        cmp dword ptr OV(OV_TOOL), T_NONE
-        jne .Lgt_tool
-        call anno_at
-        test eax, eax
-        jns .Lgt_ret
-        mov rcx, rbx
-        call pick_body_has
-        jmp .Lgt_pick
-.Lgt_tool:
-        mov eax, -1
-        movsxd rcx, dword ptr OV(OV_PICK)
-        test ecx, ecx
-        js .Lgt_ret
-        cmp ebx, dword ptr OV(OV_SEL + RC_L)    /* only the part in the selection shows */
-        jl .Lgt_ret
-        cmp ebx, dword ptr OV(OV_SEL + RC_R)
-        jge .Lgt_ret
-        mov rdx, rbx
-        shr rdx, 32
-        cmp edx, dword ptr OV(OV_SEL + RC_T)
-        jl .Lgt_ret
-        cmp edx, dword ptr OV(OV_SEL + RC_B)
-        jge .Lgt_ret
-        imul rcx, rcx, AN_BYTES
-        add rcx, qword ptr OV(OV_ANN)
         mov eax, dword ptr [rcx + AN_TOOL]
-        lea edx, [rax - T_RECT]
-        cmp edx, T_ELLIPSE - T_RECT
-        ja .Lgt_solid
+        lea r8d, [rax - T_RECT]
+        cmp r8d, T_ELLIPSE - T_RECT
+        ja .Lgho_solid
         cmp dword ptr [rcx + AN_FILL], SHAPE_SOLID
-        jne 1f
-        /* With a drawing tool active, keep the interior available for drawing over it. */
+        jne .Lgho_hit
         movups xmm0, xmmword ptr [rcx]
         movups xmm1, xmmword ptr [rcx + 16]
         movups xmm2, xmmword ptr [rcx + 32]
-        lea rcx, [rsp + GT_A]
+        lea rcx, [rsp + GHO_A]
         movups xmmword ptr [rcx], xmm0
         movups xmmword ptr [rcx + 16], xmm1
         movups xmmword ptr [rcx + 32], xmm2
         mov dword ptr [rcx + AN_FILL], 0
-        jmp 1f
-.Lgt_solid:
+        jmp .Lgho_hit
+.Lgho_solid:
         cmp eax, T_MOSAIC
-        jne 2f
-        cmp dword ptr [rcx + AN_FILL], MOSAIC_BRUSH
-        je 1f
-2:      cmp eax, T_HIGHLIGHT
-        je .Lgt_frame
-        MOSAIC_OR_LENS eax
         jne 1f
-.Lgt_frame:
-        movups xmm0, xmmword ptr [rcx]          /* solid: held by its frame, like a */
-        movups xmm1, xmmword ptr [rcx + 16]     /* rectangle of width 0 */
+        cmp dword ptr [rcx + AN_FILL], MOSAIC_BRUSH
+        je .Lgho_hit
+        jmp .Lgho_frame
+1:      cmp eax, T_HIGHLIGHT
+        je .Lgho_frame
+        cmp eax, T_LENS
+        jne .Lgho_hit
+.Lgho_frame:
+        movups xmm0, xmmword ptr [rcx]          /* frame only: like a rectangle of width 0 */
+        movups xmm1, xmmword ptr [rcx + 16]
         movups xmm2, xmmword ptr [rcx + 32]
-        lea rcx, [rsp + GT_A]
+        lea rcx, [rsp + GHO_A]
         movups xmmword ptr [rcx], xmm0
         movups xmmword ptr [rcx + 16], xmm1
         movups xmmword ptr [rcx + 32], xmm2
         mov dword ptr [rcx + AN_TOOL], T_RECT
         mov dword ptr [rcx + AN_SIZE], 0
         mov dword ptr [rcx + AN_FILL], 0
-1:      mov rdx, rbx
+.Lgho_hit:
         call anno_hit
+        add rsp, 88
+        ret
+ENDF
+
+/* int grab_target(POINT p): which annotation a press at p grabs. With no tool the one
+ * under p. Under OV_REEDIT_ON with a non-freehand tool (and Alt not held), any editable
+ * non-freehand annotation can be grabbed directly by its outline; freehand tools or
+ * OV_REEDIT_OFF / TEXT_ONLY only interact with OV_PICK. */
+FUNC grab_target
+        PUSHREG rbx
+        PUSHREG rsi
+        PUSHREG rdi
+        ALLOC 32
+        ENDPROLOG
+        mov rbx, rcx
+        call ov_reedit_mode
+        cmp eax, OV_REEDIT_NEVER
+        je .Lgt_none
+        cmp eax, OV_REEDIT_ON
+        je .Lgt_on
+        cmp dword ptr OV(OV_TOOL), T_NONE
+        jne .Lgt_pick_only
+        cmp eax, OV_REEDIT_TEXT_ONLY
+        jne .Lgt_off_notool
+        mov rcx, rbx
+        call anno_at
+        test eax, eax
+        js .Lgt_off_notool
+        movsxd rdx, eax
+        imul rdx, rdx, AN_BYTES
+        add rdx, qword ptr OV(OV_ANN)
+        cmp dword ptr [rdx + AN_TOOL], T_TEXT
+        je .Lgt_ret
+.Lgt_off_notool:
+        movsxd rcx, dword ptr OV(OV_PICK)
+        test ecx, ecx
+        js .Lgt_none
+        cmp ebx, dword ptr OV(OV_SEL + RC_L)
+        jl .Lgt_none
+        cmp ebx, dword ptr OV(OV_SEL + RC_R)
+        jge .Lgt_none
+        mov rdx, rbx
+        shr rdx, 32
+        cmp edx, dword ptr OV(OV_SEL + RC_T)
+        jl .Lgt_none
+        cmp edx, dword ptr OV(OV_SEL + RC_B)
+        jge .Lgt_none
+        imul rcx, rcx, AN_BYTES
+        add rcx, qword ptr OV(OV_ANN)
+        mov rdx, rbx
+        call anno_hit
+        test al, al
+        jnz .Lgt_pick
+        mov rcx, rbx
+        call pick_body_has
+        jmp .Lgt_pick
+.Lgt_none:
+        mov eax, -1
+        jmp .Lgt_ret
+.Lgt_on:
+        cmp dword ptr OV(OV_TOOL), T_NONE
+        jne .Lgt_on_tool
+        mov rcx, rbx
+        call anno_at
+        test eax, eax
+        jns .Lgt_ret
+        mov rcx, rbx
+        call pick_body_has
+        jmp .Lgt_pick
+.Lgt_on_tool:
+        cmp ebx, dword ptr OV(OV_SEL + RC_L)    /* only the part in the selection shows */
+        jl .Lgt_none
+        cmp ebx, dword ptr OV(OV_SEL + RC_R)
+        jge .Lgt_none
+        mov rdx, rbx
+        shr rdx, 32
+        cmp edx, dword ptr OV(OV_SEL + RC_T)
+        jl .Lgt_none
+        cmp edx, dword ptr OV(OV_SEL + RC_B)
+        jge .Lgt_none
+        call ov_tool_is_freehand
+        test al, al
+        jnz .Lgt_pick_only
+        mov ecx, W_VK_MENU                      /* Alt forces creating a new annotation */
+        API GetKeyState
+        test ax, ax
+        js .Lgt_none
+        movsxd rsi, dword ptr OV(OV_NANN)
+        dec rsi
+        js .Lgt_none
+        imul rdi, rsi, AN_BYTES
+        add rdi, qword ptr OV(OV_ANN)
+.Lgt_scan:
+        lea eax, [rsi + 1]
+        cmp eax, dword ptr OV(OV_TE_EDIT1)
+        je .Lgt_scan_next
+        mov eax, dword ptr [rdi + AN_TOOL]
+        cmp eax, T_PEN
+        je .Lgt_scan_next
+        cmp eax, T_MARKER
+        je .Lgt_scan_next
+        cmp eax, T_MOSAIC
+        jne 1f
+        cmp dword ptr [rdi + AN_FILL], MOSAIC_BRUSH
+        je .Lgt_scan_next
+1:      mov rcx, rdi
+        mov rdx, rbx
+        call grab_hit_outline
+        test al, al
+        jnz .Lgt_scan_hit
+.Lgt_scan_next:
+        sub rdi, AN_BYTES
+        dec rsi
+        jns .Lgt_scan
+        jmp .Lgt_none
+.Lgt_scan_hit:
+        mov eax, esi
+        jmp .Lgt_ret
+.Lgt_pick_only:
+        mov eax, -1
+        movsxd rcx, dword ptr OV(OV_PICK)
+        test ecx, ecx
+        js .Lgt_ret
+        cmp ebx, dword ptr OV(OV_SEL + RC_L)    /* only the part in the selection shows */
+        jl .Lgt_none
+        cmp ebx, dword ptr OV(OV_SEL + RC_R)
+        jge .Lgt_none
+        mov rdx, rbx
+        shr rdx, 32
+        cmp edx, dword ptr OV(OV_SEL + RC_T)
+        jl .Lgt_none
+        cmp edx, dword ptr OV(OV_SEL + RC_B)
+        jge .Lgt_none
+        imul rcx, rcx, AN_BYTES
+        add rcx, qword ptr OV(OV_ANN)
+        mov rdx, rbx
+        call grab_hit_outline
 .Lgt_pick:                              /* al: p grabs the pick */
         mov ecx, eax
         mov eax, -1
         test cl, cl
         cmovnz eax, dword ptr OV(OV_PICK)
 .Lgt_ret:
-        add rsp, 80
+        add rsp, 32
+        pop rdi
+        pop rsi
         pop rbx
         ret
 ENDF
@@ -2139,7 +2289,7 @@ HFUNC cursor_for, 48
         cmp eax, DR_AGRAB
         je .Lcf_agrab
         cmp eax, DR_DRAW
-        je .Lcf_cross
+        je .Lcf_pen_check
         cmp eax, DR_BUTTON
         je .Lcf_arrow
         call tb_hit                     /* rcx = p */
@@ -2164,14 +2314,10 @@ HFUNC cursor_for, 48
         je .Lcf_text
         test eax, eax
         jnz .Lcf_tool
-        mov rcx, rbx                    /* no tool: grab_target(p) >= 0, without the call */
-        call anno_at
+        mov rcx, rbx                    /* no tool: follow grab_target (respecting reedit mode) */
+        call grab_target
         test eax, eax
         jns .Lcf_move
-        mov rcx, rbx
-        call pick_body_has
-        test al, al
-        jnz .Lcf_move
         mov rcx, rbx
         call expand_edges
         test eax, eax
@@ -2207,7 +2353,18 @@ HFUNC cursor_for, 48
         cmp ecx, dword ptr OV(OV_VIS + VIS_LABEL + RC_B)
         jl .Lcf_arrow
         jmp .Lcf_edge
-.Lcf_text:                              /* the text tool: a text not being typed can be dragged */
+.Lcf_text:                              /* the text tool: a text (or any editable mark in REEDIT_ON) can be dragged */
+        mov ecx, W_VK_MENU
+        API GetKeyState
+        test ax, ax
+        js .Lcf_ibeam
+        call ov_reedit_mode
+        cmp eax, OV_REEDIT_OFF
+        je .Lcf_ibeam
+        cmp eax, OV_REEDIT_NEVER
+        je .Lcf_ibeam
+        cmp eax, OV_REEDIT_ON
+        je .Lcf_text_on
         mov rcx, rbx
         call anno_at
         test eax, eax
@@ -2219,6 +2376,12 @@ HFUNC cursor_for, 48
         add rax, qword ptr OV(OV_ANN)
         cmp dword ptr [rax + AN_TOOL], T_TEXT
         je .Lcf_move
+        jmp .Lcf_ibeam
+.Lcf_text_on:
+        mov rcx, rbx
+        call grab_target
+        test eax, eax
+        jns .Lcf_move
 .Lcf_ibeam:
         mov rax, qword ptr OV(OV_C_IBEAM)
 .Lcf_in:                                /* rax if p is in the selection, else the arrow */
@@ -2233,27 +2396,43 @@ HFUNC cursor_for, 48
         cmp ebx, dword ptr OV(OV_SEL + RC_B)
         jge .Lcf_arrow
         jmp .Lcf_ret
-.Lcf_tool:                              /* with a tool only the pick can be taken; */
-        cmp dword ptr OV(OV_TOOL), T_NUMBER
-        jne 2f
+.Lcf_tool:                              /* with a tool: grab_target handles Scheme A and freehand rules */
         cmp byte ptr OV(OV_TE_ON), 0
         jne .Lcf_cross
+        cmp dword ptr OV(OV_TOOL), T_NUMBER
+        jne 2f
+        mov ecx, W_VK_MENU
+        API GetKeyState
+        test ax, ax
+        js .Lcf_cross
         mov rcx, rbx
         call ov_number_at
         test eax, eax
         jns .Lcf_move
-        jmp .Lcf_cross
-2:      cmp dword ptr OV(OV_PICK), 0    /* typing, a press only ends the text */
-        jl .Lcf_cross
-        cmp byte ptr OV(OV_TE_ON), 0
-        jne .Lcf_cross
-        mov rcx, rbx
+2:      mov rcx, rbx
         call grab_target
         test eax, eax
-        js .Lcf_cross
+        js .Lcf_pen_check
 .Lcf_move:
         mov rax, qword ptr OV(OV_C_MOVE)
         jmp .Lcf_ret
+.Lcf_pen_check:
+        cmp dword ptr OV(OV_TOOL), T_PEN
+        jne .Lcf_cross
+        mov ecx, ebx
+        mov rax, rbx
+        shr rax, 32
+        cmp ecx, dword ptr OV(OV_SEL + RC_L)
+        jl .Lcf_cross
+        cmp ecx, dword ptr OV(OV_SEL + RC_R)
+        jge .Lcf_cross
+        cmp eax, dword ptr OV(OV_SEL + RC_T)
+        jl .Lcf_cross
+        cmp eax, dword ptr OV(OV_SEL + RC_B)
+        jge .Lcf_cross
+        call ov_style_pen_cursor
+        test rax, rax
+        jnz .Lcf_ret
 .Lcf_cross:
         mov rax, qword ptr OV(OV_C_CROSS)
         jmp .Lcf_ret
@@ -2383,9 +2562,7 @@ FUNC begin_draw
         call anno_free
         mov ecx, dword ptr OV(OV_TOOL)
         mov dword ptr OV(OV_ACT + AN_TOOL), ecx
-        movsxd rax, dword ptr OV(OV_COLOR_IDX)
-        lea rdx, [rip + kColors]
-        mov eax, dword ptr [rdx + rax*4]
+        call ov_style_active_color
         mov dword ptr OV(OV_ACT + AN_COLOR), eax
         mov ecx, dword ptr OV(OV_TOOL)
         call ov_style_tool_px
@@ -2518,6 +2695,15 @@ FUNC end_draw
         mov dword ptr [rsi + PT_Y], r9d
         mov edx, 1
 .Led_commit:
+        mov ebx, edx
+        test ebx, ebx
+        jz .Led_do_commit
+        call ov_reedit_mode
+        cmp eax, OV_REEDIT_NEVER
+        jne .Led_do_commit
+        xor ebx, ebx
+.Led_do_commit:
+        mov edx, ebx
         lea rcx, OV(OV_ACT)
         add rsp, 40
         pop rsi
@@ -2530,6 +2716,101 @@ FUNC end_draw
         jmp act_drop
 .Led_ret:
         add rsp, 40
+        pop rsi
+        pop rbx
+        ret
+ENDF
+
+/* void quick_mark_commit(const RECT *rc): commit a snapped 2-point area annotation */
+#define QMC_R 32
+FUNC quick_mark_commit
+        PUSHREG rbx
+        PUSHREG rsi
+        ALLOC 56
+        ENDPROLOG
+        test rcx, rcx
+        jz .Lqmc_ret
+        mov eax, dword ptr [rcx + RC_L]
+        mov edx, dword ptr [rcx + RC_T]
+        mov r8d, dword ptr [rcx + RC_R]
+        mov r9d, dword ptr [rcx + RC_B]
+        mov r10d, r8d
+        sub r10d, eax
+        cmp r10d, 2
+        jl .Lqmc_ret
+        mov r10d, r9d
+        sub r10d, edx
+        cmp r10d, 2
+        jl .Lqmc_ret
+        dec r8d
+        dec r9d
+        mov dword ptr [rsp + QMC_R + RC_L], eax
+        mov dword ptr [rsp + QMC_R + RC_T], edx
+        mov dword ptr [rsp + QMC_R + RC_R], r8d
+        mov dword ptr [rsp + QMC_R + RC_B], r9d
+        mov ebx, dword ptr OV(OV_TOOL)
+        mov esi, -1                             /* prior spot_top if spotlight */
+        cmp ebx, T_SPOT
+        jne .Lqmc_not_spot
+        cmp byte ptr OV(OV_HIGHLIGHT), 0
+        jne .Lqmc_build
+        call spot_top
+        mov esi, eax
+        test eax, eax
+        jns .Lqmc_build
+        mov ecx, 1
+        call canvas_cover_sel
+        jmp .Lqmc_build
+.Lqmc_not_spot:
+        MOSAIC_OR_LENS ebx
+        jne .Lqmc_build
+        mov ecx, 1
+        call canvas_cover_sel
+.Lqmc_build:
+        lea rcx, OV(OV_ACT)
+        call anno_free
+        mov dword ptr OV(OV_ACT + AN_TOOL), ebx
+        call ov_style_active_color
+        mov dword ptr OV(OV_ACT + AN_COLOR), eax
+        mov ecx, ebx
+        call ov_style_tool_px
+        mov dword ptr OV(OV_ACT + AN_SIZE), eax
+        lea rcx, OV(OV_ACT)
+        call ov_style_begin
+        mov edx, dword ptr [rsp + QMC_R + RC_L]
+        mov eax, dword ptr [rsp + QMC_R + RC_T]
+        shl rax, 32
+        or rdx, rax
+        lea rcx, OV(OV_ACT)
+        call anno_push
+        mov edx, dword ptr [rsp + QMC_R + RC_R]
+        mov eax, dword ptr [rsp + QMC_R + RC_B]
+        shl rax, 32
+        or rdx, rax
+        lea rcx, OV(OV_ACT)
+        call anno_push
+        cmp dword ptr OV(OV_ACT + AN_NPT), 2
+        jl .Lqmc_drop
+        inc dword ptr OV(OV_ACT_VER)
+        call ov_reedit_mode
+        xor edx, edx
+        cmp eax, OV_REEDIT_NEVER
+        setne dl
+        lea rcx, OV(OV_ACT)
+        call commit_anno
+        cmp ebx, T_SPOT
+        jne .Lqmc_ret
+        cmp byte ptr OV(OV_HIGHLIGHT), 0
+        jne .Lqmc_ret
+        test esi, esi
+        js .Lqmc_ret
+        mov ecx, 1
+        call canvas_build
+        jmp .Lqmc_ret
+.Lqmc_drop:
+        call act_drop
+.Lqmc_ret:
+        add rsp, 56
         pop rsi
         pop rbx
         ret
@@ -2609,7 +2890,7 @@ FUNC grab_update
         PUSHREG rbx
         PUSHREG rsi
         PUSHREG rdi
-        ALLOC 32
+        ALLOC 48
         ENDPROLOG
         movsxd rbx, dword ptr OV(OV_PICK)
         imul rbx, rbx, AN_BYTES
@@ -2623,8 +2904,16 @@ FUNC grab_update
         sub ecx, dword ptr OV(OV_DRAG0 + PT_Y)  /* dy */
         cmp dword ptr OV(OV_DRAG), DR_AMOVE
         jne .Lgu_handle
-        movd xmm1, eax                  /* a->pt[k] = o->pt[k] + (dx, dy), two at a time */
-        movd xmm2, ecx
+        mov edx, eax                    /* clamp (dx, dy) against O.sel when clip_selection is on */
+        mov r8d, ecx
+        shl r8, 32
+        or rdx, r8
+        lea rcx, OV(OV_ORIG)
+        call ov_clamp_sel_delta
+        mov ecx, eax
+        shr rax, 32
+        movd xmm1, ecx                  /* a->pt[k] = o->pt[k] + (dx, dy), two at a time */
+        movd xmm2, eax
         punpckldq xmm1, xmm2
         punpcklqdq xmm1, xmm1
         mov r8, qword ptr [rbx + AN_PT]
@@ -2697,11 +2986,19 @@ FUNC grab_update
         add edx, ecx
         shl rdx, 32
         or rdx, r11                     /* q */
+        mov rcx, rdx
+        call ov_clamp_sel_pt
+        mov rdx, rax
         mov r9, qword ptr [rbx + AN_PT]
         movsxd rdi, edi
         mov rcx, qword ptr [r9 + rdi*8] /* a->pt[other] */
         mov r8d, dword ptr [rbx + AN_TOOL]
         call constrain
+        mov r9, qword ptr [rbx + AN_PT]
+        mov rcx, qword ptr [r9 + rdi*8] /* a->pt[other] */
+        mov rdx, rax
+        mov r8d, dword ptr [rbx + AN_TOOL]
+        call ov_clamp_sel_constrain
         mov r9, qword ptr [rbx + AN_PT]
         mov qword ptr [r9 + rsi*8], rax
         jmp .Lgu_done
@@ -2765,6 +3062,16 @@ FUNC grab_update
         jge 8f
         lea r10d, [rcx + 2]
 8:
+        mov dword ptr [rsp + 32 + RC_L], eax
+        mov dword ptr [rsp + 32 + RC_T], ecx
+        mov dword ptr [rsp + 32 + RC_R], edi
+        mov dword ptr [rsp + 32 + RC_B], r10d
+        lea rcx, [rsp + 32]
+        call ov_clamp_sel_box
+        mov eax, dword ptr [rsp + 32 + RC_L]
+        mov ecx, dword ptr [rsp + 32 + RC_T]
+        mov edi, dword ptr [rsp + 32 + RC_R]
+        mov r10d, dword ptr [rsp + 32 + RC_B]
         mov r9, qword ptr [rbx + AN_PT]
         mov dword ptr [r9 + PT_X], eax
         mov dword ptr [r9 + PT_Y], ecx
@@ -2782,7 +3089,7 @@ FUNC grab_update
         jne .Lgu_ret
         call canvas_cover_pick
 .Lgu_ret:
-        add rsp, 32
+        add rsp, 48
         pop rdi
         pop rsi
         pop rbx
@@ -2901,35 +3208,13 @@ FUNC on_button
         call ov_style_command
         test al, al
         jnz .Lob_refresh
-        cmp byte ptr OV(OV_TE_ON), 0
-        je .Lob_normal
-        lea eax, [rbx - B_COLOR]
-        cmp eax, 8
-        jae .Lob_normal
-        mov dword ptr OV(OV_COLOR_IDX), eax
-        movsxd rax, eax
-        lea rcx, [rip + kColors]
-        mov eax, dword ptr [rcx + rax*4]
-        mov dword ptr OV(OV_TE_COLOR), eax
-        inc dword ptr OV(OV_ACT_VER)
-        jmp .Lob_refresh
-.Lob_normal:
         mov ecx, 1
         call text_end
         lea eax, [rbx - T_RECT]
         cmp eax, T_LAST - T_RECT
-        ja 1f
+        ja 3f
         mov ecx, ebx
         call set_tool
-        jmp .Lob_refresh
-1:
-        lea eax, [rbx - B_COLOR]
-        cmp eax, 8
-        jae 3f
-        mov dword ptr OV(OV_COLOR_IDX), eax
-        mov ecx, -1
-        mov edx, eax
-        call pick_style
         jmp .Lob_refresh
 3:
         cmp ebx, B_UNDO

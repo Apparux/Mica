@@ -1,11 +1,14 @@
 /* Fill styles and drawing colors. Capture, rendering and undo still use the
  * overlay's annotations; screen sampling reads the frozen shot, never the UI. */
 #include "ov_style.h"
+#include "ov_cursor.h"
 #include "ov_more.h"
+#include "snap.h"
 #include "ui_chrome.h"
 #include "privacy.h"
 #include "shot.h"
 #include "lang.h"
+#include "font_list.h"
 #include <commdlg.h>
 #include <math.h>
 #include <xmmintrin.h>
@@ -13,6 +16,7 @@
 extern unsigned char O[OV_BYTES];
 extern uint32_t kColors[9];
 extern const uint32_t *ui_pal;
+extern unsigned tb_enabled;
 extern bool anno_copy(OvAnno *dst, const OvAnno *src);
 extern bool op_push(int kind, int index, OvAnno *old);
 extern void pick_clear(void);
@@ -24,7 +28,15 @@ extern void pick_set(int index);
 extern bool canvas_rebuild(void);
 extern void pick_style(int size_idx, int color_idx);
 extern void text_caret_create(void);
+extern RECT text_box(const WCHAR *t, int n, POINT pos, int px_packed, POINT *caret, int *line_h);
+extern HCURSOR cursor_for(POINT p);
+extern void refresh(void);
 extern void draw_text_in(const RECT *B, const RECT *r, const WCHAR *t, uint32_t color);
+
+_Static_assert(sizeof(POINT) == 8, "POINT passed/returned in GP register");
+_Static_assert(OV_REEDIT_ON == ANNO_REEDIT_ON && OV_REEDIT_OFF == ANNO_REEDIT_OFF &&
+               OV_REEDIT_NEVER == ANNO_REEDIT_NEVER && OV_REEDIT_TEXT_ONLY == ANNO_REEDIT_TEXT_ONLY,
+               "reedit enum matches ov_layout.inc");
 
 typedef struct {
     int min, max, def, step;
@@ -53,18 +65,39 @@ static const int kSizePresets[SZ_COUNT][4] = {
     [SZ_LENS]   = {2, 3, 4, 6},
 };
 
+static const uint32_t kDefaultSwatches[8] = {
+    0xEF4444u, 0xF59E0Bu, 0x16A34Au, 0x2563EBu, 0x7C3AEDu, 0x0F172Au, 0xFFFFFFu, 0x06B6D4u
+};
+
 static int tool_size[SZ_COUNT] = {4, 16, 10, 24, 13, 3};
 static int mosaic_style;
 static int text_style;
+static uint16_t text_font;
+static uint32_t shared_color = 0xEF4444u;
+static uint32_t tool_color[T_COUNT];
+static unsigned tool_color_set;
+static uint32_t marker_color = 0xFFFF00u;
+static uint32_t custom_color = 0x2563EBu;
+static int last_tool = T_NONE;
+static int reedit_override = -1;
 static AnnoStyle saved_style;
+static AnnoPrefs anno_prefs;
 static bool style_loaded;
+static bool anno_prefs_loaded;
 static unsigned color_revision;
+static unsigned palette_revision;
 static COLORREF custom_colors[16];
 static bool preview_on;
 static POINT preview_pt;
+static bool qm_active;
+static bool qm_valid;
+static RECT qm_rc;
+static WCHAR swatch_hex_tip[16];
 
 static int get_int(int at) { int v; memcpy(&v, O + at, sizeof v); return v; }
 static void put_int(int at, int v) { memcpy(O + at, &v, sizeof v); }
+static uint16_t get_u16(int at) { uint16_t v; memcpy(&v, O + at, sizeof v); return v; }
+static void put_u16(int at, uint16_t v) { memcpy(O + at, &v, sizeof v); }
 
 /* Reserve everything before committing the first mask. Each mask then uses
  * the normal annotation undo, rendering and export paths. */
@@ -166,9 +199,446 @@ static int size_cat(int tool)
     }
 }
 
+static OvAnno *picked(void);
+static void sync_pen_cursor(void);
+
+static bool is_marker_palette_tool(int tool)
+{
+    return tool == T_MARKER || tool == T_HIGHLIGHT;
+}
+
+static int active_draw_tool(void)
+{
+    int tool = get_int(OV_TOOL);
+    if (tool == T_SPOT && O[OV_HIGHLIGHT])
+        return T_HIGHLIGHT;
+    return tool;
+}
+
+static int active_color_tool(void)
+{
+    if (O[OV_TE_ON])
+        return ov_number_te_active() ? T_NUMBER : T_TEXT;
+    const OvAnno *a = picked();
+    if (a)
+        return a->tool;
+    return active_draw_tool();
+}
+
+static const uint32_t *palette_for_tool(int tool, int *out_count)
+{
+    const AnnoPrefs *pr = ov_style_prefs();
+    if (is_marker_palette_tool(tool)) {
+        if (out_count)
+            *out_count = CLAMPI(pr->marker_palette_count, ANNO_PALETTE_MIN, ANNO_PALETTE_MAX);
+        return pr->marker_palette;
+    }
+    if (out_count)
+        *out_count = CLAMPI(pr->palette_count, ANNO_PALETTE_MIN, ANNO_PALETTE_MAX);
+    return pr->palette;
+}
+
+static uint32_t color_for_tool(int tool)
+{
+    if (is_marker_palette_tool(tool))
+        return marker_color & 0xFFFFFFu;
+    if (!ov_style_prefs()->same_color && tool >= T_RECT && tool < T_COUNT && (tool_color_set & (1u << tool)))
+        return tool_color[tool] & 0xFFFFFFu;
+    return shared_color & 0xFFFFFFu;
+}
+
+static void store_color_for_tool(int tool, uint32_t rgb)
+{
+    rgb &= 0xFFFFFFu;
+    if (is_marker_palette_tool(tool)) {
+        marker_color = rgb;
+        return;
+    }
+    if (!ov_style_prefs()->same_color && tool >= T_RECT && tool < T_COUNT) {
+        tool_color[tool] = rgb;
+        tool_color_set |= (1u << tool);
+        return;
+    }
+    shared_color = rgb;
+}
+
+static void mirror_legacy_kcolors(const AnnoPrefs *p)
+{
+    int n = CLAMPI(p->palette_count, ANNO_PALETTE_MIN, ANNO_PALETTE_MAX);
+    for (int i = 0; i < 8; ++i)
+        kColors[i] = (i < n ? p->palette[i] : kDefaultSwatches[i]) & 0xFFFFFFu;
+    kColors[8] = custom_color & 0xFFFFFFu;
+}
+
+void ov_style_apply_prefs(const AnnoPrefs *p)
+{
+    if (!p) return;
+    anno_prefs = *p;
+    anno_prefs.palette_count = CLAMPI(anno_prefs.palette_count, ANNO_PALETTE_MIN, ANNO_PALETTE_MAX);
+    anno_prefs.marker_palette_count = CLAMPI(anno_prefs.marker_palette_count, ANNO_PALETTE_MIN, ANNO_PALETTE_MAX);
+    anno_prefs_loaded = true;
+    ++palette_revision;
+    mirror_legacy_kcolors(&anno_prefs);
+    if (!style_loaded) {
+        shared_color = anno_prefs.palette[0] & 0xFFFFFFu;
+        marker_color = anno_prefs.marker_palette[0] & 0xFFFFFFu;
+    }
+}
+
+const AnnoPrefs *ov_style_prefs(void)
+{
+    if (!anno_prefs_loaded) {
+        Config d;
+        config_defaults(&d);
+        anno_prefs = d.anno_prefs;
+        anno_prefs_loaded = true;
+        mirror_legacy_kcolors(&anno_prefs);
+    }
+    return &anno_prefs;
+}
+
+uint32_t ov_style_active_color(void)
+{
+    return color_for_tool(active_draw_tool());
+}
+
+int ov_style_palette_count(void)
+{
+    int n = ANNO_PALETTE_DEF;
+    palette_for_tool(active_color_tool(), &n);
+    return n;
+}
+
+uint32_t ov_style_swatch_color(int idx)
+{
+    int n = 0;
+    const uint32_t *pal = palette_for_tool(active_color_tool(), &n);
+    if (idx >= 0 && idx < n)
+        return pal[idx] & 0xFFFFFFu;
+    return custom_color & 0xFFFFFFu;
+}
+
+int ov_style_prop_color_idx(void)
+{
+    int tool = active_color_tool();
+    if (tool == T_NONE || tool == T_MOSAIC || tool == T_SPOT)
+        return -1;
+    uint32_t col;
+    if (O[OV_TE_ON])
+        col = (uint32_t)get_int(OV_TE_COLOR) & 0xFFFFFFu;
+    else {
+        const OvAnno *a = picked();
+        col = a ? (a->color & 0xFFFFFFu) : color_for_tool(tool);
+    }
+    int n = 0;
+    const uint32_t *pal = palette_for_tool(tool, &n);
+    for (int i = 0; i < n; ++i)
+        if ((pal[i] & 0xFFFFFFu) == col)
+            return i;
+    return ANNO_PALETTE_MAX;
+}
+
+void ov_style_on_tool_change(int tool)
+{
+    (void)tool;
+    ++color_revision;
+    int idx = ov_style_prop_color_idx();
+    put_int(OV_COLOR_IDX, idx >= 0 && idx < 8 ? idx : 8);
+    sync_pen_cursor();
+}
+
+void ov_style_set_last_tool(int tool)
+{
+    if (tool >= T_RECT && tool <= T_LAST)
+        last_tool = tool;
+}
+
+int ov_style_restore_last_tool(void)
+{
+    if (!ov_style_prefs()->capture_remember_tool)
+        return T_NONE;
+    if (last_tool >= T_RECT && last_tool <= T_LAST && (tb_enabled & (1u << last_tool)))
+        return last_tool;
+    return T_NONE;
+}
+
+void ov_reedit_reset(void)
+{
+    reedit_override = -1;
+}
+
+int ov_reedit_mode(void)
+{
+    if (reedit_override >= 0)
+        return reedit_override;
+    return CLAMPI(ov_style_prefs()->reedit, ANNO_REEDIT_ON, ANNO_REEDIT_TEXT_ONLY);
+}
+
+bool ov_reedit_toggle(void)
+{
+    int cur = ov_reedit_mode();
+    if (cur == ANNO_REEDIT_ON || cur == ANNO_REEDIT_TEXT_ONLY) {
+        reedit_override = ANNO_REEDIT_NEVER;
+        if (get_int(OV_PICK) >= 0)
+            pick_clear();
+        return false;
+    }
+    reedit_override = ANNO_REEDIT_ON;
+    return true;
+}
+
+HCURSOR ov_style_pen_cursor(void)
+{
+    int mode = CLAMPI(ov_style_prefs()->pen_cursor, ANNO_CUR_CROSS_DOT, ANNO_CUR_DOT);
+    if (mode == ANNO_CUR_CROSS)
+        return NULL;
+    return ov_pen_cursor_get(mode, ov_style_tool_px(T_PEN), color_for_tool(T_PEN), ov_scale());
+}
+
+static void sync_pen_cursor(void)
+{
+    if (!O[OV_ACTIVE] || get_int(OV_PHASE) != PH_EDIT || get_int(OV_TOOL) != T_PEN)
+        return;
+    POINT cur;
+    memcpy(&cur, O + OV_CUR, sizeof cur);
+    HCURSOR c = cursor_for(cur);
+    if (c)
+        SetCursor(c);
+}
+
+bool ov_clip_selection(void)
+{
+    return ov_style_prefs()->clip_selection;
+}
+
+POINT ov_clamp_sel_pt(POINT p)
+{
+    if (!ov_clip_selection())
+        return p;
+    RECT sel;
+    memcpy(&sel, O + OV_SEL, sizeof sel);
+    if (rect_empty(&sel))
+        return p;
+    return (POINT){CLAMPI(p.x, sel.left, sel.right - 1), CLAMPI(p.y, sel.top, sel.bottom - 1)};
+}
+
+POINT ov_clamp_sel_constrain(POINT a, POINT b, int tool)
+{
+    if (!ov_clip_selection())
+        return b;
+    RECT sel;
+    memcpy(&sel, O + OV_SEL, sizeof sel);
+    if (rect_empty(&sel) || rect_has(&sel, b.x, b.y))
+        return b;
+    if (GetKeyState(VK_SHIFT) < 0) {
+        int dx = b.x - a.x, dy = b.y - a.y;
+        int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+        if (ax > 0 && ay > 0 && ax == ay &&
+            (tool == T_RECT || tool == T_ELLIPSE || tool == T_MOSAIC || tool == T_SPOT ||
+             tool == T_LENS || tool == T_HIGHLIGHT || tool == T_LINE || tool == T_ARROW)) {
+            int mx = dx > 0 ? (sel.right - 1 - a.x) : (a.x - sel.left);
+            int my = dy > 0 ? (sel.bottom - 1 - a.y) : (a.y - sel.top);
+            int m = MINI(ax, MINI(MAXI(0, mx), MAXI(0, my)));
+            return (POINT){a.x + (dx > 0 ? m : -m), a.y + (dy > 0 ? m : -m)};
+        }
+    }
+    return ov_clamp_sel_pt(b);
+}
+
+POINT ov_clamp_sel_delta(const OvAnno *orig, POINT delta)
+{
+    if (!ov_clip_selection() || !orig || orig->npt <= 0)
+        return delta;
+    RECT sel;
+    memcpy(&sel, O + OV_SEL, sizeof sel);
+    if (rect_empty(&sel))
+        return delta;
+
+    RECT b;
+    if (orig->tool == T_TEXT) {
+        int px_packed = (orig->size & TEXT_PX_MASK) |
+                        ((orig->style & TEXT_STYLE_MASK) << TEXT_STYLE_SHIFT) |
+                        ((((unsigned)orig->style >> AN_FONT_SHIFT) & TEXT_FONT_MASK) << TEXT_FONT_SHIFT);
+        b = text_box(orig->text ? orig->text : L"", orig->ntext, orig->pt[0], px_packed, NULL, NULL);
+        if (rect_empty(&b))
+            b = (RECT){orig->pt[0].x, orig->pt[0].y, orig->pt[0].x + 1, orig->pt[0].y + 1};
+    } else if (orig->tool == T_NUMBER) {
+        ov_number_bounds(&b, orig);
+        if (b.right - b.left > 6 && b.bottom - b.top > 6)
+            b = rect_inflate(b, -3);
+    } else {
+        int minx = orig->pt[0].x, maxx = minx;
+        int miny = orig->pt[0].y, maxy = miny;
+        for (int i = 1; i < orig->npt; ++i) {
+            if (orig->pt[i].x < minx) minx = orig->pt[i].x;
+            if (orig->pt[i].x > maxx) maxx = orig->pt[i].x;
+            if (orig->pt[i].y < miny) miny = orig->pt[i].y;
+            if (orig->pt[i].y > maxy) maxy = orig->pt[i].y;
+        }
+        b = (RECT){minx, miny, maxx + 1, maxy + 1};
+    }
+
+    int dx = delta.x, dy = delta.y;
+    if (b.right - b.left <= sel.right - sel.left)
+        dx = CLAMPI(dx, sel.left - b.left, sel.right - b.right);
+    else
+        dx = CLAMPI(dx, sel.left - orig->pt[0].x, sel.right - 1 - orig->pt[0].x);
+
+    if (b.bottom - b.top <= sel.bottom - sel.top)
+        dy = CLAMPI(dy, sel.top - b.top, sel.bottom - b.bottom);
+    else
+        dy = CLAMPI(dy, sel.top - orig->pt[0].y, sel.bottom - 1 - orig->pt[0].y);
+
+    return (POINT){dx, dy};
+}
+
+POINT ov_clamp_sel_text_pos(POINT pos, int line_h)
+{
+    if (!ov_clip_selection())
+        return pos;
+    RECT sel;
+    memcpy(&sel, O + OV_SEL, sizeof sel);
+    if (rect_empty(&sel))
+        return pos;
+    int max_y = (line_h > 0 && sel.bottom - sel.top >= line_h) ? (sel.bottom - line_h) : (sel.bottom - 1);
+    return (POINT){CLAMPI(pos.x, sel.left, sel.right - 1), CLAMPI(pos.y, sel.top, MAXI(sel.top, max_y))};
+}
+
+void ov_clamp_sel_box(RECT *r)
+{
+    if (!ov_clip_selection() || !r)
+        return;
+    RECT sel;
+    memcpy(&sel, O + OV_SEL, sizeof sel);
+    if (sel.right - sel.left < 2 || sel.bottom - sel.top < 2)
+        return;
+    r->left = CLAMPI(r->left, sel.left, sel.right - 2);
+    r->right = CLAMPI(r->right, r->left + 2, sel.right);
+    r->top = CLAMPI(r->top, sel.top, sel.bottom - 2);
+    r->bottom = CLAMPI(r->bottom, r->top + 2, sel.bottom);
+}
+
+bool ov_tool_is_freehand(void)
+{
+    int tool = get_int(OV_TOOL);
+    return tool == T_PEN || tool == T_MARKER ||
+           (tool == T_MOSAIC && mosaic_style == MOSAIC_BRUSH);
+}
+
+bool ov_quick_mark_enabled(void)
+{
+    return ov_style_prefs()->quick_mark == ANNO_QUICK_ON;
+}
+
+bool ov_quick_mark_tool_ok(void)
+{
+    int tool = get_int(OV_TOOL);
+    if (tool == T_RECT || tool == T_ELLIPSE || tool == T_SPOT || tool == T_LENS)
+        return true;
+    if (tool == T_MOSAIC)
+        return mosaic_style != MOSAIC_BRUSH;
+    return false;
+}
+
+bool ov_quick_mark_active(void)
+{
+    return qm_active;
+}
+
+bool ov_quick_mark_down(POINT p)
+{
+    if (!ov_quick_mark_enabled() || !ov_quick_mark_tool_ok())
+        return false;
+    if (get_int(OV_PHASE) != PH_EDIT || O[OV_TE_ON] || get_int(OV_PICK) >= 0 ||
+        get_int(OV_DRAG) != DR_NONE || O[OV_STYLE_PICK] || O[OV_EXPANDING] ||
+        O[OV_PICKER] || O[OV_RULER])
+        return false;
+    if (ov_style_popup_visible() || ov_more_visible())
+        return false;
+    RECT sel;
+    memcpy(&sel, O + OV_SEL, sizeof sel);
+    if (!rect_has(&sel, p.x, p.y) || tb_hit(p) != 0)
+        return false;
+    RECT rc = {0};
+    if (!snap_query_rect(p, sel, &rc))
+        return false;
+    ov_preview_hide();
+    qm_active = true;
+    qm_valid = true;
+    qm_rc = rc;
+    put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+    return true;
+}
+
+bool ov_quick_mark_move(POINT p)
+{
+    if (!qm_active)
+        return false;
+    RECT sel;
+    memcpy(&sel, O + OV_SEL, sizeof sel);
+    RECT rc = {0};
+    bool valid = rect_has(&sel, p.x, p.y) && snap_query_rect(p, sel, &rc);
+    if (valid != qm_valid || (valid && !rect_eq(&rc, &qm_rc))) {
+        qm_valid = valid;
+        qm_rc = valid ? rc : (RECT){0};
+        put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+    }
+    return true;
+}
+
+bool ov_quick_mark_up(POINT p, RECT *out_commit)
+{
+    if (out_commit)
+        *out_commit = (RECT){0};
+    if (!qm_active)
+        return false;
+    RECT sel;
+    memcpy(&sel, O + OV_SEL, sizeof sel);
+    RECT rc = {0};
+    bool ok = rect_has(&sel, p.x, p.y) && snap_query_rect(p, sel, &rc);
+    if (!ok && qm_valid && rect_has(&sel, p.x, p.y)) {
+        rc = qm_rc;
+        ok = true;
+    }
+    qm_active = false;
+    qm_valid = false;
+    qm_rc = (RECT){0};
+    put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+    if (ok && out_commit && rc.right - rc.left >= 2 && rc.bottom - rc.top >= 2)
+        *out_commit = rc;
+    return true;
+}
+
+bool ov_quick_mark_cancel(void)
+{
+    if (!qm_active)
+        return false;
+    qm_active = false;
+    qm_valid = false;
+    qm_rc = (RECT){0};
+    put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+    return true;
+}
+
+bool ov_quick_mark_on_snap(void)
+{
+    if (get_int(OV_PHASE) != PH_EDIT || !ov_quick_mark_enabled())
+        return false;
+    POINT cur;
+    memcpy(&cur, O + OV_CUR, sizeof cur);
+    snap_edit_follow(cur);
+    if (!qm_active)
+        return false;
+    RECT old_rc = qm_rc;
+    bool old_v = qm_valid;
+    ov_quick_mark_move(cur);
+    return qm_valid != old_v || (qm_valid && !rect_eq(&old_rc, &qm_rc));
+}
+
 void ov_style_load(const AnnoStyle *a)
 {
     if (!a) return;
+    const AnnoPrefs *pr = ov_style_prefs();
     for (int i = 0; i < SZ_COUNT; ++i)
         tool_size[i] = CLAMPI(a->size[i], kSizeSpec[i].min, kSizeSpec[i].max);
     mosaic_style = CLAMPI(a->mosaic, 0, MOSAIC_BRUSH);
@@ -177,23 +647,72 @@ void ov_style_load(const AnnoStyle *a)
     int head = (a->stroke & STROKE_HEAD_MASK) >> STROKE_HEAD_SHIFT;
     if (head < 0 || head >= ARROW_HEAD_COUNT) head = ARROW_HEAD_TRIANGLE;
     put_int(OV_STROKE, (a->stroke & (STROKE_DASHED | STROKE_GRADIENT)) | (head << STROKE_HEAD_SHIFT));
-    put_int(OV_COLOR_IDX, CLAMPI(a->color_idx, 0, 8));
-    kColors[8] = a->custom_color & 0xFFFFFFu;
+    custom_color = a->custom_color & 0xFFFFFFu;
+    kColors[8] = custom_color;
+    int pal_n = CLAMPI(pr->palette_count, ANNO_PALETTE_MIN, ANNO_PALETTE_MAX);
+    if (a->color_idx >= 0 && a->color_idx < pal_n)
+        shared_color = pr->palette[a->color_idx] & 0xFFFFFFu;
+    else
+        shared_color = custom_color;
+    for (int i = 0; i < T_COUNT; ++i)
+        tool_color[i] = a->tool_color[i] & 0xFFFFFFu;
+    tool_color_set = a->tool_color_set;
+    marker_color = a->marker_color & 0xFFFFFFu;
+    last_tool = (a->last_tool >= T_RECT && a->last_tool <= T_LAST) ? a->last_tool : T_NONE;
+    int ov_cidx = (a->color_idx >= 0 && a->color_idx < 8) ? a->color_idx : 8;
+    put_int(OV_COLOR_IDX, ov_cidx);
     ov_number_style_load(a->number_style);
     text_style = a->text_style & TEXT_STYLE_MASK;
     ov_number_text_color_load(a->number_text_color);
+    text_font = (uint16_t)(annot_font_intern(a->text_font) & AN_FONT_MASK);
     ++color_revision;
-    saved_style = *a;
+    memset(&saved_style, 0, sizeof saved_style);
+    for (int i = 0; i < SZ_COUNT; ++i)
+        saved_style.size[i] = tool_size[i];
+    int match = -1;
+    for (int i = 0; i < pal_n; ++i) {
+        if ((pr->palette[i] & 0xFFFFFFu) == shared_color) {
+            match = i;
+            break;
+        }
+    }
+    saved_style.color_idx = match;
+    saved_style.custom_color = (match < 0) ? shared_color : custom_color;
+    saved_style.fill = get_int(OV_FILL);
+    saved_style.stroke = get_int(OV_STROKE);
+    saved_style.mosaic = mosaic_style;
+    saved_style.highlight = O[OV_HIGHLIGHT] != 0;
+    saved_style.number_style = ov_number_style();
+    saved_style.text_style = text_style;
+    saved_style.number_text_color = ov_number_text_color_default();
+    lstrcpynW(saved_style.text_font, annot_font_name(text_font), COUNTOF(saved_style.text_font));
+    memcpy(saved_style.tool_color, tool_color, sizeof saved_style.tool_color);
+    saved_style.tool_color_set = tool_color_set;
+    saved_style.marker_color = marker_color;
+    saved_style.last_tool = last_tool;
     style_loaded = true;
 }
 
 void ov_style_flush(void)
 {
-    AnnoStyle cur = {0};
+    const AnnoPrefs *pr = ov_style_prefs();
+    int pal_n = CLAMPI(pr->palette_count, ANNO_PALETTE_MIN, ANNO_PALETTE_MAX);
+    AnnoStyle cur;
+    if (style_loaded)
+        cur = saved_style;
+    else
+        memset(&cur, 0, sizeof cur);
     for (int i = 0; i < SZ_COUNT; ++i)
         cur.size[i] = CLAMPI(tool_size[i], kSizeSpec[i].min, kSizeSpec[i].max);
-    cur.color_idx = CLAMPI(get_int(OV_COLOR_IDX), 0, 8);
-    cur.custom_color = kColors[8] & 0xFFFFFFu;
+    int match = -1;
+    for (int i = 0; i < pal_n; ++i) {
+        if ((pr->palette[i] & 0xFFFFFFu) == (shared_color & 0xFFFFFFu)) {
+            match = i;
+            break;
+        }
+    }
+    cur.color_idx = match;
+    cur.custom_color = (match < 0 ? shared_color : custom_color) & 0xFFFFFFu;
     cur.fill = CLAMPI(get_int(OV_FILL), 0, SHAPE_GRADIENT);
     cur.stroke = get_int(OV_STROKE);
     cur.mosaic = CLAMPI(mosaic_style, 0, MOSAIC_BRUSH);
@@ -201,6 +720,11 @@ void ov_style_flush(void)
     cur.number_style = ov_number_style();
     cur.text_style = text_style & TEXT_STYLE_MASK;
     cur.number_text_color = ov_number_text_color_default();
+    lstrcpynW(cur.text_font, annot_font_name(text_font), COUNTOF(cur.text_font));
+    memcpy(cur.tool_color, tool_color, sizeof cur.tool_color);
+    cur.tool_color_set = tool_color_set;
+    cur.marker_color = marker_color & 0xFFFFFFu;
+    cur.last_tool = (last_tool >= T_RECT && last_tool <= T_LAST) ? last_tool : T_NONE;
     if (!style_loaded || memcmp(&cur, &saved_style, sizeof cur) != 0) {
         config_set_anno_style(&cur);
         saved_style = cur;
@@ -211,18 +735,24 @@ void ov_style_flush(void)
 void ov_style_reset(void)
 {
     ov_preview_hide();
+    ov_quick_mark_cancel();
     ov_style_popup_hide();
     ov_number_reset();
+    ov_reedit_reset();
     if (!style_loaded) {
+        const AnnoPrefs *pr = ov_style_prefs();
         mosaic_style = 0;
         O[OV_HIGHLIGHT] = 0;
         put_int(OV_FILL, 0);
         put_int(OV_STROKE, 0);
         put_int(OV_COLOR_IDX, 0);
+        shared_color = pr->palette[0] & 0xFFFFFFu;
+        marker_color = pr->marker_palette[0] & 0xFFFFFFu;
         for (int i = 0; i < SZ_COUNT; ++i)
             tool_size[i] = kSizeSpec[i].def;
-        ov_number_style_load(NUM_STYLE_PLAIN);
+        ov_number_style_load(NUM_STYLE_OUTLINE);
         text_style = 0;
+        text_font = 0;
         ov_number_text_color_load(-1);
     }
 }
@@ -326,6 +856,7 @@ void ov_style_set_size(int val, bool push_undo)
         act->size = ov_style_tool_px(act->tool);
         put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
     }
+    sync_pen_cursor();
 }
 
 void ov_style_size_step(int dir)
@@ -343,17 +874,23 @@ static void ov_style_wheel(int dir)
 
 void ov_style_wheel_at(int dir, POINT screen)
 {
+    if (ov_style_popup_wheel(dir, screen))
+        return;
     if (!O[OV_TE_ON] && get_int(OV_DRAG) == DR_NONE) {
         POINT p = {screen.x - get_int(OV_SHOT + SHOT_VX), screen.y - get_int(OV_SHOT + SHOT_VY)};
         if (!tb_hit(p)) {
+            int rmode = ov_reedit_mode();
+            int cur_pick = get_int(OV_PICK);
             int index = anno_at(p);
             OvAnno *ann;
             memcpy(&ann, O + OV_ANN, sizeof ann);
-            if (index >= 0 && ann[index].tool == T_MOSAIC && ann[index].fill == MOSAIC_BLUR) {
+            if (index >= 0 && ann[index].tool == T_MOSAIC && ann[index].fill == MOSAIC_BLUR &&
+                (rmode == ANNO_REEDIT_ON || (rmode != ANNO_REEDIT_NEVER && index == cur_pick))) {
                 const OvAnno *a = &ann[index];
                 RECT r = rect_corners(a->pt[0], a->pt[a->npt - 1]);
                 if (rect_has(&r, p.x, p.y)) {
-                    pick_set(index);
+                    if (index != cur_pick)
+                        pick_set(index);
                     ov_style_wheel(dir);
                     return;
                 }
@@ -393,6 +930,7 @@ static int fill_style(void)
     if (tool == T_ARROW) return a ? a->stroke : get_int(OV_STROKE);
     if (tool == T_LINE) return (a ? a->stroke : get_int(OV_STROKE)) & STROKE_GRADIENT;
     if (tool == T_MOSAIC) return a ? a->fill : mosaic_style;
+    if (tool == T_NUMBER) return ov_number_active_style();
     return is_shape(a) ? a->fill : get_int(OV_FILL);
 }
 
@@ -419,7 +957,7 @@ void ov_style_begin(OvAnno *a)
     if (is_shape(a)) a->fill = get_int(OV_FILL);
     if (a->tool == T_MOSAIC) a->fill = mosaic_style;
     if (a->tool == T_NUMBER) {
-        a->num = ov_number_next();
+        a->num = (ov_number_next() & AN_NUM_MASK) | (((int)text_font & AN_FONT_MASK) << AN_FONT_SHIFT);
         a->radius = ov_number_card_default() ? NUM_BOX_CARD : 0;
     }
     if (a->tool == T_SPOT && O[OV_HIGHLIGHT]) {
@@ -430,22 +968,41 @@ void ov_style_begin(OvAnno *a)
 
 static uint32_t current_color(void)
 {
-    if (O[OV_TE_ON]) return (uint32_t)get_int(OV_TE_COLOR);
+    if (O[OV_TE_ON]) return (uint32_t)get_int(OV_TE_COLOR) & 0xFFFFFFu;
     const OvAnno *a = picked();
-    return a ? a->color : kColors[CLAMPI(get_int(OV_COLOR_IDX), 0, 8)];
+    return a ? (a->color & 0xFFFFFFu) : ov_style_active_color();
+}
+
+static void apply_color_rgb(uint32_t color, bool is_custom)
+{
+    color &= 0xFFFFFFu;
+    if (is_custom) {
+        custom_color = color;
+        kColors[8] = color;
+    }
+    ++color_revision;
+    store_color_for_tool(active_color_tool(), color);
+    if (O[OV_TE_ON]) {
+        put_int(OV_TE_COLOR, (int)color);
+        put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+    } else {
+        OvAnno *a = picked();
+        if (a && a->tool != T_MOSAIC && (a->color & 0xFFFFFFu) != color) {
+            OvAnno old = {0};
+            if (anno_copy(&old, a) && op_push(OP_EDIT, get_int(OV_PICK), &old)) {
+                a->color = color;
+                put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+            }
+        }
+    }
+    int idx = ov_style_prop_color_idx();
+    put_int(OV_COLOR_IDX, idx >= 0 && idx < 8 ? idx : 8);
+    sync_pen_cursor();
 }
 
 static void apply_color(uint32_t color)
 {
-    kColors[8] = color & 0xFFFFFF;
-    ++color_revision;
-    put_int(OV_COLOR_IDX, 8);
-    if (O[OV_TE_ON]) {
-        put_int(OV_TE_COLOR, (int)kColors[8]);
-        put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
-    } else {
-        pick_style(-1, 8);
-    }
+    apply_color_rgb(color, true);
 }
 
 int ov_style_arrow_head(void)
@@ -504,6 +1061,7 @@ bool ov_style_command(int id)
         pick_clear();
         put_int(OV_TOOL, T_SPOT);
         O[OV_HIGHLIGHT] = id == B_HIGHLIGHT_MODE;
+        ov_style_on_tool_change(id == B_HIGHLIGHT_MODE ? T_HIGHLIGHT : T_SPOT);
         return true;
     }
     if (id == B_SIZE) {
@@ -512,6 +1070,14 @@ bool ov_style_command(int id)
     }
     if (id == B_ARROW_HEAD) {
         ov_style_popup_toggle(2);
+        return true;
+    }
+    if (id >= B_COLOR && id < B_COLOR + ANNO_PALETTE_MAX) {
+        int idx = id - B_COLOR;
+        int n = 0;
+        const uint32_t *pal = palette_for_tool(active_color_tool(), &n);
+        if (idx < n)
+            apply_color_rgb(pal[idx], false);
         return true;
     }
     if (id == B_CUSTOM) {
@@ -544,6 +1110,11 @@ bool ov_style_command(int id)
             if (tool != T_MOSAIC) return true;
             fill = id - B_PIXELATE;
         } else {
+            if (tool == T_NUMBER) {
+                ov_number_set_style(id - B_FILL);
+                ov_style_popup_sync();
+                return true;
+            }
             if (tool != T_RECT && tool != T_ELLIPSE) return true;
             fill = id - B_FILL;
         }
@@ -601,12 +1172,13 @@ void ov_text_toggle_style(int bit)
     }
     OvAnno *a = picked();
     if (a && a->tool == T_TEXT) {
-        int next = (a->style ^ bit) & TEXT_STYLE_MASK;
+        int next_bits = (a->style ^ bit) & TEXT_STYLE_MASK;
+        int next = (a->style & ~TEXT_STYLE_MASK) | next_bits;
         OvAnno old = {0};
         if (!anno_copy(&old, a) || !op_push(OP_EDIT, get_int(OV_PICK), &old))
             return;
         a->style = next;
-        text_style = next;
+        text_style = next_bits;
         put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
         return;
     }
@@ -641,6 +1213,58 @@ bool ov_text_key(UINT vk, unsigned mods)
     return true;
 }
 
+uint16_t ov_text_font(void)
+{
+    return (uint16_t)(text_font & AN_FONT_MASK);
+}
+
+uint16_t ov_text_active_font(void)
+{
+    if (O[OV_TE_ON]) {
+        if (ov_number_te_active())
+            return ov_number_active_font();
+        return (uint16_t)(get_u16(OV_TE_FONT) & AN_FONT_MASK);
+    }
+    const OvAnno *a = picked();
+    if (a && a->tool == T_TEXT)
+        return (uint16_t)(((unsigned)a->style >> AN_FONT_SHIFT) & AN_FONT_MASK);
+    if (a && a->tool == T_NUMBER)
+        return ov_number_active_font();
+    return ov_text_font();
+}
+
+void ov_text_set_font(uint16_t fid)
+{
+    fid = (uint16_t)(fid & AN_FONT_MASK);
+    text_font = fid;
+    if (O[OV_TE_ON]) {
+        if (ov_number_te_active()) {
+            ov_number_set_font(fid);
+        } else if ((get_u16(OV_TE_FONT) & AN_FONT_MASK) != fid) {
+            put_u16(OV_TE_FONT, fid);
+            DestroyCaret();
+            text_caret_create();
+            put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+        }
+    } else {
+        OvAnno *a = picked();
+        if (a && a->tool == T_TEXT) {
+            int next = (a->style & TEXT_STYLE_MASK) | ((int)fid << AN_FONT_SHIFT);
+            if (a->style != next) {
+                OvAnno old = {0};
+                if (anno_copy(&old, a) && op_push(OP_EDIT, get_int(OV_PICK), &old)) {
+                    a->style = next;
+                    put_int(OV_ACT_VER, get_int(OV_ACT_VER) + 1);
+                }
+            }
+        } else if (a && a->tool == T_NUMBER) {
+            ov_number_set_font(fid);
+        }
+    }
+    refresh();
+    ov_style_popup_sync();
+}
+
 /* on_dblclick has selected the four-point arrow under the mouse. */
 void ov_arrow_straighten(void)
 {
@@ -669,9 +1293,14 @@ void ov_style_sample(POINT p)
 uint64_t ov_style_key(void)
 {
     /* Bits 0..38 belong to place_toolbar. High bits track style, popup and size changes too. */
-    uint32_t ch = (color_revision * 2654435761u) ^ current_color();
+    int ctool = active_color_tool();
+    int pal_n = 0;
+    palette_for_tool(ctool, &pal_n);
+    uint32_t ch = (color_revision * 2654435761u) ^ (palette_revision * 2246822519u) ^ current_color();
+    ch ^= (uint32_t)(pal_n * 2 + (is_marker_palette_tool(ctool) ? 1 : 0)) * 0x517CC1B7u;
     ch ^= (uint32_t)(ov_number_active_style() + 1) * 0x45D9F3Bu;
     ch ^= (uint32_t)(ov_text_active_style() + 1) * 0x119DE1F3u;
+    ch ^= (uint32_t)(ov_text_active_font() + 1u) * 0x9E3779B1u;
     ch ^= (uint32_t)(ov_number_active_text_color() + 2) * 0x27D4EB2Du;
     if (ov_more_visible()) ch ^= 0x9E3779B9u;
     if (ov_more_has_tool(get_int(OV_TOOL))) ch ^= 0x85EBCA6Bu;
@@ -698,13 +1327,22 @@ bool ov_style_active(int id)
         bool highlight = a ? a->tool == T_HIGHLIGHT : O[OV_HIGHLIGHT] != 0;
         return highlight == (id == B_HIGHLIGHT_MODE);
     }
-    if (id == B_CUSTOM) return prop_color_idx() == 8;
-    if (id >= B_FILL && id <= B_FILL + SHAPE_GRADIENT) return fill_style() == id - B_FILL;
+    if (id == B_CUSTOM) return ov_style_prop_color_idx() == ANNO_PALETTE_MAX;
+    if (id >= B_FILL && id <= B_FILL + SHAPE_GRADIENT)
+        return prop_tool() == T_NUMBER ? ov_number_active_style() == id - B_FILL : fill_style() == id - B_FILL;
     return id == B_SAMPLE && O[OV_STYLE_PICK];
 }
 
 const WCHAR *ov_style_tip(int id)
 {
+    if (id >= B_COLOR && id < B_COLOR + ANNO_PALETTE_MAX) {
+        uint32_t rgb = ov_style_swatch_color(id - B_COLOR);
+        for (int i = 0; i < 8; ++i)
+            if (rgb == kDefaultSwatches[i])
+                return g_tr[S_COLOR_RED + i];
+        wsprintfW(swatch_hex_tip, L"#%06X", rgb);
+        return swatch_hex_tip;
+    }
     switch (id) {
     case B_STROKE_GRADIENT: return T(GRADIENT_STROKE);
     case B_ARROW_HEAD: return T(ARROW_STYLE);
@@ -717,9 +1355,9 @@ const WCHAR *ov_style_tip(int id)
     case B_HIGHLIGHT_MODE: return T(AREA_HIGHLIGHTER);
     case B_CUSTOM: return T(COLOR_CUSTOM);
     case B_SAMPLE: return T(COLOR_SAMPLE);
-    case B_FILL: return T(SHAPE_OUTLINE);
-    case B_FILL + SHAPE_SOLID: return T(SHAPE_FILL);
-    case B_FILL + SHAPE_GRADIENT: return T(SHAPE_GRADIENT_OUTLINE);
+    case B_FILL: return prop_tool() == T_NUMBER ? T(NUM_STYLE_PLAIN) : T(SHAPE_OUTLINE);
+    case B_FILL + SHAPE_SOLID: return prop_tool() == T_NUMBER ? T(NUM_STYLE_OUTLINE) : T(SHAPE_FILL);
+    case B_FILL + SHAPE_GRADIENT: return prop_tool() == T_NUMBER ? T(NUM_STYLE_CARD) : T(SHAPE_GRADIENT_OUTLINE);
     case B_MORE: return T(TIP_MORE);
     default: return L"";
     }
@@ -833,10 +1471,12 @@ bool ov_style_button(const Surf *s, int id, const RECT *button, const RECT *band
         int side = MINI(lim, MAXI(5, want));
         int sx = button->left + (bw - side) / 2, sy = button->top + (bh - side) / 2;
         RECT sr = {sx, sy, sx + side, sy + side};
-        ui_swatch_draw(s, sr, 4.f * sc, kColors[8], ui_pal[P_SWATCH],
-                       ui_pal[P_BG], ui_pal[P_RING], ov_style_active(B_CUSTOM), sc);
+        bool active = ov_style_active(B_CUSTOM);
+        uint32_t face = active ? current_color() : (custom_color & 0xFFFFFFu);
+        ui_swatch_draw(s, sr, 4.f * sc, face, ui_pal[P_SWATCH],
+                       ui_pal[P_BG], ui_pal[P_RING], active, sc);
         float x = (sr.left + sr.right) * .5f, y = (sr.top + sr.bottom) * .5f;
-        uint32_t ink = ((kColors[8] >> 16 & 255) * 3 + (kColors[8] >> 8 & 255) * 6 + (kColors[8] & 255)) > 1275 ? 0 : 0xFFFFFF;
+        uint32_t ink = ((face >> 16 & 255) * 3 + (face >> 8 & 255) * 6 + (face & 255)) > 1275 ? 0 : 0xFFFFFF;
         float arm = (sr.right - sr.left) * .25f;
         d_line(s, x - arm, y, x + arm, y, 1.5f * sc, ink, 255);
         d_line(s, x, y - arm, x, y + arm, 1.5f * sc, ink, 255);
@@ -845,6 +1485,42 @@ bool ov_style_button(const Surf *s, int id, const RECT *button, const RECT *band
     if (id == B_SAMPLE) {
         float bs = (float)(button->right - button->left), isz = bs * 0.6f, off = (bs - isz) * 0.5f;
         d_icon(s, IC_EYEDROPPER, (float)button->left + off, (float)button->top + off, isz, color);
+        return true;
+    }
+    if (prop_tool() == T_NUMBER) {
+        int style_idx = id - B_FILL;
+        float cy = (button->top + button->bottom) * 0.5f;
+        uint32_t cut = ui_pal[ov_style_active(id) ? P_ON : P_BG];
+        if (style_idx == NUM_STYLE_PLAIN) {
+            float cx = (button->left + button->right) * 0.5f;
+            float rad = 6.2f * sc;
+            d_disc(s, cx, cy, rad, color, 255);
+            d_line(s, cx + 0.3f * sc, cy - 2.9f * sc, cx + 0.3f * sc, cy + 2.8f * sc, 1.5f * sc, cut, 255);
+            d_line(s, cx - 1.6f * sc, cy - 1.5f * sc, cx + 0.3f * sc, cy - 2.9f * sc, 1.3f * sc, cut, 255);
+            d_line(s, cx - 1.5f * sc, cy + 2.8f * sc, cx + 2.0f * sc, cy + 2.8f * sc, 1.3f * sc, cut, 255);
+        } else {
+            float cx = (float)button->left + 7.2f * sc;
+            float cr = 3.2f * sc;
+            int bl = (int)lroundf((float)button->left + 13.5f * sc);
+            int br = (int)lroundf((float)button->right - 3.5f * sc);
+            int bt = (int)lroundf(cy - 5.2f * sc);
+            int bb = (int)lroundf(cy + 5.2f * sc);
+            RECT box = {bl, bt, br, bb};
+            d_disc(s, cx, cy, cr, color, 255);
+            d_line(s, cx + cr - 0.3f * sc, cy, (float)bl + 0.5f * sc, cy, 1.4f * sc, color, 255);
+            if (style_idx == NUM_STYLE_CARD) {
+                ui_round_fill(s, box, 2.2f * sc, color, 255);
+                float lx0 = (float)bl + 2.4f * sc;
+                float lx1 = (float)br - 2.4f * sc;
+                float lx2 = (float)bl + (float)(br - bl) * 0.62f;
+                if (lx1 > lx0) {
+                    d_line(s, lx0, cy - 1.7f * sc, lx1, cy - 1.7f * sc, 1.2f * sc, cut, 255);
+                    d_line(s, lx0, cy + 1.7f * sc, lx2, cy + 1.7f * sc, 1.2f * sc, cut, 255);
+                }
+            } else {
+                ui_round_border(s, box, 2.2f * sc, 1.6f * sc, color, 255);
+            }
+        }
         return true;
     }
     if (id == B_FILL + SHAPE_GRADIENT) {
@@ -1013,8 +1689,10 @@ void ov_radius_draw(const Surf *s)
     POINT p;
     int dot;
     if (!radius_handle(&p, &dot)) return;
-    d_disc(s, p.x + .5f, p.y + .5f, dot, ACCENT, 255);
-    d_disc(s, p.x + .5f, p.y + .5f, MAXI(.5f, dot * .65f), 0xFFFFFF, 255);
+    float sc = ov_scale();
+    int half_i = dot + MAXI(1, (int)lroundf(1.f * sc));
+    RECT box = {p.x - half_i, p.y - half_i, p.x + half_i + 1, p.y + half_i + 1};
+    ui_handle_draw(s, box, (float)half_i + 0.5f, 1.5f * sc, 0xFFFFFF, ACCENT, O[OV_DC] != 0);
 }
 
 bool ov_radius_hit(POINT p)
@@ -1022,7 +1700,7 @@ bool ov_radius_hit(POINT p)
     POINT center;
     int dot;
     if (!radius_handle(&center, &dot)) return false;
-    int d = dot + 1;
+    int d = dot + MAXI(1, (int)lroundf(1.5f * ov_scale()));
     int dx = p.x - center.x, dy = p.y - center.y;
     return dx >= -d && dx <= d && dy >= -d && dy <= d;
 }
@@ -1376,17 +2054,34 @@ static void preview_geom(PreviewGeom *g)
 
 void ov_preview_bounds(RECT *out)
 {
-    if (!preview_on) {
-        *out = (RECT){0};
-        return;
+    RECT r = {0};
+    if (preview_on) {
+        PreviewGeom g;
+        preview_geom(&g);
+        r = g.total;
     }
-    PreviewGeom g;
-    preview_geom(&g);
-    *out = g.total;
+    if (qm_active && qm_valid && !rect_empty(&qm_rc)) {
+        int pad = ceil_int(3.f * ov_scale()) + 2;
+        RECT qr = rect_inflate(qm_rc, pad);
+        r = rect_empty(&r) ? qr : rect_union(r, qr);
+    }
+    *out = r;
 }
 
 void ov_preview_draw(const Surf *s)
 {
+    if (qm_active && qm_valid && !rect_empty(&qm_rc)) {
+        float sc = ov_scale();
+        int pad = ceil_int(3.f * sc) + 2;
+        RECT qr = rect_inflate(qm_rc, pad);
+        RECT ov = rect_isect(qr, s->clip);
+        if (!rect_empty(&ov)) {
+            uint32_t accent = ui_pal[P_RING];
+            pm_rect(s, qm_rc, accent, 28);
+            pm_round_box(s, rect_inflate(qm_rc, 1), 2.f * sc, MAXI(1.5f, 1.8f * sc), accent, 235);
+            d_dash_frame(s, qm_rc, 0xFFFFFFu, 0x0F172Au, MAXI(4, (int)lroundf(4.f * sc)));
+        }
+    }
     if (!preview_on) return;
     PreviewGeom g;
     preview_geom(&g);

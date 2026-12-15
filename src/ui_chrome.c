@@ -78,8 +78,6 @@ static void round_panel_ex(const Surf *s, RECT r, float radius, float border_w,
     uint32_t bdr_px = 0xFF000000u | (border & 0xFFFFFFu);
 
     int pad = uc_ceili(uc_maxf(rad, bw + 1.f));
-    int x_in0 = CLAMPI(r.left + pad, cl.left, cl.right);
-    int x_in1 = CLAMPI(r.right - pad, x_in0, cl.right);
     int y_in0 = CLAMPI(r.top + pad, cl.top, cl.bottom);
     int y_in1 = CLAMPI(r.bottom - pad, y_in0, cl.bottom);
 
@@ -91,16 +89,14 @@ static void round_panel_ex(const Surf *s, RECT r, float radius, float border_w,
     for (int y = cl.top; y < cl.bottom; ++y) {
         uint32_t *row = surf_at(s, cl.left, y);
         bool mid_y = (y >= y_in0 && y < y_in1);
-        int inner_l = mid_y ? x_mid0 : x_in0;
-        int inner_r = mid_y ? x_mid1 : x_in1;
 
         for (int x = cl.left; x < cl.right; ++x, ++row) {
-            if (x == inner_l && inner_r > inner_l) {
-                int span = inner_r - inner_l;
+            if (mid_y && x == x_mid0 && x_mid1 > x_mid0) {
+                int span = x_mid1 - x_mid0;
                 for (int k = 0; k < span; ++k)
                     row[k] = fill_px;
                 row += span - 1;
-                x = inner_r - 1;
+                x = x_mid1 - 1;
                 continue;
             }
             float sd = uc_sdf_round(x, y, cx, cy, hw, hh, rad);
@@ -237,7 +233,83 @@ void ui_round_panel(const Surf *s, RECT r, float radius, uint32_t fill, uint32_t
 void ui_handle_draw(const Surf *s, RECT r, float radius, float border_w, uint32_t fill, uint32_t border,
                     bool dc_premul)
 {
-    round_panel_ex(s, r, radius, border_w, fill, border, dc_premul);
+    (void)radius;
+    if (!s || !s->px || rect_empty(&r))
+        return;
+    RECT cl = rect_isect(r, s->clip);
+    if (rect_empty(&cl))
+        return;
+
+    float hw = (float)(r.right - r.left) * 0.5f;
+    float hh = (float)(r.bottom - r.top) * 0.5f;
+    float cx = (float)r.left + hw;
+    float cy = (float)r.top + hh;
+    float half = uc_minf(hw, hh);
+    float sc = uc_maxf(0.75f, half / 6.0f);
+    float r_knob = uc_maxf(2.0f, half - 1.5f * sc);
+    float r_halo = half - 0.25f;
+    float bw = uc_minf(border_w > 0.f ? border_w : 1.75f * sc, r_knob);
+    float r_in = r_knob - bw;
+
+    uint32_t fill_px = 0xFF000000u | (fill & 0xFFFFFFu);
+    float fr = (float)((fill >> 16) & 255u);
+    float fg = (float)((fill >> 8) & 255u);
+    float fb = (float)(fill & 255u);
+    float br = (float)((border >> 16) & 255u);
+    float bg_c = (float)((border >> 8) & 255u);
+    float bb = (float)(border & 255u);
+    const float hr = 15.f, hg = 23.f, hb = 42.f;
+
+    for (int y = cl.top; y < cl.bottom; ++y) {
+        float dy = (float)y + 0.5f - cy;
+        uint32_t *row = surf_at(s, cl.left, y);
+        for (int x = cl.left; x < cl.right; ++x, ++row) {
+            float dx = (float)x + 0.5f - cx;
+            float d = uc_sqrtf(dx * dx + dy * dy);
+            float cov_out = uc_clampf(r_knob + 0.5f - d, 0.f, 1.f);
+            float cov_in = bw > 0.f ? uc_clampf(r_in + 0.5f - d, 0.f, 1.f) : cov_out;
+            if (cov_in >= 1.f) {
+                *row = fill_px;
+                continue;
+            }
+            float halo_a = 0.f;
+            if (d < r_halo && r_halo > r_knob) {
+                float t = uc_clampf((r_halo - d) / (r_halo - r_knob), 0.f, 1.f);
+                halo_a = 0.24f * t * t;
+            }
+            float h_w = (1.f - cov_out) * halo_a;
+            float a_tot = cov_out + h_w;
+            if (a_tot <= 0.f)
+                continue;
+
+            float f_w = cov_in;
+            float b_w = cov_out - cov_in;
+            float sr = fr * f_w + br * b_w + hr * h_w;
+            float sg = fg * f_w + bg_c * b_w + hg * h_w;
+            float sb = fb * f_w + bb * b_w + hb * h_w;
+            uint32_t dst = *row;
+            float inv_a = 1.f - a_tot;
+
+            if (dc_premul) {
+                uint32_t da = dst >> 24;
+                float oa = a_tot * 255.f + (float)da * inv_a;
+                int ia = CLAMPI((int)(oa + 0.5f), 0, 255);
+                if (ia <= 0) {
+                    *row = 0u;
+                    continue;
+                }
+                int ir = CLAMPI((int)(sr + (float)((dst >> 16) & 255u) * inv_a + 0.5f), 0, ia);
+                int ig = CLAMPI((int)(sg + (float)((dst >> 8) & 255u) * inv_a + 0.5f), 0, ia);
+                int ib = CLAMPI((int)(sb + (float)(dst & 255u) * inv_a + 0.5f), 0, ia);
+                *row = ((uint32_t)ia << 24) | ((uint32_t)ir << 16) | ((uint32_t)ig << 8) | (uint32_t)ib;
+            } else {
+                int ir = CLAMPI((int)(sr + (float)((dst >> 16) & 255u) * inv_a + 0.5f), 0, 255);
+                int ig = CLAMPI((int)(sg + (float)((dst >> 8) & 255u) * inv_a + 0.5f), 0, 255);
+                int ib = CLAMPI((int)(sb + (float)(dst & 255u) * inv_a + 0.5f), 0, 255);
+                *row = 0xFF000000u | ((uint32_t)ir << 16) | ((uint32_t)ig << 8) | (uint32_t)ib;
+            }
+        }
+    }
 }
 
 void ui_round_mask_alpha(const Surf *s, RECT r, float radius, int max_alpha)

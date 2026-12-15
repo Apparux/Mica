@@ -73,7 +73,7 @@ static struct {
     /* windows */
     HWND frame, bar, cd, tip;
     Img bar_img, frame_img, cd_img;
-    HFONT font_ui, font_mono, font_mono_sub, font_cd;
+    HFONT font_ui, font_ui_sub, font_mono, font_mono_sub, font_cd;
     RecBtn btns[12];
     int nbtn;
     int seps[4];
@@ -760,8 +760,8 @@ static void rec_bar_layout(void)
         int dot_zone = px(18);
         int t_w = MAXI(px(74), measure_text_w(R.font_mono, L"REC 0:00:00") + px(4));
         int m_w = MAXI(px(126), measure_text_w(R.font_mono_sub, L"MP4 \x00B7 60fps \x00B7 999.9 MB") + px(4));
-        int pw = measure_text_w(R.font_mono_sub, T(REC_PAUSED)) + px(6);
-        int svw = measure_text_w(R.font_mono_sub, T(REC_SAVING)) + px(6);
+        int pw = measure_text_w(R.font_ui_sub, T(REC_PAUSED)) + px(6);
+        int svw = measure_text_w(R.font_ui_sub, T(REC_SAVING)) + px(6);
         m_w = MAXI(m_w, MAXI(pw, svw));
         R.live_text_w = t_w;
         R.live_meta_w = m_w;
@@ -954,9 +954,9 @@ static void rec_bar_paint_buf(void)
         if (R.nsep >= 2) {
             RECT mr = {R.seps[0] + px(5), 0, R.seps[1] - px(4), bh};
             if (R.state == ST_SAVING) {
-                draw_label_in(R.bar_img.dc, R.font_mono_sub, mr, T(REC_SAVING), 0xCBD5E1u, DT_CENTER);
+                draw_label_in(R.bar_img.dc, R.font_ui_sub, mr, T(REC_SAVING), 0xCBD5E1u, DT_CENTER);
             } else if (R.paused) {
-                draw_label_in(R.bar_img.dc, R.font_mono_sub, mr, T(REC_PAUSED), 0xF59E0Bu, DT_CENTER);
+                draw_label_in(R.bar_img.dc, R.font_ui_sub, mr, T(REC_PAUSED), 0xF59E0Bu, DT_CENTER);
             } else {
                 WCHAR sz[24], meta[64];
                 format_bytes_short(R.file_bytes, sz);
@@ -1507,7 +1507,9 @@ int rec_main(int argc, WCHAR **argv)
     RegisterClassW(&wc);
 
     R.font_ui = CreateFontW(-px(12), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+                            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, ui_font_face());
+    R.font_ui_sub = CreateFontW(-px(11), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, ui_font_face());
     R.font_mono = CreateFontW(-px(12), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                               CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
     R.font_mono_sub = CreateFontW(-px(11), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
@@ -1553,6 +1555,7 @@ int rec_main(int argc, WCHAR **argv)
     img_destroy(&R.frame_img);
     img_destroy(&R.cd_img);
     if (R.font_ui) DeleteObject(R.font_ui);
+    if (R.font_ui_sub) DeleteObject(R.font_ui_sub);
     if (R.font_mono) DeleteObject(R.font_mono);
     if (R.font_mono_sub) DeleteObject(R.font_mono_sub);
     if (R.font_cd) DeleteObject(R.font_cd);

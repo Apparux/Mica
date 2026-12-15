@@ -2,11 +2,14 @@
  * Renders annotations on demand over just the visible slice for display and once
  * over the full canvas on export, without WDA_EXCLUDEFROMCAPTURE so remote desktop sees it. */
 #include "common.h"
+#include "config.h"
 #include "draw.h"
+#include "font_list.h"
 #include "image.h"
 #include "lang.h"
 #include "overlay.h"
 #include "ov_layout.inc"
+#include "ov_text.h"
 #include "resource.h"
 #include <dwmapi.h>
 #include <math.h>
@@ -90,6 +93,8 @@ static struct {
     bool closing;
     HFONT ui_font, mono_font;
     int ui_font_px, mono_font_px;
+    uint32_t ui_font_gen;
+    uint16_t anno_font_id;
 } SE;
 
 typedef struct {
@@ -241,12 +246,13 @@ static uint32_t contrast_ink(uint32_t bg)
 static HFONT ensure_ui_font(void)
 {
     int sz = se_px(12);
-    if (!SE.ui_font || SE.ui_font_px != sz) {
+    if (!SE.ui_font || SE.ui_font_px != sz || SE.ui_font_gen != g_ui_font_gen) {
         if (SE.ui_font)
             DeleteObject(SE.ui_font);
         SE.ui_font = CreateFontW(-sz, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                 CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+                                 CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, ui_font_face());
         SE.ui_font_px = sz;
+        SE.ui_font_gen = g_ui_font_gen;
     }
     return SE.ui_font ? SE.ui_font : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
 }
@@ -464,30 +470,17 @@ static void draw_one_anno(const Surf *dst, const Surf *orig_s, HDC dc, const SeA
         if (dc) {
             WCHAR num[16];
             wsprintfW(num, L"%d", a->num);
-            HFONT f = CreateFontW(-(rad * 13 / 10), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                  CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, T(FONT));
-            HGDIOBJ old = SelectObject(dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, cref(contrast_ink(a->color)));
             RECT tr = {a->a.x - ox - rad, a->a.y - oy - rad, a->a.x - ox + rad + 1, a->a.y - oy + rad + 1};
-            DrawTextW(dc, num, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
-            SelectObject(dc, old);
-            if (f) DeleteObject(f);
+            ov_text_draw_centered(dc, num, -1, tr, MAXI(8, rad * 13 / 10), TEXT_BOLD, ui_font_face(),
+                                  contrast_ink(a->color));
         }
         break;
     }
     case SE_T_TEXT:
         if (dc && a->text && a->ntext > 0) {
             int fsz = kFont[a->size_idx];
-            HFONT f = CreateFontW(-fsz, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                  CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
-            HGDIOBJ old = SelectObject(dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, cref(a->color));
-            RECT tr = {a->a.x - ox, a->a.y - oy, a->a.x - ox + 1, a->a.y - oy + 1};
-            DrawTextW(dc, a->text, a->ntext, &tr, DT_LEFT | DT_TOP | DT_NOPREFIX | DT_NOCLIP);
-            SelectObject(dc, old);
-            if (f) DeleteObject(f);
+            ov_text_draw(dc, a->text, a->ntext, (POINT){a->a.x - ox, a->a.y - oy},
+                         ov_text_pack(fsz, 0, SE.anno_font_id), a->color);
         }
         break;
     }
@@ -589,7 +582,8 @@ static void text_begin(POINT view_pt, POINT img_pt)
     if (!SE.te_wnd)
         return;
     SE.te_font = CreateFontW(-fpx, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH,
+                             annot_font_resolve(SE.anno_font_id));
     SendMessageW(SE.te_wnd, WM_SETFONT, (WPARAM)(SE.te_font ? SE.te_font : GetStockObject(DEFAULT_GUI_FONT)), TRUE);
     SE.te_orig_proc = (WNDPROC)SetWindowLongPtrW(SE.te_wnd, GWLP_WNDPROC, (LONG_PTR)te_subclass_proc);
     SetFocus(SE.te_wnd);
@@ -1357,6 +1351,7 @@ static LRESULT CALLBACK se_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         img_destroy(&SE.slice);
         img_destroy(&SE.vp_buf);
         img_destroy(&SE.hdr_buf);
+        ov_text_free();
         if (SE.ui_font)
             DeleteObject(SE.ui_font);
         if (SE.mono_font)
@@ -1409,6 +1404,11 @@ bool scroll_edit_open(uint32_t *canvas, int w, int h, POINT center, HWND daemon)
     RegisterClassW(&vwc);
 
     memset(&SE, 0, sizeof SE);
+    {
+        Config cfg;
+        config_load(&cfg);
+        SE.anno_font_id = annot_font_intern(cfg.anno.text_font);
+    }
     SE.icon_big = icon_big;
     SE.icon_small = icon_small;
     SE.orig = canvas;

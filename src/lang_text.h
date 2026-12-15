@@ -418,14 +418,14 @@ X(HELP_STATUS,
   "사용법: Mica status [--json]\n", "Usage : Mica status [--json]\n",
   "Aufruf: Mica status [--json]\n", "Uso: Mica status [--json]\n")
 X(HELP_SETTINGS,
-  "用法：Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "用法：Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "Usage: Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "使い方：Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "사용법: Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "Usage : Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "Aufruf: Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
-  "Uso: Mica settings [general|capture|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n")
+  "用法：Mica settings [general|capture|annotation|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "用法：Mica settings [general|capture|annotation|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "Usage: Mica settings [general|capture|annotation|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "使い方：Mica settings [general|capture|annotation|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "사용법: Mica settings [general|capture|annotation|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "Usage : Mica settings [general|capture|annotation|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "Aufruf: Mica settings [general|capture|annotation|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n",
+  "Uso: Mica settings [general|capture|annotation|toolbar|pin|record|picker|ocr|translate|agent|hotkeys|update|about]\n")
 X(HELP_QUIT,
   "用法：Mica quit [--json]\n", "用法：Mica quit [--json]\n",
   "Usage: Mica quit [--json]\n", "使い方：Mica quit [--json]\n",
@@ -948,6 +948,9 @@ X(G_THEME_AUTO, "跟随系统", "跟隨系統", "Same as Windows", "Windows に�
   "Wie Windows", "Como Windows")
 X(G_THEME_LIGHT, "浅色", "淺色", "Light", "ライト", "밝게", "Clair", "Hell", "Claro")
 X(G_THEME_DARK, "深色", "深色", "Dark", "ダーク", "어둡게", "Sombre", "Dunkel", "Oscuro")
+X(G_FONT, "界面字体", "介面字型", "Interface font", "UI フォント", "인터페이스 글꼴", "Police d'interface", "Schriftart", "Fuente de interfaz")
+X(G_FONT_AUTO, "跟随系统（%s）", "跟隨系統（%s）", "System default (%s)", "システム既定（%s）", "시스템 기본 (%s)",
+  "Défaut système (%s)", "Systemstandard (%s)", "Predeterminada (%s)")
 X(G_INI_GROUP,
   "配置文件存储位置", "設定檔位置", "Settings file", "設定ファイルの場所", "설정 파일 위치",
   "Fichier de réglages", "Einstellungsdatei", "Archivo de ajustes")
@@ -1442,6 +1445,12 @@ X(TIP_TEXT_OPT, "字号与样式  (点击设置 / 滚轮)", "字號與樣式  (�
   "Taille et style du texte  (cliquer ou molette)", "Schriftgröße & Stil  (Klick oder Mausrad)",
   "Tamaño y estilo de texto  (clic o rueda)")
 X(NUM_TEXT_AUTO, "自动", "自動", "Auto", "自動", "자동", "Auto", "Auto", "Auto")
+X(ANNO_FONT, "字体", "字型", "Font", "フォント", "글꼴", "Police", "Schriftart", "Fuente")
+X(ANNO_FONT_DEFAULT, "默认（%s）", "預設（%s）", "Default (%s)", "既定（%s）", "기본값 (%s)", "Défaut (%s)", "Standard (%s)", "Predeterminada (%s)")
+X(ANNO_FONT_BACK, "返回", "返回", "Back", "戻る", "뒤로", "Retour", "Zurück", "Volver")
+X(ANNO_FONT_REC, "推荐", "推薦", "Recommended", "おすすめ", "추천", "Recommandées", "Empfohlen", "Recomendadas")
+X(ANNO_FONT_SCRIPT, "中文", "中文", "Latin", "日本語", "한국어", "Latin", "Latein", "Latino")
+X(ANNO_FONT_ALL, "全部", "全部", "All", "すべて", "전체", "Toutes", "Alle", "Todas")
 X(MAG_HINT_COPY, "按 C 复制颜色值", "按 C 複製顏色值", "Press C to copy color",
   "C で色値をコピー", "C 키로 색상값 복사", "C : copier la couleur",
   "C: Farbe kopieren", "C: copiar color")
@@ -1966,6 +1975,130 @@ X(G_OPEN_CAPTURE_HOTKEYS_NOTE,
   "Maintient les raccourcis globaux actifs après la capture. L’icône de notification se règle séparément.\nSi cette option est désactivée, Mica lancé manuellement se ferme après la capture et la fermeture des épingles.",
   "Globale Tastenkürzel bleiben nach der Aufnahme aktiv. Das Tray-Symbol lässt sich separat einblenden.\nIst die Option aus, beendet sich das manuell gestartete Mica nach der Aufnahme, sobald alle angehefteten Bilder geschlossen sind.",
   "Mantiene activos los atajos globales tras la captura. El icono de la bandeja se configura por separado.\nSi desactivas esta opción, Mica se cerrará tras la captura y al cerrar todas las imágenes fijadas si lo iniciaste manualmente.")
+X(TAB_ANNOTATION, "标注", "標註", "Annotation", "注釈", "주석", "Annotation", "Anmerkung", "Anotación")
+X(P_ANNO_SAME_COLOR,
+  "所有工具使用相同的颜色", "所有工具使用相同的顏色", "Use the same color for all tools",
+  "すべてのツールで同じ色を使う", "모든 도구에 같은 색상 사용", "Même couleur pour tous les outils",
+  "Gleiche Farbe für alle Werkzeuge", "Mismo color para todas las herramientas")
+X(P_ANNO_EDIT_PALETTE,
+  "编辑色板", "編輯色盤", "Edit palette", "パレット編集", "팔레트 편집",
+  "Modifier la palette", "Palette bearbeiten", "Editar paleta")
+X(P_ANNO_REEDIT,
+  "标注二次编辑", "標註二次編輯", "Secondary editing", "注釈の再編集", "주석 재편집",
+  "Réédition des annotations", "Nachträgliche Bearbeitung", "Reedición de anotaciones")
+X(P_ANNO_REEDIT_ON, "启用", "啟用", "Enable", "有効", "사용", "Activé", "Aktiviert", "Activado")
+X(P_ANNO_REEDIT_OFF, "禁用", "停用", "Disable", "無効", "사용 안 함", "Désactivé", "Deaktiviert", "Desactivado")
+X(P_ANNO_REEDIT_NEVER,
+  "完全禁用", "完全停用", "Completely disable", "完全に無効", "완전 사용 안 함",
+  "Complètement désactivé", "Vollständig deaktiviert", "Desactivar por completo")
+X(P_ANNO_REEDIT_TEXT,
+  "仅文本标注可用", "僅文字標註可用", "Text annotations only", "テキスト注釈のみ", "텍스트 주석만 사용",
+  "Texte uniquement", "Nur Textanmerkungen", "Solo anotaciones de texto")
+X(P_ANNO_QUICK_MARK,
+  "快速设置标注", "快速設定標註", "Quick annotation", "クイック注釈", "빠른 주석",
+  "Annotation rapide", "Schnellanmerkung", "Anotación rápida")
+X(P_ANNO_QUICK_ON, "启用", "啟用", "Enable", "有効", "사용", "Activé", "Aktiviert", "Activado")
+X(P_ANNO_QUICK_OFF, "禁用", "停用", "Disable", "無効", "사용 안 함", "Désactivé", "Deaktiviert", "Desactivado")
+X(P_ANNO_PEN_CURSOR,
+  "铅笔光标类型", "鉛筆游標類型", "Pencil cursor", "ペンカーソル", "펜 커서 유형",
+  "Curseur du crayon", "Stiftcursor", "Cursor del lápiz")
+X(P_ANNO_CUR_CROSS_DOT,
+  "十字和圆点", "十字和圓點", "Crosshair and dot", "十字とドット", "십자와 점",
+  "Croix et point", "Fadenkreuz und Punkt", "Cruz y punto")
+X(P_ANNO_CUR_CROSS, "十字", "十字", "Crosshair", "十字", "십자", "Croix", "Fadenkreuz", "Cruz")
+X(P_ANNO_CUR_DOT, "圆点", "圓點", "Dot", "ドット", "점", "Point", "Punkt", "Punto")
+X(P_ANNO_PIN_REMEMBER,
+  "贴图标注记住上次使用的工具", "貼圖標註記住上次使用的工具", "Remember last tool for pin annotation",
+  "ピン留め注釈で前回のツールを記憶", "고정 이미지 주석에서 마지막 도구 기억",
+  "Mémoriser le dernier outil pour les épingles", "Letztes Werkzeug für angeheftete Bilder merken",
+  "Recordar última herramienta al anotar fijados")
+X(P_ANNO_CAP_REMEMBER,
+  "截图标注记住上次使用的工具", "截圖標註記住上次使用的工具", "Remember last tool for screenshot annotation",
+  "スクリーンショット注釈で前回のツールを記憶", "스크린샷 주석에서 마지막 도구 기억",
+  "Mémoriser le dernier outil pour les captures", "Letztes Werkzeug für Screenshots merken",
+  "Recordar última herramienta al anotar capturas")
+X(P_ANNO_CLIP_SEL,
+  "将标注内容限制在选区内", "將標註內容限制在選區內", "Restrict annotations to selection",
+  "注釈を選択範囲内に制限", "주석을 선택 영역 내로 제한", "Limiter les annotations à la sélection",
+  "Anmerkungen auf Auswahl beschränken", "Restringir anotaciones a la selección")
+X(P_PAL_COMMON,
+  "常用色板", "常用色盤", "Common palette", "常用パレット", "일반 팔레트",
+  "Palette courante", "Standardpalette", "Paleta común")
+X(P_PAL_MARKER,
+  "荧光笔色板", "螢光筆色盤", "Highlighter palette", "蛍光ペンパレット", "형광펜 팔레트",
+  "Palette surligneur", "Textmarker-Palette", "Paleta de resaltador")
+X(P_PAL_HINT,
+  "点击色块修改颜色，拖动排序，拖到删除图标或点击删除末尾颜色。",
+  "點擊色塊修改顏色，拖曳排序，拖到刪除圖示或點擊刪除末尾顏色。",
+  "Click a swatch to edit, drag to reorder, or drag to trash / click trash to remove.",
+  "クリックで色を変更、ドラッグで並べ替え、ゴミ箱へドロップまたはクリックで削除します。",
+  "색상을 클릭해 편집하고, 드래그해 순서를 바꾸거나 휴지통으로 삭제합니다.",
+  "Cliquez pour modifier, glissez pour trier ou utilisez la corbeille pour supprimer.",
+  "Klicken zum Bearbeiten, ziehen zum Sortieren oder über Papierkorb entfernen.",
+  "Haz clic para editar, arrastra para ordenar o usa la papelera para eliminar.")
+X(P_ANNO_SAME_COLOR_TIP,
+  "开启后，切换矩形、箭头、铅笔、文字等常用工具时沿用同一颜色；关闭后各工具独立记住上次颜色。荧光笔始终使用独立色板与颜色。点击「编辑色板」可自定义常用与荧光笔色板（各 1–12 色，支持改色、增删与拖动排序）。",
+  "開啟後，切換矩形、箭頭、鉛筆、文字等常用工具時沿用同一顏色；關閉後各工具獨立記住上次顏色。螢光筆始終使用獨立色盤與顏色。點擊「編輯色盤」可自訂常用與螢光筆色盤（各 1–12 色，支援改色、增刪與拖曳排序）。",
+  "When enabled, common tools such as rectangle, arrow, pencil, and text share one color; when disabled, each tool remembers its last color independently. The highlighter always uses its own palette and color. Click Edit palette to customize both palettes (1–12 colors each, with edit, add/remove, and drag reorder).",
+  "有効にすると、矩形・矢印・ペン・テキストなどの常用ツールで同じ色を共有します。無効にするとツールごとに前回の色を個別に記憶します。蛍光ペンは常に専用パレットと色を使います。「パレット編集」で両パレットをカスタマイズできます（各 1–12 色、変更・追加/削除・ドラッグ並べ替え対応）。",
+  "켜면 사각형, 화살표, 펜, 텍스트 등 일반 도구 전환 시 같은 색상을 공유하고, 끄면 도구마다 마지막 색상을 개별 기억합니다. 형광펜은 항상 독립 팔레트와 색상을 사용합니다. 「팔레트 편집」에서 두 팔레트를 1–12색으로 편집·추가/삭제·드래그 정렬할 수 있습니다.",
+  "Activé, les outils courants (rectangle, flèche, crayon, texte…) partagent la même couleur ; désactivé, chaque outil mémorise sa dernière couleur. Le surligneur conserve toujours sa propre palette. Cliquez sur Modifier la palette pour personnaliser les deux palettes (1 à 12 couleurs, édition, ajout/suppression et glisser-réorganiser).",
+  "Aktiviert teilen sich Standardwerkzeuge wie Rechteck, Pfeil, Stift und Text eine gemeinsame Farbe; deaktiviert merkt sich jedes Werkzeug seine letzte Farbe separat. Der Textmarker nutzt immer eine eigene Palette. Über „Palette bearbeiten“ lassen sich beide Paletten anpassen (je 1–12 Farben, bearbeiten, hinzufügen/entfernen, per Ziehen sortieren).",
+  "Activado, las herramientas comunes (rectángulo, flecha, lápiz, texto…) comparten el mismo color; desactivado, cada herramienta recuerda su último color. El resaltador siempre usa su propia paleta y color. Haz clic en Editar paleta para personalizar ambas paletas (1–12 colores cada una, editar, añadir/quitar y reordenar arrastrando).")
+X(P_ANNO_REEDIT_TIP,
+  "控制已画标注的再次选中与编辑：启用——非手绘工具激活时也可直接点击移动、缩放或改样式（按住 Alt 强制在已有标注上新建；铅笔、荧光笔与马赛克画笔不抢选旧标注）；禁用——仅刚画完时保持选中，取消后不可再选；完全禁用——画完立即取消选中，适合连续快画；仅文本标注可用——仅允许重选文本。截图内可按 Ctrl+E 临时切换。",
+  "控制已畫標註的再次選取與編輯：啟用——非手繪工具啟用時也可直接點擊移動、縮放或改樣式（按住 Alt 強制在已有標註上新建；鉛筆、螢光筆與馬賽克畫筆不搶選舊標註）；停用——僅剛畫完時保持選取，取消後不可再選；完全停用——畫完立即取消選取，適合連續快畫；僅文字標註可用——僅允許重選文字。截圖內可按 Ctrl+E 暫時切換。",
+  "Controls re-selecting and editing existing annotations: Enable — click any existing mark directly to move, resize, or restyle even while a non-freehand tool is active (hold Alt to force drawing a new mark; pencil, highlighter, and mosaic brush never steal clicks); Disable — keep only the just-drawn item selected until deselected; Completely disable — deselect immediately after drawing for rapid continuous drawing; Text annotations only — allow re-selecting text only. Press Ctrl+E during capture to toggle temporarily.",
+  "描画済み注釈の再選択と編集を制御します。有効：非フリーハンドツール選択中でも既存注釈を直接クリックして移動・拡大縮小・スタイル変更可能（Alt を押しながらで新規描画を強制。鉛筆・蛍光ペン・モザイクブラシは既存注釈を奪いません）。無効：描画直後の選択のみ維持し、解除後は再選択不可。完全に無効：描画直後に選択解除し連続描画に最適。テキスト注釈のみ：テキストのみ再選択可。撮影中は Ctrl+E で一時切替できます。",
+  "이미 그린 주석의 재선택·편집을 제어합니다. 사용: 비자유곡선 도구가 활성화된 상태에서도 기존 주석을 바로 클릭해 이동·크기 조절·스타일 변경 가능(Alt를 누른 채로 강제 새로 그리기, 연필·형광펜·모자이크 브러시는 기존 주석을 가로채지 않음). 사용 안 함: 방금 그린 항목만 선택 유지되며 해제 후 재선택 불가. 완전 사용 안 함: 그린 직후 선택 해제되어 연속 그리기에 적합. 텍스트 주석만 사용: 텍스트만 재선택 가능. 캡처 중 Ctrl+E로 임시 전환할 수 있습니다.",
+  "Contrôle la resélection et l’édition des annotations : Activé — même avec un outil non manuscrit actif, cliquez directement sur une annotation existante pour la déplacer, la redimensionner ou changer son style (maintenez Alt pour forcer un nouveau tracé ; le crayon, le surligneur et le pinceau mosaïque ne capturent jamais les clics) ; Désactivé — seul l’élément tout juste tracé reste sélectionné ; Complètement désactivé — désélection immédiate pour dessiner en continu ; Texte uniquement — resélection du texte seul. Appuyez sur Ctrl+E en capture pour basculer temporairement.",
+  "Steuert das erneute Auswählen und Bearbeiten vorhandener Anmerkungen: Aktiviert — auch bei aktivem Nicht-Freihand-Werkzeug lassen sich vorhandene Markierungen direkt anklicken, verschieben, skalieren oder umgestalten (Alt gedrückt halten, um neu zu zeichnen; Stift, Textmarker und Mosaikpinsel wählen keine alten Markierungen aus); Deaktiviert — nur das gerade gezeichnete Element bleibt bis zur Abwahl ausgewählt; Vollständig deaktiviert — sofort abwählen für schnelles Weiterzeichnen; Nur Textanmerkungen — nur Text erneut auswählbar. In der Aufnahme per Ctrl+E temporär umschaltbar.",
+  "Controla volver a seleccionar y editar anotaciones: Activado — incluso con una herramienta no a mano alzada activa, haz clic directamente en cualquier anotación para moverla, redimensionarla o cambiar su estilo (mantén Alt para forzar un trazado nuevo; el lápiz, resaltador y pincel mosaico no capturan clics); Desactivado — solo mantiene seleccionado lo recién dibujado hasta deseleccionarlo; Desactivar por completo — deselecciona al instante para dibujar seguido; Solo anotaciones de texto — permite reseleccionar solo texto. Pulsa Ctrl+E al capturar para alternar temporalmente.")
+X(P_ANNO_QUICK_MARK_TIP,
+  "启用后，激活矩形、椭圆、非画笔马赛克、聚光灯/荧光笔或放大镜且未选中标注时，在选区内按住鼠标右键可实时预览光标下的窗口或控件边界，松手自动贴合生成标注（拖出选区或按 Esc 取消）。选区外、未选工具或非区域工具右键仍返回重新框选。",
+  "啟用後，啟用矩形、橢圓、非畫筆馬賽克、聚光燈/螢光筆或放大鏡且未選取標註時，在選區內按住滑鼠右鍵可即時預覽游標下的視窗或控制項邊界，放開自動貼合產生標註（拖出選區或按 Esc 取消）。選區外、未選工具或非區域工具右鍵仍返回重新框選。",
+  "When enabled, with rectangle, ellipse, non-brush mosaic, spotlight/highlighter, or magnifier active and no annotation selected, press and hold right-click inside the selection to preview the window or UI element under the cursor and release to snap-create the annotation (drag outside or press Esc to cancel). Right-clicking outside the selection, with no tool, or with non-area tools still returns to re-selecting.",
+  "有効にすると、矩形・楕円・ブラシ以外のモザイク・スポットライト/蛍光ペン・拡大鏡が選択中で注釈未選択のとき、選択範囲内で右クリック長押しによりカーソル下のウィンドウや UI 要素をリアルタイムにプレビューし、離すと自動吸着して注釈を作成します（範囲外へドラッグまたは Esc で中止）。範囲外やツール未選択・非領域ツールでの右クリックは従来どおり再選択に戻ります。",
+  "켜면 사각형, 타원, 브러시 외 모자이크, 스포트라이트/형광펜, 돋보기 도구가 활성화되고 선택된 주석이 없을 때 선택 영역 안에서 마우스 오른쪽 버튼을 길게 눌러 커서 아래 창·컨트롤 경계를 미리 보고 손을 떼면 자동 맞춤 주석을 생성합니다(영역 밖으로 드래그하거나 Esc로 취소). 영역 밖이나 도구 미선택·비영역 도구의 우클릭은 기존처럼 다시 선택으로 돌아갑니다.",
+  "Activé, avec rectangle, ellipse, mosaïque (hors pinceau), projecteur/surligneur ou loupe actif et aucune annotation sélectionnée, maintenez le clic droit dans la sélection pour prévisualiser la fenêtre ou le contrôle sous le curseur et relâchez pour créer l’annotation ajustée (glissez hors zone ou Échap pour annuler). Hors sélection, sans outil ou avec d’autres outils, le clic droit revient à la sélection.",
+  "Aktiviert können Sie bei aktivem Rechteck, Ellipse, Mosaik (nicht Pinsel), Spotlight/Textmarker oder Lupe ohne ausgewählte Anmerkung innerhalb der Auswahl die rechte Maustaste gedrückt halten, um Fenster- oder Steuerelementgrenzen live vorzuschauen, und zum automatischen Anlegen loslassen (herausziehen oder Esc zum Abbrechen). Außerhalb der Auswahl, ohne Werkzeug oder bei anderen Werkzeugen kehrt Rechtsklick wie gewohnt zur Neuauswahl zurück.",
+  "Activado, con rectángulo, elipse, mosaico (no pincel), foco/resaltador o lupa activos y sin anotación seleccionada, mantén pulsado el clic derecho dentro de la selección para previsualizar el límite de la ventana o control bajo el cursor y suelta para crear la anotación ajustada (arrastra fuera o pulsa Esc para cancelar). Fuera de la selección, sin herramienta o con otras herramientas, el clic derecho vuelve a reseleccionar.")
+X(P_ANNO_PEN_CURSOR_TIP,
+  "设置使用铅笔/画笔在选区内绘制时的光标外观：十字和圆点——同时显示定位十字与当前笔宽圆圈；十字——仅显示中心十字；圆点——仅显示笔宽圆圈。滚轮调粗细时圆圈实时变化。",
+  "設定使用鉛筆/畫筆在選區內繪製時的游標外觀：十字和圓點——同時顯示定位十字與目前筆寬圓圈；十字——僅顯示中心十字；圓點——僅顯示筆寬圓圈。滾輪調粗細時圓圈即時變化。",
+  "Sets the cursor shown while drawing with the pencil inside the selection: Crosshair and dot — shows both the aiming crosshair and a brush-width circle; Crosshair — shows only the crosshair; Dot — shows only the brush-width circle. The circle resizes live when adjusting width with the scroll wheel.",
+  "選択範囲内でペン描画するときのカーソル表示を設定します。十字とドット：位置合わせ十字と現在の太さ円を同時表示。十字：中心の十字のみ表示。ドット：太さ円のみ表示。ホイールで太さを変えると円もリアルタイムに変化します。",
+  "선택 영역에서 펜으로 그릴 때의 커서 모양을 설정합니다. 십자와 점: 조준 십자와 현재 굵기 원을 함께 표시. 십자: 중심 십자만 표시. 점: 굵기 원만 표시. 휠로 굵기를 조절하면 원 크기가 실시간으로 바뀝니다.",
+  "Définit le curseur du crayon dans la sélection : Croix et point — affiche la croix de visée et le cercle d’épaisseur ; Croix — affiche uniquement la croix ; Point — affiche uniquement le cercle. Le cercle s’adapte en direct à la molette.",
+  "Legt den Stiftcursor beim Zeichnen in der Auswahl fest: Fadenkreuz und Punkt — zeigt Zielkreuz und aktuellen Strichstärkenkreis; Fadenkreuz — nur Kreuz; Punkt — nur Kreis. Beim Ändern der Stärke per Mausrad passt sich der Kreis sofort an.",
+  "Define el cursor del lápiz al dibujar dentro de la selección: Cruz y punto — muestra la cruz de precisión y el círculo del grosor actual; Cruz — solo la cruz; Punto — solo el círculo. El círculo cambia en tiempo real al ajustar el grosor con la rueda.")
+X(P_ANNO_PIN_REMEMBER_TIP,
+  "开启后，进入贴图标注时自动选中上次使用的工具（与截图标注共用最后工具记录）。此配置已提前保存，待贴图标注功能上线后自动生效。",
+  "開啟後，進入貼圖標註時自動選取上次使用的工具（與截圖標註共用最後工具記錄）。此設定已提前儲存，待貼圖標註功能上線後自動生效。",
+  "When enabled, entering pin annotation automatically selects the last used tool (sharing the last-tool record with screenshot annotation). This preference is saved now and will take effect automatically once pin annotation is available.",
+  "有効にすると、ピン留め注釈を開始したときに前回使用したツールを自動選択します（スクリーンショット注釈と履歴を共有）。この設定は先行保存され、ピン留め注釈機能の実装後に自動で有効になります。",
+  "켜면 고정 이미지 주석에 진입할 때 마지막으로 사용한 도구를 자동으로 선택합니다(스크린샷 주석과 마지막 도구 기록 공유). 이 설정은 미리 저장되며 고정 이미지 주석 기능이 추가되면 자동 적용됩니다.",
+  "Activé, l’annotation d’épingle sélectionne automatiquement le dernier outil utilisé (partagé avec la capture). Ce réglage est déjà enregistré et prendra effet dès que l’annotation d’épingle sera disponible.",
+  "Aktiviert wird beim Start der Anmerkung auf angehefteten Bildern automatisch das zuletzt genutzte Werkzeug gewählt (gemeinsam mit Screenshot-Anmerkungen gespeichert). Diese Einstellung wird bereits gesichert und greift automatisch, sobald Pin-Anmerkungen verfügbar sind.",
+  "Activado, al anotar imágenes fijadas se selecciona automáticamente la última herramienta usada (compartida con la anotación de capturas). Esta preferencia ya se guarda y se aplicará automáticamente cuando esté disponible la anotación en fijados.")
+X(P_ANNO_CAP_REMEMBER_TIP,
+  "开启后，截图框选完成进入编辑态时自动激活上次使用的标注工具，无需每次重新选择；若该工具已在「工具栏」页停用，则回退为未选中工具。",
+  "開啟後，截圖框選完成進入編輯態時自動啟用上次使用的標註工具，無需每次重新選擇；若該工具已在「工具列」頁停用，則退回為未選取工具。",
+  "When enabled, finishing a screenshot selection automatically activates the last used annotation tool so you do not have to pick it every time; if that tool is disabled on the Toolbar page, it falls back to no active tool.",
+  "有効にすると、範囲選択後に編集モードへ入った際、前回使った注釈ツールを自動で有効化します。そのツールが「ツールバー」ページで無効化されている場合は未選択状態に戻ります。",
+  "켜면 스크린샷 영역 선택 후 편집 상태로 들어갈 때 마지막으로 사용한 주석 도구가 자동 활성화됩니다. 해당 도구가 「도구 모음」 페이지에서 비활성화되어 있으면 도구 미선택 상태로 돌아갑니다.",
+  "Activé, le dernier outil d’annotation utilisé est réactivé automatiquement dès que la sélection est terminée ; si cet outil est désactivé dans l’onglet Barre d’outils, aucun outil n’est activé.",
+  "Aktiviert wird nach dem Aufziehen der Auswahl automatisch das zuletzt genutzte Anmerkungswerkzeug aktiviert; ist es auf der Seite „Symbolleiste“ deaktiviert, bleibt kein Werkzeug ausgewählt.",
+  "Activado, al completar la selección de captura se activa automáticamente la última herramienta de anotación usada; si esa herramienta está desactivada en la página Barra de herramientas, vuelve a quedar sin herramienta activa.")
+X(P_ANNO_CLIP_SEL_TIP,
+  "开启后，标注的落笔、拖动、移动、缩放与选中手柄均限制在截图选区内；关闭后允许将标注画到或拖出选区外（拉大选区时可见，最终复制/保存/贴图仍以选区为准）。",
+  "開啟後，標註的落筆、拖曳、移動、縮放與選取控制點均限制在截圖選區內；關閉後允許將標註畫到或拖出選區外（拉大選區時可見，最終複製/儲存/貼圖仍以選區為準）。",
+  "When enabled, drawing, dragging, moving, resizing, and selection handles are all kept inside the screenshot selection; when disabled, annotations can extend or be dragged outside the selection (visible if you expand the selection; copy/save/pin still exports the selection area).",
+  "有効にすると、注釈の描画・ドラッグ・移動・拡大縮小・選択ハンドルがすべて選択範囲内に制限されます。無効にすると選択範囲外への描画や移動が可能です（選択範囲を広げると表示されますが、コピー・保存・ピン留めは選択範囲のみ出力されます）。",
+  "켜면 주석의 그리기, 드래그, 이동, 크기 조절, 선택 핸들이 모두 선택 영역 안으로 제한됩니다. 끄면 선택 영역 밖으로 그리거나 옮길 수 있습니다(선택 영역을 넓히면 보이며 복사·저장·고정은 선택 영역 기준으로 출력됩니다).",
+  "Activé, le tracé, le déplacement, le redimensionnement et les poignées restent dans la sélection ; désactivé, les annotations peuvent dépasser hors de la sélection (visibles si vous agrandissez la zone ; la copie, l’enregistrement et l’épinglage restent cadrés sur la sélection).",
+  "Aktiviert bleiben Zeichnen, Ziehen, Verschieben, Skalieren und Auswahlgriffe innerhalb der Auswahl; deaktiviert dürfen Anmerkungen über den Auswahlrand hinausragen (sichtbar beim Vergrößern der Auswahl; Kopieren, Speichern und Anheften exportieren weiterhin die Auswahl).",
+  "Activado, el trazado, arrastre, movimiento, cambio de tamaño y controles de selección se mantienen dentro del área seleccionada; desactivado, las anotaciones pueden dibujarse o arrastrarse fuera (visibles al ampliar la selección; copiar, guardar y fijar siguen exportando la selección).")
 
 #endif
 

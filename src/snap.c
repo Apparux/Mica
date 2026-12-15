@@ -447,6 +447,15 @@ void snap_end(void)
 
 void snap_begin(void)
 {
+    if (snap_session) {
+        Session *s = snap_session;
+        const Shot *shot = (const Shot *)(O + OV_SHOT);
+        const POINT cur = STATE(POINT, OV_CUR), point = {cur.x + shot->vx, cur.y + shot->vy};
+        RECT bounds = {0};
+        s->manual = s->have_leaf = false;
+        snap_request(s, window_at(point, &bounds), &bounds, point);
+        return;
+    }
     Session *s = mem_alloc(sizeof *s);
     if (!s)
         return;
@@ -593,4 +602,83 @@ void snap_update(void)
     STATE(int, OV_NCHAIN) = count;
     STATE(int, OV_LEVEL) = level;
     STATE(RECT, OV_HL) = chain[level];
+}
+
+void snap_edit_follow(POINT cur)
+{
+    Session *s = snap_session;
+    if (!s || STATE(int, OV_PHASE) != PH_EDIT || STATE(uint8_t, OV_DETECT) != DETECT_ELEMENTS)
+        return;
+    const Shot *shot = (const Shot *)(O + OV_SHOT);
+    const POINT point = {cur.x + shot->vx, cur.y + shot->vy};
+    RECT bounds = {0};
+    HWND target = window_at(point, &bounds);
+    session_follow(s, target, &bounds, point);
+}
+
+bool snap_query_rect(POINT cur, RECT clip, RECT *out)
+{
+    if (!out || rect_empty(&clip))
+        return false;
+    const Shot *shot = (const Shot *)(O + OV_SHOT);
+    const POINT point = {cur.x + shot->vx, cur.y + shot->vy};
+    RECT desktop = {shot->vx, shot->vy, shot->vx + shot->vw, shot->vy + shot->vh};
+    RECT clip_scr = moved(clip, shot->vx, shot->vy);
+    if (!rect_has(&clip_scr, point.x, point.y))
+        return false;
+
+    RECT bounds = {0}, client = {0}, r;
+    HWND target = window_at(point, &bounds);
+    RECT window = rect_empty(&desktop) ? bounds : rect_isect(bounds, desktop);
+    RECT win_clip = !rect_empty(&window) ? window : clip_scr;
+
+    RECT rects[SNAP_INPUTS];
+    int n = 0;
+    int detect = STATE(uint8_t, OV_DETECT);
+    Session *s = snap_session;
+    if (detect == DETECT_ELEMENTS && s) {
+        session_follow(s, target, &bounds, point);
+        for (int i = 0; i < s->ncached; i++)
+            add_rect(rects, &n, &s->cached[i], &win_clip, point);
+    }
+    if (detect != DETECT_WINDOWS && target) {
+        HWND child = target;
+        for (int depth = 0; child && depth < 12; depth++) {
+            POINT local = point;
+            if (!ScreenToClient(child, &local))
+                break;
+            HWND next = ChildWindowFromPointEx(child, local, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT);
+            if (!next || next == child || !GetWindowRect(next, &r))
+                break;
+            add_rect(rects, &n, &r, &win_clip, point);
+            child = next;
+        }
+    }
+    if (target && GetClientRect(target, &client)) {
+        MapWindowPoints(target, NULL, (POINT *)&client, 2);
+        add_rect(rects, &n, &client, &win_clip, point);
+    }
+    if (!rect_empty(&window))
+        add_rect(rects, &n, &window, &win_clip, point);
+
+    bool found = false;
+    RECT best = {0};
+    uint64_t best_area = 0;
+    for (int i = 0; i < n; i++) {
+        RECT c = rect_isect(rects[i], clip_scr);
+        if (!rect_has(&c, point.x, point.y))
+            continue;
+        if (c.right - c.left < 2 || c.bottom - c.top < 2)
+            continue;
+        uint64_t a = area(&c);
+        if (!found || a < best_area) {
+            best = c;
+            best_area = a;
+            found = true;
+        }
+    }
+    if (!found)
+        return false;
+    *out = moved(best, -shot->vx, -shot->vy);
+    return true;
 }

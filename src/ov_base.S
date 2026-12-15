@@ -60,32 +60,14 @@ ui_pal:         .quad kPalLight         /* the bars' colors: light until main.c 
         .balign 32
         .globl O
 O:      .space OV_BYTES
-/* the language (g_tr) O.font_ui was made for; 0 before the first one */
-.Lfont_tr:      .space 8
-
-/* text_box's memo: its result is a function of the text, its length and the font
- * size (the position only moves it), but painting asks for it on every band. An
- * entry holds a private copy of the text; lines == 0 marks it unused. Cleared by
- * free_fonts, at the end of each capture. */
-#define TC_COUNT 8                      /* a power of two */
-#define TC_COPY 0
-#define TC_LEN 8
-#define TC_PX 12
-#define TC_W 16                         /* the widest line */
-#define TC_LINES 20
-#define TC_LAST 24                      /* the last line's width */
-#define TC_TMH 28                       /* the line height */
-#define TC_BYTES 32
-        .balign 16
-.Ltc:           .space TC_COUNT * TC_BYTES
-.Ltc_next:      .space 4                /* the entry replaced next */
+/* g_ui_font_gen when O.font_ui was created; 0 before the first one */
+.Lfont_gen:     .space 4
 
         .section .rdata$ov_base,"dr"
         .balign 16
 .Lsign4:        .long 0x80000000, 0x80000000, 0x80000000, 0x80000000
 .Lalmost4:      .long 0x3EFFFFFF, 0x3EFFFFFF, 0x3EFFFFFF, 0x3EFFFFFF   /* 0.49999997f x4 */
 .Lhalf4:        .long 0x3F000000, 0x3F000000, 0x3F000000, 0x3F000000   /* 0.5f x4 */
-.Lnl8:          .short 10, 10, 10, 10, 10, 10, 10, 10                   /* L'\n' x8 */
 .Lf_half:       .long 0x3F000000        /* 0.5f */
 .Lf_1_5:        .long 0x3FC00000        /* 1.5f */
 .Lf_7:          .long 0x40E00000        /* 7.0f */
@@ -94,7 +76,7 @@ O:      .space OV_BYTES
 .Lf_1_05:       .long 0x3F866666        /* 1.05f */
 .Lf_1_25:       .long 0x3FA00000        /* 1.25f */
 
-        .if TB_ITEMS - 2 + 18 > 44 /* commands plus the largest property bar must fit BAR_ITEMS_BYTES */
+        .if TB_ITEMS - 2 + 22 > 50 /* commands plus the largest property bar must fit BAR_ITEMS_BYTES */
         .error "Toolbar and property buttons exceed the paint buffers"
         .endif
 /* the bars' colors, by P_* (ov_layout.inc) */
@@ -535,7 +517,7 @@ ovb_font_t:
         mov dword ptr [rsp + 80], eax   /* CLIP_DEFAULT_PRECIS */
         mov dword ptr [rsp + 88], r8d   /* quality */
         mov dword ptr [rsp + 96], eax   /* DEFAULT_PITCH */
-        TR rax, FONT
+        mov rax, qword ptr [rip + g_ui_font]
         mov qword ptr [rsp + 104], rax
         xor edx, edx
         xor r8d, r8d
@@ -545,63 +527,10 @@ ovb_font_t:
         ret
 ENDF
 
-/* HFONT get_font(int px, int style): cached in O.fonts (6 entries; when full,
- * the first is replaced). style bitmask: TEXT_BOLD | TEXT_ITALIC | TEXT_UNDERLINE */
+/* HFONT get_font(int px, int style_and_font): delegates to ov_text.c's 32-slot LRU cache */
 FUNC get_font
-        PUSHREG rbx
-        PUSHREG rsi
-        PUSHREG rdi
-        ALLOC 32
         ENDPROLOG
-        mov esi, ecx
-        movzx edi, dl
-        and edi, TEXT_STYLE_MASK
-        lea rbx, o(OV_FONTS)
-        xor eax, eax                    /* entry offset */
-        mov r9, -1                      /* first free entry */
-.Lgf_find:
-        mov rcx, qword ptr [rbx + rax + OB_FONT_F]
-        test rcx, rcx
-        jz .Lgf_free
-        cmp dword ptr [rbx + rax + OB_FONT_PX], esi
-        jne .Lgf_next
-        cmp byte ptr [rbx + rax + OB_FONT_BOLD], dil
-        jne .Lgf_next
-        mov rax, rcx
-        jmp .Lgf_ret
-.Lgf_free:
-        test r9, r9
-        jns .Lgf_next
-        mov r9, rax
-.Lgf_next:
-        add eax, OV_FONTS_BYTES
-        cmp eax, OB_NFONTS * OV_FONTS_BYTES
-        jb .Lgf_find
-        test r9, r9
-        jns .Lgf_slot
-        mov rcx, qword ptr [rbx + OB_FONT_F]    /* all in use: replace the first */
-        API DeleteObject
-        xor r9d, r9d
-.Lgf_slot:
-        add rbx, r9
-        mov ecx, esi
-        neg ecx
-        mov edx, OB_FW_NORMAL
-        mov eax, OB_FW_BOLD
-        test edi, TEXT_BOLD
-        cmovnz edx, eax
-        mov r8d, OB_ANTIALIASED_QUALITY
-        mov r9d, edi
-        call ovb_font
-        mov dword ptr [rbx + OB_FONT_PX], esi
-        mov byte ptr [rbx + OB_FONT_BOLD], dil
-        mov qword ptr [rbx + OB_FONT_F], rax
-.Lgf_ret:
-        add rsp, 32
-        pop rdi
-        pop rsi
-        pop rbx
-        ret
+        jmp ov_text_get_font
 ENDF
 
 /* void free_fonts(void) */
@@ -628,39 +557,26 @@ FUNC free_fonts
         movups xmmword ptr [rax + 48], xmm0
         movups xmmword ptr [rax + 64], xmm0
         movups xmmword ptr [rax + 80], xmm0
-        lea rbx, [rip + .Ltc]           /* and text_box's memo */
-.Lff_memo:
-        mov rcx, qword ptr [rbx + TC_COPY]
-        call mem_free
-        xorps xmm0, xmm0
-        movaps xmmword ptr [rbx], xmm0
-        movaps xmmword ptr [rbx + 16], xmm0
-        add rbx, TC_BYTES
-        lea rax, [rip + .Ltc + TC_COUNT * TC_BYTES]
-        cmp rbx, rax
-        jb .Lff_memo
-        mov dword ptr [rip + .Ltc_next], 0
+        call ov_text_free
         add rsp, 32
         pop rbx
         ret
 ENDF
 
 /* void ensure_ui_font(void): O.font_ui at -S(12) px for the current scale, in the
- * font of the language in use. The font is kept from one capture to the next, so
- * this is also where a change of language is noticed: each language has its own
- * table, so another g_tr since the font was made means another language. */
+ * active UI font (g_ui_font). Rebuilds whenever g_ui_font_gen or O.s changes. */
 FUNC ensure_ui_font
         ALLOC 40
         ENDPROLOG
-        mov rax, qword ptr [rip + g_tr]
-        mov rdx, qword ptr [rip + .Lfont_tr]
-        mov qword ptr [rip + .Lfont_tr], rax
+        mov eax, dword ptr [rip + g_ui_font_gen]
+        mov edx, dword ptr [rip + .Lfont_gen]
+        mov dword ptr [rip + .Lfont_gen], eax
         mov rcx, qword ptr o(OV_FONT_UI)
         test rcx, rcx
         jz .Leu_create
-        test rdx, rdx                   /* no language on record: the font is this one's */
+        test edx, edx
         jz 1f
-        cmp rdx, rax
+        cmp edx, eax
         jne .Leu_delete
 1:      movss xmm0, dword ptr o(OV_FONT_S)
         ucomiss xmm0, dword ptr o(OV_S)
@@ -1197,228 +1113,24 @@ ovb_push_grow_t:
         ret
 ENDF
 
-/* RECT text_box(const WCHAR *t, int n, POINT pos, int px, POINT *caret, int *line_h):
- * the box of n characters of text at pos, lines split at L'\n'; caret: the end of
- * the last line; line_h: the line height. Measured once per text and size (the
- * memo .Ltc), unless a GDI call failed. */
-#define TB_FRAME 120
-#define TB_SZ 32                        /* SIZE */
-#define TB_LAST 40                      /* the last line's width */
-#define TB_FAIL 44                      /* a GDI call failed: not memorized */
-#define TB_TM 48                        /* TEXTMETRICW */
-#define TB_TMH 108                      /* the line height */
-#define TB_PX (TB_FRAME + 64 + 40)      /* stack arguments */
-#define TB_CARET (TB_PX + 8)
-#define TB_LINEH (TB_PX + 16)
-        .if TB_TM + OB_TM_SIZE > TB_TMH
-        .error "text_box frame too small"
-        .endif
+/* RECT text_box(const WCHAR *t, int n, POINT pos, int px_packed, POINT *caret, int *line_h):
+ * delegates to ov_text_box(O.mdc, t, n, pos, px_packed, caret, line_h).
+ * Windows x64 ABI: hidden RECT* out in rcx; caller stack args at [rsp+40/48/56]. */
 FUNC text_box
-        PUSHREG rbx
-        PUSHREG rsi
-        PUSHREG rdi
-        PUSHREG rbp
-        PUSHREG r12
-        PUSHREG r13
-        PUSHREG r14
-        PUSHREG r15
-        ALLOC TB_FRAME
+        ALLOC 72
         ENDPROLOG
-        mov r12, rcx                    /* result */
-        mov rsi, rdx                    /* t */
-        mov edi, r8d                    /* n */
-        mov r13, r9                     /* pos */
-        test edi, edi
-        js .Ltb_measure
-        mov ebp, dword ptr [rsp + TB_PX]
-        lea rbx, [rip + .Ltc]
-        lea r15, [rbx + TC_COUNT * TC_BYTES]
-.Ltb_look:
-        cmp dword ptr [rbx + TC_LINES], 0
-        je .Ltb_other
-        cmp dword ptr [rbx + TC_LEN], edi
-        jne .Ltb_other
-        cmp dword ptr [rbx + TC_PX], ebp
-        jne .Ltb_other
-        movsxd r8, edi
-        add r8, r8
-        mov r9, qword ptr [rbx + TC_COPY]
-        mov r10, rsi
-        MEMEQ .Ltb_other
-        mov ebp, dword ptr [rbx + TC_W]
-        mov r15d, dword ptr [rbx + TC_LINES]
-        mov eax, dword ptr [rbx + TC_LAST]
-        mov dword ptr [rsp + TB_LAST], eax
-        mov ecx, dword ptr [rbx + TC_TMH]
-        jmp .Ltb_result
-.Ltb_other:
-        add rbx, TC_BYTES
-        cmp rbx, r15
-        jb .Ltb_look
-.Ltb_measure:
-        mov dword ptr [rsp + TB_FAIL], 0
-        mov eax, dword ptr [rsp + TB_PX]
-        mov ecx, eax
-        and ecx, TEXT_PX_MASK
-        shr eax, TEXT_STYLE_SHIFT
-        and eax, TEXT_STYLE_MASK
-        mov edx, eax
-        call get_font
-        test rax, rax
-        setz byte ptr [rsp + TB_FAIL]
-        mov rcx, qword ptr o(OV_MDC)
-        mov rdx, rax
-        API SelectObject
-        mov r14, rax                    /* old font */
-        mov rcx, qword ptr o(OV_MDC)
-        lea rdx, [rsp + TB_TM]
-        API GetTextMetricsW
-        test eax, eax
-        jnz 1f
-        mov byte ptr [rsp + TB_FAIL], 1
-1:      xor ebp, ebp                    /* widest line */
-        xor r15d, r15d                  /* lines */
-        mov dword ptr [rsp + TB_LAST], 0
-        test edi, edi
-        js .Ltb_done
-        xor ebx, ebx                    /* start of the line */
-.Ltb_scan:
-        mov eax, ebx
-.Ltb_vec:                               /* 8 characters at a time */
-        lea ecx, [rax + 8]
-        cmp ecx, edi
-        jg .Ltb_tail
-        movdqu xmm0, xmmword ptr [rsi + rax*2]
-        pcmpeqw xmm0, xmmword ptr [rip + .Lnl8]
-        pmovmskb ecx, xmm0
-        test ecx, ecx
-        jnz .Ltb_hit
-        add eax, 8
-        jmp .Ltb_vec
-.Ltb_hit:
-        bsf ecx, ecx
-        shr ecx, 1
-        add eax, ecx
-        jmp .Ltb_eol
-.Ltb_tail:
-        cmp eax, edi
-        jge .Ltb_eol
-        cmp word ptr [rsi + rax*2], 10
-        je .Ltb_eol
-        inc eax
-        jmp .Ltb_tail
-.Ltb_eol:                               /* the line is [ebx, eax) */
-        mov r8d, eax
-        sub r8d, ebx
-        lea ecx, [rax + 1]
-        xor edx, edx
-        test r8d, r8d
-        jle .Ltb_empty
-        lea rdx, [rsi + rbx*2]
-        mov ebx, ecx
-        mov qword ptr [rsp + TB_SZ], 0
-        mov rcx, qword ptr o(OV_MDC)
-        lea r9, [rsp + TB_SZ]
-        API GetTextExtentPoint32W
-        test eax, eax
-        jnz 2f
-        mov byte ptr [rsp + TB_FAIL], 1
-2:      mov edx, dword ptr [rsp + TB_SZ]
-        jmp .Ltb_line
-.Ltb_empty:
-        mov ebx, ecx
-.Ltb_line:
-        cmp ebp, edx
-        cmovl ebp, edx
-        mov dword ptr [rsp + TB_LAST], edx
-        inc r15d
-        cmp ebx, edi
-        jle .Ltb_scan                   /* the line did not end at n */
-.Ltb_done:
-        mov rcx, qword ptr o(OV_MDC)
-        mov rdx, r14
-        API SelectObject
-        mov ecx, dword ptr [rsp + TB_TM + OB_TM_HEIGHT]
-        test edi, edi
-        js .Ltb_result
-        cmp byte ptr [rsp + TB_FAIL], 0
-        jne .Ltb_result
-        /* memorize it, replacing the entries in turn */
-        mov dword ptr [rsp + TB_TMH], ecx
-        mov eax, dword ptr [rip + .Ltc_next]
-        lea edx, [rax + 1]
-        and edx, TC_COUNT - 1
-        mov dword ptr [rip + .Ltc_next], edx
-        shl eax, 5                      /* TC_BYTES */
-        lea rbx, [rip + .Ltc]
-        add rbx, rax
-        mov rcx, qword ptr [rbx + TC_COPY]
-        mov qword ptr [rbx + TC_COPY], 0
-        mov dword ptr [rbx + TC_LINES], 0
-        call mem_free
-        test edi, edi
-        jz .Ltb_keep
-        movsxd rcx, edi
-        add rcx, rcx
-        call mem_alloc
-        test rax, rax
-        jz .Ltb_kept                    /* no memory: not memorized */
-        mov qword ptr [rbx + TC_COPY], rax
-        mov r8, rax
-        mov r9, rsi
-        movsxd r10, edi
-        add r10, r10
-        COPYW
-.Ltb_keep:
-        mov dword ptr [rbx + TC_LEN], edi
-        mov eax, dword ptr [rsp + TB_PX]
-        mov dword ptr [rbx + TC_PX], eax
-        mov dword ptr [rbx + TC_W], ebp
-        mov eax, dword ptr [rsp + TB_LAST]
-        mov dword ptr [rbx + TC_LAST], eax
-        mov eax, dword ptr [rsp + TB_TMH]
-        mov dword ptr [rbx + TC_TMH], eax
-        mov dword ptr [rbx + TC_LINES], r15d    /* >= 1: in use */
-.Ltb_kept:
-        mov ecx, dword ptr [rsp + TB_TMH]
-.Ltb_result:                            /* ebp: widest, r15d: lines, ecx: line height */
-        mov eax, r13d                   /* pos.x */
-        mov rdx, r13
-        shr rdx, 32                     /* pos.y */
-        mov r8, qword ptr [rsp + TB_CARET]
-        test r8, r8
-        jz 1f
-        mov r9d, dword ptr [rsp + TB_LAST]
-        add r9d, eax
-        mov dword ptr [r8 + PT_X], r9d
-        lea r9d, [r15 - 1]
-        imul r9d, ecx
-        add r9d, edx
-        mov dword ptr [r8 + PT_Y], r9d
-1:      mov r8, qword ptr [rsp + TB_LINEH]
-        test r8, r8
-        jz 2f
-        mov dword ptr [r8], ecx
-2:      mov dword ptr [r12 + RC_L], eax
-        mov dword ptr [r12 + RC_T], edx
-        mov r9d, 1
-        cmp ebp, r9d
-        cmovl ebp, r9d
-        add ebp, eax
-        mov dword ptr [r12 + RC_R], ebp
-        imul ecx, r15d
-        add ecx, edx
-        mov dword ptr [r12 + RC_B], ecx
-        mov rax, r12
-        add rsp, TB_FRAME
-        pop r15
-        pop r14
-        pop r13
-        pop r12
-        pop rbp
-        pop rdi
-        pop rsi
-        pop rbx
+        mov qword ptr [rsp + 32], r9            /* pos */
+        mov eax, dword ptr [rsp + 112]          /* px_packed */
+        mov dword ptr [rsp + 40], eax
+        mov rax, qword ptr [rsp + 120]          /* caret */
+        mov qword ptr [rsp + 48], rax
+        mov rax, qword ptr [rsp + 128]          /* line_h */
+        mov qword ptr [rsp + 56], rax
+        mov r9d, r8d                            /* n */
+        mov r8, rdx                             /* t */
+        mov rdx, qword ptr o(OV_MDC)            /* mdc */
+        call ov_text_box
+        add rsp, 72
         ret
 ENDF
 
@@ -1510,10 +1222,17 @@ FUNC anno_bounds
         mov rdx, qword ptr [rsi + AN_TEXT]
         mov r8d, dword ptr [rsi + AN_NTEXT]
         mov r9, qword ptr [r11]
-        mov eax, dword ptr [rsi + AN_STYLE]
+        mov r10d, dword ptr [rsi + AN_STYLE]
+        mov eax, r10d
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr [rsi + AN_SIZE]
+        shr r10d, AN_FONT_SHIFT
+        and r10d, TEXT_FONT_MASK
+        shl r10d, TEXT_FONT_SHIFT
+        or eax, r10d
+        mov r10d, dword ptr [rsi + AN_SIZE]
+        and r10d, TEXT_PX_MASK
+        or eax, r10d
         mov dword ptr [rsp + 32], eax
         mov qword ptr [rsp + 40], 0
         mov qword ptr [rsp + 48], 0
@@ -1661,69 +1380,10 @@ FUNC anno_bounds
         ret
 ENDF
 
-/* void text_draw(HDC dc, const WCHAR *t, int n, POINT pos, int px, uint32_t color) */
-#define TD_FRAME 72
-#define TD_OLD 40
-#define TD_RC 48
-#define TD_PX (TD_FRAME + 32 + 40)
-#define TD_COLOR (TD_PX + 8)
+/* void text_draw(HDC dc, const WCHAR *t, int n, POINT pos, int px_packed, uint32_t color) */
 FUNC text_draw
-        PUSHREG rbx
-        PUSHREG rsi
-        PUSHREG rdi
-        PUSHREG r12
-        ALLOC TD_FRAME
         ENDPROLOG
-        test r8d, r8d
-        jle .Ltd_ret
-        mov rbx, rcx
-        mov rsi, rdx
-        mov edi, r8d
-        mov r12, r9
-        mov eax, dword ptr [rsp + TD_PX]
-        mov ecx, eax
-        and ecx, TEXT_PX_MASK
-        shr eax, TEXT_STYLE_SHIFT
-        and eax, TEXT_STYLE_MASK
-        mov edx, eax
-        call get_font
-        mov rcx, rbx
-        mov rdx, rax
-        API SelectObject
-        mov qword ptr [rsp + TD_OLD], rax
-        mov rcx, rbx
-        mov edx, OB_TRANSPARENT
-        API SetBkMode
-        mov edx, dword ptr [rsp + TD_COLOR]
-        bswap edx                       /* cref */
-        shr edx, 8
-        mov rcx, rbx
-        API SetTextColor
-        mov eax, r12d
-        mov rdx, r12
-        shr rdx, 32
-        mov dword ptr [rsp + TD_RC + RC_L], eax
-        mov dword ptr [rsp + TD_RC + RC_T], edx
-        add eax, 32000
-        add edx, 32000
-        mov dword ptr [rsp + TD_RC + RC_R], eax
-        mov dword ptr [rsp + TD_RC + RC_B], edx
-        mov rcx, rbx
-        mov rdx, rsi
-        mov r8d, edi
-        lea r9, [rsp + TD_RC]
-        mov dword ptr [rsp + 32], OB_DT_TEXT
-        API DrawTextW
-        mov rcx, rbx
-        mov rdx, qword ptr [rsp + TD_OLD]
-        API SelectObject
-.Ltd_ret:
-        add rsp, TD_FRAME
-        pop r12
-        pop rdi
-        pop rsi
-        pop rbx
-        ret
+        jmp ov_text_draw
 ENDF
 
 /* [r13] = the rectangle of the box at \a; r13 on to the next. Clobbers rax, rcx, rdx,
@@ -2003,10 +1663,17 @@ FUNC anno_render
         mov rdx, qword ptr [rbx + AN_TEXT]
         mov r8d, dword ptr [rbx + AN_NTEXT]
         mov r9, qword ptr [r11]
-        mov eax, dword ptr [rbx + AN_STYLE]
+        mov r10d, dword ptr [rbx + AN_STYLE]
+        mov eax, r10d
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr [rbx + AN_SIZE]
+        shr r10d, AN_FONT_SHIFT
+        and r10d, TEXT_FONT_MASK
+        shl r10d, TEXT_FONT_SHIFT
+        or eax, r10d
+        mov r10d, dword ptr [rbx + AN_SIZE]
+        and r10d, TEXT_PX_MASK
+        or eax, r10d
         mov dword ptr [rsp + 32], eax
         mov eax, dword ptr [rbx + AN_COLOR]
         mov dword ptr [rsp + 40], eax
@@ -2356,11 +2023,17 @@ FUNC canvas_build
         movdqa xmmword ptr [rsp + CB_R], xmm0
         jmp .Lcb_bounds
 .Lcb_clip:
+        call ov_clip_selection
+        mov r10b, al
         mov eax, dword ptr [rsp + CB_R + RC_L]
         mov edx, dword ptr [rsp + CB_R + RC_T]
         mov r8d, dword ptr [rsp + CB_R + RC_R]
         mov r9d, dword ptr [rsp + CB_R + RC_B]
-        ISECT_CLIENT eax, edx, r8d, r9d, ecx, .Lcb_false
+        test r10b, r10b
+        jz 6f
+        lea rcx, o(OV_SEL)
+        ISECT_MEM eax, edx, r8d, r9d, rcx, r11d
+6:      ISECT_CLIENT eax, edx, r8d, r9d, ecx, .Lcb_false
         lea rcx, [rsp + CB_R]
         STORE_RECT rcx, eax, edx, r8d, r9d
         sub r8d, eax
@@ -2516,11 +2189,17 @@ FUNC canvas_add_top
         movdqu xmm0, xmmword ptr o(OV_SEL)
         movdqu xmmword ptr [rsp + 32], xmm0
         inc dword ptr o(OV_CANVAS_VER)  /* it dims all of the canvas: all is painted again */
-1:      mov eax, dword ptr [rsp + 32 + RC_L]
+1:      call ov_clip_selection
+        mov r10b, al
+        mov eax, dword ptr [rsp + 32 + RC_L]
         mov edx, dword ptr [rsp + 32 + RC_T]
         mov r8d, dword ptr [rsp + 32 + RC_R]
         mov r9d, dword ptr [rsp + 32 + RC_B]
-        ISECT_CLIENT eax, edx, r8d, r9d, ecx
+        test r10b, r10b
+        jz 2f
+        lea rcx, o(OV_SEL)
+        ISECT_MEM eax, edx, r8d, r9d, rcx, r11d
+2:      ISECT_CLIENT eax, edx, r8d, r9d, ecx
         lea rcx, [rsp + 32]
         STORE_RECT rcx, eax, edx, r8d, r9d
         cmp byte ptr o(OV_CANVAS_OK), 0

@@ -29,6 +29,17 @@ static void preferences_test_run(const TrService *s, const WCHAR *text, const WC
     result->code = TR_OK;
     str_add(&result->text, L"Hello!");
 }
+#define PREF_CHOOSE_COLOR
+static bool mock_color_ok;
+static uint32_t mock_color_val;
+static bool pref_choose_color(HWND owner, uint32_t init, uint32_t *out)
+{
+    (void)owner;
+    (void)init;
+    if (mock_color_ok && out)
+        *out = mock_color_val & 0xFFFFFFu;
+    return mock_color_ok;
+}
 #define tr_run preferences_test_run
 #include "../src/settings.c"
 #undef tr_run
@@ -438,6 +449,7 @@ static void check_toolbar(void)
  * The timeout lets a regressed synchronous call finish and report the failure. */
 static HANDLE daemon_ready, allow_reload;
 static bool daemon_open_capture, daemon_open_capture_hotkeys_off, daemon_exit_ask_off, daemon_debug_log;
+static bool daemon_anno_same_off, daemon_anno_pin_rem_on, daemon_anno_cap_rem_on, daemon_anno_clip_off;
 static ToolbarLayout daemon_toolbar;
 static LRESULT CALLBACK test_daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
@@ -467,6 +479,26 @@ static LRESULT CALLBACK test_daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     if (m == WM_APP_PREFERENCES && wp == IDC_EXIT_ASK) {
         Config cfg;
         daemon_exit_ask_off = !lp && config_load(&cfg) && !cfg.exit_ask;
+        return 1;
+    }
+    if (m == WM_APP_PREFERENCES && wp == PREF_ANNO_SAME_COLOR) {
+        Config cfg;
+        daemon_anno_same_off = !lp && config_load(&cfg) && !cfg.anno_prefs.same_color;
+        return 1;
+    }
+    if (m == WM_APP_PREFERENCES && wp == PREF_ANNO_PIN_REMEMBER) {
+        Config cfg;
+        daemon_anno_pin_rem_on = lp && config_load(&cfg) && cfg.anno_prefs.pin_remember_tool;
+        return 1;
+    }
+    if (m == WM_APP_PREFERENCES && wp == PREF_ANNO_CAP_REMEMBER) {
+        Config cfg;
+        daemon_anno_cap_rem_on = lp && config_load(&cfg) && cfg.anno_prefs.capture_remember_tool;
+        return 1;
+    }
+    if (m == WM_APP_PREFERENCES && wp == PREF_ANNO_CLIP_SEL) {
+        Config cfg;
+        daemon_anno_clip_off = !lp && config_load(&cfg) && !cfg.anno_prefs.clip_selection;
         return 1;
     }
     return DefWindowProcW(h, m, wp, lp);
@@ -523,6 +555,12 @@ static void check_switch_latency(void)
         click(PG_GENERAL, IDC_OPEN_CAPTURE_HOTKEYS);
         click(PG_GENERAL, IDC_DEBUG_LOG);
         click(PG_CAPTURE, IDC_EXIT_ASK);
+        double anno_start = now_ms();
+        click(PG_ANNOTATION, PREF_ANNO_SAME_COLOR);
+        click(PG_ANNOTATION, PREF_ANNO_PIN_REMEMBER);
+        click(PG_ANNOTATION, PREF_ANNO_CAP_REMEMBER);
+        click(PG_ANNOTATION, PREF_ANNO_CLIP_SEL);
+        check(now_ms() - anno_start < 1000, "Annotation switches waited for the busy daemon");
         select_page(PG_TOOLBAR);
         HWND list = GetDlgItem(S.page[PG_TOOLBAR], PREF_TOOL_LIST);
         HWND act_list = GetDlgItem(S.page[PG_TOOLBAR], PREF_ACTION_LIST);
@@ -575,10 +613,13 @@ static void check_switch_latency(void)
     check(daemon_open_capture_hotkeys_off, "Daemon did not receive open_capture_hotkeys switch off");
     check(daemon_debug_log, "Daemon did not receive debug_log switch on");
     check(daemon_exit_ask_off, "Daemon did not receive exit_ask switch off");
+    check(daemon_anno_same_off && daemon_anno_pin_rem_on && daemon_anno_cap_rem_on && daemon_anno_clip_off,
+          "Daemon did not receive annotation switch notifications");
     test_daemon = NULL;
     click(PG_GENERAL, IDC_OPEN_CAPTURE_HOTKEYS); /* restore open_capture_hotkeys default */
     click(PG_GENERAL, IDC_DEBUG_LOG); /* restore debug_log default */
     click(PG_CAPTURE, IDC_EXIT_ASK); /* restore exit_ask default */
+    click(PG_ANNOTATION, IDC_DEFAULTS); /* restore annotation defaults */
     select_page(PG_TOOLBAR);
     HWND list = GetDlgItem(S.page[PG_TOOLBAR], PREF_TOOL_LIST);
     HWND act_list = GetDlgItem(S.page[PG_TOOLBAR], PREF_ACTION_LIST);
@@ -672,6 +713,383 @@ static void CALLBACK render_alert(HWND window, UINT message, UINT_PTR id, DWORD 
         render_window(shown, alert_file);
     alert.result = IDOK;
     PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
+}
+
+static const WCHAR *pal_render_file;
+static int pal_script_mode; /* 0 render+cancel, 1 edit+cancel, 2 full-edit+ok, 3 reset+ok */
+static int pal_driven;
+static void CALLBACK drive_palette(HWND window, UINT message, UINT_PTR id, DWORD time)
+{
+    KillTimer(NULL, id);
+    HWND shown = FindWindowW(PREF_PALETTE_CLASS, NULL);
+    if (shown && pal_render_file) {
+        render_window(shown, pal_render_file);
+        pal_dlg.result = IDCANCEL;
+        PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
+        return;
+    }
+    check(shown != NULL, "Palette dialog window was not open when test timer fired");
+    if (!shown) {
+        pal_dlg.result = IDCANCEL;
+        PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
+        return;
+    }
+    pal_driven++;
+    if (pal_script_mode == 1) {
+        /* Mutate then cancel: changes must be discarded. */
+        mock_color_ok = true;
+        mock_color_val = 0x112233u;
+        pal_add_interactive(shown, 0);
+        mock_color_val = 0x445566u;
+        pal_edit_swatch(shown, 0, 0);
+        pal_move_color(&pal_dlg.draft, 0, 0, 2);
+        pal_remove_color(&pal_dlg.draft, 1, 0);
+        pal_dlg.result = IDCANCEL;
+    } else if (pal_script_mode == 2) {
+        /* Cap at 12, edit, reorder, floor at 1, confirm OK. */
+        mock_color_ok = true;
+        for (int k = 0; k < 4; k++) {
+            mock_color_val = 0x102030u + (uint32_t)(k * 0x010101u);
+            pal_add_interactive(shown, 0);
+        }
+        check(pal_dlg.draft.palette_count == ANNO_PALETTE_MAX, "Palette add did not reach 12-swatch cap");
+        check(!pal_add_color(&pal_dlg.draft, 0, 0xABCDEFu), "Palette allowed exceeding 12 swatches");
+        mock_color_val = 0x123456u;
+        pal_edit_swatch(shown, 0, 0);
+        check(pal_dlg.draft.palette[0] == 0x123456u, "Palette swatch edit did not update draft");
+        check(pal_move_color(&pal_dlg.draft, 0, 0, 2) && pal_dlg.draft.palette[2] == 0x123456u,
+              "Palette reorder did not move swatch cleanly");
+        while (pal_dlg.draft.marker_palette_count > ANNO_PALETTE_MIN)
+            check(pal_remove_color(&pal_dlg.draft, 1, pal_dlg.draft.marker_palette_count - 1),
+                  "Palette remove failed above floor");
+        check(pal_dlg.draft.marker_palette_count == ANNO_PALETTE_MIN &&
+                  !pal_remove_color(&pal_dlg.draft, 1, 0),
+              "Palette allowed deleting below 1-swatch minimum");
+        pal_dlg.result = IDOK;
+    } else if (pal_script_mode == 3) {
+        pal_reset_draft(&pal_dlg.draft);
+        pal_dlg.result = IDOK;
+    } else {
+        pal_dlg.result = IDCANCEL;
+    }
+    PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
+}
+
+static void check_annotation(void)
+{
+    select_page(PG_ANNOTATION);
+    HWND p = S.page[PG_ANNOTATION];
+    HWND cb_reedit = GetDlgItem(p, PREF_ANNO_REEDIT);
+    HWND cb_quick = GetDlgItem(p, PREF_ANNO_QUICK_MARK);
+    HWND cb_cur = GetDlgItem(p, PREF_ANNO_PEN_CURSOR);
+    check(GetDlgItem(p, PREF_ANNO_SAME_COLOR) != NULL && GetDlgItem(p, PREF_ANNO_PALETTE_BTN) != NULL &&
+              cb_reedit != NULL && cb_quick != NULL && cb_cur != NULL &&
+              GetDlgItem(p, PREF_ANNO_PIN_REMEMBER) != NULL && GetDlgItem(p, PREF_ANNO_CAP_REMEMBER) != NULL &&
+              GetDlgItem(p, PREF_ANNO_CLIP_SEL) != NULL,
+          "Annotation page missing one or more required controls");
+    static const int kAnnoTips[7] = {
+        S_P_ANNO_SAME_COLOR_TIP, S_P_ANNO_REEDIT_TIP, S_P_ANNO_QUICK_MARK_TIP,
+        S_P_ANNO_PEN_CURSOR_TIP, S_P_ANNO_PIN_REMEMBER_TIP, S_P_ANNO_CAP_REMEMBER_TIP,
+        S_P_ANNO_CLIP_SEL_TIP,
+    };
+    for (int i = 0; i < COUNTOF(kAnnoTips); i++) {
+        HWND hb = GetDlgItem(p, PREF_HELP + kAnnoTips[i]);
+        WCHAR htxt[512] = {0};
+        if (hb)
+            GetWindowTextW(hb, htxt, COUNTOF(htxt));
+        check(hb != NULL && htxt[0] != 0, "Annotation page missing ? help button or tooltip text");
+    }
+    {
+        bool was_vis = IsWindowVisible(S.dlg) != 0;
+        if (!was_vis)
+            ShowWindow(S.dlg, SW_SHOWNOACTIVATE);
+        bool same_before = IsDlgButtonChecked(p, PREF_ANNO_SAME_COLOR) == BST_CHECKED;
+        HWND hb_same = GetDlgItem(p, PREF_HELP + S_P_ANNO_SAME_COLOR_TIP);
+        click(PG_ANNOTATION, PREF_HELP + S_P_ANNO_SAME_COLOR_TIP);
+        check(tip_anchor == hb_same && (IsDlgButtonChecked(p, PREF_ANNO_SAME_COLOR) == BST_CHECKED) == same_before,
+              "Clicking same-color ? button did not show tip or toggled adjacent checkbox");
+        bool clip_before = IsDlgButtonChecked(p, PREF_ANNO_CLIP_SEL) == BST_CHECKED;
+        HWND hb_clip = GetDlgItem(p, PREF_HELP + S_P_ANNO_CLIP_SEL_TIP);
+        click(PG_ANNOTATION, PREF_HELP + S_P_ANNO_CLIP_SEL_TIP);
+        check(tip_anchor == hb_clip && (IsDlgButtonChecked(p, PREF_ANNO_CLIP_SEL) == BST_CHECKED) == clip_before,
+              "Clicking clip-selection ? button did not show tip or toggled adjacent switch");
+        hide_tip();
+        if (!was_vis)
+            ShowWindow(S.dlg, SW_HIDE);
+    }
+    check(IsDlgButtonChecked(p, PREF_ANNO_SAME_COLOR) == BST_CHECKED &&
+              SendMessageW(cb_reedit, CB_GETCOUNT, 0, 0) == ANNO_REEDIT_COUNT &&
+              SendMessageW(cb_reedit, CB_GETCURSEL, 0, 0) == ANNO_REEDIT_ON &&
+              SendMessageW(cb_quick, CB_GETCOUNT, 0, 0) == ANNO_QUICK_COUNT &&
+              SendMessageW(cb_quick, CB_GETCURSEL, 0, 0) == ANNO_QUICK_ON &&
+              SendMessageW(cb_cur, CB_GETCOUNT, 0, 0) == ANNO_CUR_COUNT &&
+              SendMessageW(cb_cur, CB_GETCURSEL, 0, 0) == ANNO_CUR_CROSS_DOT &&
+              IsDlgButtonChecked(p, PREF_ANNO_PIN_REMEMBER) == BST_UNCHECKED &&
+              IsDlgButtonChecked(p, PREF_ANNO_CAP_REMEMBER) == BST_UNCHECKED &&
+              IsDlgButtonChecked(p, PREF_ANNO_CLIP_SEL) == BST_CHECKED &&
+              S.cfg.anno_prefs.palette_count == ANNO_PALETTE_DEF &&
+              S.cfg.anno_prefs.marker_palette_count == ANNO_PALETTE_MARKER_DEF,
+          "Annotation page defaults mismatch");
+
+    /* Toggle all 4 switches + 3 combos and verify INI persistence. */
+    click(PG_ANNOTATION, PREF_ANNO_SAME_COLOR);
+    choose(PG_ANNOTATION, PREF_ANNO_REEDIT, ANNO_REEDIT_TEXT_ONLY);
+    choose(PG_ANNOTATION, PREF_ANNO_QUICK_MARK, ANNO_QUICK_OFF);
+    choose(PG_ANNOTATION, PREF_ANNO_PEN_CURSOR, ANNO_CUR_DOT);
+    click(PG_ANNOTATION, PREF_ANNO_PIN_REMEMBER);
+    click(PG_ANNOTATION, PREF_ANNO_CAP_REMEMBER);
+    click(PG_ANNOTATION, PREF_ANNO_CLIP_SEL);
+    Config disk;
+    config_load(&disk);
+    check(!disk.anno_prefs.same_color && disk.anno_prefs.reedit == ANNO_REEDIT_TEXT_ONLY &&
+              disk.anno_prefs.quick_mark == ANNO_QUICK_OFF && disk.anno_prefs.pen_cursor == ANNO_CUR_DOT &&
+              disk.anno_prefs.pin_remember_tool && disk.anno_prefs.capture_remember_tool &&
+              !disk.anno_prefs.clip_selection,
+          "Annotation switches or dropdowns did not persist to INI");
+
+    /* Palette dialog: Cancel discards edits. */
+    pal_render_file = NULL;
+    pal_driven = 0;
+    pal_script_mode = 1;
+    SetTimer(NULL, 0, 20, drive_palette);
+    click(PG_ANNOTATION, PREF_ANNO_PALETTE_BTN);
+    check(pal_driven == 1, "Palette dialog Cancel script did not execute");
+    config_load(&disk);
+    check(S.cfg.anno_prefs.palette_count == ANNO_PALETTE_DEF &&
+              S.cfg.anno_prefs.palette[0] == 0xEF4444u &&
+              disk.anno_prefs.marker_palette_count == ANNO_PALETTE_MARKER_DEF,
+          "Cancelling palette editor modified saved palettes");
+
+    /* Palette dialog: add to 12, edit, reorder, floor to 1, OK saves to INI. */
+    pal_driven = 0;
+    pal_script_mode = 2;
+    SetTimer(NULL, 0, 20, drive_palette);
+    click(PG_ANNOTATION, PREF_ANNO_PALETTE_BTN);
+    check(pal_driven == 1, "Palette dialog OK script did not execute");
+    config_load(&disk);
+    check(disk.anno_prefs.palette_count == ANNO_PALETTE_MAX &&
+              disk.anno_prefs.palette[2] == 0x123456u &&
+              disk.anno_prefs.marker_palette_count == ANNO_PALETTE_MIN,
+          "Confirming palette editor did not persist updated palettes");
+
+    /* Runtime AnnoStyle + WIP anno_font must survive Preferences save_settings() untouched,
+     * and config_set_anno_style() must preserve anno_prefs. */
+    AnnoStyle rt = disk.anno;
+    rt.color_idx = -1;
+    rt.custom_color = 0x778899u;
+    rt.marker_color = 0x00FFAAu;
+    rt.tool_color[T_PEN] = 0xAABBCCu;
+    rt.tool_color_set |= 1u << T_PEN;
+    rt.last_tool = T_ARROW;
+    lstrcpynW(rt.text_font, L"Segoe UI", COUNTOF(rt.text_font));
+    config_set_anno_style(&rt);
+    config_load(&disk);
+    check(disk.anno_prefs.palette_count == ANNO_PALETTE_MAX && disk.anno_prefs.palette[2] == 0x123456u &&
+              disk.anno.color_idx == -1 && disk.anno.custom_color == 0x778899u &&
+              disk.anno.marker_color == 0x00FFAAu && (disk.anno.tool_color_set & (1u << T_PEN)) &&
+              disk.anno.tool_color[T_PEN] == 0xAABBCCu && disk.anno.last_tool == T_ARROW &&
+              !lstrcmpW(disk.anno.text_font, L"Segoe UI"),
+          "config_set_anno_style clobbered anno_prefs or failed to persist runtime AnnoStyle fields");
+    click(PG_ANNOTATION, PREF_ANNO_CLIP_SEL); /* triggers save_settings() from Preferences */
+    config_load(&disk);
+    check(disk.anno_prefs.clip_selection && disk.anno.color_idx == -1 &&
+              disk.anno.marker_color == 0x00FFAAu && disk.anno.tool_color[T_PEN] == 0xAABBCCu &&
+              disk.anno.last_tool == T_ARROW && !lstrcmpW(disk.anno.text_font, L"Segoe UI"),
+          "Preferences save_settings clobbered runtime AnnoStyle or WIP anno_font");
+
+    /* Palette dialog Reset restores default 8 & 6 palettes on OK. */
+    pal_driven = 0;
+    pal_script_mode = 3;
+    SetTimer(NULL, 0, 20, drive_palette);
+    click(PG_ANNOTATION, PREF_ANNO_PALETTE_BTN);
+    check(pal_driven == 1, "Palette dialog Reset script did not execute");
+    config_load(&disk);
+    check(disk.anno_prefs.palette_count == ANNO_PALETTE_DEF &&
+              disk.anno_prefs.marker_palette_count == ANNO_PALETTE_MARKER_DEF &&
+              disk.anno_prefs.palette[0] == 0xEF4444u &&
+              disk.anno_prefs.marker_palette[0] == 0xFFFF00u,
+          "Palette editor Reset did not restore default palettes");
+
+    /* Legacy INI compat: missing anno_palette + anno_color_idx=8 maps to -1; malformed hex falls back safely. */
+    WCHAR path[MAX_PATH];
+    config_path(path, COUNTOF(path));
+    WritePrivateProfileStringW(L"Mica", L"anno_palette", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_marker_palette", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_same_color", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_reedit", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_quick_mark", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_pen_cursor", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_pin_remember_tool", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_capture_remember_tool", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_clip_selection", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_color_idx", L"8", path);
+    config_load(&disk);
+    check(disk.anno_prefs.same_color && disk.anno_prefs.reedit == ANNO_REEDIT_ON &&
+              disk.anno_prefs.quick_mark == ANNO_QUICK_ON && disk.anno_prefs.pen_cursor == ANNO_CUR_CROSS_DOT &&
+              !disk.anno_prefs.pin_remember_tool && !disk.anno_prefs.capture_remember_tool &&
+              disk.anno_prefs.clip_selection && disk.anno_prefs.palette_count == ANNO_PALETTE_DEF &&
+              disk.anno.color_idx == -1,
+          "Legacy INI without anno_palette did not preserve defaults or upgrade anno_color_idx=8 to -1");
+
+    WritePrivateProfileStringW(L"Mica", L"anno_palette", L"bad,GGGGGG,12345", path);
+    WritePrivateProfileStringW(L"Mica", L"anno_marker_palette", L"nope,112233,bad,#445566", path);
+    WritePrivateProfileStringW(L"Mica", L"anno_color_idx", L"5", path);
+    config_load(&disk);
+    check(disk.anno_prefs.palette_count == ANNO_PALETTE_DEF && disk.anno_prefs.palette[0] == 0xEF4444u &&
+              disk.anno_prefs.marker_palette_count == 2 && disk.anno_prefs.marker_palette[0] == 0x112233u &&
+              disk.anno_prefs.marker_palette[1] == 0x445566u && disk.anno.color_idx == 5,
+          "Malformed palette tokens did not fall back or skip invalid entries cleanly");
+    WritePrivateProfileStringW(L"Mica", L"anno_palette", L"112233,445566", path);
+    WritePrivateProfileStringW(L"Mica", L"anno_color_idx", L"5", path);
+    config_load(&disk);
+    check(disk.anno_prefs.palette_count == 2 && disk.anno.color_idx == -1,
+          "Out-of-range anno_color_idx against shorter custom palette did not clamp to -1");
+
+    /* Restore clean INI state and verify PG_ANNOTATION Defaults isolation (does not touch other pages or AnnoStyle). */
+    choose(PG_GENERAL, IDC_THEME, THEME_DARK);
+    choose(PG_ANNOTATION, PREF_ANNO_REEDIT, ANNO_REEDIT_NEVER);
+    click(PG_ANNOTATION, PREF_ANNO_PIN_REMEMBER);
+    click(PG_ANNOTATION, IDC_DEFAULTS);
+    config_load(&disk);
+    check(disk.anno_prefs.same_color && disk.anno_prefs.reedit == ANNO_REEDIT_ON &&
+              disk.anno_prefs.quick_mark == ANNO_QUICK_ON && disk.anno_prefs.pen_cursor == ANNO_CUR_CROSS_DOT &&
+              !disk.anno_prefs.pin_remember_tool && !disk.anno_prefs.capture_remember_tool &&
+              disk.anno_prefs.clip_selection && disk.anno_prefs.palette_count == ANNO_PALETTE_DEF &&
+              disk.anno_prefs.marker_palette_count == ANNO_PALETTE_MARKER_DEF &&
+              disk.theme == THEME_DARK &&
+              SendMessageW(cb_reedit, CB_GETCURSEL, 0, 0) == ANNO_REEDIT_ON &&
+              IsDlgButtonChecked(p, PREF_ANNO_PIN_REMEMBER) == BST_UNCHECKED,
+          "Annotation defaults reset missed fields or modified another page");
+    choose(PG_GENERAL, IDC_THEME, THEME_AUTO);
+}
+
+static HWND dd_test_cb;
+static int dd_script_mode; /* 1 down+down+enter, 2 down+esc, 3 wheel+esc */
+static int dd_driven;
+static void CALLBACK drive_dropdown(HWND window, UINT message, UINT_PTR id, DWORD time)
+{
+    KillTimer(NULL, id);
+    bool open = dd_test_cb && SendMessageW(dd_test_cb, CB_GETDROPPEDSTATE, 0, 0) != 0;
+    check(open, "Dropdown popup was not open when test timer fired");
+    if (!open) {
+        ui_dropdown_close();
+        return;
+    }
+    dd_driven++;
+    if (dd_script_mode == 1) {
+        PostMessageW(dd_test_cb, WM_KEYDOWN, VK_DOWN, 0);
+        PostMessageW(dd_test_cb, WM_KEYDOWN, VK_DOWN, 0);
+        PostMessageW(dd_test_cb, WM_KEYDOWN, VK_RETURN, 0);
+    } else if (dd_script_mode == 2) {
+        PostMessageW(dd_test_cb, WM_KEYDOWN, VK_DOWN, 0);
+        PostMessageW(dd_test_cb, WM_KEYDOWN, VK_ESCAPE, 0);
+    } else if (dd_script_mode == 3) {
+        PostMessageW(dd_test_cb, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);
+        PostMessageW(dd_test_cb, WM_KEYDOWN, VK_ESCAPE, 0);
+    }
+}
+
+static void check_dropdown(void)
+{
+    select_page(PG_ANNOTATION);
+    HWND cb = GetDlgItem(S.page[PG_ANNOTATION], PREF_ANNO_REEDIT);
+    check(cb != NULL && !SendMessageW(cb, CB_GETDROPPEDSTATE, 0, 0) && !ui_dropdown_is_open(cb),
+          "Dropdown reported open before opening");
+    UiDropdownTheme th;
+    pref_dropdown_theme(cb, &th);
+    check(th.sep_after == -1, "Non-font dropdown unexpectedly configured a separator");
+
+    HWND pop = ui_dropdown_create_preview(cb, &th, 2);
+    check(pop != NULL && SendMessageW(cb, CB_GETDROPPEDSTATE, 0, 0) != 0 && ui_dropdown_is_open(cb),
+          "Dropdown preview did not open or report CB_GETDROPPEDSTATE");
+    if (pop) {
+        RECT crc, prc;
+        GetWindowRect(cb, &crc);
+        GetWindowRect(pop, &prc);
+        MONITORINFO mi = {sizeof mi};
+        GetMonitorInfoW(MonitorFromRect(&crc, MONITOR_DEFAULTTONEAREST), &mi);
+        int pw = prc.right - prc.left, ph = prc.bottom - prc.top;
+        int expect_h = ANNO_REEDIT_COUNT * dip(cb, 30) + 2 * dip(cb, 5);
+        check(pw >= (crc.right - crc.left) && pw <= dip(cb, 360) && ph == expect_h,
+              "Dropdown preview width or height did not match DPI layout metrics");
+        check(prc.left >= mi.rcWork.left && prc.right <= mi.rcWork.right &&
+                  prc.top >= mi.rcWork.top && prc.bottom <= mi.rcWork.bottom,
+              "Dropdown preview was not clamped inside monitor work area");
+        ui_dropdown_destroy_preview(pop);
+    }
+    check(!SendMessageW(cb, CB_GETDROPPEDSTATE, 0, 0) && !ui_dropdown_is_open(cb),
+          "Destroying dropdown preview did not clear open state");
+
+    /* Modal CB_SHOWDROPDOWN + keyboard commit fires CBN_SELCHANGE and persists to INI. */
+    dd_test_cb = cb;
+    dd_driven = 0;
+    dd_script_mode = 1;
+    SetTimer(NULL, 0, 20, drive_dropdown);
+    SendMessageW(cb, CB_SHOWDROPDOWN, TRUE, 0);
+    Config disk;
+    config_load(&disk);
+    check(dd_driven == 1 && !SendMessageW(cb, CB_GETDROPPEDSTATE, 0, 0) &&
+              SendMessageW(cb, CB_GETCURSEL, 0, 0) == ANNO_REEDIT_NEVER &&
+              disk.anno_prefs.reedit == ANNO_REEDIT_NEVER,
+          "Modal dropdown Enter commit did not update selection or persist CBN_SELCHANGE");
+
+    /* Modal CB_SHOWDROPDOWN + Escape cancels without altering selection. */
+    dd_driven = 0;
+    dd_script_mode = 2;
+    SetTimer(NULL, 0, 20, drive_dropdown);
+    SendMessageW(cb, CB_SHOWDROPDOWN, TRUE, 0);
+    config_load(&disk);
+    check(dd_driven == 1 && !SendMessageW(cb, CB_GETDROPPEDSTATE, 0, 0) &&
+              SendMessageW(cb, CB_GETCURSEL, 0, 0) == ANNO_REEDIT_NEVER &&
+              disk.anno_prefs.reedit == ANNO_REEDIT_NEVER,
+          "Modal dropdown Escape cancel modified selection");
+    choose(PG_ANNOTATION, PREF_ANNO_REEDIT, ANNO_REEDIT_ON);
+
+    /* Scrollable font dropdown with recommended-section separator. */
+    select_page(PG_GENERAL);
+    HWND fcb = GetDlgItem(S.page[PG_GENERAL], PREF_UI_FONT);
+    int fcnt = fcb ? (int)SendMessageW(fcb, CB_GETCOUNT, 0, 0) : 0;
+    check(fcb != NULL && fcnt > 1, "UI font dropdown missing for separator/scroll test");
+    if (fcb && fcnt > 1) {
+        UiDropdownTheme fth;
+        pref_dropdown_theme(fcb, &fth);
+        bool expect_sep = S.ui_font_rec_end > 0 && S.ui_font_rec_end < fcnt - 1;
+        check(fth.sep_after == (S.ui_font_rec_end > 0 ? S.ui_font_rec_end : -1),
+              "UI font dropdown did not propagate recommended separator index");
+        HWND fpop = ui_dropdown_create_preview(fcb, &fth, 1);
+        check(fpop != NULL && SendMessageW(fcb, CB_GETDROPPEDSTATE, 0, 0) != 0,
+              "UI font dropdown preview failed to open");
+        if (fpop) {
+            RECT fcrc, fprc;
+            GetWindowRect(fcb, &fcrc);
+            GetWindowRect(fpop, &fprc);
+            MONITORINFO mi = {sizeof mi};
+            GetMonitorInfoW(MonitorFromRect(&fcrc, MONITOR_DEFAULTTONEAREST), &mi);
+            int fph = fprc.bottom - fprc.top;
+            int vis_rows = fcnt < 10 ? fcnt : 10;
+            int want_h = vis_rows * dip(fcb, 30) + (expect_sep ? dip(fcb, 9) : 0) + 2 * dip(fcb, 5);
+            int work_h = mi.rcWork.bottom - mi.rcWork.top;
+            int avail_b = mi.rcWork.bottom - (fcrc.bottom + dip(fcb, 4));
+            int avail_a = (fcrc.top - dip(fcb, 4)) - mi.rcWork.top;
+            int avail = MAXI(avail_b, avail_a);
+            int expect_h = MINI(MINI(want_h, MAXI(dip(fcb, 30) + 2 * dip(fcb, 5), avail)), work_h);
+            check(fph == expect_h &&
+                      fprc.left >= mi.rcWork.left && fprc.right <= mi.rcWork.right &&
+                      fprc.top >= mi.rcWork.top && fprc.bottom <= mi.rcWork.bottom,
+                  "UI font dropdown height cap, separator height, or work-area clamp mismatch");
+            SendMessageW(fpop, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);
+            SendMessageW(fpop, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+            ui_dropdown_destroy_preview(fpop);
+        }
+        dd_test_cb = fcb;
+        dd_driven = 0;
+        dd_script_mode = 3;
+        SetTimer(NULL, 0, 20, drive_dropdown);
+        SendMessageW(fcb, CB_SHOWDROPDOWN, TRUE, 0);
+        check(dd_driven == 1 && !SendMessageW(fcb, CB_GETDROPPEDSTATE, 0, 0),
+              "Scrollable UI font modal dropdown wheel+Escape did not complete cleanly");
+    }
+    dd_test_cb = NULL;
 }
 
 static bool ctrl_visible(HWND page, int id)
@@ -804,10 +1222,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
             HWND window = lang_dialog_create(inst, IDD_SETTINGS, NULL, main_proc);
             KillTimer(window, PREF_PREPARE_TIMER);
             static const WCHAR *const names[PG_COUNT] = {
-                [PG_GENERAL] = L"general", [PG_CAPTURE] = L"capture", [PG_TOOLBAR] = L"toolbar", [PG_PIN] = L"pin",
-                [PG_RECORD] = L"record",   [PG_PICKER] = L"picker",   [PG_OCR] = L"ocr",
-                [PG_TRANSLATE] = L"translate", [PG_AGENT] = L"agent", [PG_HOTKEYS] = L"hotkeys",
-                [PG_ABOUT] = L"about"};
+                [PG_GENERAL] = L"general", [PG_CAPTURE] = L"capture", [PG_ANNOTATION] = L"annotation",
+                [PG_TOOLBAR] = L"toolbar", [PG_PIN] = L"pin", [PG_RECORD] = L"record", [PG_PICKER] = L"picker",
+                [PG_OCR] = L"ocr", [PG_TRANSLATE] = L"translate", [PG_AGENT] = L"agent",
+                [PG_HOTKEYS] = L"hotkeys", [PG_ABOUT] = L"about"};
             for (int page = 0; page < PG_COUNT; page++) {
                 WCHAR file[64];
                 select_page(page);
@@ -827,6 +1245,41 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
             alert_file = alert_name;
             SetTimer(NULL, 0, 50, render_alert);
             pref_alert(T(U_CONFIRM), true);
+            static WCHAR pal_name[64];
+            wsprintfW(pal_name, L"palette-%s.bmp", mode);
+            pal_render_file = pal_name;
+            SetTimer(NULL, 0, 50, drive_palette);
+            pref_palette_editor(&S.cfg.anno_prefs);
+            pal_render_file = NULL;
+            select_page(PG_ANNOTATION);
+            HWND reedit_cb = GetDlgItem(S.page[PG_ANNOTATION], PREF_ANNO_REEDIT);
+            if (reedit_cb) {
+                UiDropdownTheme dth;
+                pref_dropdown_theme(reedit_cb, &dth);
+                HWND dpop = ui_dropdown_create_preview(reedit_cb, &dth, 2);
+                if (dpop) {
+                    pump();
+                    DwmFlush();
+                    wsprintfW(file, L"dropdown-%s.bmp", mode);
+                    render_window(dpop, file);
+                    ui_dropdown_destroy_preview(dpop);
+                }
+            }
+            if (theme == THEME_LIGHT) {
+                select_page(PG_GENERAL);
+                HWND font_cb = GetDlgItem(S.page[PG_GENERAL], PREF_UI_FONT);
+                if (font_cb) {
+                    UiDropdownTheme fth;
+                    pref_dropdown_theme(font_cb, &fth);
+                    HWND fpop = ui_dropdown_create_preview(font_cb, &fth, 1);
+                    if (fpop) {
+                        pump();
+                        DwmFlush();
+                        render_window(fpop, L"dropdown-font-light.bmp");
+                        ui_dropdown_destroy_preview(fpop);
+                    }
+                }
+            }
             DestroyWindow(window);
             pump();
         }
@@ -897,6 +1350,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     GetWindowRect(S.viewport, &wr1);
     check(wr1.right - wr1.left == vp0.right - vp0.left, "Restoring preferences window size missed viewport reflow");
     check_toolbar();
+    check_annotation();
+    check_dropdown();
     check_translate(window);
     select_page(PG_ABOUT);
     check(GetDlgItem(S.page[PG_ABOUT], IDC_VERSION) != NULL && GetDlgItem(S.page[PG_ABOUT], IDC_PROJECT) != NULL &&
@@ -969,6 +1424,99 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
               ctrl_visible(S.page[PG_GENERAL], IDC_OPEN_DIR) &&
               GetWindowLongPtrW(GetDlgItem(S.page[PG_GENERAL], IDC_OPEN_DIR), GWLP_USERDATA) == LOOK_ICON,
           "General config location picker missing path well, open button, or folder icon button");
+    {
+        /* Font catalog, annotation intern table, and Preferences UI font picker checks. */
+        WCHAR clean[LF_FACESIZE];
+        check(font_face_sanitize(L"  Segoe UI  ", clean) && !lstrcmpW(clean, L"Segoe UI"),
+              "font_face_sanitize did not trim valid face");
+        check(!font_face_sanitize(L"@Microsoft YaHei", clean) && !font_face_sanitize(L"Bad\nFace", clean) &&
+              !font_face_sanitize(L"   ", clean),
+              "font_face_sanitize accepted invalid face");
+        static const WCHAR *const kProbeFaces[] = {
+            L"Segoe UI", L"Consolas", L"KaiTi", L"SimHei", L"Microsoft YaHei",
+            L"Microsoft YaHei UI", L"MicaMissingFontXYZ", L"Segoe UI Symbol",
+        };
+        font_list_invalidate();
+        bool before_cat[COUNTOF(kProbeFaces)];
+        for (int i = 0; i < COUNTOF(kProbeFaces); i++)
+            before_cat[i] = font_list_installed(kProbeFaces[i]);
+        int cat_n = 0;
+        const FontEntry *cat = font_list_get(&cat_n);
+        check(cat != NULL && cat_n > 0, "font_list_get returned empty font catalog");
+        for (int i = 0; i < COUNTOF(kProbeFaces); i++)
+            check(font_list_installed(kProbeFaces[i]) == before_cat[i],
+                  "font_list_installed parity broke after font_list_get (cross-locale alias regression)");
+        check(!before_cat[6] && !before_cat[7], "Missing or denied font reported as installed");
+        for (int i = 0; i < cat_n; i++)
+            check(cat[i].face[0] != L'@' && lstrcmpiW(cat[i].face, L"Marlett") != 0 &&
+                  lstrcmpiW(cat[i].face, L"Webdings") != 0 && lstrcmpiW(cat[i].face, L"Segoe UI Symbol") != 0,
+                  "font_list_get included a vertical or denied icon/symbol font");
+        int rec_cnt = 0, ord_buf[64];
+        int ord_n = font_list_order(true, 2, ord_buf, COUNTOF(ord_buf), &rec_cnt);
+        check(ord_n > 0 && rec_cnt > 0 && rec_cnt <= ord_n, "font_list_order(UI) returned no recommended fonts");
+        int script_rec = -1;
+        int script_n = font_list_order(false, 1, ord_buf, COUNTOF(ord_buf), &script_rec);
+        check(script_rec == 0 && script_n >= 0, "font_list_order(script) must report rec_count == 0");
+
+        uint16_t id0 = annot_font_intern(L"");
+        uint16_t id1 = annot_font_intern(cat[ord_buf[0]].face);
+        uint16_t id2 = annot_font_intern(cat[ord_buf[0]].face);
+        uint16_t id_missing = annot_font_intern(L"MicaMissingFontXYZ");
+        check(id0 == 0 && id1 > 0 && id1 == id2 && !lstrcmpiW(annot_font_name(id1), cat[ord_buf[0]].face) &&
+              !lstrcmpiW(annot_font_resolve(id1), cat[ord_buf[0]].face) &&
+              !lstrcmpW(annot_font_resolve(id_missing), ui_font_face()),
+              "Annotation font intern/resolve contract failed");
+
+        HWND font_cb = GetDlgItem(S.page[PG_GENERAL], PREF_UI_FONT);
+        int font_cnt = font_cb ? (int)SendMessageW(font_cb, CB_GETCOUNT, 0, 0) : 0;
+        WCHAR auto_txt[128] = {0}, auto_expect[128] = {0};
+        if (font_cb && font_cnt > 0)
+            SendMessageW(font_cb, CB_GETLBTEXT, 0, (LPARAM)auto_txt);
+        wsprintfW(auto_expect, T(G_FONT_AUTO), T(FONT));
+        check(font_cb != NULL && font_cnt > 1 && SendMessageW(font_cb, CB_GETCURSEL, 0, 0) == 0 &&
+              !lstrcmpW(auto_txt, auto_expect),
+              "UI font combobox missing or default label mismatch");
+
+        /* Prefer picking a non-ASCII (CJK) installed font if available to verify UTF-8 INI round-trip. */
+        int pick_idx = -1;
+        for (int i = 1; i < S.ui_font_count; i++) {
+            bool non_ascii = false;
+            for (const WCHAR *q = S.ui_font_items[i]; *q; q++)
+                if ((unsigned)*q > 0x7Fu) { non_ascii = true; break; }
+            if (non_ascii && lstrcmpiW(S.ui_font_items[i], T(FONT)) != 0) {
+                pick_idx = i;
+                break;
+            }
+        }
+        if (pick_idx < 0) {
+            for (int i = 1; i < S.ui_font_count; i++) {
+                if (lstrcmpiW(S.ui_font_items[i], T(FONT)) != 0) {
+                    pick_idx = i;
+                    break;
+                }
+            }
+        }
+        if (pick_idx > 0) {
+            uint32_t gen_before = g_ui_font_gen;
+            WCHAR picked[LF_FACESIZE];
+            lstrcpynW(picked, S.ui_font_items[pick_idx], COUNTOF(picked));
+            choose(PG_GENERAL, PREF_UI_FONT, pick_idx);
+            config_load(&disk);
+            check(!lstrcmpW(S.cfg.ui_font, picked) && !lstrcmpW(disk.ui_font, picked) &&
+                  !lstrcmpiW(ui_font_face(), picked) && g_ui_font_gen != gen_before,
+                  "Selecting UI font did not persist UTF-8 face or live-update ui_font_face");
+            lang_init(ini);
+            check(!lstrcmpiW(ui_font_face(), picked), "lang_init did not reload UTF-8 ui_font from INI");
+            check_layout(PG_GENERAL, dip(window, 360));
+            check_layout(PG_GENERAL, dip(window, 620));
+            /* Keep custom UI font set briefly to verify locked-INI rollback and Defaults reset below. */
+        }
+        Config def_anno;
+        config_defaults(&def_anno);
+        check(def_anno.anno.number_style == NUM_STYLE_OUTLINE && def_anno.anno.text_font[0] == 0 &&
+              def_anno.ui_font[0] == 0,
+              "Default AnnoStyle.number_style should be NUM_STYLE_OUTLINE with empty default fonts");
+    }
     select_page(PG_CAPTURE);
     HWND save_edit = GetDlgItem(S.page[PG_CAPTURE], IDC_SAVE_DIR);
     check(ctrl_visible(S.page[PG_CAPTURE], IDC_SAVE_DIR) && ctrl_visible(S.page[PG_CAPTURE], IDC_SAVE_PICK) &&
@@ -1100,6 +1648,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     pump();
     check(S.cfg.theme == THEME_DARK && S.saved.theme == THEME_DARK,
           "Failed save did not restore the last saved setting");
+    choose(PG_ANNOTATION, PREF_ANNO_REEDIT, ANNO_REEDIT_NEVER);
+    click(PG_ANNOTATION, PREF_ANNO_SAME_COLOR);
+    pump();
+    check(S.cfg.anno_prefs.reedit == ANNO_REEDIT_ON && S.saved.anno_prefs.reedit == ANNO_REEDIT_ON &&
+              S.cfg.anno_prefs.same_color && S.saved.anno_prefs.same_color,
+          "Failed save did not roll back annotation dropdown or checkbox");
+    {
+        WCHAR kept_font[LF_FACESIZE];
+        lstrcpynW(kept_font, S.saved.ui_font, COUNTOF(kept_font));
+        choose(PG_GENERAL, PREF_UI_FONT, kept_font[0] ? 0 : 1);
+        pump();
+        check(!lstrcmpW(S.cfg.ui_font, kept_font) && !lstrcmpW(S.saved.ui_font, kept_font),
+              "Failed save did not roll back UI font selection");
+    }
     set_language(LG_EN);
     pump();
     check(lang_choice() == LG_ZH_CN && !S.reopen, "Failed language save changed the active language");
@@ -1121,10 +1683,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     click(PG_GENERAL, IDC_DEFAULTS);
     config_load(&disk);
     check(!disk.open_capture && disk.open_capture_hotkeys &&
+              !disk.ui_font[0] && !S.cfg.ui_font[0] && !lstrcmpW(ui_font_face(), T(FONT)) &&
+              SendDlgItemMessageW(S.page[PG_GENERAL], PREF_UI_FONT, CB_GETCURSEL, 0, 0) == 0 &&
               IsDlgButtonChecked(S.page[PG_GENERAL], IDC_OPEN_CAPTURE) == BST_UNCHECKED &&
               IsDlgButtonChecked(S.page[PG_GENERAL], IDC_OPEN_CAPTURE_HOTKEYS) == BST_CHECKED &&
               !IsWindowEnabled(GetDlgItem(S.page[PG_GENERAL], IDC_OPEN_CAPTURE_HOTKEYS)),
-          "General defaults reset did not restore open_capture and background hotkeys sub-switch");
+          "General defaults reset did not restore open_capture, background hotkeys, and UI font");
     DestroyWindow(window);
     pump();
     char result[96]; DWORD n;

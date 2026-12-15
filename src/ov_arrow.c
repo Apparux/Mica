@@ -43,6 +43,7 @@ void ov_arrow_bend(OvAnno *a, const OvAnno *orig, int code, POINT delta)
     int i = code == CTRL_A ? 1 : 2;
     a->pt[i].x += delta.x;
     a->pt[i].y += delta.y;
+    a->pt[i] = ov_clamp_sel_pt(a->pt[i]);
     a->npt = 4;
 }
 

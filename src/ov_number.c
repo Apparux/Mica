@@ -1,6 +1,7 @@
 /* Sequence number annotations: numbered circles, optional leader callout boxes,
  * independent part dragging, inline text editing, and undoable auto-renumbering. */
 #include "ov_style.h"
+#include "ov_text.h"
 #include "ui_chrome.h"
 #include "lang.h"
 #include <math.h>
@@ -8,6 +9,7 @@
 
 extern unsigned char O[OV_BYTES];
 extern uint32_t kColors[9];
+extern uint16_t ov_text_font(void);
 extern bool anno_copy(OvAnno *dst, const OvAnno *src);
 extern void anno_free(OvAnno *a);
 extern bool anno_push(OvAnno *a, POINT p);
@@ -19,7 +21,6 @@ extern void pick_set(int index);
 extern void pick_clear(void);
 extern void commit_anno(OvAnno *a, bool pick);
 extern int S(int v);
-extern HFONT get_font(int px, bool bold);
 extern RECT text_box(const WCHAR *t, int n, POINT pos, int px, POINT *caret, int *line_h);
 extern void text_draw(HDC dc, const WCHAR *t, int n, POINT pos, int px, uint32_t color);
 extern void text_caret_create(void);
@@ -34,15 +35,47 @@ typedef struct {
 _Static_assert(sizeof(OvOp) == OPR_BYTES, "op layout");
 _Static_assert(offsetof(OvOp, a) == OPR_A, "op anno offset");
 
-static int num_style = NUM_STYLE_PLAIN;
+static int num_style = NUM_STYLE_OUTLINE;
 static int num_next_override;
 static int num_text_color = -1;
 static bool te_num_fresh;
+static bool te_was_blank_fresh;
 static int te_num_radius;
 static int te_num_val;
 static bool te_num_card;
 static bool te_num_tcolor_on;
 static uint32_t te_num_tcolor;
+
+static inline int num_val_of(int packed)
+{
+    return packed & AN_NUM_MASK;
+}
+
+static inline uint16_t num_font_of(int packed)
+{
+    return (uint16_t)(((unsigned)packed >> AN_FONT_SHIFT) & AN_FONT_MASK);
+}
+
+static inline int num_pack(int val, uint16_t fid)
+{
+    uint32_t v = ((uint32_t)val & AN_NUM_MASK) | (((uint32_t)fid & AN_FONT_MASK) << AN_FONT_SHIFT);
+    int r;
+    memcpy(&r, &v, sizeof r);
+    return r;
+}
+
+static inline uint16_t te_font_get(void)
+{
+    uint16_t v;
+    memcpy(&v, O + OV_TE_FONT, sizeof v);
+    return (uint16_t)(v & AN_FONT_MASK);
+}
+
+static inline void te_font_put(uint16_t fid)
+{
+    uint16_t v = (uint16_t)(fid & AN_FONT_MASK);
+    memcpy(O + OV_TE_FONT, &v, sizeof v);
+}
 
 static int num_meta_pack(bool card, int tstyle, bool has_tc, uint32_t tc)
 {
@@ -77,12 +110,9 @@ static uint32_t num_meta_tcolor(const OvAnno *a)
     return (u & NUM_TEXT_COLOR_ON) ? ((u >> NUM_TEXT_COLOR_SHIFT) & 0xFFFFFFu) : a->color;
 }
 
-static int pack_font_arg(int fpx, int tstyle)
+static int pack_font_arg(int fpx, int tstyle, uint16_t fid)
 {
-    uint32_t v = ((uint32_t)fpx & TEXT_PX_MASK) | (((uint32_t)tstyle & TEXT_STYLE_MASK) << TEXT_STYLE_SHIFT);
-    int r;
-    memcpy(&r, &v, sizeof r);
-    return r;
+    return ov_text_pack(fpx, tstyle, fid);
 }
 
 static int get_int(int at) { int v; memcpy(&v, O + at, sizeof v); return v; }
@@ -159,11 +189,11 @@ static float corner_r_for(int r)
     return c < 2.0f ? 2.0f : c > 6.0f ? 6.0f : c;
 }
 
-static RECT callout_box_for(const WCHAR *t, int n, POINT text_pos, int r, int tstyle, bool empty_min)
+static RECT callout_box_for(const WCHAR *t, int n, POINT text_pos, int r, int tstyle, uint16_t fid, bool empty_min)
 {
     int fpx = font_px_for(r), pad_x, pad_y, lh = 0;
     box_pad_for(r, &pad_x, &pad_y);
-    RECT tr = text_box(t ? t : L"", n > 0 ? n : 0, text_pos, pack_font_arg(fpx, tstyle), NULL, &lh);
+    RECT tr = text_box(t ? t : L"", n > 0 ? n : 0, text_pos, pack_font_arg(fpx, tstyle, fid), NULL, &lh);
     int w = tr.right - tr.left;
     if (n <= 0 && empty_min) {
         int min_w = MAXI(fpx * 3, (int)lroundf(44.f * ov_scale()));
@@ -179,7 +209,7 @@ static POINT default_callout_pos(POINT c, int r)
 {
     int pad_x, pad_y;
     box_pad_for(r, &pad_x, &pad_y);
-    RECT empty_box = callout_box_for(L"", 0, (POINT){0, 0}, r, ov_text_style(), true);
+    RECT empty_box = callout_box_for(L"", 0, (POINT){0, 0}, r, ov_text_style(), ov_text_font(), true);
     int bw = empty_box.right - empty_box.left;
     int bh = empty_box.bottom - empty_box.top;
     int gap = MAXI(24, (int)lroundf((float)r * 2.0f));
@@ -202,7 +232,7 @@ static POINT drag_callout_pos(POINT c, POINT cur, int r)
 {
     int pad_x, pad_y;
     box_pad_for(r, &pad_x, &pad_y);
-    RECT empty_box = callout_box_for(L"", 0, (POINT){0, 0}, r, ov_text_style(), true);
+    RECT empty_box = callout_box_for(L"", 0, (POINT){0, 0}, r, ov_text_style(), ov_text_font(), true);
     int bw = empty_box.right - empty_box.left;
     int bh = empty_box.bottom - empty_box.top;
 
@@ -217,6 +247,14 @@ static POINT drag_callout_pos(POINT c, POINT cur, int r)
         bt = dy >= 0 ? cur.y : cur.y - bh;
     }
 
+    if (ov_clip_selection()) {
+        RECT sel = get_rc(OV_SEL);
+        if (!rect_empty(&sel)) {
+            bl = CLAMPI(bl, sel.left, MAXI(sel.left, sel.right - bw));
+            bt = CLAMPI(bt, sel.top, MAXI(sel.top, sel.bottom - bh));
+            return (POINT){bl + pad_x, bt + pad_y};
+        }
+    }
     int vw = get_int(OV_SHOT + SHOT_VW), vh = get_int(OV_SHOT + SHOT_VH);
     bl = CLAMPI(bl, 0, MAXI(0, vw - bw));
     bt = CLAMPI(bt, 0, MAXI(0, vh - bh));
@@ -270,7 +308,7 @@ static bool anno_has_box(const OvAnno *a)
 static RECT anno_box(const OvAnno *a)
 {
     bool empty_min = (a == (const OvAnno *)(O + OV_ACT));
-    return callout_box_for(a->text, a->ntext, a->pt[1], a->size, num_meta_style(a), empty_min);
+    return callout_box_for(a->text, a->ntext, a->pt[1], a->size, num_meta_style(a), num_font_of(a->num), empty_min);
 }
 
 static void draw_circle_and_num(const Surf *s, HDC dc, POINT c, int r, int num, uint32_t color)
@@ -282,13 +320,10 @@ static void draw_circle_and_num(const Surf *s, HDC dc, POINT c, int r, int num, 
     WCHAR nbuf[16];
     int len = wsprintfW(nbuf, L"%d", num);
     float mult = len > 1 ? 1.05f : 1.25f;
-    HFONT font = get_font(MAXI(8, (int)((float)r * mult)), true);
-    HGDIOBJ old = SelectObject(dc, font);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, color_luma(color) > 1600 ? RGB(0, 0, 0) : RGB(255, 255, 255));
+    int px = MAXI(8, (int)((float)r * mult));
+    uint32_t tc = color_luma(color) > 1600 ? 0x000000u : 0xFFFFFFu;
     RECT tr = {c.x - r, c.y - r, c.x + r + 1, c.y + r + 1};
-    DrawTextW(dc, nbuf, len, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
-    SelectObject(dc, old);
+    ov_text_draw_centered(dc, nbuf, len, tr, px, TEXT_BOLD, ui_font_face(), tc);
     GdiFlush();
 }
 
@@ -365,9 +400,10 @@ static bool num_te_begin(int idx, bool fresh, const POINT *click_pt)
 
     te_num_fresh = fresh;
     te_num_radius = a->size;
-    te_num_val = a->num;
+    te_num_val = num_val_of(a->num);
     te_num_card = (a->ntext > 0 || fresh) ? num_meta_card(a) : (num_style == NUM_STYLE_CARD);
     int te_style = (a->ntext > 0 || fresh) ? num_meta_style(a) : ov_text_style();
+    uint16_t te_font = (a->ntext > 0 || fresh) ? num_font_of(a->num) : ov_text_font();
     if (a->ntext > 0 || fresh) {
         te_num_tcolor_on = num_meta_has_tcolor(a);
         te_num_tcolor = te_num_tcolor_on ? num_meta_tcolor(a) : 0u;
@@ -382,6 +418,7 @@ static bool num_te_begin(int idx, bool fresh, const POINT *click_pt)
     put_int(OV_TE_COLOR, (int)a->color);
     O[OV_TE_ON] = 1;
     O[OV_TE_STYLE] = (unsigned char)(te_style & TEXT_STYLE_MASK);
+    te_font_put(te_font);
     put_int(OV_TE_EDIT1, idx + 1);
     put_int(OV_TE_LEN, a->ntext);
     uint32_t caret = ((uint32_t)a->ntext << 16) | (uint32_t)a->ntext;
@@ -406,11 +443,55 @@ void ov_number_reset(void)
 {
     num_next_override = 0;
     te_num_fresh = false;
+    te_was_blank_fresh = false;
     te_num_radius = 0;
     te_num_val = 0;
     te_num_card = false;
     te_num_tcolor_on = false;
     te_num_tcolor = 0;
+}
+
+bool ov_number_te_was_blank_fresh(void)
+{
+    bool v = te_was_blank_fresh;
+    te_was_blank_fresh = false;
+    return v;
+}
+
+uint16_t ov_number_active_font(void)
+{
+    if (ov_number_te_active())
+        return te_font_get();
+    const OvAnno *a = picked_num(NULL);
+    if (a)
+        return num_font_of(a->num);
+    return ov_text_font();
+}
+
+void ov_number_set_font(uint16_t fid)
+{
+    fid &= AN_FONT_MASK;
+    if (ov_number_te_active()) {
+        if (te_font_get() != fid) {
+            te_font_put(fid);
+            DestroyCaret();
+            text_caret_create();
+            bump_act_ver();
+        }
+        return;
+    }
+    int idx = -1;
+    OvAnno *a = picked_num(&idx);
+    if (a) {
+        int next_num = num_pack(num_val_of(a->num), fid);
+        if (a->num != next_num) {
+            OvAnno old = {0};
+            if (!anno_copy(&old, a) || !op_push(OP_EDIT, idx, &old))
+                return;
+            a->num = next_num;
+            bump_act_ver();
+        }
+    }
 }
 
 void ov_number_text_color_load(int rgb_or_neg1)
@@ -461,7 +542,7 @@ bool ov_number_choose_text_color(HWND hw)
 {
     int cur = ov_number_active_text_color();
     uint32_t init = cur >= 0 ? (uint32_t)cur : (ov_number_te_active() ? (uint32_t)get_int(OV_TE_COLOR) :
-                    (picked_num(NULL) ? picked_num(NULL)->color : kColors[CLAMPI(get_int(OV_COLOR_IDX), 0, 8)]));
+                    (picked_num(NULL) ? picked_num(NULL)->color : ov_style_active_color()));
     uint32_t chosen = 0;
     if (!ov_style_choose_color(hw, init, &chosen))
         return false;
@@ -555,6 +636,7 @@ bool ov_number_set_style(int style)
         if (s == NUM_STYLE_PLAIN) {
             put_int(OV_TE_LEN, 0);
             ov_number_te_end(true);
+            te_was_blank_fresh = false;
             return false;
         }
         bool card = (s == NUM_STYLE_CARD);
@@ -607,8 +689,11 @@ int ov_number_next(void)
     int n = 0, max_v = 0;
     const OvAnno *ann = ann_list(&n);
     for (int i = 0; i < n; i++) {
-        if (ann[i].tool == T_NUMBER && ann[i].num > max_v)
-            max_v = ann[i].num;
+        if (ann[i].tool == T_NUMBER) {
+            int v = num_val_of(ann[i].num);
+            if (v > max_v)
+                max_v = v;
+        }
     }
     return max_v + 1;
 }
@@ -619,7 +704,7 @@ int ov_number_display_val(void)
         return te_num_val;
     const OvAnno *a = picked_num(NULL);
     if (a)
-        return a->num;
+        return num_val_of(a->num);
     return ov_number_next();
 }
 
@@ -637,12 +722,13 @@ void ov_number_step(int dir)
     int idx = -1;
     OvAnno *a = picked_num(&idx);
     if (a) {
-        int v = CLAMPI(a->num + step, 1, 999);
-        if (v != a->num) {
+        int cur_v = num_val_of(a->num);
+        int v = CLAMPI(cur_v + step, 1, 999);
+        if (v != cur_v) {
             OvAnno old = {0};
             if (!anno_copy(&old, a) || !op_push(OP_EDIT, idx, &old))
                 return;
-            a->num = v;
+            a->num = num_pack(v, num_font_of(a->num));
             num_next_override = 0;
             bump_act_ver();
         }
@@ -705,14 +791,15 @@ void ov_number_render(const OvAnno *a, const Surf *s, HDC dc)
             d_line(s, sx, sy, qx, qy, line_w_for(a->size), a->color, 255);
     }
 
-    draw_circle_and_num(s, dc, a->pt[0], a->size, a->num, a->color);
+    draw_circle_and_num(s, dc, a->pt[0], a->size, num_val_of(a->num), a->color);
 
     if (has_box) {
         uint32_t tcol = num_meta_tcolor(a);
         int tstyle = num_meta_style(a);
         draw_box_chrome(s, box, a->size, a->color, tcol, num_meta_card(a));
         if (dc && a->ntext > 0 && a->text) {
-            text_draw(dc, a->text, a->ntext, a->pt[1], pack_font_arg(font_px_for(a->size), tstyle), tcol);
+            text_draw(dc, a->text, a->ntext, a->pt[1],
+                      pack_font_arg(font_px_for(a->size), tstyle, num_font_of(a->num)), tcol);
             GdiFlush();
         }
     }
@@ -725,8 +812,13 @@ bool ov_number_hit(const OvAnno *a, POINT p, int margin)
 
 int ov_number_at(POINT p)
 {
+    int mode = ov_reedit_mode();
+    if (mode == ANNO_REEDIT_NEVER)
+        return -1;
     int idx = anno_at(p);
     if (idx < 0)
+        return -1;
+    if (mode != ANNO_REEDIT_ON && idx != get_int(OV_PICK))
         return -1;
     int n = 0;
     const OvAnno *ann = ann_list(&n);
@@ -759,7 +851,7 @@ void ov_number_grab(OvAnno *a, const OvAnno *orig, int code, POINT delta)
             else
                 np.y = bcy;
         }
-        a->pt[0] = np;
+        a->pt[0] = ov_clamp_sel_pt(np);
     } else if (code == END_B && a->npt >= 2 && orig->npt >= 2) {
         POINT np = {orig->pt[1].x + delta.x, orig->pt[1].y + delta.y};
         if (shift) {
@@ -771,6 +863,25 @@ void ov_number_grab(OvAnno *a, const OvAnno *orig, int code, POINT delta)
                 np.x -= dx;
             else
                 np.y -= dy;
+        }
+        if (ov_clip_selection()) {
+            RECT sel = get_rc(OV_SEL);
+            if (!rect_empty(&sel)) {
+                RECT obox = anno_box(orig);
+                int ox = obox.left - orig->pt[1].x, oy = obox.top - orig->pt[1].y;
+                int bw = obox.right - obox.left, bh = obox.bottom - obox.top;
+                int bl = np.x + ox, bt = np.y + oy;
+                if (bw <= sel.right - sel.left)
+                    bl = CLAMPI(bl, sel.left, sel.right - bw);
+                else
+                    bl = CLAMPI(np.x, sel.left, sel.right - 1) + ox;
+                if (bh <= sel.bottom - sel.top)
+                    bt = CLAMPI(bt, sel.top, sel.bottom - bh);
+                else
+                    bt = CLAMPI(np.y, sel.top, sel.bottom - 1) + oy;
+                np.x = bl - ox;
+                np.y = bt - oy;
+            }
         }
         a->pt[1] = np;
     }
@@ -825,6 +936,7 @@ void ov_number_end_draw(bool interactive)
     OvAnno *act = (OvAnno *)(O + OV_ACT);
     O[OV_HAS_ACT] = 0;
     bump_act_ver();
+    act->num = num_pack(num_val_of(act->num), ov_text_font());
     if (num_next_override > 0) {
         num_next_override++;
         if (num_next_override > 999)
@@ -906,7 +1018,7 @@ bool ov_number_te_box(RECT *out)
     memcpy(&tbuf, O + OV_TE_BUF, sizeof tbuf);
     int len = get_int(OV_TE_LEN);
     int tstyle = (int)(O[OV_TE_STYLE] & TEXT_STYLE_MASK);
-    RECT box = callout_box_for(tbuf, len, get_pt(OV_TE_POS), ov_number_te_radius(), tstyle, true);
+    RECT box = callout_box_for(tbuf, len, get_pt(OV_TE_POS), ov_number_te_radius(), tstyle, te_font_get(), true);
     if (out) *out = box;
     return true;
 }
@@ -964,6 +1076,7 @@ void ov_number_te_draw_chrome(const Surf *s, HDC dc)
 
 void ov_number_te_end(bool keep)
 {
+    te_was_blank_fresh = false;
     if (!O[OV_TE_ON])
         return;
     O[OV_TE_ON] = 0;
@@ -992,14 +1105,17 @@ void ov_number_te_end(bool keep)
         uint32_t te_col = (uint32_t)get_int(OV_TE_COLOR);
         int te_r = ov_number_te_radius();
         POINT te_pos = get_pt(OV_TE_POS);
+        int packed_num = num_pack(te_num_val, te_font_get());
         int new_rad = num_meta_pack(te_num_card, (int)(O[OV_TE_STYLE] & TEXT_STYLE_MASK),
                                     te_num_tcolor_on, te_num_tcolor);
 
         if (te_num_fresh) {
             a->size = te_r;
             a->color = te_col;
-            a->num = te_num_val;
+            a->num = packed_num;
             if (!keep || blank) {
+                if (keep && blank)
+                    te_was_blank_fresh = true;
                 mem_free(a->text);
                 a->text = NULL;
                 a->ntext = 0;
@@ -1022,7 +1138,7 @@ void ov_number_te_end(bool keep)
         } else if (keep) {
             if (blank) {
                 bool had_box = a->ntext > 0 || a->npt >= 2 || a->radius != 0;
-                bool meta_changed = a->size != te_r || a->color != te_col || a->num != te_num_val;
+                bool meta_changed = a->size != te_r || a->color != te_col || a->num != packed_num;
                 if (had_box || meta_changed) {
                     OvAnno old = {0};
                     if (anno_copy(&old, a) && op_push(OP_EDIT, e, &old)) {
@@ -1033,13 +1149,13 @@ void ov_number_te_end(bool keep)
                         a->radius = 0;
                         a->size = te_r;
                         a->color = te_col;
-                        a->num = te_num_val;
+                        a->num = packed_num;
                     }
                 }
             } else {
                 bool changed = a->npt < 2 || a->pt[1].x != te_pos.x || a->pt[1].y != te_pos.y ||
                                a->ntext != len || a->size != te_r || a->color != te_col ||
-                               a->num != te_num_val || a->radius != new_rad ||
+                               a->num != packed_num || a->radius != new_rad ||
                                (a->text && memcmp(a->text, tbuf, (size_t)len * sizeof(WCHAR)) != 0);
                 if (changed) {
                     WCHAR *dup = wcs_dup(tbuf, len);
@@ -1060,7 +1176,7 @@ void ov_number_te_end(bool keep)
                             a->npt = 2;
                             a->size = te_r;
                             a->color = te_col;
-                            a->num = te_num_val;
+                            a->num = packed_num;
                             a->radius = new_rad;
                             dup = NULL;
                         } else {
@@ -1088,22 +1204,26 @@ bool ov_number_on_delete(const OvAnno *removed)
         return false;
     num_next_override = 0;
 
-    int d = removed->num, n = 0;
+    int d = num_val_of(removed->num), n = 0;
     OvAnno *ann = ann_list(&n);
     bool any_higher = false;
     for (int i = 0; i < n; i++) {
         if (ann[i].tool != T_NUMBER)
             continue;
-        if (ann[i].num == d)
+        int v = num_val_of(ann[i].num);
+        if (v == d)
             return false;
-        if (ann[i].num > d)
+        if (v > d)
             any_higher = true;
     }
     if (!any_higher)
         return false;
     for (int i = 0; i < n; i++) {
-        if (ann[i].tool == T_NUMBER && ann[i].num > d)
-            ann[i].num--;
+        if (ann[i].tool == T_NUMBER) {
+            int v = num_val_of(ann[i].num);
+            if (v > d)
+                ann[i].num = num_pack(v - 1, num_font_of(ann[i].num));
+        }
     }
     return true;
 }
@@ -1116,21 +1236,27 @@ void ov_number_apply_del_renum(void *op_raw, bool back)
     int n = 0;
     OvAnno *ann;
     if (back) {
-        int d = op->a.num;
+        int d = num_val_of(op->a.num);
         if (!list_insert(op->idx, &op->a))
             return;
         ann = ann_list(&n);
         for (int i = 0; i < n; i++) {
-            if (i != op->idx && ann[i].tool == T_NUMBER && ann[i].num >= d)
-                ann[i].num++;
+            if (i != op->idx && ann[i].tool == T_NUMBER) {
+                int v = num_val_of(ann[i].num);
+                if (v >= d)
+                    ann[i].num = num_pack(v + 1, num_font_of(ann[i].num));
+            }
         }
     } else {
         list_remove(op->idx, &op->a);
-        int d = op->a.num;
+        int d = num_val_of(op->a.num);
         ann = ann_list(&n);
         for (int i = 0; i < n; i++) {
-            if (ann[i].tool == T_NUMBER && ann[i].num > d)
-                ann[i].num--;
+            if (ann[i].tool == T_NUMBER) {
+                int v = num_val_of(ann[i].num);
+                if (v > d)
+                    ann[i].num = num_pack(v - 1, num_font_of(ann[i].num));
+            }
         }
     }
 }

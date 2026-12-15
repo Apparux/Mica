@@ -6,6 +6,7 @@
 #include "image.h"
 #include "config.h"
 #include "draw.h"
+#include "ui_dropdown.h"
 #include "resource.h"
 #include <dwmapi.h>
 #include <math.h>
@@ -252,6 +253,28 @@ static void fit_combo_cover(HWND cb, HWND cover)
         SetWindowPos(cover, HWND_TOP, 0, 0, r.right, r.bottom, SWP_NOACTIVATE);
 }
 
+static void tr_dropdown_theme(View *v, UiDropdownTheme *out)
+{
+    const TrPal *p = &v->pal;
+    memset(out, 0, sizeof *out);
+    out->bg = tr_cref(p->card);
+    out->border = tr_cref(v->high ? p->ink : p->line);
+    out->ink = tr_cref(p->ink);
+    out->muted = tr_cref(p->muted);
+    out->hover_bg = tr_cref(v->high ? p->selected : p->field);
+    out->hover_fg = tr_cref(v->high ? p->on_accent : p->ink);
+    out->sel_bg = tr_cref(p->selected);
+    out->sel_fg = tr_cref(v->high ? p->on_accent : (v->dark ? p->accent_hover : p->accent));
+    out->check_fg = tr_cref(v->high ? p->on_accent : (v->dark ? p->accent_hover : p->accent));
+    out->sep = tr_cref(v->high ? p->ink : p->line);
+    out->thumb = tr_cref(v->high ? p->ink : tr_mix_rgb(p->card, p->ink, v->dark ? 0.35f : 0.28f));
+    out->font = v->font;
+    out->sep_after = -1;
+    out->dark = v->dark;
+    out->high = v->high;
+    out->topmost = false;
+}
+
 static LRESULT CALLBACK tr_cover_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     HWND cb = GetParent(h);
@@ -276,11 +299,13 @@ static LRESULT CALLBACK tr_cover_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 Surf s = surf_img(&im, 0, 0);
                 const TrPal *p = &v->pal;
                 bool enabled = IsWindowEnabled(cb);
-                bool hot = v->hover == cb && enabled;
-                uint32_t face = hot ? p->field_hover : p->field;
+                bool open = ui_dropdown_is_open(cb);
+                bool hot = enabled && (v->hover == cb || open);
+                uint32_t face = (hot && !open) ? p->field_hover : p->field;
+                uint32_t border = open ? (v->high ? p->ink : p->accent) : (v->high ? p->ink : p->line);
+                float bw = (open || v->high || !v->dark) ? 1.f : 0.f;
                 d_fill(&s, (RECT){0, 0, w, ht}, p->card);
-                tr_round_box(&s, (RECT){0, 0, w, ht}, (float)dp(v, 7), (v->high || !v->dark) ? 1.f : 0.f,
-                             face, v->high ? p->ink : p->line);
+                tr_round_box(&s, (RECT){0, 0, w, ht}, (float)dp(v, 7), bw, face, border);
                 WCHAR txt[256];
                 GetWindowTextW(cb, txt, COUNTOF(txt));
                 HGDIOBJ old = SelectObject(im.dc, v->font);
@@ -291,10 +316,15 @@ static LRESULT CALLBACK tr_cover_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 SelectObject(im.dc, old);
                 float cx = (float)(w - dp(v, 13)), cy = (float)ht * 0.5f, d = (float)dp(v, 3);
                 float lw = fmaxf(1.2f, 1.3f * v->scale);
-                uint32_t cc = enabled ? p->muted : p->line;
-                d_line(&s, cx - d, cy - d * 0.5f, cx, cy + d * 0.5f, lw, cc, 255);
-                d_line(&s, cx, cy + d * 0.5f, cx + d, cy - d * 0.5f, lw, cc, 255);
-                if (GetFocus() == cb)
+                uint32_t cc = open ? (v->high ? p->ink : p->accent) : (enabled ? p->muted : p->line);
+                if (open) {
+                    d_line(&s, cx - d, cy + d * 0.5f, cx, cy - d * 0.5f, lw, cc, 255);
+                    d_line(&s, cx, cy - d * 0.5f, cx + d, cy + d * 0.5f, lw, cc, 255);
+                } else {
+                    d_line(&s, cx - d, cy - d * 0.5f, cx, cy + d * 0.5f, lw, cc, 255);
+                    d_line(&s, cx, cy + d * 0.5f, cx + d, cy - d * 0.5f, lw, cc, 255);
+                }
+                if (GetFocus() == cb && !open)
                     tr_round_ring(&s, (RECT){1, 1, w - 1, ht - 1}, (float)dp(v, 6), 1.5f, p->accent);
                 GdiFlush();
                 BitBlt(win, 0, 0, w, ht, im.dc, 0, 0, SRCCOPY);
@@ -344,8 +374,46 @@ static LRESULT CALLBACK tr_combo_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (cover) InvalidateRect(cover, NULL, FALSE);
     } else if (m == WM_NCDESTROY && v) {
         if (v->hover == h) v->hover = NULL;
+        if (ui_dropdown_is_open(h))
+            ui_dropdown_close();
         for (int i = 0; i < COUNTOF(v->combo_hwnd); i++)
             if (v->combo_hwnd[i] == h) { v->combo_hwnd[i] = NULL; v->combo_proc[i] = NULL; }
+    }
+    if (m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK) {
+        SetFocus(h);
+        if (v && IsWindowEnabled(h)) {
+            UiDropdownTheme theme;
+            tr_dropdown_theme(v, &theme);
+            ui_dropdown_open(h, &theme);
+        }
+        return 0;
+    }
+    if (m == CB_SHOWDROPDOWN) {
+        if (wp) {
+            if (v && IsWindowEnabled(h)) {
+                UiDropdownTheme theme;
+                tr_dropdown_theme(v, &theme);
+                ui_dropdown_open(h, &theme);
+            }
+        } else if (ui_dropdown_is_open(h)) {
+            ui_dropdown_close();
+        }
+        return TRUE;
+    }
+    if (m == CB_GETDROPPEDSTATE)
+        return ui_dropdown_is_open(h) ? TRUE : FALSE;
+    if (m == WM_KEYDOWN && (wp == VK_F4 || wp == VK_SPACE) && !(lp & (1L << 30)) && v && IsWindowEnabled(h)) {
+        UiDropdownTheme theme;
+        tr_dropdown_theme(v, &theme);
+        ui_dropdown_open(h, &theme);
+        return 0;
+    }
+    if (m == WM_SYSKEYDOWN && (wp == VK_DOWN || wp == VK_UP) &&
+        ((lp & (1L << 29)) != 0 || GetKeyState(VK_MENU) < 0) && v && IsWindowEnabled(h)) {
+        UiDropdownTheme theme;
+        tr_dropdown_theme(v, &theme);
+        ui_dropdown_open(h, &theme);
+        return 0;
     }
     LRESULT res = base ? CallWindowProcW(base, h, m, wp, lp) : DefWindowProcW(h, m, wp, lp);
     if (m == WM_SIZE && cover)
@@ -411,11 +479,11 @@ static void new_font(View *v)
     if (v->font_bold) DeleteObject(v->font_bold);
     if (v->font_small) DeleteObject(v->font_small);
     v->font = CreateFontW(-dp(v, 14), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                          OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+                          OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, ui_font_face());
     v->font_bold = CreateFontW(-dp(v, 13), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, ui_font_face());
     v->font_small = CreateFontW(-dp(v, 12), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, ui_font_face());
     for (HWND h = GetWindow(v->hwnd, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT)) {
         int id = GetDlgCtrlID(h);
         HFONT f = (id == TR_LABEL + 1 || id == TR_LABEL + 2 || id == TR_SEND) ? v->font_bold
@@ -765,6 +833,7 @@ static LRESULT CALLBACK view_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SIZE: layout(v); return 0;
     case WM_DPICHANGED:
+        ui_dropdown_close();
         v->scale = HIWORD(wp) / 96.f; new_font(v);
         RECT *r = (RECT *)lp; SetWindowPos(h, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         layout(v); return 0;
@@ -806,6 +875,7 @@ static LRESULT CALLBACK view_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_CLOSE: DestroyWindow(h); return 0;
     case WM_DESTROY: {
+        ui_dropdown_close();
         cancel(v);
         View **p = &views; while (*p && *p != v) p = &(*p)->next; if (*p) *p = v->next;
         if (v->font) DeleteObject(v->font);

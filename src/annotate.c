@@ -1,10 +1,13 @@
 /* Batch headless image annotation (`Mica.exe --annotate <in> <spec.json> <out> [--json]`). */
 #include "annotate.h"
+#include "config.h"
 #include "draw.h"
+#include "font_list.h"
 #include "image.h"
 #include "json.h"
 #include "lang.h"
 #include "ov_layout.inc"
+#include "ov_text.h"
 #include "ui_chrome.h"
 #include <math.h>
 #include <xmmintrin.h>
@@ -232,23 +235,111 @@ static bool read_box(const Json *j, int obj, RECT *out)
     return false;
 }
 
-static COLORREF cref_of(uint32_t c)
-{
-    return RGB((c >> 16) & 255, (c >> 8) & 255, c & 255);
-}
-
 static uint32_t contrast_ink(uint32_t c)
 {
     int luma = ((c >> 16 & 255) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114) / 1000;
     return luma > 150 ? 0x111111u : 0xFFFFFFu;
 }
 
-static HFONT create_text_font(int fsz, int tstyle)
+static bool read_op_font(const Json *j, int op, uint16_t default_fid, uint16_t *out_fid)
 {
-    return CreateFontW(-fsz, 0, 0, 0, (tstyle & TEXT_BOLD) ? FW_BOLD : FW_NORMAL,
-                       (tstyle & TEXT_ITALIC) ? 1 : 0, (tstyle & TEXT_UNDERLINE) ? 1 : 0, 0,
-                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                       CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+    *out_fid = default_fid;
+    int tok = obj_find(j, op, L"font");
+    if (tok < 0)
+        return true;
+    Str s = {0};
+    bool ok = json_string(j, tok, &s);
+    if (ok && s.p && s.n > 0) {
+        WCHAR clean[LF_FACESIZE];
+        if (font_face_sanitize(s.p, clean) && font_list_installed(clean))
+            *out_fid = annot_font_intern(clean);
+    }
+    str_free(&s);
+    return ok;
+}
+
+/* Word-wrap text into explicit '\n' lines using the same 2x font metrics as
+ * ov_text_box / ov_text_draw so box measurement and rendering stay pixel-locked. */
+static bool wrap_text_2x(HDC mdc, const WCHAR *src, int len, int fsz, int tstyle, uint16_t fid,
+                         int max_w, Str *out)
+{
+    if (!mdc || !src || len <= 0 || max_w <= 0)
+        return false;
+    HFONT f2 = ov_text_get_font_2x(fsz, ov_text_pack_sf(tstyle, fid));
+    if (!f2)
+        return false;
+    HGDIOBJ old = SelectObject(mdc, f2);
+    int max_w2 = max_w * 2;
+    int i = 0;
+    bool first_out = true;
+    while (i <= len) {
+        int e = i;
+        while (e < len && src[e] != L'\n')
+            e++;
+        int seg = e - i;
+        if (seg > 0 && src[e - 1] == L'\r')
+            seg--;
+        if (seg == 0) {
+            if (!first_out)
+                str_addn(out, L"\n", 1);
+            first_out = false;
+        } else {
+            int p = 0;
+            while (p < seg) {
+                if (!first_out)
+                    str_addn(out, L"\n", 1);
+                first_out = false;
+                int rem = seg - p;
+                int fit = 0;
+                SIZE sz2 = {0};
+                if (!GetTextExtentExPointW(mdc, src + i + p, rem, max_w2, &fit, NULL, &sz2))
+                    fit = rem;
+                if (fit <= 0) {
+                    fit = 1;
+                    if (p + 1 < seg && src[i + p] >= 0xD800 && src[i + p] <= 0xDBFF &&
+                        src[i + p + 1] >= 0xDC00 && src[i + p + 1] <= 0xDFFF)
+                        fit = 2;
+                } else if (fit < rem) {
+                    if (src[i + p + fit - 1] >= 0xD800 && src[i + p + fit - 1] <= 0xDBFF &&
+                        src[i + p + fit] >= 0xDC00 && src[i + p + fit] <= 0xDFFF) {
+                        if (fit > 1)
+                            fit--;
+                        else
+                            fit++;
+                    }
+                    if (fit < rem && (src[i + p + fit] == L' ' || src[i + p + fit] == L'\t')) {
+                        str_addn(out, src + i + p, fit);
+                        p += fit;
+                        while (p < seg && (src[i + p] == L' ' || src[i + p] == L'\t'))
+                            p++;
+                        continue;
+                    }
+                    int brk = fit;
+                    while (brk > 0 && src[i + p + brk - 1] != L' ' && src[i + p + brk - 1] != L'\t')
+                        brk--;
+                    if (brk > 0) {
+                        int trim = brk;
+                        while (trim > 0 && (src[i + p + trim - 1] == L' ' || src[i + p + trim - 1] == L'\t'))
+                            trim--;
+                        if (trim > 0) {
+                            str_addn(out, src + i + p, trim);
+                            p += brk;
+                            while (p < seg && (src[i + p] == L' ' || src[i + p] == L'\t'))
+                                p++;
+                            continue;
+                        }
+                    }
+                }
+                str_addn(out, src + i + p, fit);
+                p += fit;
+            }
+        }
+        if (e >= len)
+            break;
+        i = e + 1;
+    }
+    SelectObject(mdc, old);
+    return out->p != NULL && out->n > 0;
 }
 
 static int read_text_style(const Json *j, int op, bool *ok)
@@ -270,19 +361,6 @@ static int read_text_style(const Json *j, int op, bool *ok)
         }
     }
     return st;
-}
-
-static void gdi_draw_text(HDC dc, const WCHAR *text, RECT rc, int fsz, int tstyle, uint32_t col, UINT flags)
-{
-    HFONT f = create_text_font(fsz, tstyle);
-    HGDIOBJ old = SelectObject(dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, cref_of(col));
-    DrawTextW(dc, text, -1, &rc, flags);
-    SelectObject(dc, old);
-    if (f)
-        DeleteObject(f);
-    GdiFlush();
 }
 
 static bool draw_number_connector(const Surf *dst, int cx_i, int cy_i, int rad, RECT box, float corner_r,
@@ -317,7 +395,8 @@ static bool draw_number_connector(const Surf *dst, int cx_i, int cy_i, int rad, 
     return true;
 }
 
-static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Surf *orig_s, int *next_num)
+static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Surf *orig_s, int *next_num,
+                     uint16_t default_fid)
 {
     if (op < 0 || op >= j->n || j->v[op].type != JSON_OBJECT)
         return false;
@@ -482,6 +561,10 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
             if (ok && txt_tok >= 0 && !json_string(j, txt_tok, &txt))
                 ok = false;
 
+            uint16_t op_fid = default_fid;
+            if (ok && !read_op_font(j, op, default_fid, &op_fid))
+                ok = false;
+
             if (ok && txt.n > 0 && txt.p) {
                 int fsz = MAXI(10, (int)lroundf((float)rad * 1.45f));
                 int fsz_tok = obj_find(j, op, L"font_size");
@@ -548,17 +631,19 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
                         bg_col = luma > 1600 ? 0x1E293Bu : 0xFFFFFFu;
                         has_bg = true;
                     }
-                    UINT fmt = DT_LEFT | DT_TOP | DT_NOPREFIX | (max_w > 0 ? DT_WORDBREAK : DT_NOCLIP);
-                    RECT calc = {0, 0, max_w > 0 ? max_w : 1, 1};
-                    HFONT f = create_text_font(fsz, tstyle);
-                    HGDIOBJ old = SelectObject(img->dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
-                    DrawTextW(img->dc, txt.p, txt.n, &calc, fmt | DT_CALCRECT);
-                    SelectObject(img->dc, old);
-                    if (f) DeleteObject(f);
+                    Str wrapped = {0};
+                    const WCHAR *draw_txt = txt.p;
+                    int draw_len = txt.n;
+                    if (max_w > 0 && wrap_text_2x(img->dc, txt.p, txt.n, fsz, tstyle, op_fid, max_w, &wrapped)) {
+                        draw_txt = wrapped.p;
+                        draw_len = wrapped.n;
+                    }
+                    int packed = ov_text_pack(fsz, tstyle, op_fid);
+                    RECT calc = ov_text_box(img->dc, draw_txt, draw_len, (POINT){0, 0}, packed, NULL, NULL);
 
                     int ital_r = (tstyle & TEXT_ITALIC) ? MAXI(2, fsz / 7) : 0;
-                    int tw = MAXI(1, calc.right - calc.left + ital_r);
-                    int th = MAXI(fsz, calc.bottom - calc.top);
+                    int tw = MAXI(1, (int)(calc.right - calc.left) + ital_r);
+                    int th = MAXI(fsz, (int)(calc.bottom - calc.top));
                     int pad_x = MAXI(6, (int)lroundf((float)rad * 0.72f));
                     int pad_y = MAXI(4, (int)lroundf((float)rad * 0.45f));
                     if (!has_tx) {
@@ -582,22 +667,22 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
                     WCHAR nbuf[16];
                     wsprintfW(nbuf, L"%d", num);
                     RECT ntr = {x - rad, y - rad, x + rad + 1, y + rad + 1};
-                    gdi_draw_text(img->dc, nbuf, ntr, MAXI(8, rad * 13 / 10), TEXT_BOLD, fg,
-                                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+                    ov_text_draw_centered(img->dc, nbuf, -1, ntr, MAXI(8, rad * 13 / 10), TEXT_BOLD,
+                                          ui_font_face(), fg);
 
                     if (has_bg && bga > 0)
                         ui_round_fill(dst, box, corner_r, bg_col, bga);
                     ui_round_border(dst, box, corner_r, line_w, color, 255);
-                    RECT btr = {tx, ty, max_w > 0 ? tx + max_w + ital_r : tx + tw + 2, ty + th + 2};
-                    gdi_draw_text(img->dc, txt.p, btr, fsz, tstyle, callout_col, fmt);
+                    ov_text_draw(img->dc, draw_txt, draw_len, (POINT){tx, ty}, packed, callout_col);
+                    str_free(&wrapped);
                 }
             } else if (ok) {
                 d_disc(dst, (float)x + 0.5f, (float)y + 0.5f, (float)rad, color, 255);
                 WCHAR nbuf[16];
                 wsprintfW(nbuf, L"%d", num);
                 RECT tr = {x - rad, y - rad, x + rad + 1, y + rad + 1};
-                gdi_draw_text(img->dc, nbuf, tr, MAXI(8, rad * 13 / 10), TEXT_BOLD, fg,
-                              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+                ov_text_draw_centered(img->dc, nbuf, -1, tr, MAXI(8, rad * 13 / 10), TEXT_BOLD,
+                                      ui_font_face(), fg);
             }
             str_free(&txt);
         }
@@ -612,6 +697,9 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
             obj_int(j, op, L"font_size", NULL, &fsz);
             fsz = CLAMPI(fsz, 8, 200);
             int tstyle = read_text_style(j, op, &ok);
+            uint16_t op_fid = default_fid;
+            if (!read_op_font(j, op, default_fid, &op_fid))
+                ok = false;
             int max_w = 0;
             obj_int(j, op, L"max_width", NULL, &max_w);
             int bg_tok = obj_find(j, op, L"bg");
@@ -627,13 +715,15 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
                     ok = false;
             }
             if (ok) {
-                UINT fmt = DT_LEFT | DT_TOP | DT_NOPREFIX | (max_w > 0 ? DT_WORDBREAK : DT_NOCLIP);
-                RECT calc = {x, y, max_w > 0 ? x + max_w : x + 1, y + 1};
-                HFONT f = create_text_font(fsz, tstyle);
-                HGDIOBJ old = SelectObject(img->dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
-                DrawTextW(img->dc, txt.p, txt.n, &calc, fmt | DT_CALCRECT);
-                SelectObject(img->dc, old);
-                if (f) DeleteObject(f);
+                Str wrapped = {0};
+                const WCHAR *draw_txt = txt.p;
+                int draw_len = txt.n;
+                if (max_w > 0 && wrap_text_2x(img->dc, txt.p, txt.n, fsz, tstyle, op_fid, max_w, &wrapped)) {
+                    draw_txt = wrapped.p;
+                    draw_len = wrapped.n;
+                }
+                int packed = ov_text_pack(fsz, tstyle, op_fid);
+                RECT calc = ov_text_box(img->dc, draw_txt, draw_len, (POINT){x, y}, packed, NULL, NULL);
 
                 int ital_r = (tstyle & TEXT_ITALIC) ? MAXI(2, fsz / 7) : 0;
                 if (has_bg) {
@@ -643,8 +733,8 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
                     RECT bgr = {calc.left - 6, calc.top - 4, calc.right + ital_r + 6, calc.bottom + 4};
                     d_fill_alpha(dst, bgr, bg_col, bga);
                 }
-                RECT tr = {x, y, max_w > 0 ? x + max_w + ital_r : calc.right + ital_r + 2, calc.bottom + 2};
-                gdi_draw_text(img->dc, txt.p, tr, fsz, tstyle, color, fmt);
+                ov_text_draw(img->dc, draw_txt, draw_len, (POINT){x, y}, packed, color);
+                str_free(&wrapped);
             }
         }
         str_free(&txt);
@@ -712,11 +802,16 @@ int annotate_cli_main(int argc, WCHAR **argv)
     Surf dst = surf_img(&img, 0, 0);
     Surf orig_s = orig_px ? (Surf){orig_px, iw, 0, 0, {0, 0, iw, ih}} : dst;
 
+    Config cfg;
+    config_load(&cfg);
+    uint16_t default_fid = annot_font_intern(cfg.anno.text_font);
+
     int count = j.v[ops].count;
     int el = ops + 1;
     int next_num = 1;
     for (int i = 0; i < count; i++) {
-        if (!apply_op(&j, el, &img, &dst, &orig_s, &next_num)) {
+        if (!apply_op(&j, el, &img, &dst, &orig_s, &next_num, default_fid)) {
+            ov_text_free();
             mem_free(orig_px);
             img_destroy(&img);
             json_free(&j);
@@ -726,6 +821,7 @@ int annotate_cli_main(int argc, WCHAR **argv)
         }
         el = j.v[el].next;
     }
+    ov_text_free();
     mem_free(orig_px);
     json_free(&j);
     mem_free(spec_text);

@@ -6,6 +6,9 @@
  * need it, UTF-8 where that is half the size. A block becomes a table like the
  * Chinese one the first time its language is used, and stays. */
 #include "lang.h"
+#if !defined(CONSOLE) && !defined(SETUP)
+#include "../res/resource.h"
+#endif
 
 #define X(name, zh, tw, en, ja, ko, fr, de, es) L##zh,
 static const WCHAR *const kChinese[S_COUNT] = {
@@ -72,6 +75,151 @@ static const struct {
 const WCHAR *const *g_tr = kChinese;
 static int g_choice = LG_AUTO;
 
+#if !defined(CONSOLE) && !defined(SETUP)
+const WCHAR *g_ui_font = L"Microsoft YaHei UI";
+uint32_t g_ui_font_gen = 1;
+static WCHAR g_ui_font_buf[LF_FACESIZE];
+static bool g_ui_font_custom;
+
+static bool lang_face_eq_ci(const WCHAR *a, const WCHAR *b)
+{
+    return CompareStringOrdinal(a, -1, b, -1, TRUE) == CSTR_EQUAL;
+}
+
+static bool lang_face_starts_ci(const WCHAR *s, const WCHAR *prefix)
+{
+    int plen = lstrlenW(prefix), slen = lstrlenW(s);
+    return slen >= plen && CompareStringOrdinal(s, plen, prefix, plen, TRUE) == CSTR_EQUAL;
+}
+
+static bool lang_face_ends_ci(const WCHAR *s, const WCHAR *suffix)
+{
+    int xlen = lstrlenW(suffix), slen = lstrlenW(s);
+    return slen >= xlen && CompareStringOrdinal(s + slen - xlen, xlen, suffix, xlen, TRUE) == CSTR_EQUAL;
+}
+
+static bool lang_face_denied(const WCHAR *face)
+{
+    static const WCHAR *const kDeny[] = {
+        L"Segoe Fluent Icons", L"Segoe MDL2 Assets", L"HoloLens MDL2 Assets",
+        L"Segoe UI Emoji", L"Segoe UI Symbol", L"Marlett", L"Webdings", L"Symbol",
+    };
+    for (int i = 0; i < COUNTOF(kDeny); i++)
+        if (lang_face_eq_ci(face, kDeny[i]))
+            return true;
+    return lang_face_starts_ci(face, L"Wingdings") || lang_face_starts_ci(face, L"Symbols Nerd Font") ||
+           lang_face_ends_ci(face, L"-ExtB") || lang_face_ends_ci(face, L"-ExtG");
+}
+
+static bool lang_face_sanitize(const WCHAR *in, WCHAR out[LF_FACESIZE])
+{
+    out[0] = 0;
+    if (!in)
+        return false;
+    while (*in == L' ' || *in == L'\t')
+        in++;
+    int len = lstrlenW(in);
+    while (len > 0 && (in[len - 1] == L' ' || in[len - 1] == L'\t'))
+        len--;
+    if (len <= 0 || len >= LF_FACESIZE || in[0] == L'@')
+        return false;
+    for (int i = 0; i < len; i++)
+        if (in[i] < 0x20 || in[i] == 0x7F)
+            return false;
+    memcpy(out, in, (size_t)len * sizeof(WCHAR));
+    out[len] = 0;
+    return true;
+}
+
+static int CALLBACK lang_font_probe_cb(const LOGFONTW *lf, const TEXTMETRICW *tm, DWORD type, LPARAM lp)
+{
+    (void)tm;
+    if (!(type & TRUETYPE_FONTTYPE))
+        return 1;
+    if (lf->lfCharSet == SYMBOL_CHARSET || lf->lfCharSet == OEM_CHARSET ||
+        lf->lfFaceName[0] == L'@' || lang_face_denied(lf->lfFaceName))
+        return 1;
+    *(bool *)lp = true;
+    return 0;
+}
+
+static bool lang_font_installed(const WCHAR *face)
+{
+    if (lang_face_denied(face))
+        return false;
+    HDC dc = GetDC(NULL);
+    if (!dc)
+        return false;
+    LOGFONTW lf = {0};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lstrcpynW(lf.lfFaceName, face, LF_FACESIZE);
+    bool found = false;
+    EnumFontFamiliesExW(dc, &lf, lang_font_probe_cb, (LPARAM)&found, 0);
+    ReleaseDC(NULL, dc);
+    return found;
+}
+
+void ui_font_choose(const WCHAR *face)
+{
+    WCHAR prev[LF_FACESIZE];
+    lstrcpynW(prev, g_ui_font ? g_ui_font : L"", COUNTOF(prev));
+    WCHAR clean[LF_FACESIZE];
+    if (lang_face_sanitize(face, clean) && lang_font_installed(clean)) {
+        lstrcpynW(g_ui_font_buf, clean, COUNTOF(g_ui_font_buf));
+        g_ui_font_custom = true;
+        g_ui_font = g_ui_font_buf;
+    } else {
+        g_ui_font_buf[0] = 0;
+        g_ui_font_custom = false;
+        g_ui_font = T(FONT);
+    }
+    if (!lang_face_eq_ci(prev, g_ui_font))
+        g_ui_font_gen++;
+}
+
+static void lang_read_utf8_key(const WCHAR *path, const char *key, WCHAR *out, int cap)
+{
+    out[0] = 0;
+    if (!path || !path[0])
+        return;
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return;
+    DWORD size = GetFileSize(f, NULL), n = 0;
+    char *text = size < (1u << 20) ? mem_alloc(size + 1) : NULL;
+    if (text && !ReadFile(f, text, size, &n, NULL))
+        text[0] = 0;
+    CloseHandle(f);
+    if (!text)
+        return;
+    const char *p = text;
+    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
+        p += 3;
+    int klen = lstrlenA(key);
+    while (*p) {
+        const char *end = p;
+        while (*end && *end != '\n')
+            end++;
+        const char *next = *end ? end + 1 : end, *v = p + klen;
+        while (end > p && (end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t'))
+            end--;
+        if (end - p > klen && CompareStringA(LOCALE_INVARIANT, NORM_IGNORECASE, p, klen, key, klen) == CSTR_EQUAL) {
+            while (v < end && (*v == ' ' || *v == '\t'))
+                v++;
+            if (v < end && *v == '=') {
+                for (v++; v < end && (*v == ' ' || *v == '\t'); v++) {
+                }
+                int w = MultiByteToWideChar(CP_UTF8, 0, v, (int)(end - v), out, cap - 1);
+                out[w > 0 ? w : 0] = 0;
+            }
+        }
+        p = next;
+    }
+    mem_free(text);
+}
+#endif
+
 /* The table of a language. Made once and kept: a window may still hold a text of
  * the language that was in use before. */
 static const WCHAR *const *table(int lang)
@@ -128,6 +276,14 @@ void lang_choose(int lang)
 {
     g_choice = lang >= 0 && lang < LG_COUNT ? lang : LG_AUTO;
     g_tr = table(g_choice == LG_AUTO ? lang_system() : g_choice);
+#if !defined(CONSOLE) && !defined(SETUP)
+    if (!g_ui_font_custom) {
+        const WCHAR *prev = g_ui_font;
+        g_ui_font = T(FONT);
+        if (!prev || !lang_face_eq_ci(prev, g_ui_font))
+            g_ui_font_gen++;
+    }
+#endif
 }
 
 int lang_choice(void) { return g_choice; }
@@ -159,6 +315,11 @@ void lang_init(const WCHAR *ini)
             if (arg_eq(v, kLang[i].code))
                 lang = i;
     lang_choose(lang);
+#if !defined(CONSOLE) && !defined(SETUP)
+    WCHAR font[LF_FACESIZE];
+    lang_read_utf8_key(ini, "ui_font", font, COUNTOF(font));
+    ui_font_choose(font);
+#endif
 }
 
 #if !defined(CONSOLE) && !defined(SETUP)
@@ -207,7 +368,11 @@ static DLGTEMPLATE *dialog(HINSTANCE inst, int id)
     size_t ctl = ((size_t)((const BYTE *)p - (const BYTE *)src) + 3) & ~(size_t)3;
     size_t rest = size > ctl ? size - ctl : 0;
 
+#if !defined(CONSOLE) && !defined(SETUP)
+    const WCHAR *face = (id == IDD_SETTINGS) ? T(FONT) : ui_font_face();
+#else
     const WCHAR *face = T(FONT);
+#endif
     size_t name = ((size_t)lstrlenW(face) + 1) * sizeof(WCHAR);
     size_t ctl2 = (head + name + 3) & ~(size_t)3;
     BYTE *out = mem_alloc(ctl2 + rest);

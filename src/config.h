@@ -51,9 +51,28 @@ typedef struct {
 } ToolbarLayout;
 
 enum { ANNO_SZ_STROKE, ANNO_SZ_MARKER, ANNO_SZ_MOSAIC, ANNO_SZ_TEXT, ANNO_SZ_NUMBER, ANNO_SZ_LENS, ANNO_SZ_COUNT };
+enum { ANNO_PALETTE_MIN = 1, ANNO_PALETTE_DEF = 8, ANNO_PALETTE_MARKER_DEF = 6, ANNO_PALETTE_MAX = 12 };
+enum { ANNO_REEDIT_ON = 0, ANNO_REEDIT_OFF = 1, ANNO_REEDIT_NEVER = 2, ANNO_REEDIT_TEXT_ONLY = 3, ANNO_REEDIT_COUNT = 4 };
+enum { ANNO_QUICK_ON = 0, ANNO_QUICK_OFF = 1, ANNO_QUICK_COUNT = 2 };
+enum { ANNO_CUR_CROSS_DOT = 0, ANNO_CUR_CROSS = 1, ANNO_CUR_DOT = 2, ANNO_CUR_COUNT = 3 };
+
+typedef struct {
+    bool same_color;                            /* share one color across common tools */
+    int reedit;                                 /* ANNO_REEDIT_* */
+    int quick_mark;                             /* ANNO_QUICK_* */
+    int pen_cursor;                             /* ANNO_CUR_* */
+    bool pin_remember_tool;                     /* restore last tool when opening pin annotation */
+    bool capture_remember_tool;                 /* restore last tool when entering capture edit */
+    bool clip_selection;                        /* restrict annotations inside selection bounds */
+    int palette_count;                          /* ANNO_PALETTE_MIN..ANNO_PALETTE_MAX */
+    uint32_t palette[ANNO_PALETTE_MAX];         /* common palette, 0xRRGGBB */
+    int marker_palette_count;                   /* ANNO_PALETTE_MIN..ANNO_PALETTE_MAX */
+    uint32_t marker_palette[ANNO_PALETTE_MAX];  /* highlighter palette, 0xRRGGBB */
+} AnnoPrefs;
+
 typedef struct {
     int size[ANNO_SZ_COUNT]; /* logical px (lens: zoom factor 2..6) */
-    int color_idx;           /* 0..8 (8 = custom_color) */
+    int color_idx;           /* 0..palette_count-1, or -1 for custom_color */
     uint32_t custom_color;   /* 0xRRGGBB */
     int fill;                /* 0 outline, 1 solid, 2 gradient */
     int stroke;              /* STROKE_DASHED | STROKE_GRADIENT | (head << STROKE_HEAD_SHIFT) */
@@ -62,6 +81,11 @@ typedef struct {
     int number_style;        /* NUM_STYLE_PLAIN, NUM_STYLE_OUTLINE, NUM_STYLE_CARD */
     int text_style;          /* TEXT_BOLD | TEXT_ITALIC | TEXT_UNDERLINE */
     int number_text_color;   /* -1: follow circle color, else 0x000000..0xFFFFFF */
+    WCHAR text_font[LF_FACESIZE]; /* annotation text/callout font; empty = follow ui_font */
+    uint32_t tool_color[T_COUNT]; /* per-tool 0xRRGGBB memory when !same_color */
+    unsigned tool_color_set;      /* bit 1 << tool ID: tool_color[tool] explicitly set */
+    uint32_t marker_color;        /* independent color for T_MARKER / T_HIGHLIGHT, 0xRRGGBB */
+    int last_tool;                /* shared capture & pin remembered tool (T_NONE or T_RECT..T_LAST) */
 } AnnoStyle;
 
 typedef struct {
@@ -84,7 +108,9 @@ typedef struct {
     bool block_fullscreen;            /* no hotkeys while the window in front fills its screen */
     uint32_t cross_color;             /* edge ruler crosshair and coordinate box, 0xRRGGBB */
     int theme;                        /* THEME_* */
+    WCHAR ui_font[LF_FACESIZE];       /* app UI font face; empty = follow language default T(FONT) */
     ToolbarLayout toolbar;
+    AnnoPrefs anno_prefs;
     AnnoStyle anno;
     int detect;                       /* DETECT_* (ov_layout.inc) */
     int capture_delay;                /* delayed screenshot countdown in seconds (1..60, default 3) */
@@ -109,6 +135,7 @@ typedef struct {
 } Config;
 
 void config_defaults(Config *c);             /* Snipaste-compatible: F1 / F3 / Shift+F3; Shift+F1 quick; for text F4 / Shift+F4 */
+void config_anno_palette_defaults(AnnoPrefs *p);
 bool config_load(Config *c);                 /* defaults + Mica.ini if present */
 bool config_save(const Config *c);
 void config_set_pin_top(bool on);            /* that one setting, changed from a pin's menu: into the file */

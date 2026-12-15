@@ -240,15 +240,21 @@
         addss \d, \t
 .endm
 
-/* text_box(rcx, te.buf, r8d, te.pos, te.px | (te.style << 16), rsp + c, rsp + lh) */
+/* text_box(rcx, te.buf, r8d, te.pos, te.px | (te.style << 16) | (te.font << 19), rsp + c, rsp + lh) */
 .macro TEXTBOX_N c, lh
-        mov rdx, qword ptr OV(OV_TE_BUF)
-        mov r9, qword ptr OV(OV_TE_POS)
         movzx eax, byte ptr OV(OV_TE_STYLE)
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr OV(OV_TE_PX)
+        movzx edx, word ptr OV(OV_TE_FONT)
+        and edx, TEXT_FONT_MASK
+        shl edx, TEXT_FONT_SHIFT
+        or eax, edx
+        mov edx, dword ptr OV(OV_TE_PX)
+        and edx, TEXT_PX_MASK
+        or eax, edx
         mov dword ptr [rsp + 32], eax
+        mov rdx, qword ptr OV(OV_TE_BUF)
+        mov r9, qword ptr OV(OV_TE_POS)
         lea rax, [rsp + \c]
         mov qword ptr [rsp + 40], rax
         lea rax, [rsp + \lh]
@@ -1148,10 +1154,17 @@ FUNC ove_hit
         mov rdx, qword ptr [rbx + AN_TEXT]
         mov r8d, dword ptr [rbx + AN_NTEXT]
         mov r9, qword ptr [rdi]
-        mov eax, dword ptr [rbx + AN_STYLE]
+        mov r10d, dword ptr [rbx + AN_STYLE]
+        mov eax, r10d
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr [rbx + AN_SIZE]
+        shr r10d, AN_FONT_SHIFT
+        and r10d, TEXT_FONT_MASK
+        shl r10d, TEXT_FONT_SHIFT
+        or eax, r10d
+        mov r10d, dword ptr [rbx + AN_SIZE]
+        and r10d, TEXT_PX_MASK
+        or eax, r10d
         mov dword ptr [rsp + 32], eax
         xor eax, eax
         mov qword ptr [rsp + 40], rax
@@ -1690,18 +1703,25 @@ FUNC text_begin
         call ov_text_style
         and eax, TEXT_STYLE_MASK
         mov byte ptr OV(OV_TE_STYLE), al
-        movsxd rax, dword ptr OV(OV_COLOR_IDX)
-        lea rdx, [rip + kColors]
-        mov eax, dword ptr [rdx + rax*4]
+        call ov_text_font
+        and eax, AN_FONT_MASK
+        mov word ptr OV(OV_TE_FONT), ax
+        call ov_style_active_color
         mov dword ptr OV(OV_TE_COLOR), eax
-        lea rax, [rsp + 80]             /* text_box(L"", 0, p, px | (style << 16), NULL, &lh) */
+        lea rax, [rsp + 80]             /* text_box(L"", 0, p, px_packed, NULL, &lh) */
         mov qword ptr [rsp + 48], rax
         xor eax, eax
         mov qword ptr [rsp + 40], rax
         movzx eax, byte ptr OV(OV_TE_STYLE)
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr OV(OV_TE_PX)
+        movzx edx, word ptr OV(OV_TE_FONT)
+        and edx, TEXT_FONT_MASK
+        shl edx, TEXT_FONT_SHIFT
+        or eax, edx
+        mov edx, dword ptr OV(OV_TE_PX)
+        and edx, TEXT_PX_MASK
+        or eax, edx
         mov dword ptr [rsp + 32], eax
         mov r9, rbx
         xor r8d, r8d
@@ -1718,9 +1738,11 @@ FUNC text_begin
         sub ecx, eax
         shl rcx, 32
         mov eax, ebx
-        or rcx, rax
-        mov rbx, rcx                    /* pos = (p.x, p.y - lh / 2) */
-        mov qword ptr OV(OV_TE_POS), rcx
+        or rcx, rax                     /* pos = (p.x, p.y - lh / 2) */
+        mov edx, esi
+        call ov_clamp_sel_text_pos
+        mov rbx, rax
+        mov qword ptr OV(OV_TE_POS), rax
         mov rcx, qword ptr OV(OV_HWND)
         mov rdx, qword ptr OV(OV_HIMC)
         API ImmAssociateContext
@@ -1774,13 +1796,19 @@ FUNC text_edit
         mov ecx, dword ptr [rax + AN_SIZE]
         mov dword ptr OV(OV_TE_PX), ecx
         mov ecx, dword ptr [rax + AN_STYLE]
+        mov edx, ecx
         and ecx, TEXT_STYLE_MASK
         mov byte ptr OV(OV_TE_STYLE), cl
+        shr edx, AN_FONT_SHIFT
+        and edx, AN_FONT_MASK
+        mov word ptr OV(OV_TE_FONT), dx
         mov ecx, dword ptr [rax + AN_COLOR]
         mov dword ptr OV(OV_TE_COLOR), ecx
         mov rcx, qword ptr [rax + AN_PT]
         mov rcx, qword ptr [rcx]
-        mov qword ptr OV(OV_TE_POS), rcx
+        call ov_clamp_sel_pt
+        mov qword ptr OV(OV_TE_POS), rax
+        ANNP rax, rbx
         mov byte ptr OV(OV_TE_ON), 1
         lea edx, [rbx + 1]
         mov dword ptr OV(OV_TE_EDIT1), edx
@@ -1880,6 +1908,10 @@ FUNC text_end
         jne .Ltn_store
         movzx ecx, byte ptr OV(OV_TE_STYLE)
         and ecx, TEXT_STYLE_MASK
+        movzx edx, word ptr OV(OV_TE_FONT)
+        and edx, AN_FONT_MASK
+        shl edx, AN_FONT_SHIFT
+        or ecx, edx
         cmp dword ptr [rdi + AN_STYLE], ecx
         jne .Ltn_store
         mov rcx, qword ptr [rdi + AN_TEXT]
@@ -1916,6 +1948,10 @@ FUNC text_end
         mov dword ptr [rdi + AN_COLOR], eax
         movzx eax, byte ptr OV(OV_TE_STYLE)
         and eax, TEXT_STYLE_MASK
+        movzx ecx, word ptr OV(OV_TE_FONT)
+        and ecx, AN_FONT_MASK
+        shl ecx, AN_FONT_SHIFT
+        or eax, ecx
         mov dword ptr [rdi + AN_STYLE], eax
         mov ecx, OP_EDIT
         mov edx, ebx
@@ -1944,6 +1980,10 @@ FUNC text_end
         mov dword ptr [rdi + AN_SIZE], eax
         movzx eax, byte ptr OV(OV_TE_STYLE)
         and eax, TEXT_STYLE_MASK
+        movzx ecx, word ptr OV(OV_TE_FONT)
+        and ecx, AN_FONT_MASK
+        shl ecx, AN_FONT_SHIFT
+        or eax, ecx
         mov dword ptr [rdi + AN_STYLE], eax
         mov rcx, qword ptr OV(OV_TE_BUF)
         mov edx, dword ptr OV(OV_TE_LEN)
@@ -1986,6 +2026,12 @@ FUNC text_at
         ENDPROLOG
         mov rbx, rcx
         mov dword ptr [rsp + 56], edx   /* typed, in its home slot */
+        call ov_reedit_mode
+        cmp eax, OV_REEDIT_OFF
+        je .Lta_begin
+        cmp eax, OV_REEDIT_NEVER
+        je .Lta_begin
+        mov rcx, rbx
         call anno_at
         test eax, eax
         js .Lta_begin
@@ -2154,127 +2200,28 @@ FUNC text_sel_cut
         ret
 ENDF
 
-/* int text_index_at(POINT p): the character boundary of the text being typed nearest to p, on the line
- * at p's height (the first or the last one above or below the text), never inside a surrogate pair;
- * measured with the font and the lines text_box and text_draw use */
-#define IA_BOX 56                       /* RECT */
-#define IA_PT 72
-#define IA_LH 80
-#define IA_FIT 84
-#define IA_SZ 88                        /* SIZE */
-#define IA_OLD 96
+/* int text_index_at(POINT p): delegates to ov_text_index_at using exact 2x metrics */
 FUNC text_index_at
-        PUSHREG rbx
-        PUSHREG rsi
-        PUSHREG rdi
-        PUSHREG r12
-        PUSHREG r13
-        PUSHREG r14
-        ALLOC 104
+        ALLOC 56
         ENDPROLOG
-        mov rbx, rcx
-        lea rcx, [rsp + IA_BOX]
+        mov qword ptr [rsp + 40], rcx           /* p */
+        movzx eax, byte ptr OV(OV_TE_STYLE)
+        and eax, TEXT_STYLE_MASK
+        shl eax, TEXT_STYLE_SHIFT
+        movzx edx, word ptr OV(OV_TE_FONT)
+        and edx, TEXT_FONT_MASK
+        shl edx, TEXT_FONT_SHIFT
+        or eax, edx
+        mov edx, dword ptr OV(OV_TE_PX)
+        and edx, TEXT_PX_MASK
+        or eax, edx
+        mov dword ptr [rsp + 32], eax           /* px_packed */
+        mov rcx, qword ptr OV(OV_MDC)
+        mov rdx, qword ptr OV(OV_TE_BUF)
         mov r8d, dword ptr OV(OV_TE_LEN)
-        TEXTBOX_N IA_PT, IA_LH
-        mov rsi, qword ptr OV(OV_TE_BUF)
-        mov edi, dword ptr OV(OV_TE_LEN)
-        mov rax, rbx
-        sar rax, 32
-        sub eax, dword ptr OV(OV_TE_POS + PT_Y)
-        xor ecx, ecx
-        test eax, eax
-        cmovs eax, ecx
-        mov ecx, dword ptr [rsp + IA_LH]
-        cmp ecx, 1
-        adc ecx, 0
-        cdq
-        idiv ecx                        /* the line, from 0 */
-        xor r12d, r12d                  /* its start */
-        xor r13d, r13d                  /* its end */
-1:      cmp r13d, edi
-        jae 3f
-        cmp word ptr [rsi + r13*2], 10
-        je 2f
-        inc r13d
-        jmp 1b
-2:      test eax, eax
-        jz 3f
-        dec eax
-        inc r13d
-        mov r12d, r13d
-        jmp 1b
-3:      mov r14d, ebx                   /* x from the line's start */
-        sub r14d, dword ptr OV(OV_TE_POS + PT_X)
-        xor ecx, ecx
-        test r14d, r14d
-        cmovs r14d, ecx
-        mov ecx, dword ptr OV(OV_TE_PX)
-        movzx edx, byte ptr OV(OV_TE_STYLE)
-        and edx, TEXT_STYLE_MASK
-        call get_font
-        mov rcx, qword ptr OV(OV_MDC)
-        mov rdx, rax
-        API SelectObject
-        mov qword ptr [rsp + IA_OLD], rax
-        mov dword ptr [rsp + IA_FIT], 0
-        mov rcx, qword ptr OV(OV_MDC)   /* the characters left of x */
-        lea rdx, [rsi + r12*2]
-        mov r8d, r13d
-        sub r8d, r12d
-        mov r9d, r14d
-        lea rax, [rsp + IA_FIT]
-        mov qword ptr [rsp + 32], rax
-        mov qword ptr [rsp + 40], 0
-        lea rax, [rsp + IA_SZ]
-        mov qword ptr [rsp + 48], rax
-        API GetTextExtentExPointW
-        mov ebx, dword ptr [rsp + IA_FIT]
-        add ebx, r12d
-        cmp ebx, r13d
-        cmova ebx, r13d
-        cmp ebx, r12d
-        jbe 4f
-        movzx eax, word ptr [rsi + rbx*2]
-        and eax, 0xFC00
-        cmp eax, 0xDC00                 /* inside a pair: before it */
-        jne 4f
-        dec ebx
-4:      cmp ebx, r13d
-        jae .Lia_done
-        mov edi, ebx                    /* the boundary after it, and the nearer of the two */
-        TNEXT rdi, eax, r13
-        mov rcx, qword ptr OV(OV_MDC)
-        lea rdx, [rsi + r12*2]
-        mov r8d, ebx
-        sub r8d, r12d
-        lea r9, [rsp + IA_SZ]
-        API GetTextExtentPoint32W
-        mov eax, dword ptr [rsp + IA_SZ]
-        mov dword ptr [rsp + IA_FIT], eax
-        mov rcx, qword ptr OV(OV_MDC)
-        lea rdx, [rsi + r12*2]
-        mov r8d, edi
-        sub r8d, r12d
-        lea r9, [rsp + IA_SZ]
-        API GetTextExtentPoint32W
-        mov eax, r14d
-        sub eax, dword ptr [rsp + IA_FIT]
-        mov ecx, dword ptr [rsp + IA_SZ]
-        sub ecx, r14d
-        cmp eax, ecx
-        cmovg ebx, edi
-.Lia_done:
-        mov rcx, qword ptr OV(OV_MDC)
-        mov rdx, qword ptr [rsp + IA_OLD]
-        API SelectObject
-        mov eax, ebx
-        add rsp, 104
-        pop r14
-        pop r13
-        pop r12
-        pop rdi
-        pop rsi
-        pop rbx
+        mov r9, qword ptr OV(OV_TE_POS)
+        call ov_text_index_at
+        add rsp, 56
         ret
 ENDF
 
@@ -2502,141 +2449,33 @@ FUNC text_key
         ret
 ENDF
 
-/* void text_sel_paint(const Surf *s, HDC dc): the selected characters of the text being typed, line by
- * line, in the system's highlight colors over the text text_draw drew (s and dc: the same pixels) */
-#define SP_BOX 56                       /* RECT */
-#define SP_PT 72
-#define SP_LH 80
-#define SP_HL 84                        /* the colors, 0xRRGGBB */
-#define SP_HT 88
-#define SP_SZ 96                        /* SIZE */
-#define SP_RC 104                       /* RECT */
-#define SP_OLD 120
-#define SP_A 128                        /* the line's part: [SP_A, SP_B) */
-#define SP_B 132
+/* void text_sel_paint(const Surf *s, HDC dc): delegates to ov_text_sel_paint */
 FUNC text_sel_paint
-        PUSHREG rbx
-        PUSHREG rsi
-        PUSHREG rdi
-        PUSHREG rbp
-        PUSHREG r12
-        PUSHREG r13
-        PUSHREG r14
-        PUSHREG r15
-        ALLOC 136
+        ALLOC 72
         ENDPROLOG
-        mov rbx, rcx
-        mov rbp, rdx
-        movzx r12d, word ptr OV(OV_TE_CARET)
-        movzx r13d, word ptr OV(OV_TE_ANCHOR)
-        cmp r12d, r13d
-        jbe 1f
-        xchg r12d, r13d                 /* [r12, r13): the selection */
-1:      lea rcx, [rsp + SP_BOX]
-        mov r8d, dword ptr OV(OV_TE_LEN)
-        TEXTBOX_N SP_PT, SP_LH
-        mov ecx, 13                     /* COLOR_HIGHLIGHT */
-        API GetSysColor
-        bswap eax
-        shr eax, 8
-        mov dword ptr [rsp + SP_HL], eax
-        mov ecx, 14                     /* COLOR_HIGHLIGHTTEXT */
-        API GetSysColor
-        bswap eax
-        shr eax, 8
-        mov dword ptr [rsp + SP_HT], eax
-        mov ecx, dword ptr OV(OV_TE_PX)
-        movzx edx, byte ptr OV(OV_TE_STYLE)
-        and edx, TEXT_STYLE_MASK
-        call get_font
-        mov rcx, qword ptr OV(OV_MDC)
-        mov rdx, rax
-        API SelectObject
-        mov qword ptr [rsp + SP_OLD], rax
-        mov rsi, qword ptr OV(OV_TE_BUF)
-        xor r14d, r14d                  /* the line's start */
-        mov r15d, dword ptr OV(OV_TE_POS + PT_Y)
-.Lsp_line:
-        mov edi, r14d                   /* its end */
-1:      cmp edi, dword ptr OV(OV_TE_LEN)
-        jae 2f
-        cmp word ptr [rsi + rdi*2], 10
-        je 2f
-        inc edi
-        jmp 1b
-2:      mov eax, r12d
-        cmp eax, r14d
-        cmovb eax, r14d
-        mov ecx, r13d
-        cmp ecx, edi
-        cmova ecx, edi
-        cmp eax, ecx
-        jae .Lsp_next
-        mov dword ptr [rsp + SP_A], eax
-        mov dword ptr [rsp + SP_B], ecx
-        mov rcx, qword ptr OV(OV_MDC)
-        lea rdx, [rsi + r14*2]
-        mov r8d, eax
-        sub r8d, r14d
-        lea r9, [rsp + SP_SZ]
-        API GetTextExtentPoint32W
-        mov eax, dword ptr [rsp + SP_SZ]
-        add eax, dword ptr OV(OV_TE_POS + PT_X)
-        mov dword ptr [rsp + SP_RC + RC_L], eax
-        mov rcx, qword ptr OV(OV_MDC)
-        lea rdx, [rsi + r14*2]
-        mov r8d, dword ptr [rsp + SP_B]
-        sub r8d, r14d
-        lea r9, [rsp + SP_SZ]
-        API GetTextExtentPoint32W
-        mov eax, dword ptr [rsp + SP_SZ]
-        add eax, dword ptr OV(OV_TE_POS + PT_X)
-        mov dword ptr [rsp + SP_RC + RC_R], eax
-        mov dword ptr [rsp + SP_RC + RC_T], r15d
-        mov eax, r15d
-        add eax, dword ptr [rsp + SP_LH]
-        mov dword ptr [rsp + SP_RC + RC_B], eax
-        mov rcx, rbx
-        lea rdx, [rsp + SP_RC]
-        mov r8d, dword ptr [rsp + SP_HL]
-        call d_fill
+        mov eax, dword ptr OV(OV_TE_LEN)
+        mov dword ptr [rsp + 32], eax           /* len */
+        mov rax, qword ptr OV(OV_TE_POS)
+        mov qword ptr [rsp + 40], rax           /* pos */
         movzx eax, byte ptr OV(OV_TE_STYLE)
         and eax, TEXT_STYLE_MASK
         shl eax, TEXT_STYLE_SHIFT
-        or eax, dword ptr OV(OV_TE_PX)
-        mov dword ptr [rsp + 32], eax
-        mov eax, dword ptr [rsp + SP_HT]
-        mov dword ptr [rsp + 40], eax
-        mov r9, r15
-        shl r9, 32
-        mov eax, dword ptr [rsp + SP_RC + RC_L]
-        or r9, rax
-        mov eax, dword ptr [rsp + SP_A]
-        mov r8d, dword ptr [rsp + SP_B]
-        sub r8d, eax
-        lea rdx, [rsi + rax*2]
-        mov rcx, rbp
-        call text_draw
-.Lsp_next:
-        cmp edi, r13d
-        jae .Lsp_done
-        lea r14d, [rdi + 1]
-        add r15d, dword ptr [rsp + SP_LH]
-        jmp .Lsp_line
-.Lsp_done:
-        mov rcx, qword ptr OV(OV_MDC)
-        mov rdx, qword ptr [rsp + SP_OLD]
-        API SelectObject
-        API GdiFlush
-        add rsp, 136
-        pop r15
-        pop r14
-        pop r13
-        pop r12
-        pop rbp
-        pop rdi
-        pop rsi
-        pop rbx
+        movzx r10d, word ptr OV(OV_TE_FONT)
+        and r10d, TEXT_FONT_MASK
+        shl r10d, TEXT_FONT_SHIFT
+        or eax, r10d
+        mov r10d, dword ptr OV(OV_TE_PX)
+        and r10d, TEXT_PX_MASK
+        or eax, r10d
+        mov dword ptr [rsp + 48], eax           /* px_packed */
+        movzx eax, word ptr OV(OV_TE_CARET)
+        mov dword ptr [rsp + 56], eax           /* caret */
+        movzx eax, word ptr OV(OV_TE_ANCHOR)
+        mov dword ptr [rsp + 64], eax           /* anchor */
+        mov r8, qword ptr OV(OV_MDC)
+        mov r9, qword ptr OV(OV_TE_BUF)
+        call ov_text_sel_paint
+        add rsp, 72
         ret
 ENDF
 
@@ -2772,34 +2611,10 @@ FUNC prop_size_idx
         ret
 ENDF
 
-/* int prop_color_idx(void): -1 if not one of the eight */
+/* int prop_color_idx(void): -1 none, 0..n-1 swatch, ANNO_PALETTE_MAX custom */
 FUNC prop_color_idx
         ENDPROLOG
-        cmp byte ptr OV(OV_TE_ON), 0
-        jne .Lpo_te
-        movsxd rax, dword ptr OV(OV_PICK)
-        test eax, eax
-        js .Lpo_cur
-        ANNP rdx, rax
-        mov ecx, dword ptr [rdx + AN_COLOR]
-        jmp .Lpo_find
-.Lpo_te:
-        mov ecx, dword ptr OV(OV_TE_COLOR)
-.Lpo_find:
-        lea rdx, [rip + kColors]
-        xor eax, eax
-.Lpo_loop:
-        cmp dword ptr [rdx + rax*4], ecx
-        je .Lpo_ret
-        inc eax
-        cmp eax, 9
-        jb .Lpo_loop
-        mov eax, -1
-.Lpo_ret:
-        ret
-.Lpo_cur:
-        mov eax, dword ptr OV(OV_COLOR_IDX)
-        ret
+        jmp ov_style_prop_color_idx
 ENDF
 
 /* void pick_style(int size_idx, int color_idx): restyle the pick (-1 keeps that part) */
@@ -2829,9 +2644,9 @@ FUNC pick_style
         js .Lst_cmp
         cmp r8d, T_MOSAIC               /* a mosaic has no color */
         je .Lst_cmp
-        movsxd rdx, edx
-        lea r9, [rip + kColors]
-        mov edi, dword ptr [r9 + rdx*4]
+        mov ecx, edx
+        call ov_style_swatch_color
+        mov edi, eax
 .Lst_cmp:
         cmp esi, dword ptr [rbx + AN_SIZE]
         jne .Lst_do
@@ -2870,6 +2685,19 @@ FUNC pick_nudge
         mov edi, dword ptr OV(OV_PICK)
         test edi, edi
         js .Lng_ret
+        movsxd rax, edi
+        ANNP rcx, rax
+        mov edx, ebx
+        mov eax, esi
+        shl rax, 32
+        or rdx, rax
+        call ov_clamp_sel_delta
+        mov ebx, eax
+        shr rax, 32
+        mov esi, eax
+        mov eax, ebx
+        or eax, esi
+        jz .Lng_ret
         cmp byte ptr OV(OV_NUDGING), 0
         jne .Lng_move
         movsxd rax, edi

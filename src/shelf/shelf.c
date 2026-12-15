@@ -1027,13 +1027,17 @@ static LRESULT shelf_handle_copydata(const COPYDATASTRUCT *cd)
         const ShelfConfigWire *cfg = cd->lpData;
         int nmax = CLAMPI(cfg->max_items, 5, 100);
         bool theme_changed = g_shelf.theme != cfg->theme;
+        const WCHAR *const *prev_tr = g_tr;
+        uint32_t prev_fgen = g_ui_font_gen;
+        lang_init(NULL);
+        bool ui_changed = (prev_tr != g_tr) || (prev_fgen != g_ui_font_gen);
         g_shelf.max_items = nmax;
         g_shelf.theme = cfg->theme;
         Config latest;
         config_load(&latest);
         shelf_set_hotkey_hint(&latest);
         shelf_prune_limit();
-        if (theme_changed || IsWindowVisible(g_shelf.hwnd)) {
+        if (theme_changed || ui_changed || IsWindowVisible(g_shelf.hwnd)) {
             shelf_layout(&g_shelf);
             if (IsWindowVisible(g_shelf.hwnd))
                 shelf_position_window(true);
@@ -1094,6 +1098,13 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             InvalidateRect(h, NULL, FALSE);
             if (g_shelf.preview_hwnd && IsWindowVisible(g_shelf.preview_hwnd))
                 InvalidateRect(g_shelf.preview_hwnd, NULL, FALSE);
+        }
+        return 0;
+    case WM_FONTCHANGE:
+        lang_init(NULL);
+        if (IsWindowVisible(h)) {
+            shelf_layout(&g_shelf);
+            shelf_position_window(true);
         }
         return 0;
     case WM_DISPLAYCHANGE:

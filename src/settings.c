@@ -17,10 +17,13 @@
 #include "resource.h"
 #include "install.h"
 #include "lang.h"
+#include "font_list.h"
 #include "ocr.h"
 #include "update.h"
+#include "ui_dropdown.h"
 #include "ov_layout.inc"
 #include <commctrl.h>
+#include <commdlg.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <windowsx.h>
@@ -46,10 +49,20 @@ typedef LRESULT(WINAPI *PFN_DefSubclassProc)(HWND, UINT, WPARAM, LPARAM);
 #define WM_APP_SAVE_FAILED (WM_APP + 27)  /* Mica.ini could not be written */
 #define WM_APP_LAYOUT_PAGES (WM_APP + 28)
 #define WM_APP_TR_TEST_DONE (WM_APP + 29)
+#ifndef PREF_UI_FONT
+#define PREF_UI_FONT 3199
+#endif
+#ifndef P_FONT_LABEL
+#define P_FONT_LABEL 3947
+#endif
 
-enum { PG_GENERAL, PG_CAPTURE, PG_TOOLBAR, PG_PIN, PG_RECORD, PG_PICKER, PG_OCR, PG_TRANSLATE, PG_AGENT, PG_HOTKEYS, PG_ABOUT, PG_COUNT };
-static const int kTabLabels[PG_COUNT] = {S_TAB_GENERAL, S_TAB_CAPTURE, S_TAB_TOOLBAR, S_G_PINS_GROUP, S_P_RECORD, S_P_PICKER,
-                                         S_TAB_OCR, S_TR_TRANSLATE, S_TAB_AGENT, S_TAB_HOTKEYS, S_TAB_ABOUT};
+enum { PG_GENERAL, PG_CAPTURE, PG_ANNOTATION, PG_TOOLBAR, PG_PIN, PG_RECORD, PG_PICKER, PG_OCR, PG_TRANSLATE, PG_AGENT, PG_HOTKEYS, PG_ABOUT, PG_COUNT };
+static const int kTabLabels[PG_COUNT] = {S_TAB_GENERAL, S_TAB_CAPTURE, S_TAB_ANNOTATION, S_TAB_TOOLBAR, S_G_PINS_GROUP,
+                                         S_P_RECORD, S_P_PICKER, S_TAB_OCR, S_TR_TRANSLATE, S_TAB_AGENT, S_TAB_HOTKEYS,
+                                         S_TAB_ABOUT};
+_Static_assert(S_P_ANNO_REEDIT_TEXT - S_P_ANNO_REEDIT_ON == ANNO_REEDIT_COUNT - 1, "reedit option strings");
+_Static_assert(S_P_ANNO_QUICK_OFF - S_P_ANNO_QUICK_ON == ANNO_QUICK_COUNT - 1, "quick mark option strings");
+_Static_assert(S_P_ANNO_CUR_DOT - S_P_ANNO_CUR_CROSS_DOT == ANNO_CUR_COUNT - 1, "pencil cursor option strings");
 static const WCHAR kViewport[] = L"Mica.settings.viewport";
 
 typedef struct {
@@ -97,12 +110,15 @@ static struct {
     TrService tr_cur;
     WCHAR tr_source[32], tr_target[32];
     WCHAR tr_endpoint_preview[512], tr_status[256];
+    WCHAR (*ui_font_items)[LF_FACESIZE]; /* [0] = L"" (System Default), [1..n-1] = face names */
+    int ui_font_count, ui_font_rec_end;
 } S;
 
 static HWND pref_tip, tip_anchor;
 static void show_tip(HWND anchor, const WCHAR *msg, bool timed);
 static void hide_tip(void);
 static int pref_alert(const WCHAR *text, bool ask);
+static bool pref_palette_editor(AnnoPrefs *target);
 #include "preferences_style.inc"
 static bool apply_toolbar(void);
 static bool apply_toolbar_key(bool actions, int item, bool custom, TbKey key);
@@ -158,6 +174,7 @@ static bool save_settings(void)
     Config f;
     config_load(&f); /* the save dialog's folder is the background process's to change: keep what the file has */
     lstrcpyW(S.cfg.last_dir, f.last_dir);
+    S.cfg.anno = f.anno;
     /* These values can also change in a pin, picker or recording helper while preferences is open. */
 #define KEEP_EXTERNAL(member) if (S.cfg.member == S.saved.member) S.cfg.member = f.member
     KEEP_EXTERNAL(pin_top);
@@ -1291,6 +1308,7 @@ static void upd_done(DWORD code)
         DeleteFileW(S.setup);
     if (code == 0) {
         g_relaunch = true;
+        ui_dropdown_close();
         EndDialog(S.dlg, 0);
         return;
     }
@@ -1684,6 +1702,80 @@ static void agent_refresh_ui(HWND page, bool reflow)
     }
 }
 
+static void select_ui_font_combo(HWND page)
+{
+    if (!page || !S.ui_font_items || S.ui_font_count <= 0)
+        return;
+    int sel = 0;
+    if (S.cfg.ui_font[0]) {
+        for (int i = 1; i < S.ui_font_count; i++) {
+            if (CompareStringOrdinal(S.ui_font_items[i], -1, S.cfg.ui_font, -1, TRUE) == CSTR_EQUAL) {
+                sel = i;
+                break;
+            }
+        }
+    }
+    SendDlgItemMessageW(page, PREF_UI_FONT, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
+static void populate_ui_font(HWND page)
+{
+    HWND cb = page ? GetDlgItem(page, PREF_UI_FONT) : NULL;
+    if (!cb)
+        return;
+    SendMessageW(cb, CB_RESETCONTENT, 0, 0);
+    mem_free(S.ui_font_items);
+    S.ui_font_items = NULL;
+    S.ui_font_count = 0;
+    S.ui_font_rec_end = 0;
+
+    int cat_n = 0;
+    const FontEntry *cat = font_list_get(&cat_n);
+    int *ord = cat_n > 0 ? mem_alloc((size_t)cat_n * sizeof *ord) : NULL;
+    int rec_n = 0;
+    int ord_n = ord ? font_list_order(true, 2, ord, cat_n, &rec_n) : 0;
+
+    bool have_cur = S.cfg.ui_font[0] != 0;
+    bool cur_found = !have_cur;
+    for (int i = 0; i < ord_n && !cur_found; i++)
+        if (CompareStringOrdinal(cat[ord[i]].face, -1, S.cfg.ui_font, -1, TRUE) == CSTR_EQUAL)
+            cur_found = true;
+
+    int total = 1 + ord_n + (cur_found ? 0 : 1);
+    S.ui_font_items = mem_alloc((size_t)total * sizeof *S.ui_font_items);
+    if (S.ui_font_items) {
+        S.ui_font_count = total;
+        S.ui_font_items[0][0] = 0;
+        WCHAR auto_lbl[128];
+        wsprintfW(auto_lbl, T(G_FONT_AUTO), T(FONT));
+        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)auto_lbl);
+        for (int i = 0; i < ord_n; i++) {
+            lstrcpynW(S.ui_font_items[1 + i], cat[ord[i]].face, LF_FACESIZE);
+            SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)S.ui_font_items[1 + i]);
+        }
+        if (rec_n > 0 && ord_n > rec_n)
+            S.ui_font_rec_end = rec_n;
+        if (!cur_found) {
+            lstrcpynW(S.ui_font_items[1 + ord_n], S.cfg.ui_font, LF_FACESIZE);
+            SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)S.ui_font_items[1 + ord_n]);
+        }
+        select_ui_font_combo(page);
+    }
+    mem_free(ord);
+}
+
+static void apply_ui_font_live(void)
+{
+    ui_font_choose(S.cfg.ui_font);
+    if (!S.dlg)
+        return;
+    hide_tip();
+    pref_fonts(S.dlg);
+    memset(S.page_width, 0, sizeof S.page_width);
+    layout_pages();
+    RedrawWindow(S.dlg, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
+}
+
 static void set_language(int lang)
 {
     int previous = lang_choice();
@@ -1697,6 +1789,7 @@ static void set_language(int lang)
     S.at.x = rc.left;
     S.at.y = rc.top;
     S.reopen = true;
+    ui_dropdown_close();
     EndDialog(S.dlg, 0);
 }
 
@@ -1810,6 +1903,10 @@ bool settings_set_switch(Config *cfg, int id, bool on)
     case PREF_COUNTDOWN: cfg->rec_countdown = on ? 3 : 0; break;
     case PREF_CURSOR: cfg->rec_cursor = on; break;
     case PREF_CLICK_FX: cfg->rec_click_fx = on; break;
+    case PREF_ANNO_SAME_COLOR: cfg->anno_prefs.same_color = on; break;
+    case PREF_ANNO_PIN_REMEMBER: cfg->anno_prefs.pin_remember_tool = on; break;
+    case PREF_ANNO_CAP_REMEMBER: cfg->anno_prefs.capture_remember_tool = on; break;
+    case PREF_ANNO_CLIP_SEL: cfg->anno_prefs.clip_selection = on; break;
     default: return false;
     }
     return true;
@@ -1850,10 +1947,29 @@ static void page_command(HWND page, int id, int code, HWND ctl)
             set_language(lang);
         return;
     }
+    if (id == PREF_UI_FONT) {
+        if (code != CBN_SELCHANGE)
+            return;
+        int idx = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0);
+        if (idx < 0 || idx >= S.ui_font_count || !S.ui_font_items)
+            return;
+        if (CompareStringOrdinal(S.cfg.ui_font, -1, S.ui_font_items[idx], -1, TRUE) == CSTR_EQUAL)
+            return;
+        lstrcpynW(S.cfg.ui_font, S.ui_font_items[idx], COUNTOF(S.cfg.ui_font));
+        if (!apply()) {
+            select_ui_font_combo(page);
+            return;
+        }
+        apply_ui_font_live();
+        return;
+    }
     if (page == S.page[PG_TRANSLATE] && tr_handle_command(page, id, code, ctl))
         return;
     int *choice = id == IDC_THEME ? &S.cfg.theme : id == IDC_DETECT ? &S.cfg.detect : id == IDC_NAME ? &S.cfg.name
-                 : id == IDC_APP_TITLE ? &S.cfg.app_title : id == PREF_PRIVACY_MODE ? &S.cfg.privacy_whole_line : NULL;
+                 : id == IDC_APP_TITLE ? &S.cfg.app_title : id == PREF_PRIVACY_MODE ? &S.cfg.privacy_whole_line
+                 : id == PREF_ANNO_REEDIT ? &S.cfg.anno_prefs.reedit
+                 : id == PREF_ANNO_QUICK_MARK ? &S.cfg.anno_prefs.quick_mark
+                 : id == PREF_ANNO_PEN_CURSOR ? &S.cfg.anno_prefs.pen_cursor : NULL;
     if (choice) { /* a list of a setting's values, in their order */
         int i = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0);
         if (code == CBN_SELCHANGE && i >= 0) {
@@ -1935,6 +2051,10 @@ static void page_command(HWND page, int id, int code, HWND ctl)
     case PREF_TOOL_FOLD:
         S.cfg.toolbar.fold = IsDlgButtonChecked(page, PREF_TOOL_FOLD) == BST_CHECKED;
         apply_toolbar();
+        break;
+    case PREF_ANNO_PALETTE_BTN:
+        if (pref_palette_editor(&S.cfg.anno_prefs))
+            apply();
         break;
     case PREF_AGENT_PATH_BTN: {
         bool want_add = !S.agent_in_path;
@@ -2125,6 +2245,8 @@ static void page_command(HWND page, int id, int code, HWND ctl)
             CheckDlgButton(page, IDC_DEBUG_LOG, d.debug_log ? BST_CHECKED : BST_UNCHECKED);
             S.cfg.theme = d.theme;
             SendDlgItemMessageW(page, IDC_THEME, CB_SETCURSEL, (WPARAM)d.theme, 0);
+            S.cfg.ui_font[0] = 0;
+            select_ui_font_combo(page);
             if (!S.portable && (autostart_on() || autostart_set(true))) /* on by default */
                 CheckDlgButton(page, IDC_AUTOSTART, BST_CHECKED);
             if (lang_choice() != LG_AUTO && !S.busy && !S.ocr_busy) { /* as for the list of languages */
@@ -2153,6 +2275,15 @@ static void page_command(HWND page, int id, int code, HWND ctl)
             EnableWindow(GetDlgItem(page, IDC_APP_TITLE), d.app_name);
             S.cfg.also_save = d.also_save;
             CheckDlgButton(page, IDC_ALSO_SAVE, d.also_save ? BST_CHECKED : BST_UNCHECKED);
+        } else if (page == S.page[PG_ANNOTATION]) {
+            S.cfg.anno_prefs = d.anno_prefs;
+            CheckDlgButton(page, PREF_ANNO_SAME_COLOR, d.anno_prefs.same_color ? BST_CHECKED : BST_UNCHECKED);
+            SendDlgItemMessageW(page, PREF_ANNO_REEDIT, CB_SETCURSEL, (WPARAM)d.anno_prefs.reedit, 0);
+            SendDlgItemMessageW(page, PREF_ANNO_QUICK_MARK, CB_SETCURSEL, (WPARAM)d.anno_prefs.quick_mark, 0);
+            SendDlgItemMessageW(page, PREF_ANNO_PEN_CURSOR, CB_SETCURSEL, (WPARAM)d.anno_prefs.pen_cursor, 0);
+            CheckDlgButton(page, PREF_ANNO_PIN_REMEMBER, d.anno_prefs.pin_remember_tool ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(page, PREF_ANNO_CAP_REMEMBER, d.anno_prefs.capture_remember_tool ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(page, PREF_ANNO_CLIP_SEL, d.anno_prefs.clip_selection ? BST_CHECKED : BST_UNCHECKED);
         } else if (page == S.page[PG_TOOLBAR]) {
             toollist_cancel_all();
             S.cfg.toolbar = d.toolbar;
@@ -2198,8 +2329,18 @@ static void page_command(HWND page, int id, int code, HWND ctl)
             S.cfg.cli_capture = d.cli_capture;
             CheckDlgButton(page, IDC_CLI_CAPTURE, d.cli_capture ? BST_CHECKED : BST_UNCHECKED);
         }
-        apply();
+        bool saved = apply();
         pref_palette();
+        if (page == S.page[PG_GENERAL]) {
+            select_ui_font_combo(page);
+            if (saved) {
+                ui_font_choose(S.cfg.ui_font);
+                hide_tip();
+                pref_fonts(S.dlg);
+                memset(S.page_width, 0, sizeof S.page_width);
+                layout_pages();
+            }
+        }
         tr_apply_theme_edits();
         RedrawWindow(S.dlg, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
         break;
@@ -2598,6 +2739,7 @@ static int pref_alert(const WCHAR *text, bool ask)
     DestroyWindow(w);
     return alert.result;
 }
+#include "preferences_palette.inc"
 static void move_page(void)
 {
     HWND page = S.page[S.active_page];
@@ -5630,6 +5772,7 @@ static void populate_page(int i)
             SendDlgItemMessageW(p, IDC_THEME, CB_ADDSTRING, 0, (LPARAM)g_tr[S_G_THEME_AUTO + k]);
         SendDlgItemMessageW(p, IDC_LANG, CB_SETCURSEL, lang_choice() + 1, 0);
         SendDlgItemMessageW(p, IDC_THEME, CB_SETCURSEL, S.cfg.theme, 0);
+        populate_ui_font(p);
         CheckDlgButton(p, IDC_AUTOSTART, autostart_on());
         CheckDlgButton(p, IDC_TRAY, S.cfg.tray);
         CheckDlgButton(p, IDC_OPEN_CAPTURE, S.cfg.open_capture);
@@ -5662,6 +5805,21 @@ static void populate_page(int i)
         show_save_dir();
         add_pref_tip(p, IDC_DXGI, T(C_DXGI_TIP));
         add_pref_tip(p, IDC_GDI, T(C_GDI_TIP));
+        break;
+    case PG_ANNOTATION:
+        CheckDlgButton(p, PREF_ANNO_SAME_COLOR, S.cfg.anno_prefs.same_color ? BST_CHECKED : BST_UNCHECKED);
+        for (int k = 0; k < ANNO_REEDIT_COUNT; k++)
+            SendDlgItemMessageW(p, PREF_ANNO_REEDIT, CB_ADDSTRING, 0, (LPARAM)g_tr[S_P_ANNO_REEDIT_ON + k]);
+        SendDlgItemMessageW(p, PREF_ANNO_REEDIT, CB_SETCURSEL, (WPARAM)S.cfg.anno_prefs.reedit, 0);
+        for (int k = 0; k < ANNO_QUICK_COUNT; k++)
+            SendDlgItemMessageW(p, PREF_ANNO_QUICK_MARK, CB_ADDSTRING, 0, (LPARAM)g_tr[S_P_ANNO_QUICK_ON + k]);
+        SendDlgItemMessageW(p, PREF_ANNO_QUICK_MARK, CB_SETCURSEL, (WPARAM)S.cfg.anno_prefs.quick_mark, 0);
+        for (int k = 0; k < ANNO_CUR_COUNT; k++)
+            SendDlgItemMessageW(p, PREF_ANNO_PEN_CURSOR, CB_ADDSTRING, 0, (LPARAM)g_tr[S_P_ANNO_CUR_CROSS_DOT + k]);
+        SendDlgItemMessageW(p, PREF_ANNO_PEN_CURSOR, CB_SETCURSEL, (WPARAM)S.cfg.anno_prefs.pen_cursor, 0);
+        CheckDlgButton(p, PREF_ANNO_PIN_REMEMBER, S.cfg.anno_prefs.pin_remember_tool ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(p, PREF_ANNO_CAP_REMEMBER, S.cfg.anno_prefs.capture_remember_tool ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(p, PREF_ANNO_CLIP_SEL, S.cfg.anno_prefs.clip_selection ? BST_CHECKED : BST_UNCHECKED);
         break;
     case PG_TOOLBAR:
         CheckDlgButton(p, PREF_TOOL_FOLD, S.cfg.toolbar.fold);
@@ -5734,6 +5892,7 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         S.dlg = h;
         S.active_page = -1;
         pref_palette();
+        ui_font_choose(S.cfg.ui_font);
         pref_fonts(h);
         if (S.tr_modal) {
             HWND ownd = GetWindow(h, GW_OWNER);
@@ -5865,6 +6024,7 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         SetTextColor((HDC)wp, style.ink);
         return (INT_PTR)(S.tr_modal ? style.paper_brush : style.rail_brush);
     case WM_DESTROY:
+        ui_dropdown_close();
         if (!S.tr_modal)
             RemovePropW(h, SETTINGS_MARK);
         tr_test_cancel_now();
@@ -5873,6 +6033,10 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         memset(S.nav, 0, sizeof S.nav);
         memset(S.page, 0, sizeof S.page);
         memset(S.page_width, 0, sizeof S.page_width);
+        mem_free(S.ui_font_items);
+        S.ui_font_items = NULL;
+        S.ui_font_count = 0;
+        S.ui_font_rec_end = 0;
         if (style.body)
             DeleteObject(style.body);
         if (style.nav_sel)
@@ -5940,8 +6104,15 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         tr_apply_theme_edits();
         RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
         return FALSE;
+    case WM_FONTCHANGE:
+        font_list_invalidate();
+        if (S.page[PG_GENERAL])
+            populate_ui_font(S.page[PG_GENERAL]);
+        apply_ui_font_live();
+        return FALSE;
     case WM_DPICHANGED:
     case WM_DISPLAYCHANGE:
+        ui_dropdown_close();
         PostMessageW(h, WM_APP_LAYOUT_PAGES, 0, 0);
         return FALSE;
     case WM_APP_LAYOUT_PAGES:
@@ -6049,12 +6220,16 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             select_page(LOWORD(wp) - PREF_NAV);
             return TRUE;
         }
-        if (LOWORD(wp) == IDCANCEL && !S.installing) /* not while the installer is swapping files */
+        if (LOWORD(wp) == IDCANCEL && !S.installing) { /* not while the installer is swapping files */
+            ui_dropdown_close();
             EndDialog(h, 0);
+        }
         return TRUE;
     case WM_CLOSE:
-        if (!S.installing)
+        if (!S.installing) {
+            ui_dropdown_close();
             EndDialog(h, 0);
+        }
         return TRUE;
     }
     return FALSE;
@@ -6109,6 +6284,7 @@ static void helper_init(HINSTANCE inst)
         S.state[id] = 2;
     config_load(&S.cfg);
     S.saved = S.cfg;
+    ui_font_choose(S.cfg.ui_font);
     agent_sync_state();
 }
 
@@ -6123,6 +6299,7 @@ int settings_main(HINSTANCE inst, const WCHAR *page)
                    : arg_eq(page, L"agent")                  ? PG_AGENT
                    : arg_eq(page, L"ocr") || S.ocr_auto      ? PG_OCR
                    : arg_eq(page, L"capture")                ? PG_CAPTURE
+                   : arg_eq(page, L"annotation") || arg_eq(page, L"annotate") ? PG_ANNOTATION
                    : arg_eq(page, L"toolbar")                ? PG_TOOLBAR
                    : arg_eq(page, L"pin")                    ? PG_PIN
                    : arg_eq(page, L"record")                 ? PG_RECORD

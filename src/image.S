@@ -1658,7 +1658,7 @@ FUNC text_image_at
         mov qword ptr [rsp + 80], 0     /* CLIP_DEFAULT_PRECIS */
         mov qword ptr [rsp + 88], K_CLEARTYPE_QUALITY
         mov qword ptr [rsp + 96], 0     /* DEFAULT_PITCH */
-        TR rax, FONT
+        mov rax, qword ptr [rip + g_ui_font]
         mov qword ptr [rsp + 104], rax
         API CreateFontW
         mov rdi, rax                    /* font */

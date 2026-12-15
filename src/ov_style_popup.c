@@ -3,6 +3,7 @@
 #include "ov_more.h"
 #include "ui_chrome.h"
 #include "lang.h"
+#include "font_list.h"
 #include <math.h>
 #include <windowsx.h>
 
@@ -34,7 +35,14 @@ enum {
     SZ_HIT_TC_AUTO = 15,
     SZ_HIT_TC_0 = 16,
     SZ_HIT_TC_CUSTOM = 22,
-    SZ_HIT_COUNT = 23,
+    SZ_HIT_FONT = 23,
+    SZ_HIT_COUNT = 24,
+    FP_HIT_BACK = 1000,
+    FP_HIT_PILL0 = 1001,
+    FP_HIT_PILL1 = 1002,
+    FP_HIT_PILL2 = 1003,
+    FP_HIT_SB = 1004,
+    FP_HIT_ROW_BASE = 2000,
 };
 
 static const uint32_t kNumTextPalette[6] = {
@@ -49,13 +57,35 @@ static struct {
     int hover, down;
     bool dragging, drag_undo;
     bool num_mode, text_mode;
+    bool font_view;
+    int font_filter;
+    bool font_has_script;
+    int *font_idx;
+    int font_idx_cap;
+    int font_count;
+    int font_rec_count;
+    int font_scroll;
+    int font_max_scroll;
+    int font_content_h;
+    int font_row_h;
+    int font_sep_h;
+    bool font_sb_drag;
+    int font_sb_drag_y0;
+    int font_sb_scroll0;
     float s, fmt_s;
-    const WCHAR *const *fmt_tr;
+    uint32_t fmt_gen;
     HFONT fmt_fonts[3];
     RECT sz_rc[SZ_HIT_COUNT];
     RECT track_line;
     RECT num_val_rc, num_label_rc;
     int div1_y, div2_y;
+    RECT fp_back_rc, fp_title_rc;
+    RECT fp_pill_rc[3];
+    int fp_pill_filter[3];
+    int fp_pill_cnt;
+    int fp_hdr_div_y;
+    RECT fp_list_rc;
+    RECT fp_sb_track_rc;
     RECT arrow_rc[ARROW_HEAD_COUNT];
 } P;
 
@@ -75,16 +105,18 @@ static void free_fmt_fonts(void)
         }
     }
     P.fmt_s = 0.f;
-    P.fmt_tr = NULL;
+    P.fmt_gen = 0;
 }
 
 static void ensure_fmt_fonts(void)
 {
-    if (P.fmt_fonts[0] && P.fmt_s == P.s && P.fmt_tr == g_tr)
+    if (P.fmt_fonts[0] && P.fmt_s == P.s && P.fmt_gen == g_ui_font_gen)
         return;
     free_fmt_fonts();
     int px = MAXI(10, ps(12));
-    const WCHAR *face = (g_tr && g_tr[S_FONT]) ? g_tr[S_FONT] : L"Segoe UI";
+    const WCHAR *face = ui_font_face();
+    if (!face || !face[0])
+        face = L"Segoe UI";
     for (int i = 0; i < 3; i++) {
         P.fmt_fonts[i] = CreateFontW(-px, 0, 0, 0, i == 0 ? FW_BOLD : FW_NORMAL,
                                      i == 1 ? 1 : 0, i == 2 ? 1 : 0, 0,
@@ -92,7 +124,154 @@ static void ensure_fmt_fonts(void)
                                      CLEARTYPE_QUALITY, DEFAULT_PITCH, face);
     }
     P.fmt_s = P.s;
-    P.fmt_tr = g_tr;
+    P.fmt_gen = g_ui_font_gen;
+}
+
+static bool fp_has_divider(void)
+{
+    return P.font_rec_count > 0 && P.font_count > P.font_rec_count;
+}
+
+static int fp_row_y(int row)
+{
+    int y = row * P.font_row_h;
+    if (fp_has_divider() && row > P.font_rec_count)
+        y += P.font_sep_h;
+    return y;
+}
+
+static int fp_div_y(void)
+{
+    return (1 + P.font_rec_count) * P.font_row_h + P.font_sep_h / 2;
+}
+
+static int fp_row_at_content_y(int cy)
+{
+    if (cy < 0 || cy >= P.font_content_h || P.font_row_h <= 0)
+        return -1;
+    if (fp_has_divider()) {
+        int div_top = (1 + P.font_rec_count) * P.font_row_h;
+        if (cy >= div_top && cy < div_top + P.font_sep_h)
+            return -1;
+        if (cy >= div_top + P.font_sep_h)
+            cy -= P.font_sep_h;
+    }
+    int r = cy / P.font_row_h;
+    return (r >= 0 && r <= P.font_count) ? r : -1;
+}
+
+static RECT fp_sb_thumb(void)
+{
+    if (P.font_max_scroll <= 0)
+        return (RECT){0};
+    int th = P.fp_sb_track_rc.bottom - P.fp_sb_track_rc.top;
+    int vh = P.fp_list_rc.bottom - P.fp_list_rc.top;
+    if (th <= 0 || vh <= 0)
+        return (RECT){0};
+    int thumb_h = MAXI(ps(22), (int)((int64_t)th * (int64_t)vh / MAXI(1, P.font_content_h)));
+    if (thumb_h > th)
+        thumb_h = th;
+    int range = th - thumb_h;
+    int ty = P.fp_sb_track_rc.top + (range > 0 ? (int)((int64_t)P.font_scroll * (int64_t)range / P.font_max_scroll) : 0);
+    int pad_x = ps(2);
+    return (RECT){P.fp_sb_track_rc.left + pad_x, ty, P.fp_sb_track_rc.right - pad_x, ty + thumb_h};
+}
+
+static void fp_reload_list(void)
+{
+    P.font_has_script = (font_lang_script_cap() != FONT_CAP_LATIN);
+    if (!P.font_has_script && P.font_filter == 1)
+        P.font_filter = 2;
+    int total_cat = 0;
+    font_list_get(&total_cat);
+    if (total_cat > P.font_idx_cap) {
+        int ncap = MAXI(total_cat, 64);
+        int *ni = mem_grow(P.font_idx, (size_t)ncap * sizeof *ni);
+        if (ni) {
+            P.font_idx = ni;
+            P.font_idx_cap = ncap;
+        }
+    }
+    P.font_rec_count = 0;
+    P.font_count = (P.font_idx && P.font_idx_cap > 0)
+                       ? font_list_order(false, P.font_filter, P.font_idx, P.font_idx_cap, &P.font_rec_count)
+                       : 0;
+    P.font_content_h = (1 + P.font_count) * P.font_row_h + (fp_has_divider() ? P.font_sep_h : 0);
+    int list_h = P.fp_list_rc.bottom - P.fp_list_rc.top;
+    P.font_max_scroll = MAXI(0, P.font_content_h - list_h);
+    P.font_scroll = CLAMPI(P.font_scroll, 0, P.font_max_scroll);
+}
+
+static int fp_active_row(void)
+{
+    uint16_t fid = ov_text_active_font();
+    if (fid == 0)
+        return 0;
+    const WCHAR *name = annot_font_name(fid);
+    if (!name || !name[0])
+        return 0;
+    int total_cat = 0;
+    const FontEntry *entries = font_list_get(&total_cat);
+    if (!entries || total_cat <= 0)
+        return -1;
+    for (int i = 0; i < P.font_count; i++) {
+        int ci = P.font_idx[i];
+        if (ci >= 0 && ci < total_cat && CompareStringOrdinal(entries[ci].face, -1, name, -1, TRUE) == CSTR_EQUAL)
+            return i + 1;
+    }
+    return -1;
+}
+
+static void fp_scroll_to_active(void)
+{
+    int r = fp_active_row();
+    if (r < 0) {
+        P.font_scroll = 0;
+        return;
+    }
+    int ry = fp_row_y(r);
+    int list_h = P.fp_list_rc.bottom - P.fp_list_rc.top;
+    if (ry < P.font_scroll || ry + P.font_row_h > P.font_scroll + list_h)
+        P.font_scroll = CLAMPI(ry - (list_h - P.font_row_h) / 2, 0, P.font_max_scroll);
+}
+
+static void format_font_label(uint16_t fid, WCHAR *out, int cap)
+{
+    if (!out || cap <= 0)
+        return;
+    if (fid == 0) {
+        WCHAR tmp[128];
+        const WCHAR *def = ui_font_face();
+        wsprintfW(tmp, T(ANNO_FONT_DEFAULT), (def && def[0]) ? def : L"Segoe UI");
+        lstrcpynW(out, tmp, cap);
+    } else {
+        const WCHAR *name = annot_font_name(fid);
+        if (!name || !name[0])
+            name = ui_font_face();
+        lstrcpynW(out, (name && name[0]) ? name : L"Segoe UI", cap);
+    }
+}
+
+static void draw_pop_chevron(const Surf *s, float cx, float cy, uint32_t col)
+{
+    float cw = 2.6f * P.s, ch = 1.7f * P.s, w = MAXI(1.2f, 1.3f * P.s);
+    d_line(s, cx - cw, cy - ch * 0.5f, cx, cy + ch * 0.6f, w, col, 255);
+    d_line(s, cx, cy + ch * 0.6f, cx + cw, cy - ch * 0.5f, w, col, 255);
+}
+
+static void draw_back_arrow(const Surf *s, float cx, float cy, uint32_t col)
+{
+    float aw = 3.6f * P.s, ah = 3.2f * P.s, w = MAXI(1.3f, 1.4f * P.s);
+    d_line(s, cx - aw, cy, cx + aw, cy, w, col, 255);
+    d_line(s, cx - aw, cy, cx - aw + ah, cy - ah, w, col, 255);
+    d_line(s, cx - aw, cy, cx - aw + ah, cy + ah, w, col, 255);
+}
+
+static void draw_check_mark(const Surf *s, float cx, float cy, uint32_t col)
+{
+    float w = MAXI(1.4f, 1.5f * P.s);
+    d_line(s, cx - 3.6f * P.s, cy + 0.2f * P.s, cx - 1.0f * P.s, cy + 2.9f * P.s, w, col, 255);
+    d_line(s, cx - 1.0f * P.s, cy + 2.9f * P.s, cx + 4.0f * P.s, cy - 2.6f * P.s, w, col, 255);
 }
 
 bool ov_style_popup_visible(void)
@@ -108,8 +287,9 @@ int ov_style_popup_kind(void)
 void ov_style_popup_hide(void)
 {
     P.kind = POP_NONE;
+    P.font_view = false;
     P.hover = P.down = -1;
-    P.dragging = P.drag_undo = false;
+    P.dragging = P.drag_undo = P.font_sb_drag = false;
     if (!P.hwnd)
         return;
     if (GetCapture() == P.hwnd)
@@ -149,6 +329,24 @@ bool ov_popup_dismiss_top(void)
 static int hit_test(POINT pt)
 {
     if (P.kind == POP_SIZE) {
+        if (P.font_view) {
+            if (PtInRect(&P.fp_back_rc, pt))
+                return FP_HIT_BACK;
+            for (int i = 0; i < P.fp_pill_cnt; i++)
+                if (PtInRect(&P.fp_pill_rc[i], pt))
+                    return FP_HIT_PILL0 + i;
+            if (P.font_max_scroll > 0 && PtInRect(&P.fp_sb_track_rc, pt))
+                return FP_HIT_SB;
+            if (PtInRect(&P.fp_list_rc, pt)) {
+                int right_lim = P.font_max_scroll > 0 ? P.fp_sb_track_rc.left : P.fp_list_rc.right;
+                if (pt.x < right_lim) {
+                    int row = fp_row_at_content_y(pt.y - P.fp_list_rc.top + P.font_scroll);
+                    if (row >= 0)
+                        return FP_HIT_ROW_BASE + row;
+                }
+            }
+            return -1;
+        }
         for (int i = 0; i < SZ_HIT_COUNT; i++)
             if (!IsRectEmpty(&P.sz_rc[i]) && PtInRect(&P.sz_rc[i], pt))
                 return i;
@@ -199,7 +397,108 @@ static void render_popup(const POINT *pos)
     HGDIOBJ old_font = SelectObject(P.canvas.dc, font);
     SetBkMode(P.canvas.dc, TRANSPARENT);
 
-    if (P.kind == POP_SIZE) {
+    if (P.kind == POP_SIZE && P.font_view) {
+        int pad = ps(8);
+        /* Header: Back button + Font title */
+        {
+            bool hov = P.hover == FP_HIT_BACK;
+            bool dn = P.down == FP_HIT_BACK && hov;
+            if (hov || dn)
+                ui_round_fill(&s, P.fp_back_rc, btn_rad, ui_pal[dn ? P_DOWN : P_HOVER], 255);
+            float cy = (P.fp_back_rc.top + P.fp_back_rc.bottom) * 0.5f;
+            uint32_t fg = ui_pal[P_ICON];
+            draw_back_arrow(&s, (float)(P.fp_back_rc.left + ps(10)), cy, fg);
+            RECT btr = {P.fp_back_rc.left + ps(19), P.fp_back_rc.top, P.fp_back_rc.right - ps(3), P.fp_back_rc.bottom};
+            SetTextColor(P.canvas.dc, cref(fg));
+            DrawTextW(P.canvas.dc, T(ANNO_FONT_BACK), -1, &btr,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            SetTextColor(P.canvas.dc, cref(ui_pal[P_NOTE]));
+            DrawTextW(P.canvas.dc, T(ANNO_FONT), -1, &P.fp_title_rc,
+                      DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
+
+        /* Filter pills (Recommended / Script / All) */
+        for (int i = 0; i < P.fp_pill_cnt; i++) {
+            int hit = FP_HIT_PILL0 + i;
+            int filt = P.fp_pill_filter[i];
+            RECT pr = P.fp_pill_rc[i];
+            bool act = (P.font_filter == filt);
+            bool hov = P.hover == hit;
+            bool dn = P.down == hit && hov;
+            uint32_t bg = act ? ui_pal[P_ON] : dn ? ui_pal[P_DOWN] : hov ? ui_pal[P_HOVER] : ui_pal[P_SEP];
+            int alpha = (act || hov || dn) ? 255 : 95;
+            ui_round_fill(&s, pr, btn_rad, bg, alpha);
+            const WCHAR *plbl = filt == 0 ? T(ANNO_FONT_REC) : filt == 1 ? T(ANNO_FONT_SCRIPT) : T(ANNO_FONT_ALL);
+            SetTextColor(P.canvas.dc, cref(ui_pal[act ? P_ICON_ON : P_ICON]));
+            DrawTextW(P.canvas.dc, plbl, -1, &pr,
+                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
+
+        d_fill(&s, (RECT){pad, P.fp_hdr_div_y, P.w - pad, P.fp_hdr_div_y + 1}, ui_pal[P_SEP]);
+
+        /* Clipped scrollable font list */
+        int total_cat = 0;
+        const FontEntry *entries = font_list_get(&total_cat);
+        int active_row = fp_active_row();
+        int row_right = P.font_max_scroll > 0 ? (P.fp_sb_track_rc.left - ps(2)) : P.fp_list_rc.right;
+
+        GdiFlush();
+        Surf s_list = s;
+        s_list.clip = P.fp_list_rc;
+        int saved_dc = SaveDC(P.canvas.dc);
+        IntersectClipRect(P.canvas.dc, P.fp_list_rc.left, P.fp_list_rc.top, P.fp_list_rc.right, P.fp_list_rc.bottom);
+
+        for (int r = 0; r <= P.font_count; r++) {
+            int ry = P.fp_list_rc.top + fp_row_y(r) - P.font_scroll;
+            if (ry + P.font_row_h <= P.fp_list_rc.top)
+                continue;
+            if (ry >= P.fp_list_rc.bottom)
+                break;
+            RECT rr = {P.fp_list_rc.left, ry, row_right, ry + P.font_row_h};
+            bool act = (r == active_row);
+            bool hov = P.hover == (FP_HIT_ROW_BASE + r);
+            bool dn = P.down == (FP_HIT_ROW_BASE + r) && hov;
+            if (act || hov || dn) {
+                RECT pill = {rr.left, rr.top + 1, rr.right, rr.bottom - 1};
+                ui_round_fill(&s_list, pill, btn_rad, ui_pal[act ? P_ON : dn ? P_DOWN : P_HOVER], 255);
+            }
+            WCHAR def_lbl[128];
+            const WCHAR *txt = L"";
+            if (r == 0) {
+                format_font_label(0, def_lbl, COUNTOF(def_lbl));
+                txt = def_lbl;
+            } else if (entries && r - 1 < P.font_count) {
+                int ci = P.font_idx[r - 1];
+                if (ci >= 0 && ci < total_cat)
+                    txt = entries[ci].face;
+            }
+            RECT tr = {rr.left + ps(8), rr.top, rr.right - ps(20), rr.bottom};
+            SetTextColor(P.canvas.dc, cref(ui_pal[act ? P_ICON_ON : P_ICON]));
+            DrawTextW(P.canvas.dc, txt, -1, &tr,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            if (act)
+                draw_check_mark(&s_list, (float)(rr.right - ps(10)), (float)(rr.top + rr.bottom) * 0.5f,
+                                ui_pal[P_ICON_ON]);
+        }
+        if (fp_has_divider()) {
+            int dy = P.fp_list_rc.top + fp_div_y() - P.font_scroll;
+            if (dy >= P.fp_list_rc.top && dy < P.fp_list_rc.bottom)
+                d_fill(&s_list, (RECT){P.fp_list_rc.left + ps(6), dy, row_right - ps(6), dy + 1}, ui_pal[P_SEP]);
+        }
+
+        GdiFlush();
+        RestoreDC(P.canvas.dc, saved_dc);
+
+        /* Right-edge scrollbar thumb */
+        if (P.font_max_scroll > 0) {
+            RECT thumb = fp_sb_thumb();
+            if (!IsRectEmpty(&thumb)) {
+                bool sb_hot = P.font_sb_drag || P.hover == FP_HIT_SB;
+                ui_round_fill(&s, thumb, (float)(thumb.right - thumb.left) * 0.5f,
+                              ui_pal[sb_hot ? P_NOTE : P_SEP], sb_hot ? 220 : 180);
+            }
+        }
+    } else if (P.kind == POP_SIZE) {
         int min_v = 1, max_v = 30, step = 1, presets[4] = {2, 4, 8, 16};
         bool lens = false;
         int cur = ov_style_size_info(&min_v, &max_v, &step, presets, &lens);
@@ -288,6 +587,32 @@ static void render_popup(const POINT *pos)
         }
 
         if (P.text_mode || P.num_mode) {
+            /* Annotation font selector row */
+            RECT ftr = P.sz_rc[SZ_HIT_FONT];
+            if (!IsRectEmpty(&ftr)) {
+                bool fhov = P.hover == SZ_HIT_FONT;
+                bool fdn = P.down == SZ_HIT_FONT && fhov;
+                uint32_t fbg = fdn ? ui_pal[P_DOWN] : fhov ? ui_pal[P_HOVER] : ui_pal[P_SEP];
+                ui_round_fill(&s, ftr, btn_rad, fbg, (fhov || fdn) ? 255 : 95);
+                const WCHAR *flbl = T(ANNO_FONT);
+                SIZE lsz = {0};
+                if (flbl && flbl[0])
+                    GetTextExtentPoint32W(P.canvas.dc, flbl, lstrlenW(flbl), &lsz);
+                int lbl_w = CLAMPI(lsz.cx + ps(2), ps(24), (ftr.right - ftr.left) / 2);
+                RECT lr = {ftr.left + ps(8), ftr.top, ftr.left + ps(8) + lbl_w, ftr.bottom};
+                SetTextColor(P.canvas.dc, cref(ui_pal[P_NOTE]));
+                DrawTextW(P.canvas.dc, flbl, -1, &lr,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                WCHAR cur_face[128];
+                format_font_label(ov_text_active_font(), cur_face, COUNTOF(cur_face));
+                RECT vr = {lr.right + ps(6), ftr.top, ftr.right - ps(18), ftr.bottom};
+                SetTextColor(P.canvas.dc, cref(ui_pal[P_ICON]));
+                DrawTextW(P.canvas.dc, cur_face, -1, &vr,
+                          DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                draw_pop_chevron(&s, (float)(ftr.right - ps(10)), (float)(ftr.top + ftr.bottom) * 0.5f,
+                                 ui_pal[P_NOTE]);
+            }
+
             int tstyle = ov_text_active_style();
             static const WCHAR *const kFmtLabels[3] = {L"B", L"I", L"U"};
             for (int i = 0; i < 3; i++) {
@@ -419,6 +744,40 @@ void ov_style_popup_sync(void)
         render_popup(NULL);
 }
 
+bool ov_style_popup_wheel(int dir, POINT screen)
+{
+    if (!ov_style_popup_visible())
+        return false;
+    RECT wr = {0};
+    if (!GetWindowRect(P.hwnd, &wr) || !PtInRect(&wr, screen))
+        return false;
+    if (P.kind == POP_SIZE && P.font_view) {
+        if (dir != 0 && P.font_max_scroll > 0) {
+            int step = (dir > 0 ? -1 : 1) * P.font_row_h * 3;
+            int ns = CLAMPI(P.font_scroll + step, 0, P.font_max_scroll);
+            if (ns != P.font_scroll) {
+                P.font_scroll = ns;
+                POINT pt = screen;
+                ScreenToClient(P.hwnd, &pt);
+                P.hover = hit_test(pt);
+                render_popup(NULL);
+            }
+        }
+        return true;
+    }
+    if (P.kind == POP_SIZE) {
+        if (dir != 0) {
+            ov_style_size_step(dir > 0 ? 1 : -1);
+            render_popup(NULL);
+        }
+        return true;
+    }
+    return true;
+}
+
+static bool build_layout(int kind);
+static POINT position_popup(int kind);
+
 static LRESULT CALLBACK pop_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
@@ -434,6 +793,20 @@ static LRESULT CALLBACK pop_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_MOUSEMOVE: {
         POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        if (P.font_sb_drag && P.kind == POP_SIZE && P.font_view) {
+            RECT thumb = fp_sb_thumb();
+            int th = P.fp_sb_track_rc.bottom - P.fp_sb_track_rc.top;
+            int thumb_h = thumb.bottom - thumb.top;
+            int range = MAXI(1, th - thumb_h);
+            int dy = pt.y - P.font_sb_drag_y0;
+            int ns = CLAMPI(P.font_sb_scroll0 + (int)((int64_t)dy * (int64_t)P.font_max_scroll / range),
+                            0, P.font_max_scroll);
+            if (ns != P.font_scroll) {
+                P.font_scroll = ns;
+                render_popup(NULL);
+            }
+            return 0;
+        }
         if (P.dragging && P.kind == POP_SIZE) {
             int cur = ov_style_prop_size();
             int v = slider_val_from_x(pt.x);
@@ -455,7 +828,7 @@ static LRESULT CALLBACK pop_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_MOUSELEAVE:
-        if (!P.dragging && P.hover != -1) {
+        if (!P.dragging && !P.font_sb_drag && P.hover != -1) {
             P.hover = -1;
             render_popup(NULL);
         }
@@ -464,7 +837,25 @@ static LRESULT CALLBACK pop_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         int at = hit_test(pt);
         P.down = at;
-        if (P.kind == POP_SIZE && at == SZ_HIT_TRACK) {
+        if (P.kind == POP_SIZE && P.font_view && at == FP_HIT_SB && P.font_max_scroll > 0) {
+            RECT thumb = fp_sb_thumb();
+            int th = P.fp_sb_track_rc.bottom - P.fp_sb_track_rc.top;
+            int thumb_h = thumb.bottom - thumb.top;
+            int range = MAXI(1, th - thumb_h);
+            if (pt.y < thumb.top || pt.y >= thumb.bottom) {
+                int new_top = CLAMPI(pt.y - thumb_h / 2, P.fp_sb_track_rc.top, P.fp_sb_track_rc.bottom - thumb_h);
+                P.font_scroll = CLAMPI((int)((int64_t)(new_top - P.fp_sb_track_rc.top) *
+                                             (int64_t)P.font_max_scroll / range),
+                                       0, P.font_max_scroll);
+            }
+            P.font_sb_drag = true;
+            P.font_sb_drag_y0 = pt.y;
+            P.font_sb_scroll0 = P.font_scroll;
+            SetCapture(h);
+            render_popup(NULL);
+            return 0;
+        }
+        if (P.kind == POP_SIZE && !P.font_view && at == SZ_HIT_TRACK) {
             P.dragging = true;
             P.drag_undo = false;
             SetCapture(h);
@@ -485,6 +876,15 @@ static LRESULT CALLBACK pop_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_LBUTTONUP: {
         POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        if (P.font_sb_drag) {
+            P.font_sb_drag = false;
+            P.down = -1;
+            if (GetCapture() == h)
+                ReleaseCapture();
+            P.hover = hit_test(pt);
+            render_popup(NULL);
+            return 0;
+        }
         if (P.dragging) {
             P.dragging = false;
             P.drag_undo = false;
@@ -500,7 +900,34 @@ static LRESULT CALLBACK pop_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (GetCapture() == h)
             ReleaseCapture();
         if (was >= 0 && was == at) {
-            if (P.kind == POP_SIZE) {
+            if (P.kind == POP_SIZE && P.font_view) {
+                if (at == FP_HIT_BACK) {
+                    P.font_view = false;
+                    P.hover = P.down = -1;
+                    P.font_sb_drag = false;
+                    build_layout(POP_SIZE);
+                    POINT pos = position_popup(POP_SIZE);
+                    render_popup(&pos);
+                } else if (at >= FP_HIT_PILL0 && at < FP_HIT_PILL0 + P.fp_pill_cnt) {
+                    P.font_filter = P.fp_pill_filter[at - FP_HIT_PILL0];
+                    P.font_scroll = 0;
+                    fp_reload_list();
+                    fp_scroll_to_active();
+                    P.hover = hit_test(pt);
+                    render_popup(NULL);
+                } else if (at >= FP_HIT_ROW_BASE) {
+                    int row = at - FP_HIT_ROW_BASE;
+                    uint16_t fid = 0;
+                    if (row > 0 && row <= P.font_count) {
+                        int total_cat = 0;
+                        const FontEntry *entries = font_list_get(&total_cat);
+                        int ci = P.font_idx[row - 1];
+                        if (entries && ci >= 0 && ci < total_cat)
+                            fid = annot_font_intern(entries[ci].face);
+                    }
+                    ov_text_set_font(fid);
+                }
+            } else if (P.kind == POP_SIZE) {
                 if (at == SZ_HIT_MINUS) {
                     ov_style_size_step(-1);
                     refresh();
@@ -516,6 +943,16 @@ static LRESULT CALLBACK pop_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                     ov_style_set_size(presets[at - SZ_HIT_PRESET0], true);
                     ov_style_popup_hide();
                     refresh();
+                } else if ((P.text_mode || P.num_mode) && at == SZ_HIT_FONT) {
+                    P.font_view = true;
+                    P.font_filter = 2;
+                    P.font_scroll = 0;
+                    P.hover = P.down = -1;
+                    P.dragging = P.drag_undo = P.font_sb_drag = false;
+                    build_layout(POP_SIZE);
+                    fp_scroll_to_active();
+                    POINT pos = position_popup(POP_SIZE);
+                    render_popup(&pos);
                 } else if (P.num_mode && at >= SZ_HIT_NUM_PLAIN && at <= SZ_HIT_NUM_CARD) {
                     bool keep_open = ov_number_set_style(at - SZ_HIT_NUM_PLAIN);
                     if (!keep_open)
@@ -560,6 +997,23 @@ static LRESULT CALLBACK pop_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         refresh();
         return 0;
     case WM_MOUSEWHEEL: {
+        if (P.kind == POP_SIZE && P.font_view) {
+            int delta = GET_WHEEL_DELTA_WPARAM(wp);
+            if (delta != 0 && P.font_max_scroll > 0) {
+                int step = -(delta * P.font_row_h * 3) / WHEEL_DELTA;
+                if (step == 0)
+                    step = delta > 0 ? -P.font_row_h : P.font_row_h;
+                int ns = CLAMPI(P.font_scroll + step, 0, P.font_max_scroll);
+                if (ns != P.font_scroll) {
+                    P.font_scroll = ns;
+                    POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    ScreenToClient(h, &pt);
+                    P.hover = hit_test(pt);
+                    render_popup(NULL);
+                }
+            }
+            return 0;
+        }
         if (P.kind == POP_SIZE) {
             int delta = GET_WHEEL_DELTA_WPARAM(wp);
             if (delta != 0) {
@@ -569,18 +1023,33 @@ static LRESULT CALLBACK pop_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
+        if (P.kind == POP_ARROW)
+            return 0;
         break;
     }
+    case WM_FONTCHANGE:
+        font_list_invalidate();
+        if (ov_style_popup_visible() && P.kind == POP_SIZE && P.font_view) {
+            fp_reload_list();
+            render_popup(NULL);
+        }
+        return 0;
     case WM_CAPTURECHANGED:
         P.down = -1;
         P.dragging = false;
         P.drag_undo = false;
+        P.font_sb_drag = false;
         render_popup(NULL);
         return 0;
     case WM_DESTROY:
         P.hwnd = NULL;
         P.owner = NULL;
         P.kind = POP_NONE;
+        P.font_view = false;
+        mem_free(P.font_idx);
+        P.font_idx = NULL;
+        P.font_idx_cap = 0;
+        P.font_count = 0;
         free_fmt_fonts();
         img_destroy(&P.canvas);
         return 0;
@@ -600,6 +1069,49 @@ static bool build_layout(int kind)
         memset(P.sz_rc, 0, sizeof P.sz_rc);
         P.num_mode = get_int(OV_TE_ON) ? ov_number_te_active() : (prop_tool() == T_NUMBER);
         P.text_mode = get_int(OV_TE_ON) ? !ov_number_te_active() : (prop_tool() == T_TEXT);
+        if (P.font_view && (P.text_mode || P.num_mode)) {
+            int pad = ps(8), gap = ps(5), hdr_h = ps(26), pill_h = ps(24);
+            P.w = ps(268);
+            int y0 = pad;
+            P.fp_back_rc = (RECT){pad, y0, pad + ps(74), y0 + hdr_h};
+            P.fp_title_rc = (RECT){P.fp_back_rc.right + ps(6), y0, P.w - pad - ps(2), y0 + hdr_h};
+
+            int y1 = y0 + hdr_h + ps(6);
+            P.font_has_script = (font_lang_script_cap() != FONT_CAP_LATIN);
+            if (P.font_has_script) {
+                P.fp_pill_cnt = 3;
+                P.fp_pill_filter[0] = 0;
+                P.fp_pill_filter[1] = 1;
+                P.fp_pill_filter[2] = 2;
+            } else {
+                P.fp_pill_cnt = 2;
+                P.fp_pill_filter[0] = 0;
+                P.fp_pill_filter[1] = 2;
+            }
+            int avail_w = P.w - pad * 2 - gap * (P.fp_pill_cnt - 1);
+            int pw = avail_w / P.fp_pill_cnt;
+            int px = pad;
+            for (int i = 0; i < P.fp_pill_cnt; i++) {
+                int r = (i == P.fp_pill_cnt - 1) ? (P.w - pad) : (px + pw);
+                P.fp_pill_rc[i] = (RECT){px, y1, r, y1 + pill_h};
+                px += pw + gap;
+            }
+
+            P.fp_hdr_div_y = y1 + pill_h + ps(6);
+            int list_top = P.fp_hdr_div_y + 1 + ps(5);
+            P.font_row_h = ps(26);
+            P.font_sep_h = ps(9);
+            int list_h = P.font_row_h * 8 + ps(12);
+            int sb_w = ps(10);
+            P.fp_list_rc = (RECT){pad, list_top, P.w - pad, list_top + list_h};
+            P.fp_sb_track_rc = (RECT){P.fp_list_rc.right - sb_w, list_top + ps(2),
+                                      P.fp_list_rc.right, list_top + list_h - ps(2)};
+            P.h = list_top + list_h + pad;
+            fp_reload_list();
+            return true;
+        }
+        P.font_view = false;
+
         int pad = ps(8), gap = ps(6), row_h = ps(28), btn_w = ps(24);
         P.w = P.num_mode ? ps(250) : ps(218);
         int y0 = pad, y1 = pad + row_h + ps(8);
@@ -630,7 +1142,10 @@ static bool build_layout(int kind)
                 P.sz_rc[SZ_HIT_NUM_PLAIN + i] = (RECT){sx, y2, r, y2 + row_h};
                 sx += sw + sgap;
             }
-            int y3 = y2 + row_h + ps(6);
+            int y_font = y2 + row_h + ps(6);
+            int font_h = ps(26);
+            P.sz_rc[SZ_HIT_FONT] = (RECT){pad, y_font, P.w - pad, y_font + font_h};
+            int y3 = y_font + font_h + ps(6);
             int fmt_h = ps(26);
             int fx = pad;
             for (int i = 0; i < 3; i++) {
@@ -657,7 +1172,10 @@ static bool build_layout(int kind)
             P.h = y5 + row_h + pad;
         } else if (P.text_mode) {
             P.div1_y = y1 + row_h + ps(7);
-            int y2 = P.div1_y + 1 + ps(7);
+            int y_font = P.div1_y + 1 + ps(7);
+            int font_h = ps(26);
+            P.sz_rc[SZ_HIT_FONT] = (RECT){pad, y_font, P.w - pad, y_font + font_h};
+            int y2 = y_font + font_h + ps(6);
             int fmt_h = ps(26), sgap = ps(6);
             int sw = (P.w - pad * 2 - sgap * 2) / 3;
             int fx = pad;
@@ -715,33 +1233,8 @@ static bool overlaps_any(RECT r, RECT a, RECT b)
     return false;
 }
 
-void ov_style_popup_toggle(int kind)
+static POINT position_popup(int kind)
 {
-    if (ov_style_popup_visible() && P.kind == kind) {
-        ov_style_popup_hide();
-        return;
-    }
-    ov_more_hide();
-    HWND owner = get_hwnd(OV_HWND);
-    if (!owner || !build_layout(kind))
-        return;
-    if (P.hwnd && P.owner != owner)
-        DestroyWindow(P.hwnd);
-    if (!P.hwnd) {
-        HINSTANCE inst = GetModuleHandleW(NULL);
-        WNDCLASSW wc = {0};
-        wc.lpfnWndProc = pop_proc;
-        wc.hInstance = inst;
-        wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
-        wc.lpszClassName = POP_CLASS;
-        RegisterClassW(&wc);
-        P.hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, POP_CLASS, NULL,
-                                 WS_POPUP, 0, 0, 0, 0, owner, NULL, inst, NULL);
-        if (!P.hwnd)
-            return;
-        P.owner = owner;
-    }
-
     int target_id = kind == POP_SIZE ? B_SIZE : B_ARROW_HEAD;
     PopItem items[TB_ITEMS + 24];
     int n = tb_items(O + OV_VIS, items);
@@ -788,11 +1281,42 @@ void ov_style_popup_toggle(int kind)
             break;
         }
     }
+    return (POINT){x, y};
+}
 
+void ov_style_popup_toggle(int kind)
+{
+    if (ov_style_popup_visible() && P.kind == kind) {
+        ov_style_popup_hide();
+        return;
+    }
+    ov_more_hide();
+    HWND owner = get_hwnd(OV_HWND);
+    P.font_view = false;
+    P.font_sb_drag = false;
+    if (!owner || !build_layout(kind))
+        return;
+    if (P.hwnd && P.owner != owner)
+        DestroyWindow(P.hwnd);
+    if (!P.hwnd) {
+        HINSTANCE inst = GetModuleHandleW(NULL);
+        WNDCLASSW wc = {0};
+        wc.lpfnWndProc = pop_proc;
+        wc.hInstance = inst;
+        wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+        wc.lpszClassName = POP_CLASS;
+        RegisterClassW(&wc);
+        P.hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, POP_CLASS, NULL,
+                                 WS_POPUP, 0, 0, 0, 0, owner, NULL, inst, NULL);
+        if (!P.hwnd)
+            return;
+        P.owner = owner;
+    }
+
+    POINT pos = position_popup(kind);
     P.kind = kind;
     P.hover = P.down = -1;
-    P.dragging = P.drag_undo = false;
-    POINT pos = {x, y};
+    P.dragging = P.drag_undo = P.font_sb_drag = false;
     render_popup(&pos);
     SetWindowPos(P.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }

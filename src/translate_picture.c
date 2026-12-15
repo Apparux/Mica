@@ -195,7 +195,7 @@ static void fonts_make(void)
         if (*f[i])
             DeleteObject(*f[i]);
         *f[i] = CreateFontW(-cp(size[i]), 0, 0, 0, i == 2 ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+                            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, ui_font_face());
     }
     C.line_h = MAXI(1, cp(18));
     HDC dc = GetDC(C.card);

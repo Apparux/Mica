@@ -96,6 +96,8 @@ static struct {
 /* Whether the module is installed decides what the toolbar offers. Looked up when it
  * can have changed, never on the way to a capture. */
 static bool pp_available, system_available, probe_pending, using_small;
+static const WCHAR *const *helper_tr;
+static uint32_t helper_font_gen;
 static void helper_drop(void);
 static DWORD WINAPI probe_thread(void *arg)
 {
@@ -119,11 +121,14 @@ static DWORD WINAPI probe_thread(void *arg)
 void ocr_refresh(HWND daemon)
 {
     bool small = ocr_small_selected() && ocr_small_installed();
-    if (small != using_small) {
+    bool ui_changed = (helper_tr && helper_tr != g_tr) || (helper_font_gen && helper_font_gen != g_ui_font_gen);
+    if (small != using_small || ui_changed) {
         AcquireSRWLockExclusive(&H.lock);
         helper_drop();
         ReleaseSRWLockExclusive(&H.lock);
         using_small = small;
+        helper_tr = g_tr;
+        helper_font_gen = g_ui_font_gen;
     }
     pp_available = ocr_installed() || ocr_packed();
     ocr_there = pp_available || system_available;
@@ -178,6 +183,8 @@ static bool helper_start(void)
     CloseHandle(pi.hThread);
     H.proc = pi.hProcess;
     H.pipe = wr;
+    helper_tr = g_tr;
+    helper_font_gen = g_ui_font_gen;
     return true;
 }
 
@@ -646,7 +653,7 @@ static void ocr_round_ring(const Surf *s, RECT r, float radius, float width, uin
 static HFONT ui_font_w(float s, float size, int weight)
 {
     return CreateFontW(-(int)lroundf(size * s), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, T(FONT));
+                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, ui_font_face());
 }
 
 static HFONT ui_font(float s, float size)

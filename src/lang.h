@@ -36,6 +36,13 @@ const WCHAR *lang_text(int lang, int s); /* text S_... in a language other than 
 /* The file types of the save dialog: in S_SAVE_FILTER a | ends each part, where the
  * dialog wants a 0, which a text cannot hold. */
 const WCHAR *lang_save_filter(void);
+
+/* Active app UI font face (validated installed custom face, or T(FONT) when default).
+ * g_ui_font_gen increments whenever the effective face changes (including language switches on default). */
+extern const WCHAR *g_ui_font;
+extern uint32_t g_ui_font_gen;
+static inline const WCHAR *ui_font_face(void) { return g_ui_font; }
+void ui_font_choose(const WCHAR *face);
 #endif
 
 #ifndef CONSOLE
