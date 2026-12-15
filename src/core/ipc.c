@@ -1,0 +1,157 @@
+/* Client side of the WM_COPYDATA protocol: send cwd + argv, receive text + exit code. */
+#include "core/common.h"
+
+static Str *g_reply;
+static bool g_pending; /* an answer is pending (ipc_wait): IPC_DONE is taken only then */
+static int g_done;      /* and it has come: its exit code + 1 */
+
+static LRESULT CALLBACK reply_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    if (m == WM_COPYDATA) {
+        const COPYDATASTRUCT *cd = (const COPYDATASTRUCT *)lp;
+        if (cd && (cd->dwData == IPC_REPLY || (cd->dwData == IPC_DONE && g_pending)) && g_reply && cd->cbData >= sizeof(WCHAR)) {
+            const WCHAR *t = cd->lpData;
+            int n = (int)(cd->cbData / sizeof(WCHAR));
+            while (n > 0 && !t[n - 1])
+                n--;
+            if (cd->dwData == IPC_DONE && n > 0 && t[0] >= L'0' && t[0] < L'0' + 256) {
+                g_done = t[0] - L'0' + 1;
+                t++, n--;
+            }
+            str_addn(g_reply, t, n);
+        }
+        return TRUE;
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+HWND ipc_find(void) { return FindWindowW(DAEMON_CLASS, NULL); }
+
+/* A helper's dialog is told by a window property, not by its title: the title is
+ * in the language the dialog was opened in. */
+HWND ipc_find_dialog(const WCHAR *mark)
+{
+    HWND w = NULL;
+    while ((w = FindWindowExW(NULL, w, L"#32770", NULL)) != NULL && !GetPropW(w, mark)) {
+    }
+    return w;
+}
+
+bool ipc_close(HWND w)
+{
+    if (!w)
+        return false;
+    HWND front = GetWindow(w, GW_ENABLEDPOPUP); /* a message box in front of it goes first */
+    if (front && front != w)
+        PostMessageW(front, WM_CLOSE, 0, 0);
+    bool told = false; /* Windows keeps it from a window of a program with more rights */
+    for (HWND o = w; o; o = GetWindow(o, GW_OWNER)) /* the shortcut list, then the window it belongs to */
+        told |= PostMessageW(o, WM_CLOSE, 0, 0) != 0;
+    return told;
+}
+
+/* The answer comes when the capture is over: messages are handled until it does, or until Mica is gone. Its
+ * process is waited for when it may be, else its window is looked for each second. */
+static int ipc_wait(HWND daemon, DWORD pid, DWORD timeout_ms)
+{
+    HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    MSG m;
+    DWORD deadline = timeout_ms ? GetTickCount() + timeout_ms : 0;
+    bool timed_out = false;
+    g_pending = true;
+    while (!g_done && IsWindow(daemon)) {
+        DWORD wait_ms = p ? INFINITE : 1000;
+        if (timeout_ms) {
+            LONG rem = (LONG)(deadline - GetTickCount());
+            if (rem <= 0) {
+                timed_out = true;
+                break;
+            }
+            wait_ms = p ? (DWORD)rem : MINI((DWORD)rem, 1000u);
+        }
+        DWORD w = MsgWaitForMultipleObjects(p ? 1 : 0, &p, FALSE, wait_ms, QS_ALLINPUT);
+        while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE))
+            DispatchMessageW(&m);
+        if (p && w == WAIT_OBJECT_0)
+            break;
+        if (w == WAIT_TIMEOUT && timeout_ms && (LONG)(deadline - GetTickCount()) <= 0) {
+            timed_out = true;
+            break;
+        }
+    }
+    g_pending = false;
+    if (p)
+        CloseHandle(p);
+    if (g_done)
+        return g_done - 1;
+    return timed_out ? -3 : -2;
+}
+
+int ipc_call(HWND daemon, int argc, WCHAR **argv, Str *reply)
+{
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = reply_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"Mica.reply";
+    RegisterClassW(&wc); /* fails harmlessly when already registered */
+    HWND rw = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
+    if (rw)
+        ChangeWindowMessageFilterEx(rw, WM_COPYDATA, MSGFLT_ALLOW, NULL);
+
+    Str req = {0};
+    WCHAR cwd[MAX_PATH * 2];
+    DWORD n = GetCurrentDirectoryW(COUNTOF(cwd), cwd);
+    str_add(&req, n && n < COUNTOF(cwd) ? cwd : L"");
+    for (int i = 0; i < argc; i++) {
+        WCHAR sep = IPC_SEP;
+        str_addn(&req, &sep, 1);
+        str_add(&req, argv[i]);
+    }
+    COPYDATASTRUCT cd = {IPC_REQ, (DWORD)((req.n + 1) * sizeof(WCHAR)), req.p ? req.p : (WCHAR *)L""};
+
+    DWORD pid = 0;
+    GetWindowThreadProcessId(daemon, &pid);
+    AllowSetForegroundWindow(pid); /* so the capture overlay may take focus */
+    bool wait = false; /* an answer is waited for only when the command asked for one */
+    bool is_capture = argc > 0 && arg_eq(argv[0], L"capture");
+    bool has_delay = false, has_headless = false;
+    DWORD timeout_ms = 0;
+    for (int i = 0; i < argc; i++) {
+        if (arg_eq(argv[i], L"--wait")) {
+            wait = true;
+        } else if (is_capture && (arg_eq(argv[i], L"--full") || arg_eq(argv[i], L"--rect") || arg_eq(argv[i], L"--window"))) {
+            has_headless = true;
+            if (!arg_eq(argv[i], L"--full") && i + 1 < argc)
+                i++;
+        } else if (is_capture && arg_eq(argv[i], L"--delay") && i + 1 < argc) {
+            has_delay = true;
+            i++;
+        } else if (arg_eq(argv[i], L"--timeout") && i + 1 < argc) {
+            const WCHAR *s = argv[++i];
+            unsigned long v = 0;
+            bool ok_num = *s != 0;
+            for (; *s; s++) {
+                if (*s < L'0' || *s > L'9' || v > 3600) {
+                    ok_num = false;
+                    break;
+                }
+                v = v * 10 + (unsigned long)(*s - L'0');
+            }
+            if (ok_num && v >= 1 && v <= 3600)
+                timeout_ms = (DWORD)(v * 1000);
+        }
+    }
+    bool may_pend = wait || (is_capture && has_delay && has_headless);
+    g_reply = reply;
+    g_done = 0;
+    DWORD_PTR res = 0;
+    LRESULT ok = SendMessageTimeoutW(daemon, WM_COPYDATA, (WPARAM)rw, (LPARAM)&cd, SMTO_ABORTIFHUNG, 60000, &res);
+    int code = !ok || res < IPC_BASE || res > IPC_BASE + (may_pend && rw ? 256 : 255) ? -1
+               : res < IPC_PENDING ? (int)(res - IPC_BASE) : ipc_wait(daemon, pid, timeout_ms);
+    g_reply = NULL;
+    if (rw)
+        DestroyWindow(rw);
+    str_free(&req);
+    return code;
+}

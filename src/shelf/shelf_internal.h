@@ -1,7 +1,7 @@
 /* Private state and rendering declarations for src/shelf/. */
 #pragma once
 #include "shelf/shelf.h"
-#include "draw.h"
+#include "render/draw.h"
 
 #define SHELF_MAX_EDGES 16
 #define SHELF_WIRE_LIMIT (128u * 1024u * 1024u)
@@ -150,3 +150,37 @@ void shelf_preview_show(Shelf *s, int idx);
 void shelf_preview_hide(Shelf *s);
 void shelf_preview_paint(Shelf *s, HDC dst_dc);
 void shelf_preview_present(Shelf *s);
+
+enum {
+    SHELF_TIMER_ANIM = 1,
+    SHELF_TIMER_WATCH = 2,
+    SHELF_TIMER_PREVIEW = 4,
+    SHELF_TIMER_TOAST = 5,
+    SHELF_TIMER_IDLE = 6
+};
+
+/* shelf.c */
+bool shelf_is_open(void);
+void shelf_open_on(HMONITOR mon, bool peek, bool pinned);
+void shelf_close(void);
+void shelf_position_window(bool repaint);
+
+/* shelf_cache.c */
+bool shelf_cache_dir(WCHAR *out, int cap);
+bool shelf_make_png_path(WCHAR *out, int cap);
+void shelf_free_item(ShelfItem *it);
+void shelf_remove_at(int idx, bool delete_file);
+void shelf_prune_limit(void);
+void shelf_ensure_all_thumbs(void);
+bool shelf_insert_item(const WCHAR *path, const uint32_t *px, int w, int h);
+void shelf_scan_cache(void);
+
+/* shelf_edge.c */
+bool shelf_point_has_top_neighbor(HMONITOR target, const RECT *target_rc);
+bool shelf_any_btn_down(void);
+void shelf_sync_watch_timer(void);
+void shelf_check_fullscreen(void);
+void CALLBACK shelf_fg_hook(HWINEVENTHOOK hook, DWORD event, HWND w, LONG obj, LONG child, DWORD tid, DWORD t);
+void shelf_destroy_edges(void);
+void shelf_rebuild_edges(void);
+void shelf_watch_closed(void);

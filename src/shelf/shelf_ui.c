@@ -1,7 +1,8 @@
 /* Pin Shelf painting, SDF rounded surfaces, layout, and hover preview. */
 #include "shelf/shelf_internal.h"
-#include "image.h"
-#include "lang.h"
+#include "ui/ui_chrome.h"
+#include "image/image.h"
+#include "core/lang.h"
 #include <dwmapi.h>
 #include <math.h>
 
@@ -14,304 +15,6 @@
 #ifndef DWMWA_BORDER_COLOR
 #define DWMWA_BORDER_COLOR 34
 #endif
-
-static COLORREF rgb_of(uint32_t c)
-{
-    return RGB((c >> 16) & 0xFFu, (c >> 8) & 0xFFu, c & 0xFFu);
-}
-
-static uint32_t blend_rgb(uint32_t dst, uint32_t src, int alpha)
-{
-    int inv = 255 - alpha;
-    uint32_t dr = (dst >> 16) & 0xFFu, dg = (dst >> 8) & 0xFFu, db = dst & 0xFFu;
-    uint32_t sr = (src >> 16) & 0xFFu, sg = (src >> 8) & 0xFFu, sb = src & 0xFFu;
-    uint32_t r = (dr * (uint32_t)inv + sr * (uint32_t)alpha + 127u) / 255u;
-    uint32_t g = (dg * (uint32_t)inv + sg * (uint32_t)alpha + 127u) / 255u;
-    uint32_t b = (db * (uint32_t)inv + sb * (uint32_t)alpha + 127u) / 255u;
-    return 0xFF000000u | (r << 16) | (g << 8) | b;
-}
-
-static uint32_t premul_rgb(uint32_t rgb, int alpha)
-{
-    if (alpha <= 0)
-        return 0u;
-    if (alpha >= 255)
-        return 0xFF000000u | (rgb & 0xFFFFFFu);
-    uint32_t r = (((rgb >> 16) & 0xFFu) * (uint32_t)alpha + 127u) / 255u;
-    uint32_t g = (((rgb >> 8) & 0xFFu) * (uint32_t)alpha + 127u) / 255u;
-    uint32_t b = ((rgb & 0xFFu) * (uint32_t)alpha + 127u) / 255u;
-    return ((uint32_t)alpha << 24) | (r << 16) | (g << 8) | b;
-}
-
-static float sdf_rrect_dist(float x, float y, float cx, float cy, float hx, float hy,
-                            float r_tl, float r_tr, float r_bl, float r_br)
-{
-    float px = x + 0.5f - cx;
-    float py = y + 0.5f - cy;
-    float radius = (px < 0.f) ? ((py < 0.f) ? r_tl : r_bl) : ((py < 0.f) ? r_tr : r_br);
-    float qx = fabsf(px) - (hx - radius);
-    float qy = fabsf(py) - (hy - radius);
-    if (qx <= 0.f && qy <= 0.f)
-        return MAXI(qx, qy) - radius;
-    float ax = MAXI(qx, 0.f);
-    float ay = MAXI(qy, 0.f);
-    return sqrtf(ax * ax + ay * ay) - radius;
-}
-
-static RECT clamp_clip(const Img *buf, RECT clip)
-{
-    RECT full = {0, 0, buf->w, buf->h};
-    if (clip.left < full.left) clip.left = full.left;
-    if (clip.top < full.top) clip.top = full.top;
-    if (clip.right > full.right) clip.right = full.right;
-    if (clip.bottom > full.bottom) clip.bottom = full.bottom;
-    return clip;
-}
-
-static void sdf_rrect_shape(Img *buf, RECT clip, float l, float t, float r, float b,
-                            float r_tl, float r_tr, float r_bl, float r_br,
-                            float ring, uint32_t col, int alpha)
-{
-    if (!buf || !buf->px || r <= l || b <= t || alpha <= 0)
-        return;
-    GdiFlush();
-    clip = clamp_clip(buf, clip);
-    int x0 = MAXI(clip.left, (int)l - 1);
-    int y0 = MAXI(clip.top, (int)t - 1);
-    int x1 = MINI(clip.right, (int)r + 2);
-    int y1 = MINI(clip.bottom, (int)b + 2);
-    if (x0 >= x1 || y0 >= y1)
-        return;
-
-    float cx = (l + r) * 0.5f;
-    float cy = (t + b) * 0.5f;
-    float hx = (r - l) * 0.5f;
-    float hy = (b - t) * 0.5f;
-    float rmax = MINI(hx, hy);
-    r_tl = CLAMPI(r_tl, 0.f, rmax);
-    r_tr = CLAMPI(r_tr, 0.f, rmax);
-    r_bl = CLAMPI(r_bl, 0.f, rmax);
-    r_br = CLAMPI(r_br, 0.f, rmax);
-    int a_max = CLAMPI(alpha, 0, 255);
-    uint32_t rgb = col & 0xFFFFFFu;
-
-    for (int y = y0; y < y1; y++) {
-        uint32_t *row = buf->px + (size_t)y * (size_t)buf->w;
-        for (int x = x0; x < x1; x++) {
-            float d = sdf_rrect_dist((float)x, (float)y, cx, cy, hx, hy, r_tl, r_tr, r_bl, r_br);
-            float cover = CLAMPI(0.5f - d, 0.f, 1.f);
-            if (ring > 0.f)
-                cover -= CLAMPI(0.5f - d - ring, 0.f, 1.f);
-            if (cover <= 0.002f)
-                continue;
-            int a = (int)lroundf(cover * (float)a_max);
-            if (a >= 255)
-                row[x] = 0xFF000000u | rgb;
-            else if (a > 0)
-                row[x] = blend_rgb(row[x], rgb, a);
-        }
-    }
-}
-
-static void sdf_round_fill(Img *buf, RECT clip, float l, float t, float r, float b, float radius,
-                           uint32_t col, int alpha)
-{
-    sdf_rrect_shape(buf, clip, l, t, r, b, radius, radius, radius, radius, 0.f, col, alpha);
-}
-
-static void sdf_round_ring(Img *buf, RECT clip, float l, float t, float r, float b, float radius,
-                           float width, uint32_t col, int alpha)
-{
-    if (width > 0.f)
-        sdf_rrect_shape(buf, clip, l, t, r, b, radius, radius, radius, radius, width, col, alpha);
-}
-
-static void sdf_round_dash_ring(Img *buf, RECT clip, float l, float t, float r, float b, float radius,
-                                float width, int dash, int gap, uint32_t col, int alpha)
-{
-    if (!buf || !buf->px || r <= l || b <= t || width <= 0.f || alpha <= 0)
-        return;
-    GdiFlush();
-    clip = clamp_clip(buf, clip);
-    int x0 = MAXI(clip.left, (int)l - 1);
-    int y0 = MAXI(clip.top, (int)t - 1);
-    int x1 = MINI(clip.right, (int)r + 2);
-    int y1 = MINI(clip.bottom, (int)b + 2);
-    if (x0 >= x1 || y0 >= y1)
-        return;
-
-    float cx = (l + r) * 0.5f;
-    float cy = (t + b) * 0.5f;
-    float hx = (r - l) * 0.5f;
-    float hy = (b - t) * 0.5f;
-    radius = CLAMPI(radius, 0.f, MINI(hx, hy));
-    int period = MAXI(2, dash + gap);
-    int a_max = CLAMPI(alpha, 0, 255);
-    uint32_t rgb = col & 0xFFFFFFu;
-
-    for (int y = y0; y < y1; y++) {
-        uint32_t *row = buf->px + (size_t)y * (size_t)buf->w;
-        for (int x = x0; x < x1; x++) {
-            float d = sdf_rrect_dist((float)x, (float)y, cx, cy, hx, hy, radius, radius, radius, radius);
-            float cover = CLAMPI(0.5f - d, 0.f, 1.f) - CLAMPI(0.5f - d - width, 0.f, 1.f);
-            if (cover <= 0.002f)
-                continue;
-            float px = (float)x + 0.5f;
-            float py = (float)y + 0.5f;
-            int pos;
-            if (px >= l + radius && px <= r - radius)
-                pos = (int)(px - l);
-            else if (py >= t + radius && py <= b - radius)
-                pos = (int)(py - t);
-            else
-                pos = (int)(fabsf(px - cx) + fabsf(py - cy));
-            if ((pos % period) >= dash)
-                continue;
-            int a = (int)lroundf(cover * (float)a_max);
-            if (a >= 255)
-                row[x] = 0xFF000000u | rgb;
-            else if (a > 0)
-                row[x] = blend_rgb(row[x], rgb, a);
-        }
-    }
-}
-
-static void sdf_round_mask_outside(Img *buf, RECT clip, float l, float t, float r, float b, float radius,
-                                   uint32_t bg_col)
-{
-    if (!buf || !buf->px || r <= l || b <= t)
-        return;
-    GdiFlush();
-    clip = clamp_clip(buf, clip);
-    int x0 = MAXI(clip.left, (int)l);
-    int y0 = MAXI(clip.top, (int)t);
-    int x1 = MINI(clip.right, (int)r + 1);
-    int y1 = MINI(clip.bottom, (int)b + 1);
-    if (x0 >= x1 || y0 >= y1)
-        return;
-
-    float cx = (l + r) * 0.5f;
-    float cy = (t + b) * 0.5f;
-    float hx = (r - l) * 0.5f;
-    float hy = (b - t) * 0.5f;
-    radius = CLAMPI(radius, 0.f, MINI(hx, hy));
-    uint32_t rgb = bg_col & 0xFFFFFFu;
-
-    for (int y = y0; y < y1; y++) {
-        uint32_t *row = buf->px + (size_t)y * (size_t)buf->w;
-        bool mid_y = ((float)y + 0.5f) >= t + radius + 1.f && ((float)y + 0.5f) <= b - radius - 1.f;
-        for (int x = x0; x < x1; x++) {
-            if (mid_y && ((float)x + 0.5f) >= l + 1.f && ((float)x + 0.5f) <= r - 1.f) {
-                x = MINI(x1, (int)(r - 1.f)) - 1;
-                continue;
-            }
-            float d = sdf_rrect_dist((float)x, (float)y, cx, cy, hx, hy, radius, radius, radius, radius);
-            if (d <= -0.5f)
-                continue;
-            if (d >= 0.5f) {
-                row[x] = 0xFF000000u | rgb;
-            } else {
-                int a = (int)lroundf((d + 0.5f) * 255.f);
-                if (a >= 255)
-                    row[x] = 0xFF000000u | rgb;
-                else if (a > 0)
-                    row[x] = blend_rgb(row[x], rgb, a);
-            }
-        }
-    }
-}
-
-/* Paint outer border extending slightly past the SDF boundary so the subsequent
- * premultiplied alpha mask produces crisp edges without background color bleed. */
-static void sdf_outer_border_for_mask(Img *buf, bool skip_top, float r_tl, float r_tr, float r_bl, float r_br,
-                                      float width, uint32_t col)
-{
-    if (!buf || !buf->px || buf->w <= 0 || buf->h <= 0 || width <= 0.f)
-        return;
-    GdiFlush();
-    float l = 0.f, t = skip_top ? -2.f : 0.f, r = (float)buf->w, b = (float)buf->h;
-    float cx = (l + r) * 0.5f;
-    float cy = (t + b) * 0.5f;
-    float hx = (r - l) * 0.5f;
-    float hy = (b - t) * 0.5f;
-    float rmax = MINI(hx, hy);
-    r_tl = CLAMPI(r_tl, 0.f, rmax);
-    r_tr = CLAMPI(r_tr, 0.f, rmax);
-    r_bl = CLAMPI(r_bl, 0.f, rmax);
-    r_br = CLAMPI(r_br, 0.f, rmax);
-    uint32_t rgb = col & 0xFFFFFFu;
-    int inset_y0 = skip_top ? 0 : (int)(width + rmax + 2.f);
-    int inset_y1 = buf->h - (int)(width + rmax + 2.f);
-    int inset_x0 = (int)(width + 2.f);
-    int inset_x1 = buf->w - (int)(width + 2.f);
-
-    for (int y = 0; y < buf->h; y++) {
-        uint32_t *row = buf->px + (size_t)y * (size_t)buf->w;
-        bool mid_y = (y >= inset_y0 && y < inset_y1);
-        for (int x = 0; x < buf->w; x++) {
-            if (mid_y && x >= inset_x0 && x < inset_x1) {
-                x = inset_x1 - 1;
-                continue;
-            }
-            float d = sdf_rrect_dist((float)x, (float)y, cx, cy, hx, hy, r_tl, r_tr, r_bl, r_br);
-            float cover = CLAMPI(d + width + 0.5f, 0.f, 1.f);
-            if (cover <= 0.002f)
-                continue;
-            int a = (int)lroundf(cover * 255.f);
-            if (a >= 255)
-                row[x] = 0xFF000000u | rgb;
-            else if (a > 0)
-                row[x] = blend_rgb(row[x], rgb, a);
-        }
-    }
-}
-
-/* Convert buffer to premultiplied BGRA with SDF anti-aliased rounded window corners. */
-static void sdf_apply_ulw_mask(Img *buf, float r_tl, float r_tr, float r_bl, float r_br)
-{
-    if (!buf || !buf->px || buf->w <= 0 || buf->h <= 0)
-        return;
-    GdiFlush();
-    float w = (float)buf->w, h = (float)buf->h;
-    float cx = w * 0.5f, cy = h * 0.5f;
-    float hx = w * 0.5f, hy = h * 0.5f;
-    float rmax = MINI(hx, hy);
-    r_tl = CLAMPI(r_tl, 0.f, rmax);
-    r_tr = CLAMPI(r_tr, 0.f, rmax);
-    r_bl = CLAMPI(r_bl, 0.f, rmax);
-    r_br = CLAMPI(r_br, 0.f, rmax);
-
-    int top_lim = (int)(MAXI(r_tl, r_tr) + 2.f);
-    int bot_lim = buf->h - (int)(MAXI(r_bl, r_br) + 2.f);
-
-    for (int y = 0; y < buf->h; y++) {
-        uint32_t *row = buf->px + (size_t)y * (size_t)buf->w;
-        if (y >= top_lim && y < bot_lim) {
-            for (int x = 0; x < buf->w; x++)
-                row[x] |= 0xFF000000u;
-            continue;
-        }
-        int x_l = (int)((y < top_lim ? MAXI(r_tl, r_tr) : MAXI(r_bl, r_br)) + 2.f);
-        int x_r = buf->w - x_l;
-        for (int x = 0; x < buf->w; x++) {
-            if (x >= x_l && x < x_r) {
-                for (; x < x_r; x++)
-                    row[x] |= 0xFF000000u;
-                if (x >= buf->w)
-                    break;
-            }
-            float d = sdf_rrect_dist((float)x, (float)y, cx, cy, hx, hy, r_tl, r_tr, r_bl, r_br);
-            if (d <= -0.5f) {
-                row[x] |= 0xFF000000u;
-            } else if (d >= 0.5f) {
-                row[x] = 0u;
-            } else {
-                int a = (int)lroundf((0.5f - d) * 255.f);
-                row[x] = premul_rgb(row[x], a);
-            }
-        }
-    }
-}
 
 int shelf_px(const Shelf *s, float v)
 {
@@ -569,13 +272,13 @@ static void paint_brand_mark(const Shelf *s, Img *buf, const Surf *sf, float x, 
                              const ShelfPalette *pal)
 {
     float rad = sz * (54.f / 256.f);
-    sdf_round_fill(buf, sf->clip, x, y, x + sz, y + sz, rad, pal->card_bg, 255);
-    sdf_round_ring(buf, sf->clip, x, y, x + sz, y + sz, rad, 1.f, pal->card_border, 255);
+    ui_img_round_fill(buf, &sf->clip, x, y, x + sz, y + sz, rad, pal->card_bg, 255);
+    ui_img_round_ring(buf, &sf->clip, x, y, x + sz, y + sz, rad, 1.f, pal->card_border, 255);
 
     float u = sz * (1.f / 256.f);
     float arm = 0.8f;
-    sdf_round_fill(buf, sf->clip, x + 56.f * u, y + 56.f * u, x + 80.f * u, y + 144.f * u, arm, pal->text, 255);
-    sdf_round_fill(buf, sf->clip, x + 56.f * u, y + 56.f * u, x + 144.f * u, y + 80.f * u, arm, pal->text, 255);
+    ui_img_round_fill(buf, &sf->clip, x + 56.f * u, y + 56.f * u, x + 80.f * u, y + 144.f * u, arm, pal->text, 255);
+    ui_img_round_fill(buf, &sf->clip, x + 56.f * u, y + 56.f * u, x + 144.f * u, y + 80.f * u, arm, pal->text, 255);
 
     float tri[6] = {x + 116.f * u, y + 114.f * u, x + 188.f * u, y + 151.f * u, x + 116.f * u, y + 188.f * u};
     d_convex(sf, tri, 3, pal->accent, 255);
@@ -591,14 +294,14 @@ static void paint_hdr_pill_btn(Shelf *s, const Surf *sf, RECT r, const WCHAR *te
     uint32_t bd = (hovered && danger) ? pal->danger : pal->divider;
     uint32_t fg = hovered ? (danger ? pal->danger : pal->text) : pal->muted;
 
-    sdf_round_fill(&s->buf, sf->clip, (float)r.left, (float)r.top, (float)r.right, (float)r.bottom, rad, bg, 255);
-    sdf_round_ring(&s->buf, sf->clip, (float)r.left, (float)r.top, (float)r.right, (float)r.bottom, rad, 1.f, bd, 255);
+    ui_img_round_fill(&s->buf, &sf->clip, (float)r.left, (float)r.top, (float)r.right, (float)r.bottom, rad, bg, 255);
+    ui_img_round_ring(&s->buf, &sf->clip, (float)r.left, (float)r.top, (float)r.right, (float)r.bottom, rad, 1.f, bd, 255);
 
     if (show_text && text && text[0]) {
         HFONT f = shelf_font_w(s->scale, 11.f, FW_MEDIUM);
         HGDIOBJ old = SelectObject(s->buf.dc, f);
         SetBkMode(s->buf.dc, TRANSPARENT);
-        SetTextColor(s->buf.dc, rgb_of(fg));
+        SetTextColor(s->buf.dc, ui_cref(fg));
         DrawTextW(s->buf.dc, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(s->buf.dc, old);
         DeleteObject(f);
@@ -639,7 +342,7 @@ static void paint_header(Shelf *s, const Surf *sf, RECT rc, const ShelfPalette *
     int title_w = MINI(sz_t.cx, MAXI(20, hdr_right - title_x));
     RECT tr = {title_x, hdr_top, title_x + title_w, hdr_top + pill_h};
     SetBkMode(s->buf.dc, TRANSPARENT);
-    SetTextColor(s->buf.dc, rgb_of(pal->text));
+    SetTextColor(s->buf.dc, ui_cref(pal->text));
     DrawTextW(s->buf.dc, title, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(s->buf.dc, old);
     DeleteObject(f_title);
@@ -662,14 +365,14 @@ static void paint_header(Shelf *s, const Surf *sf, RECT rc, const ShelfPalette *
         int th = shelf_px(s, 20.f);
         RECT mr = {tx, hdr_top + (pill_h - th) / 2, tx + tw, hdr_top + (pill_h + th) / 2};
         float r = (float)shelf_px(s, 6.f);
-        sdf_round_fill(&s->buf, sf->clip, (float)mr.left, (float)mr.top, (float)mr.right, (float)mr.bottom,
+        ui_img_round_fill(&s->buf, &sf->clip, (float)mr.left, (float)mr.top, (float)mr.right, (float)mr.bottom,
                        r, pal->accent_soft, 255);
-        sdf_round_ring(&s->buf, sf->clip, (float)mr.left, (float)mr.top, (float)mr.right, (float)mr.bottom,
+        ui_img_round_ring(&s->buf, &sf->clip, (float)mr.left, (float)mr.top, (float)mr.right, (float)mr.bottom,
                        r, 1.f, pal->accent, 110);
         d_icon(sf, IC_OK, (float)(mr.left + pad_t), (float)mr.top + (float)(th - ic_t) * 0.5f,
                (float)ic_t, pal->accent);
         RECT txt_r = {mr.left + pad_t + ic_t + ic_gap, mr.top, mr.right - pad_t, mr.bottom};
-        SetTextColor(s->buf.dc, rgb_of(pal->accent));
+        SetTextColor(s->buf.dc, ui_cref(pal->accent));
         DrawTextW(s->buf.dc, s->toast, -1, &txt_r,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(s->buf.dc, old);
@@ -682,7 +385,7 @@ static void paint_header(Shelf *s, const Surf *sf, RECT rc, const ShelfPalette *
         int hx = title_x + title_w + shelf_px(s, 7.f);
         if (hx + sz_h.cx <= hdr_right) {
             RECT hr = {hx, hdr_top, hdr_right, hdr_top + pill_h};
-            SetTextColor(s->buf.dc, rgb_of(pal->subtle));
+            SetTextColor(s->buf.dc, ui_cref(pal->subtle));
             DrawTextW(s->buf.dc, s->hotkey_hint, -1, &hr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
         SelectObject(s->buf.dc, old);
@@ -697,8 +400,8 @@ static void paint_nav_btn(Shelf *s, const Surf *sf, RECT r, bool left, bool enab
     float rad = (float)shelf_px(s, 8.f);
     uint32_t bg = (hovered && enabled) ? pal->accent_soft : pal->card_bg;
     uint32_t bd = (hovered && enabled) ? pal->accent : pal->card_border;
-    sdf_round_fill(&s->buf, sf->clip, (float)r.left, (float)r.top, (float)r.right, (float)r.bottom, rad, bg, 255);
-    sdf_round_ring(&s->buf, sf->clip, (float)r.left, (float)r.top, (float)r.right, (float)r.bottom,
+    ui_img_round_fill(&s->buf, &sf->clip, (float)r.left, (float)r.top, (float)r.right, (float)r.bottom, rad, bg, 255);
+    ui_img_round_ring(&s->buf, &sf->clip, (float)r.left, (float)r.top, (float)r.right, (float)r.bottom,
                    rad, (hovered && enabled) ? 1.5f : 1.f, bd, 255);
     float cx = (float)(r.left + r.right) * 0.5f;
     float cy = (float)(r.top + r.bottom) * 0.5f;
@@ -724,13 +427,13 @@ static void paint_card(Shelf *s, const Surf *sf, int i, const ShelfPalette *pal)
     if (hov) {
         float s1 = (float)shelf_px(s, 2.f);
         float s2 = (float)shelf_px(s, 4.f);
-        sdf_round_fill(&s->buf, sf->clip, (float)rc.left - s1, (float)rc.top + 1.f,
+        ui_img_round_fill(&s->buf, &sf->clip, (float)rc.left - s1, (float)rc.top + 1.f,
                        (float)rc.right + s1, (float)rc.bottom + s2, card_r + s1, pal->card_shadow, 22);
-        sdf_round_fill(&s->buf, sf->clip, (float)rc.left - 1.f, (float)rc.top + 0.5f,
+        ui_img_round_fill(&s->buf, &sf->clip, (float)rc.left - 1.f, (float)rc.top + 0.5f,
                        (float)rc.right + 1.f, (float)rc.bottom + s1, card_r + 1.f, pal->card_shadow, 36);
     }
 
-    sdf_round_fill(&s->buf, sf->clip, (float)rc.left, (float)rc.top, (float)rc.right, (float)rc.bottom,
+    ui_img_round_fill(&s->buf, &sf->clip, (float)rc.left, (float)rc.top, (float)rc.right, (float)rc.bottom,
                    card_r, surf_col, 255);
 
     int cpad = shelf_px(s, 8.f);
@@ -738,7 +441,7 @@ static void paint_card(Shelf *s, const Surf *sf, int i, const ShelfPalette *pal)
     int cap_gap = shelf_px(s, 6.f);
     RECT well = {rc.left + cpad, rc.top + cpad, rc.right - cpad, rc.bottom - cpad - cap_gap - cap_h};
     float well_r = (float)shelf_px(s, 7.f);
-    sdf_round_fill(&s->buf, sf->clip, (float)well.left, (float)well.top, (float)well.right, (float)well.bottom,
+    ui_img_round_fill(&s->buf, &sf->clip, (float)well.left, (float)well.top, (float)well.right, (float)well.bottom,
                    well_r, pal->card_well, 255);
 
     int pad_in = shelf_px(s, 2.f);
@@ -759,15 +462,15 @@ static void paint_card(Shelf *s, const Surf *sf, int i, const ShelfPalette *pal)
         GdiFlush();
     }
 
-    sdf_round_mask_outside(&s->buf, sf->clip, (float)well.left, (float)well.top, (float)well.right,
+    ui_img_round_mask_outside(&s->buf, &sf->clip, (float)well.left, (float)well.top, (float)well.right,
                            (float)well.bottom, well_r, surf_col);
-    sdf_round_ring(&s->buf, sf->clip, (float)well.left, (float)well.top, (float)well.right,
+    ui_img_round_ring(&s->buf, &sf->clip, (float)well.left, (float)well.top, (float)well.right,
                    (float)well.bottom, well_r, 1.f, pal->card_border, 255);
 
     float ring_w = 1.5f * s->scale;
     if (ring_w < 1.5f)
         ring_w = 1.5f;
-    sdf_round_ring(&s->buf, sf->clip, (float)rc.left, (float)rc.top, (float)rc.right, (float)rc.bottom,
+    ui_img_round_ring(&s->buf, &sf->clip, (float)rc.left, (float)rc.top, (float)rc.right, (float)rc.bottom,
                    card_r, ring_w, hov ? pal->accent : pal->card_border, 255);
 
     /* Card footer: dimensions on left + PNG format tag on right. */
@@ -777,7 +480,7 @@ static void paint_card(Shelf *s, const Surf *sf, int i, const ShelfPalette *pal)
     SIZE sz_tag = {0};
     GetTextExtentPoint32W(s->buf.dc, L"PNG", 3, &sz_tag);
     SetBkMode(s->buf.dc, TRANSPARENT);
-    SetTextColor(s->buf.dc, rgb_of(hov ? pal->accent : pal->subtle));
+    SetTextColor(s->buf.dc, ui_cref(hov ? pal->accent : pal->subtle));
     DrawTextW(s->buf.dc, L"PNG", -1, &cap_rc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(s->buf.dc, old);
     DeleteObject(f_tag);
@@ -791,7 +494,7 @@ static void paint_card(Shelf *s, const Surf *sf, int i, const ShelfPalette *pal)
     old = SelectObject(s->buf.dc, f_cap);
     RECT lbl_rc = {cap_rc.left, cap_rc.top, MAXI(cap_rc.left + 8, cap_rc.right - (int)sz_tag.cx - shelf_px(s, 6.f)),
                    cap_rc.bottom};
-    SetTextColor(s->buf.dc, rgb_of(pal->text));
+    SetTextColor(s->buf.dc, ui_cref(pal->text));
     DrawTextW(s->buf.dc, cap_txt, -1, &lbl_rc,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(s->buf.dc, old);
@@ -801,20 +504,20 @@ static void paint_card(Shelf *s, const Surf *sf, int i, const ShelfPalette *pal)
     if (hov) {
         float btn_r = (float)shelf_px(s, 5.f);
         uint32_t clip_bg = s->hover_clip ? pal->accent : pal->overlay_bg;
-        sdf_round_fill(&s->buf, sf->clip, (float)it->clip_rc.left, (float)it->clip_rc.top,
+        ui_img_round_fill(&s->buf, &sf->clip, (float)it->clip_rc.left, (float)it->clip_rc.top,
                        (float)it->clip_rc.right, (float)it->clip_rc.bottom, btn_r, clip_bg, 255);
         if (s->dark && !s->hover_clip)
-            sdf_round_ring(&s->buf, sf->clip, (float)it->clip_rc.left, (float)it->clip_rc.top,
+            ui_img_round_ring(&s->buf, &sf->clip, (float)it->clip_rc.left, (float)it->clip_rc.top,
                            (float)it->clip_rc.right, (float)it->clip_rc.bottom, btn_r, 1.f, pal->border, 220);
         float p_isz = (float)shelf_px(s, 11.f);
         d_icon(sf, IC_ARROW, ((float)(it->clip_rc.left + it->clip_rc.right) - p_isz) * 0.5f,
                ((float)(it->clip_rc.top + it->clip_rc.bottom) - p_isz) * 0.5f, p_isz, pal->overlay_fg);
 
         uint32_t del_bg = s->hover_del ? pal->danger : pal->overlay_bg;
-        sdf_round_fill(&s->buf, sf->clip, (float)it->del_rc.left, (float)it->del_rc.top,
+        ui_img_round_fill(&s->buf, &sf->clip, (float)it->del_rc.left, (float)it->del_rc.top,
                        (float)it->del_rc.right, (float)it->del_rc.bottom, btn_r, del_bg, 255);
         if (s->dark && !s->hover_del)
-            sdf_round_ring(&s->buf, sf->clip, (float)it->del_rc.left, (float)it->del_rc.top,
+            ui_img_round_ring(&s->buf, &sf->clip, (float)it->del_rc.left, (float)it->del_rc.top,
                            (float)it->del_rc.right, (float)it->del_rc.bottom, btn_r, 1.f, pal->border, 220);
         float d_isz = (float)shelf_px(s, 10.f);
         d_icon(sf, IC_CLOSE, ((float)(it->del_rc.left + it->del_rc.right) - d_isz) * 0.5f,
@@ -844,9 +547,9 @@ static void shelf_render_buf(Shelf *s, int w, int h, bool for_ulw)
         int pad_y = shelf_px(s, 10.f);
         RECT dz = {pad_x, pad_y, rc.right - pad_x, rc.bottom - pad_y};
         float dz_r = (float)shelf_px(s, 10.f);
-        sdf_round_fill(&s->buf, rc, (float)dz.left, (float)dz.top, (float)dz.right, (float)dz.bottom,
+        ui_img_round_fill(&s->buf, &rc, (float)dz.left, (float)dz.top, (float)dz.right, (float)dz.bottom,
                        dz_r, pal.accent_soft, 255);
-        sdf_round_dash_ring(&s->buf, rc, (float)dz.left, (float)dz.top, (float)dz.right, (float)dz.bottom,
+        ui_img_round_dash_ring(&s->buf, &rc, (float)dz.left, (float)dz.top, (float)dz.right, (float)dz.bottom,
                             dz_r, (float)shelf_px(s, 1.8f), shelf_px(s, 6.f), shelf_px(s, 5.f), pal.accent, 255);
 
         float isz = (float)shelf_px(s, 16.f);
@@ -862,7 +565,7 @@ static void shelf_render_buf(Shelf *s, int w, int h, bool for_ulw)
         int sx = dz.left + ((dz.right - dz.left) - total_w) / 2;
         d_icon(&sf, IC_SHELF, (float)sx, (float)rc.bottom * 0.5f - isz * 0.5f, isz, pal.accent);
         SetBkMode(s->buf.dc, TRANSPARENT);
-        SetTextColor(s->buf.dc, rgb_of(pal.accent));
+        SetTextColor(s->buf.dc, ui_cref(pal.accent));
         RECT tr = {sx + (int)isz + gap, dz.top, sx + total_w + 2, dz.bottom};
         DrawTextW(s->buf.dc, hint, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(s->buf.dc, old);
@@ -878,9 +581,9 @@ static void shelf_render_buf(Shelf *s, int w, int h, bool for_ulw)
         if (s->count == 0) {
             RECT ecard = {pad_x, hdr_bottom, rc.right - pad_x, rc.bottom - bot_pad};
             float er = (float)shelf_px(s, 11.f);
-            sdf_round_fill(&s->buf, rc, (float)ecard.left, (float)ecard.top, (float)ecard.right, (float)ecard.bottom,
+            ui_img_round_fill(&s->buf, &rc, (float)ecard.left, (float)ecard.top, (float)ecard.right, (float)ecard.bottom,
                            er, pal.card_bg, 255);
-            sdf_round_ring(&s->buf, rc, (float)ecard.left, (float)ecard.top, (float)ecard.right, (float)ecard.bottom,
+            ui_img_round_ring(&s->buf, &rc, (float)ecard.left, (float)ecard.top, (float)ecard.right, (float)ecard.bottom,
                            er, 1.5f, pal.card_border, 255);
             float badge_r = (float)shelf_px(s, 16.f);
             float badge_cx = (float)ecard.left + (float)shelf_px(s, 28.f);
@@ -892,7 +595,7 @@ static void shelf_render_buf(Shelf *s, int w, int h, bool for_ulw)
             HFONT f = shelf_font(s->scale, 12.f);
             HGDIOBJ old = SelectObject(s->buf.dc, f);
             SetBkMode(s->buf.dc, TRANSPARENT);
-            SetTextColor(s->buf.dc, rgb_of(pal.muted));
+            SetTextColor(s->buf.dc, ui_cref(pal.muted));
             RECT tr = {ecard.left + shelf_px(s, 54.f), ecard.top + shelf_px(s, 6.f),
                        ecard.right - shelf_px(s, 12.f), ecard.bottom - shelf_px(s, 6.f)};
             RECT calc = tr;
@@ -922,10 +625,9 @@ static void shelf_render_buf(Shelf *s, int w, int h, bool for_ulw)
     }
 
     if (for_ulw) {
-        sdf_outer_border_for_mask(&s->buf, true, 0.f, 0.f, bot_r, bot_r, 1.f, pal.border);
-        sdf_apply_ulw_mask(&s->buf, 0.f, 0.f, bot_r, bot_r);
+        ui_img_panel_finish_ex(&s->buf, 0.f, -2.f, (float)w, (float)h, 0.f, 0.f, bot_r, bot_r, 1.f, pal.border, 255);
     } else {
-        sdf_rrect_shape(&s->buf, rc, 0.f, -2.f, (float)w, (float)h, 0.f, 0.f, bot_r, bot_r, 1.f, pal.border, 255);
+        ui_img_rrect_ex(&s->buf, &rc, 0.f, -2.f, (float)w, (float)h, 0.f, 0.f, bot_r, bot_r, 1.f, pal.border, 255);
     }
 }
 
@@ -952,10 +654,7 @@ void shelf_present(Shelf *s)
     if (!s->buf.dc)
         return;
     POINT dst = {s->win_x, s->win_y};
-    POINT src = {0, 0};
-    SIZE sz = {s->bar_w, s->bar_h};
-    BLENDFUNCTION bf = {AC_SRC_OVER, 0, 246, AC_SRC_ALPHA};
-    UpdateLayeredWindow(s->hwnd, NULL, &dst, &sz, s->buf.dc, &src, 0, &bf, ULW_ALPHA);
+    ui_ulw_commit(s->hwnd, &s->buf, &dst, 246);
     ValidateRect(s->hwnd, NULL);
 }
 
@@ -1008,7 +707,7 @@ static void preview_render_buf(Shelf *s, int w, int h, bool for_ulw)
     GetTextExtentPoint32W(s->preview_buf.dc, tag, lstrlenW(tag), &sz_tag);
     RECT hdr_r = {pad, pad, w - pad, pad + hdr_h};
     SetBkMode(s->preview_buf.dc, TRANSPARENT);
-    SetTextColor(s->preview_buf.dc, rgb_of(pal.accent));
+    SetTextColor(s->preview_buf.dc, ui_cref(pal.accent));
     DrawTextW(s->preview_buf.dc, tag, -1, &hdr_r, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(s->preview_buf.dc, old);
     DeleteObject(f_tag);
@@ -1016,7 +715,7 @@ static void preview_render_buf(Shelf *s, int w, int h, bool for_ulw)
     HFONT f_dim = shelf_font_w(s->scale, 12.f, FW_BOLD);
     old = SelectObject(s->preview_buf.dc, f_dim);
     RECT dim_r = {pad, pad, MAXI(pad + 20, w - pad - (int)sz_tag.cx - shelf_px(s, 8.f)), pad + hdr_h};
-    SetTextColor(s->preview_buf.dc, rgb_of(pal.text));
+    SetTextColor(s->preview_buf.dc, ui_cref(pal.text));
     DrawTextW(s->preview_buf.dc, dims, -1, &dim_r,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(s->preview_buf.dc, old);
@@ -1027,7 +726,7 @@ static void preview_render_buf(Shelf *s, int w, int h, bool for_ulw)
     int well_t = pad + hdr_h + hdr_gap;
     RECT well = {pad, well_t, w - pad, h - pad};
     float well_r = (float)shelf_px(s, 9.f);
-    sdf_round_fill(&s->preview_buf, rc, (float)well.left, (float)well.top, (float)well.right, (float)well.bottom,
+    ui_img_round_fill(&s->preview_buf, &rc, (float)well.left, (float)well.top, (float)well.right, (float)well.bottom,
                    well_r, pal.card_bg, 255);
 
     int img_pad = shelf_px(s, 2.f);
@@ -1043,17 +742,16 @@ static void preview_render_buf(Shelf *s, int w, int h, bool for_ulw)
         GdiFlush();
     }
 
-    sdf_round_mask_outside(&s->preview_buf, rc, (float)well.left, (float)well.top, (float)well.right,
+    ui_img_round_mask_outside(&s->preview_buf, &rc, (float)well.left, (float)well.top, (float)well.right,
                            (float)well.bottom, well_r, pal.bg);
-    sdf_round_ring(&s->preview_buf, rc, (float)well.left, (float)well.top, (float)well.right,
+    ui_img_round_ring(&s->preview_buf, &rc, (float)well.left, (float)well.top, (float)well.right,
                    (float)well.bottom, well_r, 1.f, pal.card_border, 255);
 
     float card_r = (float)shelf_px(s, 13.f);
     if (for_ulw) {
-        sdf_outer_border_for_mask(&s->preview_buf, false, card_r, card_r, card_r, card_r, 1.f, pal.preview_border);
-        sdf_apply_ulw_mask(&s->preview_buf, card_r, card_r, card_r, card_r);
+        ui_img_panel_finish(&s->preview_buf, 0.f, 0.f, (float)w, (float)h, card_r, 1.f, pal.preview_border);
     } else {
-        sdf_round_ring(&s->preview_buf, rc, 0.f, 0.f, (float)w, (float)h, card_r, 1.f, pal.preview_border, 255);
+        ui_img_round_ring(&s->preview_buf, &rc, 0.f, 0.f, (float)w, (float)h, card_r, 1.f, pal.preview_border, 255);
     }
 }
 
@@ -1122,10 +820,7 @@ void shelf_preview_present(Shelf *s)
     if (!s->preview_buf.dc)
         return;
     POINT dst = {s->preview_x, s->preview_y};
-    POINT src = {0, 0};
-    SIZE sz = {s->preview_win_w, s->preview_win_h};
-    BLENDFUNCTION bf = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    UpdateLayeredWindow(s->preview_hwnd, NULL, &dst, &sz, s->preview_buf.dc, &src, 0, &bf, ULW_ALPHA);
+    ui_ulw_commit(s->preview_hwnd, &s->preview_buf, &dst, 255);
     ValidateRect(s->preview_hwnd, NULL);
 }
 

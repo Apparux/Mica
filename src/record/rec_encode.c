@@ -1,0 +1,244 @@
+/* Recording encoders: WIC animated GIF writer and Media Foundation H.264/AAC writer. */
+#include "record/rec_av_internal.h"
+
+static const GUID k_mt_major = {0x48eba18e, 0xf8c9, 0x4687, {0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f}};
+static const GUID k_mt_subtype = {0xf7e34c9a, 0x42e8, 0x4714, {0xb7, 0x4b, 0xcb, 0x29, 0xd7, 0x2c, 0x35, 0xe5}};
+static const GUID k_mt_bitrate = {0x20332624, 0xfb0d, 0x4d9e, {0xbd, 0x0d, 0xcb, 0xf6, 0x78, 0x6c, 0x10, 0x2e}};
+static const GUID k_mt_interlace = {0xe2724bb8, 0xe676, 0x4806, {0xb4, 0xb2, 0xa8, 0xd6, 0xef, 0xb4, 0x4c, 0xcd}};
+static const GUID k_mt_frame_size = {0x1652c33d, 0xd6b2, 0x4012, {0xb8, 0x34, 0x72, 0x03, 0x08, 0x49, 0xa3, 0x7d}};
+static const GUID k_mt_frame_rate = {0xc459a2e8, 0x3d2c, 0x4e44, {0xb1, 0x32, 0xfe, 0xe5, 0x15, 0x6c, 0x7b, 0xb0}};
+static const GUID k_mt_par = {0xc6376a1e, 0x8d0a, 0x4027, {0xbe, 0x45, 0x6d, 0x9a, 0x0a, 0xd3, 0x9b, 0xb6}};
+static const GUID k_mt_stride = {0x644b4e48, 0x1e02, 0x4516, {0xb0, 0xeb, 0xc0, 0x1c, 0xa9, 0xd4, 0x9a, 0xc6}};
+static const GUID k_mt_indep = {0xc9173739, 0x5e56, 0x461c, {0xb7, 0x13, 0x46, 0xfb, 0x99, 0x5c, 0xb9, 0x5f}};
+static const GUID k_mt_fixed = {0xb8ebefaf, 0xb718, 0x4e04, {0xb0, 0xa9, 0x11, 0x67, 0x75, 0xe3, 0x32, 0x1b}};
+static const GUID k_mt_video = {0x73646976, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+static const GUID k_fmt_h264 = {0x34363248, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+static const GUID k_fmt_nv12 = {0x3231564e, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+
+static const GUID k_mt_audio = {0x73647561, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+static const GUID k_fmt_aac = {0x00001610, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+static const GUID k_fmt_pcm = {0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+static const GUID k_mt_aud_ch = {0x37e48bf5, 0x645e, 0x4c5b, {0x89, 0xde, 0xad, 0xa9, 0xe2, 0x9b, 0x69, 0x6a}};
+static const GUID k_mt_aud_rate = {0x5faeeae7, 0x0290, 0x4c31, {0x9e, 0x8a, 0xc5, 0x34, 0xf6, 0x8d, 0x9d, 0xba}};
+static const GUID k_mt_aud_avg = {0x1aab75c8, 0xcfef, 0x451c, {0xab, 0x95, 0xac, 0x03, 0x4b, 0x8e, 0x17, 0x31}};
+static const GUID k_mt_aud_align = {0x322de230, 0x9eeb, 0x43bd, {0xab, 0x7a, 0xff, 0x41, 0x22, 0x51, 0x54, 0x1d}};
+static const GUID k_mt_aud_bits = {0xf2deb57f, 0x40fa, 0x4764, {0xaa, 0x33, 0xed, 0x4f, 0x2d, 0x1f, 0xf6, 0x69}};
+static const GUID k_mt_aac_pt = {0xbfbabe79, 0x7434, 0x4d1c, {0x94, 0xf0, 0x72, 0xa3, 0xb9, 0xe1, 0x71, 0x88}};
+
+static const GUID k_clsid_wic = {0xcacaf262, 0x9370, 0x4615, {0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a}};
+static const GUID k_iid_wic = {0xec5ec8a9, 0xc395, 0x4314, {0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70}};
+static const GUID k_fmt_gif = {0x1f8a5601, 0x7d4d, 0x4cbd, {0x9c, 0x82, 0x1b, 0xc8, 0xd4, 0xee, 0xb9, 0xa5}};
+static const GUID k_wic_bgr32 = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0e}};
+static const GUID k_wic_idx8 = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x04}};
+
+/* ---- WIC animated GIF writer ---------------------------------------------------- */
+
+HRESULT rec_gif_open(Rec *r, const WCHAR *path)
+{
+    HRESULT hr = r->co_create(&k_clsid_wic, NULL, CLSCTX_INPROC_SERVER, &k_iid_wic, (void **)&r->wic);
+    if (FAILED(hr))
+        return hr;
+    hr = IWICImagingFactory_CreateStream(r->wic, &r->gstream);
+    if (FAILED(hr))
+        return hr;
+    hr = IWICStream_InitializeFromFilename(r->gstream, path, GENERIC_WRITE);
+    if (FAILED(hr))
+        return hr;
+    hr = IWICImagingFactory_CreateEncoder(r->wic, &k_fmt_gif, NULL, &r->genc);
+    if (FAILED(hr))
+        return hr;
+    hr = IWICBitmapEncoder_Initialize(r->genc, (IStream *)r->gstream, WICBitmapEncoderNoCache);
+    if (FAILED(hr))
+        return hr;
+    IWICMetadataQueryWriter *mqw = NULL;
+    if (SUCCEEDED(IWICBitmapEncoder_GetMetadataQueryWriter(r->genc, &mqw)) && mqw) {
+        static const BYTE kApp[11] = {'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0'};
+        static const BYTE kData[5] = {3, 1, 0, 0, 0};
+        PROPVARIANT pv;
+        memset(&pv, 0, sizeof pv);
+        pv.vt = VT_UI1 | VT_VECTOR;
+        pv.caub.cElems = 11;
+        pv.caub.pElems = (BYTE *)kApp;
+        IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/appext/Application", &pv);
+        pv.caub.cElems = 5;
+        pv.caub.pElems = (BYTE *)kData;
+        IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/appext/Data", &pv);
+        IWICMetadataQueryWriter_Release(mqw);
+    }
+    return S_OK;
+}
+
+HRESULT rec_gif_write_frame(Rec *r)
+{
+    IWICBitmapFrameEncode *frame = NULL;
+    IWICBitmap *bmp = NULL;
+    IWICPalette *pal = NULL;
+    IWICFormatConverter *conv = NULL;
+    HRESULT hr = IWICBitmapEncoder_CreateNewFrame(r->genc, &frame, NULL);
+    if (FAILED(hr))
+        goto done;
+    hr = IWICBitmapFrameEncode_Initialize(frame, NULL);
+    if (FAILED(hr))
+        goto done;
+    IWICMetadataQueryWriter *mqw = NULL;
+    if (SUCCEEDED(IWICBitmapFrameEncode_GetMetadataQueryWriter(frame, &mqw)) && mqw) {
+        PROPVARIANT pv;
+        memset(&pv, 0, sizeof pv);
+        pv.vt = VT_UI2;
+        pv.uiVal = (USHORT)MAXI(2, (100 + r->fps / 2) / r->fps);
+        IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/grctlext/Delay", &pv);
+        pv.vt = VT_UI1;
+        pv.bVal = 1; /* do not dispose */
+        IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/grctlext/Disposal", &pv);
+        IWICMetadataQueryWriter_Release(mqw);
+    }
+    UINT stride = (UINT)r->out_w * 4;
+    hr = IWICImagingFactory_CreateBitmapFromMemory(r->wic, (UINT)r->out_w, (UINT)r->out_h, &k_wic_bgr32, stride,
+                                                   stride * (UINT)r->out_h, (BYTE *)r->work_bgra, &bmp);
+    if (FAILED(hr))
+        goto done;
+    hr = IWICImagingFactory_CreatePalette(r->wic, &pal);
+    if (FAILED(hr))
+        goto done;
+    hr = IWICPalette_InitializeFromBitmap(pal, (IWICBitmapSource *)bmp, 256, FALSE);
+    if (FAILED(hr))
+        goto done;
+    hr = IWICImagingFactory_CreateFormatConverter(r->wic, &conv);
+    if (FAILED(hr))
+        goto done;
+    hr = IWICFormatConverter_Initialize(conv, (IWICBitmapSource *)bmp, &k_wic_idx8,
+                                        WICBitmapDitherTypeErrorDiffusion, pal, 0.0, WICBitmapPaletteTypeCustom);
+    if (FAILED(hr))
+        goto done;
+    hr = IWICBitmapFrameEncode_SetSize(frame, (UINT)r->out_w, (UINT)r->out_h);
+    if (SUCCEEDED(hr))
+        hr = IWICBitmapFrameEncode_SetPalette(frame, pal);
+    if (SUCCEEDED(hr))
+        hr = IWICBitmapFrameEncode_WriteSource(frame, (IWICBitmapSource *)conv, NULL);
+    if (SUCCEEDED(hr))
+        hr = IWICBitmapFrameEncode_Commit(frame);
+done:
+    if (conv) IWICFormatConverter_Release(conv);
+    if (pal) IWICPalette_Release(pal);
+    if (bmp) IWICBitmap_Release(bmp);
+    if (frame) IWICBitmapFrameEncode_Release(frame);
+    return hr;
+}
+
+/* ---- Media Foundation H.264 + optional AAC writer ------------------------------- */
+
+HRESULT rec_open_writer_try(Rec *r, const WCHAR *path, int fps, bool with_audio)
+{
+    IMFMediaType *vout = NULL, *vin = NULL, *aout = NULL, *ain = NULL;
+    HRESULT hr = r->create_writer(path, NULL, NULL, &r->writer);
+    if (FAILED(hr))
+        goto done;
+    hr = r->create_media_type(&vout);
+    if (FAILED(hr))
+        goto done;
+    IMFMediaType_SetGUID(vout, &k_mt_major, &k_mt_video);
+    IMFMediaType_SetGUID(vout, &k_mt_subtype, &k_fmt_h264);
+    IMFMediaType_SetUINT32(vout, &k_mt_bitrate,
+                           (UINT32)CLAMPI((int)((int64_t)r->out_w * r->out_h * fps / 10), 1000000, 40000000));
+    IMFMediaType_SetUINT32(vout, &k_mt_interlace, 2);
+    IMFMediaType_SetUINT64(vout, &k_mt_frame_size, ((UINT64)r->out_w << 32) | (UINT32)r->out_h);
+    IMFMediaType_SetUINT64(vout, &k_mt_frame_rate, ((UINT64)fps << 32) | 1);
+    IMFMediaType_SetUINT64(vout, &k_mt_par, (1ULL << 32) | 1);
+    hr = IMFSinkWriter_AddStream(r->writer, vout, &r->vstream);
+    if (FAILED(hr))
+        goto done;
+
+    hr = r->create_media_type(&vin);
+    if (FAILED(hr))
+        goto done;
+    IMFMediaType_SetGUID(vin, &k_mt_major, &k_mt_video);
+    IMFMediaType_SetGUID(vin, &k_mt_subtype, &k_fmt_nv12);
+    IMFMediaType_SetUINT32(vin, &k_mt_interlace, 2);
+    IMFMediaType_SetUINT32(vin, &k_mt_stride, (UINT32)r->out_w);
+    IMFMediaType_SetUINT32(vin, &k_mt_indep, 1);
+    IMFMediaType_SetUINT32(vin, &k_mt_fixed, 1);
+    IMFMediaType_SetUINT64(vin, &k_mt_frame_size, ((UINT64)r->out_w << 32) | (UINT32)r->out_h);
+    IMFMediaType_SetUINT64(vin, &k_mt_frame_rate, ((UINT64)fps << 32) | 1);
+    IMFMediaType_SetUINT64(vin, &k_mt_par, (1ULL << 32) | 1);
+    hr = IMFSinkWriter_SetInputMediaType(r->writer, r->vstream, vin, NULL);
+    if (FAILED(hr))
+        goto done;
+
+    if (with_audio) {
+        hr = r->create_media_type(&aout);
+        if (FAILED(hr))
+            goto done;
+        IMFMediaType_SetGUID(aout, &k_mt_major, &k_mt_audio);
+        IMFMediaType_SetGUID(aout, &k_mt_subtype, &k_fmt_aac);
+        IMFMediaType_SetUINT32(aout, &k_mt_aud_ch, 2);
+        IMFMediaType_SetUINT32(aout, &k_mt_aud_rate, REC_AUD_RATE);
+        IMFMediaType_SetUINT32(aout, &k_mt_aud_bits, 16);
+        IMFMediaType_SetUINT32(aout, &k_mt_aud_avg, 16000); /* 128 kbps */
+        IMFMediaType_SetUINT32(aout, &k_mt_aac_pt, 0);
+        hr = IMFSinkWriter_AddStream(r->writer, aout, &r->astream);
+        if (FAILED(hr))
+            goto done;
+
+        hr = r->create_media_type(&ain);
+        if (FAILED(hr))
+            goto done;
+        IMFMediaType_SetGUID(ain, &k_mt_major, &k_mt_audio);
+        IMFMediaType_SetGUID(ain, &k_mt_subtype, &k_fmt_pcm);
+        IMFMediaType_SetUINT32(ain, &k_mt_aud_ch, 2);
+        IMFMediaType_SetUINT32(ain, &k_mt_aud_rate, REC_AUD_RATE);
+        IMFMediaType_SetUINT32(ain, &k_mt_aud_bits, 16);
+        IMFMediaType_SetUINT32(ain, &k_mt_aud_align, 4);
+        IMFMediaType_SetUINT32(ain, &k_mt_aud_avg, REC_AUD_RATE * 4);
+        hr = IMFSinkWriter_SetInputMediaType(r->writer, r->astream, ain, NULL);
+        if (FAILED(hr))
+            goto done;
+    }
+
+    hr = IMFSinkWriter_BeginWriting(r->writer);
+    if (FAILED(hr))
+        goto done;
+
+    hr = r->create_sample(&r->vsample);
+    if (SUCCEEDED(hr))
+        hr = r->create_memory_buffer((DWORD)((size_t)r->out_w * (size_t)r->out_h * 3 / 2), &r->vbuf);
+    if (SUCCEEDED(hr))
+        hr = IMFSample_AddBuffer(r->vsample, r->vbuf);
+    if (SUCCEEDED(hr) && with_audio) {
+        hr = r->create_sample(&r->asample);
+        if (SUCCEEDED(hr))
+            hr = r->create_memory_buffer(REC_AUD_CHUNK * 4, &r->abuf);
+        if (SUCCEEDED(hr))
+            hr = IMFSample_AddBuffer(r->asample, r->abuf);
+    }
+    if (SUCCEEDED(hr))
+        r->audio_on = with_audio;
+done:
+    if (ain) IMFMediaType_Release(ain);
+    if (aout) IMFMediaType_Release(aout);
+    if (vin) IMFMediaType_Release(vin);
+    if (vout) IMFMediaType_Release(vout);
+    if (FAILED(hr)) {
+        if (r->vsample) { IMFSample_Release(r->vsample); r->vsample = NULL; }
+        if (r->vbuf) { IMFMediaBuffer_Release(r->vbuf); r->vbuf = NULL; }
+        if (r->asample) { IMFSample_Release(r->asample); r->asample = NULL; }
+        if (r->abuf) { IMFMediaBuffer_Release(r->abuf); r->abuf = NULL; }
+        if (r->writer) { IMFSinkWriter_Release(r->writer); r->writer = NULL; }
+    }
+    return hr;
+}
+
+HRESULT rec_write_video(Rec *r, LONGLONG ts)
+{
+    const DWORD len = (DWORD)((size_t)r->out_w * (size_t)r->out_h * 3 / 2);
+    BYTE *p = NULL;
+    DWORD max = 0, cur = 0;
+    HRESULT hr = IMFMediaBuffer_Lock(r->vbuf, &p, &max, &cur);
+    if (FAILED(hr))
+        return hr;
+    memcpy(p, r->nv12, len);
+    IMFMediaBuffer_SetCurrentLength(r->vbuf, len);
+    IMFMediaBuffer_Unlock(r->vbuf);
+    IMFSample_SetSampleTime(r->vsample, ts);
+    IMFSample_SetSampleDuration(r->vsample, 10000000LL / r->fps);
+    return IMFSinkWriter_WriteSample(r->writer, r->vstream, r->vsample);
+}

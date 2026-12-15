@@ -1,6 +1,6 @@
 /* Top-edge Pin Shelf: temporary image storage bar with drag-out and unpin. */
 #pragma once
-#include "common.h"
+#include "core/common.h"
 
 #ifndef SHELF_CLASS
 #define SHELF_CLASS         L"Mica.shelf"
