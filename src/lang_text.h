@@ -901,14 +901,14 @@ X(G_TRAY,
   "显示托盘图标", "顯示系統匣圖示", "Show the tray icon", "トレイアイコンを表示", "트레이 아이콘 표시",
   "Icône dans la zone de notification", "Tray-Symbol anzeigen", "Mostrar el icono de la bandeja")
 X(G_TRAY_HIDDEN,
-  "托盘图标已隐藏 打开首选项的方法：\n\t1- 再次运行Mica.exe\n\t2- 贴图时 右键菜单打开首选项",
-  "系統匣圖示已隱藏 開啟偏好設定的方法：\n\t1- 再次執行Mica.exe\n\t2- 貼圖時 右鍵選單開啟偏好設定",
-  "The tray icon is hidden. To open Settings:\n\t1- Start Mica.exe again\n\t2- Right-click a pin and choose Settings",
-  "トレイアイコンを非表示にしました。設定を開く方法：\n\t1- Mica.exe をもう一度起動する\n\t2- ピン留めを右クリックして設定を開く",
-  "트레이 아이콘을 숨겼습니다. 설정을 여는 방법:\n\t1- Mica.exe를 다시 실행\n\t2- 고정 이미지를 마우스 오른쪽 버튼으로 클릭하고 설정 선택",
-  "L'icône est masquée. Pour ouvrir les préférences :\n\t1- Relancez Mica.exe\n\t2- Clic droit sur une épingle, puis Préférences",
-  "Das Tray-Symbol ist ausgeblendet. So öffnen Sie die Einstellungen:\n\t1- Mica.exe erneut starten\n\t2- Rechtsklick auf einen Pin, dann Einstellungen",
-  "El icono está oculto. Para abrir los ajustes:\n\t1- Vuelve a iniciar Mica.exe\n\t2- Clic derecho en una imagen fijada y elige Ajustes")
+  "此开关控制 Mica 在后台运行时是否显示托盘图标。隐藏后，按住 Shift 打开 Mica，或右键贴图选择“首选项”。",
+  "此開關控制 Mica 在背景執行時是否顯示系統匣圖示。隱藏後，按住 Shift 開啟 Mica，或在貼圖上按右鍵選擇「偏好設定」。",
+  "Show or hide the tray icon while Mica runs in the background. If hidden, hold Shift while opening Mica or right-click a pin and choose Settings.",
+  "バックグラウンド動作中のトレイアイコンの表示を切り替えます。非表示の場合は Shift を押しながら Mica を起動するか、ピンを右クリックして設定を開きます。",
+  "백그라운드에서 실행할 때 트레이 아이콘을 표시할지 선택합니다. 아이콘을 숨겼다면 Shift를 누른 채 Mica를 실행하거나 고정 이미지를 우클릭해 설정을 여세요.",
+  "Affiche ou masque l’icône de Mica en arrière-plan. Si elle est masquée, ouvrez Mica en maintenant Maj ou faites un clic droit sur une épingle et choisissez Préférences.",
+  "Zeigt das Tray-Symbol im Hintergrund an oder blendet es aus. Ist es ausgeblendet, öffnen Sie Mica mit gedrückter Umschalttaste oder wählen Sie per Rechtsklick auf ein angeheftetes Bild die Einstellungen.",
+  "Muestra u oculta el icono de la bandeja mientras Mica se ejecuta en segundo plano. Si está oculto, abre Mica manteniendo pulsada Mayús o haz clic derecho en una imagen fijada y elige Ajustes.")
 X(G_PIN_TOP,
   "贴图置顶", "貼圖置頂", "Keep pins on top", "ピンを常に手前に表示", "고정 이미지를 항상 위에",
   "Épingles toujours au premier plan", "Pins immer im Vordergrund", "Imágenes fijadas siempre visibles")
@@ -1436,6 +1436,9 @@ X(OV_SAVE_FAILED,
   "Speichern fehlgeschlagen. Pfad und Rechte prüfen.", "Error al guardar. Revisa la ruta y los permisos.")
 X(REC_SAVED, "录屏已保存", "螢幕錄影已儲存", "Recording saved", "録画を保存しました", "녹화 저장됨",
   "Enregistrement sauvegardé", "Aufnahme gespeichert", "Grabación guardada")
+X(REC_SAVED_COPIED, "录屏已保存并复制到剪贴板", "螢幕錄影已儲存並複製到剪貼簿", "Recording saved and copied",
+  "録画を保存してコピーしました", "녹화 저장 및 복사 완료", "Enregistrement sauvegardé et copié",
+  "Aufnahme gespeichert und kopiert", "Grabación guardada y copiada")
 X(REC_FAILED, "录屏失败", "螢幕錄影失敗", "Recording failed", "録画に失敗しました", "녹화 실패",
   "Échec de l'enregistrement", "Aufnahme fehlgeschlagen", "Error al grabar")
 X(REC_BUSY, "正在录屏，请先停止", "正在錄影，請先停止", "Recording is already in progress",
@@ -1936,14 +1939,14 @@ X(G_OPEN_CAPTURE_HOTKEYS,
   "백그라운드에서 단축키 대기", "Écouter les raccourcis en arrière-plan", "Tastenkürzel im Hintergrund überwachen",
   "Escuchar atajos en segundo plano")
 X(G_OPEN_CAPTURE_HOTKEYS_NOTE,
-  "开启后不显示任务栏和托盘图标（含开机启动），仅在后台静默监听 F1 截图、Alt+F3 贴图架等全局快捷键；手动打开 Mica 仍直接截图，按住 Shift 打开进入首选项。\n关闭后，截完并关掉贴图即彻底退出进程，不再监听快捷键。",
-  "開啟後不顯示工作列與系統匣圖示（含開機啟動），僅在背景靜默監聽 F1 截圖、Alt+F3 貼圖架等全域快速鍵；手動開啟 Mica 仍直接截圖，按住 Shift 開啟進入偏好設定。\n關閉後，截完並關掉貼圖即徹底結束程序，不再監聽快速鍵。",
-  "Hides the tray icon (including at Windows startup) and silently listens for global shortcuts such as F1 and Alt+F3 in the background. Opening Mica manually still starts a capture; hold Shift while opening for Settings.\nTurn off to exit completely once captures and pins close.",
-  "トレイアイコンを表示せず（Windows 起動時を含む）、バックグラウンドで F1 や Alt+F3 などのグローバルショートカットを待機します。手動起動時はすぐキャプチャし、Shift を押しながら起動すると設定が開きます。\nオフにするとキャプチャとピンを閉じた後に完全終了します。",
-  "트레이 아이콘을 표시하지 않고(Windows 시작 시 포함) 백그라운드에서 F1, Alt+F3 같은 전역 단축키를 조용히 대기합니다. 수동 실행 시 바로 캡처하며, Shift를 누른 채 실행하면 설정이 열립니다.\n끄면 캡처와 고정 이미지를 닫은 뒤 프로세스가 완전히 종료됩니다.",
-  "Masque l'icône de la zone de notification (y compris au démarrage) et écoute silencieusement les raccourcis globaux (F1, Alt+F3…) en arrière-plan. Ouvrir Mica manuellement lance toujours une capture ; maintenez Maj pour les préférences.\nDésactivez pour quitter complètement après la capture et les épingles.",
-  "Blendet das Tray-Symbol aus (auch beim Windows-Start) und überwacht globale Tastenkürzel wie F1 und Alt+F3 still im Hintergrund. Manuelles Öffnen startet weiter sofort eine Aufnahme; mit gedrückter Umschalttaste öffnen sich die Einstellungen.\nAusschalten, um nach Aufnahme und Pins vollständig zu beenden.",
-  "Oculta el icono de la bandeja (incluso al iniciar con Windows) y escucha en silencio atajos globales como F1 y Alt+F3 en segundo plano. Abrir Mica manualmente sigue capturando al instante; mantén Mayús al abrir para los ajustes.\nDesactívalo para salir por completo al cerrar capturas e imágenes fijadas.")
+  "开启后，截图结束时 Mica 会继续在后台监听全局快捷键。托盘图标由“显示托盘图标”单独控制。\n关闭后，手动启动的 Mica 会在截图结束且所有贴图关闭后退出。",
+  "開啟後，截圖結束時 Mica 會繼續在背景監聽全域快速鍵。系統匣圖示由「顯示系統匣圖示」獨立控制。\n關閉後，手動啟動的 Mica 會在截圖結束且所有貼圖關閉後結束。",
+  "Keep global shortcuts active after capture. The tray icon has its own switch.\nWhen off, a manually launched Mica exits once captures and pins close.",
+  "キャプチャ後もグローバルショートカットを待機します。トレイアイコンの表示は別に設定できます。\nオフの場合、手動で起動した Mica はキャプチャとすべてのピンを閉じると終了します。",
+  "캡처 후에도 전역 단축키를 계속 사용합니다. 트레이 아이콘 표시는 별도로 설정합니다.\n끄면 직접 실행한 Mica는 캡처와 모든 고정 이미지를 닫은 후 종료됩니다.",
+  "Maintient les raccourcis globaux actifs après la capture. L’icône de notification se règle séparément.\nSi cette option est désactivée, Mica lancé manuellement se ferme après la capture et la fermeture des épingles.",
+  "Globale Tastenkürzel bleiben nach der Aufnahme aktiv. Das Tray-Symbol lässt sich separat einblenden.\nIst die Option aus, beendet sich das manuell gestartete Mica nach der Aufnahme, sobald alle angehefteten Bilder geschlossen sind.",
+  "Mantiene activos los atajos globales tras la captura. El icono de la bandeja se configura por separado.\nSi desactivas esta opción, Mica se cerrará tras la captura y al cerrar todas las imágenes fijadas si lo iniciaste manualmente.")
 
 #endif
 

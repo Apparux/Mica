@@ -509,9 +509,20 @@ static void check_switch_latency(void)
                   !IsWindowEnabled(GetDlgItem(S.page[PG_GENERAL], IDC_OPEN_CAPTURE_HOTKEYS)),
               "Background hotkeys sub-switch should default to on and disabled while open_capture is off");
         S.state[HK_CAPTURE] = 2;
+        bool visible = IsWindowVisible(S.dlg);
+        if (!visible)
+            ShowWindow(S.dlg, SW_SHOWNOACTIVATE);
+        bool motion = style.motion;
+        style.motion = false;
         double start = now_ms();
         click(PG_GENERAL, IDC_OPEN_CAPTURE);
         double elapsed = now_ms() - start;
+        HWND toggle = GetDlgItem(S.page[PG_GENERAL], IDC_OPEN_CAPTURE);
+        check(style.flip != toggle && switch_position(toggle, true) == 1.0,
+              "A switch needs its final position immediately when animations are disabled");
+        style.motion = motion;
+        if (!visible)
+            ShowWindow(S.dlg, SW_HIDE);
         check(IsWindowEnabled(GetDlgItem(S.page[PG_GENERAL], IDC_OPEN_CAPTURE_HOTKEYS)),
               "Enabling open_capture did not enable background hotkeys sub-switch");
         click(PG_GENERAL, IDC_OPEN_CAPTURE_HOTKEYS);

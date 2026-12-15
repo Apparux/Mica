@@ -158,6 +158,7 @@ typedef struct {
 void rec_log(const WCHAR *stage, HRESULT hr)
 {
     WCHAR path[MAX_PATH];
+    LOGF("rec", "%S hr=0x%08X", stage, (unsigned)hr);
     DWORD n = GetEnvironmentVariableW(L"MICA_RECORD_LOG", path, COUNTOF(path));
     if (!n || n >= COUNTOF(path))
         return;
@@ -552,10 +553,16 @@ static HRESULT rec_grab_gdi(Rec *r, bool *got)
 {
     *got = false;
     HDC dc = GetDC(NULL);
-    if (!dc)
+    if (!dc) {
+        rec_log(L"GDI GetDC", E_FAIL);
         return E_FAIL;
+    }
     bool ok = BitBlt(r->gdi.dc, 0, 0, r->out_w, r->out_h, dc,
                      r->region.left, r->region.top, SRCCOPY) != FALSE;
+    if (!ok) {
+        DWORD err = GetLastError();
+        rec_log(L"GDI BitBlt", err ? HRESULT_FROM_WIN32(err) : E_FAIL);
+    }
     ReleaseDC(NULL, dc);
     if (!ok || !GdiFlush())
         return E_FAIL;
@@ -600,11 +607,11 @@ static HRESULT rec_open_capture(Rec *r)
     return hr;
 }
 
-static HRESULT rec_reopen(Rec *r)
+static HRESULT rec_reopen(Rec *r, bool gdi_only)
 {
     int w = r->out_w, h = r->out_h;
     rec_release_display(r);
-    HRESULT hr = rec_open_capture(r);
+    HRESULT hr = gdi_only ? rec_open_gdi(r, r->mon, r->region) : rec_open_capture(r);
     if (SUCCEEDED(hr) && (r->out_w != w || r->out_h != h))
         hr = E_ABORT;
     r->out_w = w;
@@ -654,6 +661,26 @@ static HRESULT rec_grab(Rec *r, UINT timeout, bool *got)
     ID3D11DeviceContext_Unmap(r->ctx, (ID3D11Resource *)r->staging, 0);
     *got = true;
     return S_OK;
+}
+
+/* A duplication session may only deliver pointer updates on a static desktop.
+ * Give DXGI one first-frame timeout, then use GDI for the rest of this recording. */
+static HRESULT rec_grab_first(Rec *r, bool *got)
+{
+    double deadline = now_ms() + 100.0;
+    UINT wait = 100;
+    for (;;) {
+        HRESULT hr = rec_grab(r, wait, got);
+        if (hr != S_FALSE)
+            return hr;
+        double left = deadline - now_ms();
+        if (left < 1.0)
+            break;
+        wait = (UINT)left;
+    }
+    rec_log(L"DXGI no first frame, trying GDI", S_FALSE);
+    HRESULT hr = rec_reopen(r, true);
+    return FAILED(hr) ? hr : rec_grab_gdi(r, got);
 }
 
 /* ---- WASAPI audio (loopback & microphone -> 48kHz stereo PCM16 ring) ------------ */
@@ -1253,22 +1280,26 @@ HRESULT rec_session_run(const RecParams *p, HANDLE stop, HANDLE pause, int max_m
         double elapsed = now - start - paused_total;
         if (max_ms > 0 && elapsed >= max_ms)
             break;
-        if (have)
+        if (have) {
             rec_audio_pump(&r, elapsed, false, muted);
+            if (stopping)
+                break; /* Finalize the encoded frames without requiring another desktop read. */
+        }
 
         int frame = (int)(elapsed * r.fps / 1000.0);
         if (frame <= last) {
-            if (stopping)
-                break;
             Sleep(1);
             continue;
         }
         bool got = false;
-        hr = (r.gdi_mode || r.dupl) ? rec_grab(&r, have ? 0 : 100, &got) : DXGI_ERROR_ACCESS_LOST;
+        if (!r.gdi_mode && !r.dupl)
+            hr = DXGI_ERROR_ACCESS_LOST;
+        else
+            hr = have ? rec_grab(&r, 0, &got) : rec_grab_first(&r, &got);
         if (hr == DXGI_ERROR_ACCESS_LOST) {
             if (now_ms() >= retry_at) {
                 retry_at = now_ms() + 250;
-                if (rec_reopen(&r) == E_ABORT)
+                if (rec_reopen(&r, false) == E_ABORT)
                     break;
             }
             if (!have) {
