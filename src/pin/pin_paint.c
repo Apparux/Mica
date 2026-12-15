@@ -1,0 +1,214 @@
+/* Pin rendering: original pixels, selection and short-lived labels. */
+#include "pin/pin_internal.h"
+#include "ui/ui_chrome.h"
+#include "render/draw.h"
+#include "core/lang.h"
+#include <math.h>
+
+#define PIN_HUD_BG          0x0F172Au
+#define PIN_HUD_BORDER      0x334155u
+#define PIN_HUD_TEXT        0xF8FAFCu
+
+static bool text_is_ascii(const WCHAR *s)
+{
+    for (; *s; s++)
+        if ((unsigned)*s > 0x7Fu)
+            return false;
+    return true;
+}
+
+HFONT pin_label_font(float s, const WCHAR *text)
+{
+    const WCHAR *face = (text && text_is_ascii(text)) ? L"Consolas" : ui_font_face();
+    return CreateFontW(-(int)lroundf(11.5f * s), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, face);
+}
+
+/* Stretched the fast way, which gives other pixels straight onto the window than into a bitmap. */
+bool pin_enlarged(Pin *p, const RECT *rc)
+{
+    return rc->right >= p->img.w && (rc->right != p->img.w || rc->bottom != p->img.h);
+}
+
+static bool paint_picture(Pin *p, HDC dc, const RECT *rc)
+{
+    if (rc->right == p->img.w && rc->bottom == p->img.h) {
+        return BitBlt(dc, 0, 0, rc->right, rc->bottom, p->img.dc, 0, 0, SRCCOPY);
+    } else {
+        SetStretchBltMode(dc, pin_enlarged(p, rc) || p->rough ? COLORONCOLOR : HALFTONE);
+        SetBrushOrgEx(dc, 0, 0, NULL);
+        return StretchBlt(dc, 0, 0, rc->right, rc->bottom, p->img.dc, 0, 0, p->img.w, p->img.h, SRCCOPY);
+    }
+}
+
+static void paint_bottom_alpha(Pin *p, HDC dc, const RECT *rc)
+{
+    int w = rc->right, h = rc->bottom;
+    if (w <= 0 || h <= 0)
+        return;
+    if (w == p->img.w && h == p->img.h) {
+        uint32_t *row = mem_alloc((size_t)w * sizeof *row);
+        if (!row)
+            return;
+        const uint32_t *src = p->img.px + (size_t)(h - 1) * (size_t)p->img.w;
+        for (int x = 0; x < w; x++)
+            row[x] = src[x] | 0xFF000000u;
+        BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), w, -1, 1, 32, BI_RGB}};
+        SetStretchBltMode(dc, COLORONCOLOR);
+        StretchDIBits(dc, 0, h - 1, w, 1, 0, 0, w, 1, row, &bi, DIB_RGB_COLORS, SRCCOPY);
+        mem_free(row);
+        return;
+    }
+    Img row = {0};
+    if (!img_create(&row, w, 1))
+        return;
+    SetViewportOrgEx(row.dc, 0, -(h - 1), NULL);
+    SetStretchBltMode(row.dc, pin_enlarged(p, rc) || p->rough ? COLORONCOLOR : HALFTONE);
+    SetBrushOrgEx(row.dc, 0, -(h - 1), NULL);
+    StretchBlt(row.dc, 0, 0, w, h, p->img.dc, 0, 0, p->img.w, p->img.h, SRCCOPY);
+    GdiFlush();
+    for (int x = 0; x < w; x++)
+        row.px[x] |= 0xFF000000u;
+    BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), w, -1, 1, 32, BI_RGB}};
+    SetStretchBltMode(dc, COLORONCOLOR);
+    StretchDIBits(dc, 0, h - 1, w, 1, 0, 0, w, 1, row.px, &bi, DIB_RGB_COLORS, SRCCOPY);
+    img_destroy(&row);
+}
+
+/* An outline, so a pin stands out from what is behind it: the accent color on the pin in use. Its last row
+ * is where the frame reaches into the window (for the shadow). DWM shows the frame through pixels without
+ * alpha, which is how GDI paints, so that row is drawn from a pixel that has it. */
+static void paint_outline(Pin *p, HDC dc, const RECT *rc)
+{
+    if (p->win11_border) {
+        paint_bottom_alpha(p, dc, rc);
+        return;
+    }
+    uint32_t c = 0xFF000000u | pin_border_rgb(p);
+    HBRUSH edge = CreateSolidBrush(ui_cref(c));
+    FrameRect(dc, rc, edge);
+    if (pin_is_active(p) && rc->right > 4 && rc->bottom > 4) {
+        RECT inner = {rc->left + 1, rc->top + 1, rc->right - 1, rc->bottom - 1};
+        FrameRect(dc, &inner, edge);
+    }
+    DeleteObject(edge);
+    BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), 1, 1, 1, 32, BI_RGB}};
+    SetStretchBltMode(dc, COLORONCOLOR); /* HALFTONE drops the alpha */
+    StretchDIBits(dc, 0, rc->bottom - 1, rc->right, 1, 0, 0, 1, 1, &c, &bi, DIB_RGB_COLORS, SRCCOPY);
+}
+
+static void paint_selection(Pin *p, Img *tmp, RECT part, const RECT *rc)
+{
+    Surf dst = surf_img(tmp, part.left, part.top);
+    const POINT (*quads)[4];
+    int n = pin_text_sel_quads(p->text, &quads);
+    float sx = (float)rc->right / p->img.w, sy = (float)rc->bottom / p->img.h;
+    for (int i = 0; i < n; i++) {
+        const POINT *q = quads[i];
+        if (q[0].y == q[1].y && q[2].y == q[3].y && q[0].x == q[3].x && q[1].x == q[2].x) {
+            RECT r = {lroundf(q[0].x*sx), lroundf(q[0].y*sy), lroundf(q[2].x*sx), lroundf(q[2].y*sy)};
+            d_fill_alpha(&dst, r, PIN_COL_ACCENT, 88);
+        } else {
+            float xy[8];
+            for (int j = 0; j < 4; j++) {
+                xy[2*j] = q[j].x * sx;
+                xy[2*j+1] = q[j].y * sy;
+            }
+            d_convex(&dst, xy, 4, PIN_COL_ACCENT, 88);
+        }
+    }
+}
+
+static void paint_label(Pin *p, Img *tmp, RECT part)
+{
+    RECT local = p->label_rc;
+    OffsetRect(&local, -part.left, -part.top);
+    float rad = fminf(6.f * p->label_s,
+                      fminf((float)(local.right - local.left), (float)(local.bottom - local.top)) * 0.5f);
+    ui_img_round_fill(tmp, NULL, (float)local.left, (float)local.top, (float)local.right, (float)local.bottom,
+                      rad, PIN_HUD_BG, 244);
+    ui_img_round_ring(tmp, NULL, (float)local.left, (float)local.top, (float)local.right, (float)local.bottom,
+                      rad, 1.f, PIN_HUD_BORDER, 220);
+    HFONT f = pin_label_font(p->label_s, p->label);
+    HGDIOBJ of = SelectObject(tmp->dc, f);
+    SetBkMode(tmp->dc, TRANSPARENT);
+    SetTextColor(tmp->dc, ui_cref(PIN_HUD_TEXT));
+    DrawTextW(tmp->dc, p->label, -1, &local, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(tmp->dc, of);
+    DeleteObject(f);
+}
+
+/* Keep only the scaled, unmarked pixels. A failed cache allocation still
+ * permits stretching just the dirty slice into the composition buffer. */
+static HDC selection_base(Pin *p, const RECT *rc)
+{
+    Img *cache = &p->scaled_cache;
+    if (rc->right == p->img.w && rc->bottom == p->img.h) {
+        if (cache->dc) img_destroy(cache);
+        return p->img.dc;
+    }
+    if (!pin_text_has_sel(p->text)) return NULL;
+    if (cache->w != rc->right || cache->h != rc->bottom) img_destroy(cache);
+    if (!cache->dc || p->cache_rough != p->rough) {
+        if (!cache->dc && !img_create(cache, rc->right, rc->bottom)) return NULL;
+        if (!paint_picture(p, cache->dc, rc)) {
+            img_destroy(cache);
+            return NULL;
+        }
+        p->cache_rough = p->rough;
+    }
+    return cache->dc;
+}
+
+static bool compose(Pin *p, HDC dc, const RECT *rc, RECT part, bool frame)
+{
+    Img tmp = {0};
+    int w = part.right - part.left, h = part.bottom - part.top;
+    if (!img_create(&tmp, w, h)) return false;
+    HDC base = selection_base(p, rc);
+    bool copied;
+    if (base) {
+        copied = BitBlt(tmp.dc, 0, 0, w, h, base, part.left, part.top, SRCCOPY);
+    } else {
+        SetViewportOrgEx(tmp.dc, -part.left, -part.top, NULL);
+        copied = paint_picture(p, tmp.dc, rc);
+        SetViewportOrgEx(tmp.dc, 0, 0, NULL);
+    }
+    if (!copied) {
+        img_destroy(&tmp);
+        return false;
+    }
+    GdiFlush();
+    if (pin_text_has_sel(p->text)) paint_selection(p, &tmp, part, rc);
+    if (frame && !p->win11_border) {
+        SetViewportOrgEx(tmp.dc, -part.left, -part.top, NULL);
+        paint_outline(p, tmp.dc, rc);
+        SetViewportOrgEx(tmp.dc, 0, 0, NULL);
+        GdiFlush();
+    }
+    RECT pill = rect_isect(p->label_rc, part);
+    if (!rect_empty(&pill)) {
+        paint_label(p, &tmp, part);
+        GdiFlush();
+    }
+    if (frame && part.bottom == rc->bottom) {
+        uint32_t *last = tmp.px + (size_t)(h - 1) * w;
+        for (int x = 0; x < w; x++) last[x] |= 0xFF000000u;
+    }
+    bool shown = BitBlt(dc, part.left, part.top, w, h, tmp.dc, 0, 0, SRCCOPY);
+    img_destroy(&tmp);
+    return shown;
+}
+
+void pin_paint(Pin *p, bool frame)
+{
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(p->hwnd, &ps);
+    RECT rc;
+    GetClientRect(p->hwnd, &rc);
+    if ((!pin_text_has_sel(p->text) && rect_empty(&p->label_rc)) || !compose(p, dc, &rc, ps.rcPaint, frame)) {
+        paint_picture(p, dc, &rc);
+        if (frame) paint_outline(p, dc, &rc);
+    }
+    EndPaint(p->hwnd, &ps);
+}

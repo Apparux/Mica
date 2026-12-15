@@ -6,6 +6,10 @@ https://github.com/dark-hxx/Mica. The records below preserve pre-migration commi
 IDs and validation results; those commits are not part of a newly initialized
 repository unless its history is explicitly imported.
 
+> Note: Historical batch records below retain pre-reorganization flat `src/` and
+> `tools/` paths (for example `src/rec_av.c`, `src/snap.c`, `tools/check_*.ps1`).
+> Current module and check locations follow [`docs/rules/architecture.md`](rules/architecture.md).
+
 Mica keeps its local feature set and imports individual upstream fixes. Start
 from the current local `main`, rather than replacing files with upstream versions
 or merging the complete upstream branch. Do not mark skipped upstream changes as

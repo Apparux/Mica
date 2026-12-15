@@ -6,5 +6,5 @@ Mica 在 PP-OCR 辅助进程内用已有的 ONNX Runtime 运行 line2para，为�
 
 - 文件名为 `line2para_1_2-epoch12-signed-1.625.onnx`，大小为 3,061,303 字节。[固定版本下载](https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/a74b1a19f017058b3481906cbdb345622f2f2911/line2para/line2para_1_2-epoch12-signed-1.625.onnx)
 - SHA-256 为 `956253efb9eefe81692b5ba88b2923f1a012427933768acd5657c509b7363ac5`。本地文件、下载和便携包内的权重均在创建会话前校验。
-- 从仓库根目录执行 `tools/check_line2para.ps1` 可用 `build/ocr/` 中的本地模型核对双栏交错行的段落成员和取消行为。检查仅绘制固定样图。
+- 从仓库根目录执行 `tools/checks/check_line2para.ps1` 可用 `build/ocr/` 中的本地模型核对双栏交错行的段落成员和取消行为。检查仅绘制固定样图。
 - C 实现适配了上游的行对候选、颜色与笔画特征、邻域特征以及 signed 解码。上游以四边形表示行；Mica 直接在已有的水平或竖直矩形上计算特征。模型以及所适配的代码使用 Apache-2.0 许可证。[上游实现](https://github.com/mg-chao/simd-paddle-ocr-rs/tree/3a9d9215c132d5a9f9a0232e7f8fec659e7dd5a3/src/paragraph) · [模型说明](https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/2a8362d93908d34088fd15d0e670a2e03405dd89/line2para/README.md) · [随附许可与归属](../res/line2para-license.txt)

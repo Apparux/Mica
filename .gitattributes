@@ -1,11 +1,14 @@
 # Application sources use C11 and preprocessed GNU x86-64 assembly.
-src/*.c linguist-language=C
-src/*.h linguist-language=C
-src/*.inc linguist-language=C
-src/*.S linguist-language=Assembly
-src/asm.inc linguist-language=Assembly
-src/lang.inc linguist-language=Assembly
-src/ov_layout.inc linguist-language=Assembly
+src/**/*.c linguist-language=C
+src/**/*.h linguist-language=C
+src/**/*.inc linguist-language=C
+src/**/*.S linguist-language=Assembly
+src/core/asm.inc linguist-language=Assembly
+src/core/lang.inc linguist-language=Assembly
+src/capture/shot_layout.inc linguist-language=Assembly
+src/render/draw_internal.inc linguist-language=Assembly
+src/overlay/ov_layout.inc linguist-language=Assembly
+src/overlay/ov_paint_internal.inc linguist-language=Assembly
 
 # Development tools, packaging, resources and documentation are not application code.
 tools/** linguist-detectable=false
@@ -15,5 +18,5 @@ res/** linguist-detectable=false
 pics/** linguist-detectable=false
 docs/** linguist-detectable=false
 
-# Generated from the icon definitions in tools/gen_icons.py.
-src/icons_data.h linguist-generated=true
+# Generated from the icon definitions in tools/gen/gen_icons.py.
+src/render/icons_data.h linguist-generated=true

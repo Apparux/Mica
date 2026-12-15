@@ -149,7 +149,7 @@ Mica.com annotate --image shot.png --spec ops.json --temp --json
 Get-Content ops.json -Raw | Mica.com annotate --image shot.png --stdin --temp --json
 ```
 
-Supported `type` values: `rect`, `ellipse`, `line`, `arrow`, `highlight` (`marker` / `pen`), `mosaic`, `blur`, `spot` (`holes`), `number`, `text`. Returns `{"ok":true,"path":"...","applied":<n>,"width":...,"height":...}`.
+Supported `type` values: `rect`, `ellipse`, `line`, `arrow`, `highlight` (`marker` / `pen`), `mosaic`, `blur`, `spot` (`holes`), `number` (supports optional `text`, `callout_color`, `bold`/`italic`/`underline`, `tx`/`ty`/`text_x`/`text_y`, `font_size`, `max_width`, `card`, `bg`/`background`, `bg_alpha` callout box), `text` (supports `font_size`, `color`, `bold`/`italic`/`underline`, `bg`/`bg_alpha`, `max_width`). Returns `{"ok":true,"path":"...","applied":<n>,"width":...,"height":...}`.
 
 ### Screen Recording & GIF (`record`)
 

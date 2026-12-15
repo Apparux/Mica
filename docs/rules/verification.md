@@ -1,0 +1,68 @@
+# 构建、自动化检查与手工验证规范
+
+源码、汇编、资源、配置或构建脚本改动后，必须先通过完整构建，再按改动影响执行对应的自动化与手工验证。所有检查都必须核对退出码，不能仅凭产物文件存在判断通过。
+
+## 1. 完整构建与统一检查入口
+
+从仓库根目录使用 PowerShell（要求 MinGW-w64 `gcc` 与 `windres` 在 `PATH` 中）：
+
+```powershell
+# 1. 完整构建 Mica.exe、Mica.com 与 Mica_win_setup_amd64.exe
+.\build.bat
+
+# 2. CLI 基础检查（显式指定 .com，避免误启动 GUI）
+.\build\Mica.com help
+.\build\Mica.com version
+
+# 3. 统一回归运行器
+.\tools\run_checks.ps1                    # 默认 fast 套件（无桌面录制/无 OCR 模型依赖的单元测试与 UI/托盘/首选项检查）
+.\tools\run_checks.ps1 -Suite all         # 全部套件（含桌面录制回退与可用 OCR 检查）
+.\tools\run_checks.ps1 -Suite ocr         # 仅 OCR / 隐私 / line2para 相关检查
+.\tools\run_checks.ps1 -Suite desktop     # 仅涉及桌面捕获/录屏/CLI 端到端检查
+.\tools\run_checks.ps1 -Filter tray       # 按名称筛选单项检查
+
+# 4. 交付前检查空白错误（已有工作区改动与本次改动分别审阅）
+git diff --check
+```
+
+## 2. 按改动范围选择专项检查
+
+所有检查脚本位于 `tools/checks/`（共享源码清单解析位于 `tools/lib/build_sources.ps1`，直接读取 `build.bat` 的 `SRC_*` 分组，不维护重复源列表）：
+
+| 改动领域 | 必跑检查脚本 | 覆盖内容与说明 |
+| --- | --- | --- |
+| 首选项 / 配置 / 主题 / 字体 | `tools/checks/preferences/check_preferences.ps1`、`tools/checks/check_font_list.ps1` | 模块化首选项套件（`check_preferences.c` + `pref_{annotation,daemon,pages,toolbar,translate}.c`）覆盖八语言、明暗主题、安装/便携模式、多页宽、工具栏/标注/翻译页与保存失败回滚，`check_font_list.ps1` 单独校验字体目录；隔离 INI，不碰真实配置 |
+| 托盘菜单 / 覆盖层 / 录屏控制 / IPC | `tools/checks/check_tray.ps1` | 组合 `check_tray.c` 与 `check_tray_overlay.c`，覆盖真实原生菜单、热键文案、覆盖层交互、录屏暂停/恢复幂等性与 `IPC_PIN` 像素校验，不采集桌面 |
+| 剪贴板图片编码 / `image.S` | `tools/checks/check_clipboard.ps1` | PNG/DIB 兼容与失败路径；在独立窗口站运行，不操作用户剪贴板 |
+| 翻译协议 / 并发 / 译图排版 | `tools/checks/check_translation.ps1` | 本地协议、并发顺序与译图布局样例 |
+| 窗口与 UIA 元素探测 | `tools/checks/check_snap_point.ps1` | 点优先查询、回退、超时/取消与多屏负坐标 |
+| 滚动长截图拼接 / 裁剪 / CLI | `tools/checks/check_scroll_stitch.ps1`、`check_scroll_crop.ps1`、`check_scroll_cli.ps1` | 对齐、去重底栏、裁剪边界与无全局输入滚轮协议 |
+| 贴图原位选字 | `tools/checks/check_pin_text.ps1` | 字符边界、选区、多栏排序与 IPC 数据校验，无需 OCR 模型 |
+| 隐私遮挡 / OCR 模式 / 分段模型 | `tools/checks/check_privacy.ps1`、`check_ocr_modes.ps1`、`check_line2para.ps1` | 隐私规则、OCR 模式探测；`check_line2para.ps1` 需 `build/ocr/` 中的本地模型 |
+| 录屏捕获 / GDI 回退 | `tools/checks/check_rec_fallback.ps1` | DXGI/D3D11 缺失回退与资源释放（链接 `render/draw.S` 与 `render/draw_aa.S`）；会在 `build/` 录制短桌面片段 |
+| CLI & AI Agent 端到端 | `tools/checks/check_cli_agent.ps1` | CLI 命令参数、JSON 输出与退出码；可选 OCR 检查通过 `$env:MICA_TEST_OCR_DIR` 指定模型目录 |
+
+### 首选项可视化辅助模式
+
+构建完成后可直接运行隔离产物做人工视觉核验（不接触用户配置或正在运行的 Mica 实例）：
+
+```powershell
+.\build\preferences-check\check.exe --render   # 输出各页明暗主题 BMP 到同目录
+.\build\preferences-check\check.exe --preview  # 打开隔离的首选项预览窗口
+```
+
+## 3. 隔离、仓库清洁与资源生命周期规则
+
+- **严禁污染用户环境**：自动化检查不得覆盖用户真实 `Mica.ini`/`translate.ini`、不得改写用户剪贴板、不得抢占或关闭正在运行的常驻 Mica 实例；所有检查编译产物与临时文件必须落在 `build/` 下。
+- **`tests/` 目录约定**：`tests/` 已被 `.gitignore` 忽略，属于本地历史检查目录，不得假设其在干净检出中存在。需要长期维护的回归检查统一放入已跟踪的 `tools/checks/`；除非显式修改忽略规则，否则不依赖 `tests/`。
+- **不提交产物**：禁止提交 `build/`、本地 `.ini`、录屏文件、下载模型或临时二进制；更新已跟踪的生成文件（如 `src/render/icons_data.h`、`res/Mica.ico`、`pics/icon.png`）时，同步提交生成源与生成结果。
+- **资源生命周期核查**：涉及句柄、GDI 对象、COM 接口、DXGI/D3D11 资源、内存映射或剪贴板的改动，须按实际获取顺序核查每条失败与取消路径，确保配对释放并遵守 `Img` 与接口所有权约定。
+
+## 4. 人工验证矩阵（自动化未覆盖项）
+
+当前无覆盖全部桌面交互的统一 UI 自动化入口，改动以下区域时须结合人工验证，并在交付说明中明确列出未覆盖项：
+
+- **截图与绘图**：框选、标注编辑、撤销/重做、复制/保存/贴图、DXGI 与 GDI 回退、多显示器负坐标与混合 DPI 缩放切换。
+- **文案与界面**：八种界面语言切换、明暗/跟随系统主题切换、控件截断与不同显示器间拖动时的 DPI 重排。
+- **录屏**：MP4/GIF 格式切换、倒计时、暂停/继续、停止保存及剪贴板复制、系统音/麦克风/光标与点击波纹开关。
+- **辅助进程与热键**：真实托盘右键交互、无托盘后台热键监听、全屏避让与程序排除规则。

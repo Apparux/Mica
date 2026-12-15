@@ -32,12 +32,12 @@
 
 ## 二、架构与模块边界
 
-1. **模块拆分**：新建 [pin_text.h](../src/pin_text.h) / [pin_text.c](../src/pin_text.c) 承载 `PinText` 数据模型、字符边界收紧、轻量多栏排序、命中与空白吸附、双击选词、选区多边形计算、文本拼接与 IPC 编解码校验；[pin.c](../src/pin.c) 仅负责窗口消息路由、缩放底图缓存与离屏合成绘制。
-2. **后台调度隔离**：在 [ocr_ui.c](../src/ocr_ui.c) 辅助进程（`Mica.exe --ocr`）内新增独立低优先级 FIFO 后台队列处理贴图扫描，与前台单槽 `U.next` 严格隔离——禁止后台任务覆盖前台交互任务、触发 `TIMER_SLOW`「正在识别」浮窗、释放 `U.picture` 或改写全局 `N.at`。
+1. **模块拆分**：新建 [pin_text.h](../src/pin/pin_text.h) / [pin_text.c](../src/pin/pin_text.c) 承载 `PinText` 数据模型、字符边界收紧、轻量多栏排序、命中与空白吸附、双击选词、选区多边形计算、文本拼接与 IPC 编解码校验；[pin.c](../src/pin/pin.c) 负责窗口消息与输入，[pin_internal.h](../src/pin/pin_internal.h) 共享贴图状态，[pin_paint.c](../src/pin/pin_paint.c) 负责缩放底图缓存与离屏合成绘制。
+2. **后台调度隔离**：在 [ocr_helper.c](../src/ocr/ocr_helper.c) 辅助进程（`Mica.exe --ocr`）内新增独立低优先级 FIFO 后台队列处理贴图扫描，与前台单槽 `U.next` 严格隔离——禁止后台任务覆盖前台交互任务、触发 `TIMER_SLOW`「正在识别」浮窗、释放 `U.picture` 或调用 `notice_set_center()` 改变通知位置。
 3. **无闪烁离屏合成**：无选区且无 HUD 胶囊时保持原有直绘路径；存在选区时按需建立当前窗口尺寸的缩放底图缓存 `scaled_cache`，在脏矩形内离屏绘制半透明选区高亮并统一补齐 `P.frame` 底部 1px 的 `0xFF000000u` alpha，再一次性 `BitBlt` 上屏。
 4. **坐标来源统一**：
    - PP-OCR 为水平行（`OCR_HORIZONTAL`）同样填充 `OcrLine.quad`，下游不再对零值 `quad` 做特判。
-   - Windows OCR 在 [ocr_system.c](../src/ocr_system.c) 中保留逐词 `WordRect` 直接生成 `out->centers` 并补齐同行 `row` 归并，无需按 GDI 字宽估算。
+   - Windows OCR 在 [ocr_system.c](../src/ocr/ocr_system.c) 中保留逐词 `WordRect` 直接生成 `out->centers` 并补齐同行 `row` 归并，无需按 GDI 字宽估算。
 5. **轻量分栏排序**：仅在 `PinText` 构建阶段对水平行执行纯 C 几何投影空隙分栏排序，不引入 `line2para` 3MB 模型，不改变 `ocr.c` 既有识字面板、表格或 CLI 输出顺序。
 
 ---
@@ -53,18 +53,18 @@
 
 | 文件 | 变更类型 | 职责摘要 |
 | --- | --- | --- |
-| [pin_text.h](../src/pin_text.h) / [pin_text.c](../src/pin_text.c) | 新增 | `PinText` 模型、IPC 包校验、边界计算、多栏排序、命中/吸附、选区与复制拼接 |
-| [ocr.c](../src/ocr.c) | 修改 | 为 `OCR_HORIZONTAL` 行填充 `OcrLine.quad` |
-| [ocr_system.c](../src/ocr_system.c) | 修改 | 保留逐词 `WordRect` 生成归一化 `centers`，补齐 `quad` 与同行 `row` 归并 |
-| [common.h](../src/common.h) | 修改 | 新增 `IPC_PIN_OCR` 消息常量 |
-| [ocr.h](../src/ocr.h) / [ocr_ui.c](../src/ocr_ui.c) | 修改 | 新增 `OP_PIN_OCR` / `OP_PIN_CANCEL`、后台 FIFO 队列、`ocr_pin_scan` / `ocr_pin_cancel` / `ocr_pin_receive` |
-| [pin.h](../src/pin.h) / [pin.c](../src/pin.c) | 修改 | 接入 `PinText` 生命周期、缩放底图缓存与离屏选区渲染、键鼠/双击/`Esc`/`Alt+拖动`/右键菜单 |
-| [main.c](../src/main.c) | 修改 | `WM_COPYDATA` 分发 `IPC_PIN_OCR`；配置加载与首选项切换同步 `pin_set_live_text()` |
-| [config.h](../src/config.h) / [config.c](../src/config.c) | 修改 | 新增 `bool pin_live_text`（默认 `true`）及 `config_set_pin_live_text()` |
-| [resource.h](../res/resource.h) / [preferences_pages.inc](../src/preferences_pages.inc) / [settings.c](../src/settings.c) | 修改 | 新增 `IDC_PIN_LIVE_TEXT` 并在「首选项 → 贴图」接入开关、默认值与热同步 |
-| [lang_text.h](../src/lang_text.h) | 修改 | 新增 8 语言文案条目 |
-| [build.bat](../build.bat) | 修改 | 将 `src\pin_text.c` 加入 `Mica.exe` 构建列表 |
-| [check_pin_text.c](../tools/check_pin_text.c) / [check_pin_text.ps1](../tools/check_pin_text.ps1) | 新增 | 纯 C 自动化回归测试（边界、代理对/组合字符、正反向选区、空白吸附、多栏、畸形包） |
+| [pin_text.h](../src/pin/pin_text.h) / [pin_text.c](../src/pin/pin_text.c) | 新增 | `PinText` 模型、IPC 包校验、边界计算、多栏排序、命中/吸附、选区与复制拼接 |
+| [ocr.c](../src/ocr/ocr.c) | 修改 | 为 `OCR_HORIZONTAL` 行填充 `OcrLine.quad` |
+| [ocr_system.c](../src/ocr/ocr_system.c) | 修改 | 保留逐词 `WordRect` 生成归一化 `centers`，补齐 `quad` 与同行 `row` 归并 |
+| [common.h](../src/core/common.h) | 修改 | 新增 `IPC_PIN_OCR` 消息常量 |
+| [ocr.h](../src/ocr/ocr.h) / [ocr_internal.h](../src/ocr/ocr_internal.h) / [ocr_daemon.c](../src/ocr/ocr_daemon.c) / [ocr_helper.c](../src/ocr/ocr_helper.c) | 修改 | 新增 `OP_PIN_OCR` / `OP_PIN_CANCEL`、后台 FIFO 队列、`ocr_pin_scan` / `ocr_pin_cancel` / `ocr_pin_receive` |
+| [pin.h](../src/pin/pin.h) / [pin.c](../src/pin/pin.c) | 修改 | 接入 `PinText` 生命周期、缩放底图缓存与离屏选区渲染、键鼠/双击/`Esc`/`Alt+拖动`/右键菜单 |
+| [main.c](../src/app/main.c) / [daemon_ipc.c](../src/app/daemon_ipc.c) | 修改 | `WM_COPYDATA` 分发 `IPC_PIN_OCR`；配置加载与首选项切换同步 `pin_set_live_text()` |
+| [config.h](../src/core/config.h) / [config.c](../src/core/config.c) | 修改 | 新增 `bool pin_live_text`（默认 `true`）及 `config_set_pin_live_text()` |
+| [resource.h](../res/resource.h) / [settings_pages.c](../src/settings/settings_pages.c) / [settings.c](../src/settings/settings.c) | 修改 | 新增 `IDC_PIN_LIVE_TEXT` 并在「首选项 → 贴图」接入开关、默认值与热同步 |
+| [lang_text.h](../src/core/lang_text.h) | 修改 | 新增 8 语言文案条目 |
+| [build.bat](../build.bat) | 修改 | 将 `src\pin\pin_text.c` 和 `src\pin\pin_paint.c` 加入 `Mica.exe` 构建列表 |
+| [check_pin_text.c](../tools/checks/check_pin_text.c) / [check_pin_text.ps1](../tools/checks/check_pin_text.ps1) | 新增 | 纯 C 自动化回归测试（边界、代理对/组合字符、正反向选区、空白吸附、多栏、畸形包） |
 | [live-text-research.md](live-text-research.md) / [FEATURES.md](../FEATURES.md) / [CHANGELOG.md](../CHANGELOG.md) | 修改 | 清理调研文档中的本机绝对路径，同步功能清单与变更记录 |
 
 ---
@@ -73,9 +73,9 @@
 
 ### 阶段 1：补齐 OCR 坐标数据（PP-OCR + Windows OCR）
 
-1. **[ocr.c](../src/ocr.c)**（`read_one` 约 L886-L888）
+1. **[ocr.c](../src/ocr/ocr.c)**（`read_one` 约 L886-L888）
    - 当前仅在 `ln->direction != OCR_HORIZONTAL` 时写入 `ln->quad`。改为对 `OCR_HORIZONTAL` 同样写入顺时针四顶点：`{{b->l, b->t}, {b->r, b->t}, {b->r, b->b}, {b->l, b->b}}`。
-2. **[ocr_system.c](../src/ocr_system.c)**（`WordVtbl` 与 `read_lines` L43-L45、L121-L168）
+2. **[ocr_system.c](../src/ocr/ocr_system.c)**（`WordVtbl` 与 `read_lines` L43-L45、L121-L168）
    - 按 Windows SDK `IOcrWord` ABI 在 `WordVtbl` 中补充 `HRESULT (WINAPI *text)(void *, HSTRING *);`（位于 `rect` 之后）。
    - 在 `read_lines` 遍历 `words` 时同时读取每个词的 `WordRect` 与词文本，应用现有 CJK 去合成空格过滤的同时，将保留的每个 UTF-16 单元线性映射到对应词框区间内，写入归一化 `out->centers`（`0..65535`）。
    - 填充水平 `l->quad`（`direction = OCR_HORIZONTAL`）。
@@ -84,29 +84,29 @@
 ### 阶段 2：辅助进程独立后台队列与 IPC 回传
 
 1. **协议与负载结构**
-   - [common.h](../src/common.h) 新增 `#define IPC_PIN_OCR 0x4C534E06u`。
-   - [pin_text.h](../src/pin_text.h) 定义紧凑二进制负载 `PinOcrWire`：
+   - [common.h](../src/core/common.h) 新增 `#define IPC_PIN_OCR 0x4C534E06u`。
+   - [pin_text.h](../src/pin/pin_text.h) 定义紧凑二进制负载 `PinOcrWire`：
      - 头部：`int32_t pin_id; int32_t nlines; int32_t nchars; uint32_t flags;`（`flags` 预留标记系统 OCR 来源）。
      - 负载顺序：`PinOcrLine[nlines]`（`RECT rc; POINT quad[4]; int32_t text, len, row, direction;`）+ `WCHAR chars[nchars]` + `uint16_t centers[nchars]`。
      - 硬上限常量：`PIN_OCR_WIRE_LIMIT = 4 * 1024 * 1024`，`PIN_OCR_MAX_LINES = 4000`，`PIN_OCR_MAX_CHARS = 131072`。
-2. **后台队列与执行（[ocr_ui.c](../src/ocr_ui.c)）**
-   - `enum` 新增 `OP_PIN_OCR`、`OP_PIN_CANCEL`；`Wire` 结构新增 `int32_t pin_id`。
+2. **后台队列与执行（[ocr_helper.c](../src/ocr/ocr_helper.c)）**
+   - [ocr_internal.h](../src/ocr/ocr_internal.h) 中的 `enum` 新增 `OP_PIN_OCR`、`OP_PIN_CANCEL`；`Wire` 结构新增 `int32_t pin_id`。
    - 维护辅助进程后台 FIFO 队列 `U.bg_head` / `U.bg_count`（最大深度 16，满时丢弃最旧未执行项）。
    - `job_take()`：
-     - `OP_PIN_OCR`：直接入 `bg` 队列并调用 `job_pump()`；不释放 `U.picture`，不更改 `N.at`，不隐藏识字面板或译图卡片。
+     - `OP_PIN_OCR`：直接入 `bg` 队列并调用 `job_pump()`；不释放 `U.picture`，不改变通知位置，不隐藏识字面板或译图卡片。
      - `OP_PIN_CANCEL`：遍历 `bg` 队列移除并销毁匹配 `pin_id` 的待执行项（若正在识别中，回传后主进程也会因 `pin_id` 已失效而丢弃）。
    - `job_pump()`：优先消费前台 `U.next`，仅当 `U.next == NULL` 时消费 `U.bg[U.bg_head]`；仅非 `OP_PIN_OCR` 任务才启动 `TIMER_SLOW`。
    - `read_thread()`：当 `w->op == OP_PIN_OCR` 时，PP-OCR 传入 `locate_chars = true`，系统 OCR 调用 `ocr_system_read()`；跳过 `ocr_table()`，直接在结果中打包 `PinOcrWire`。
    - `job_done()`：当 `r->wire.op == OP_PIN_OCR` 且 `r->good` 时，使用 `SendMessageTimeoutW(r->wire.reply, WM_COPYDATA, (WPARAM)U.hub, (LPARAM)&cd, SMTO_ABORTIFHUNG, 2000, &res)` 回传（若失败/超时或内容为空则静默结束，不弹任何失败提示）。`at_work()` 补充 `U.bg_count != 0`。
-3. **主进程入口与安全校验（[ocr.h](../src/ocr.h)、[ocr_ui.c](../src/ocr_ui.c)、[main.c](../src/main.c)）**
+3. **主进程入口与安全校验（[ocr.h](../src/ocr/ocr.h)、[ocr_daemon.c](../src/ocr/ocr_daemon.c)、[daemon_ipc.c](../src/app/daemon_ipc.c)）**
    - `ocr_pin_scan(int pin_id, const uint32_t *px, int w, int h, float screen, HWND daemon)`：仅当 `ocr_there && w >= 8 && h >= 8` 时构造 `Pic` 并发送 `OP_PIN_OCR`，**不调用 `module_there()`**。
    - `ocr_pin_cancel(int pin_id)`：仅当 `H.proc` 存活时发送 `OP_PIN_CANCEL`。
    - `ocr_pin_receive(HWND sender, const COPYDATASTRUCT *cd)`：校验 `sender` PID 与 `GetProcessId(H.proc)` 一致；校验 `cbData` 与 `nlines`/`nchars`/每行 `[text, text + len)` 不越界且不超过硬上限；调用 `pin_text_apply(wire->pin_id, cd->lpData, cd->cbData)` 挂载到对应存活且 `hwnd != NULL` 的 `Pin`（找不到即丢弃）。
-   - [main.c](../src/main.c) 在 `WM_COPYDATA` 分支处理 `IPC_PIN_OCR`，调用 `ocr_pin_receive(reply, cd)`。
+   - [daemon_ipc.c](../src/app/daemon_ipc.c) 在 `WM_COPYDATA` 分支处理 `IPC_PIN_OCR`，调用 `ocr_pin_receive(reply, cd)`。
 
-### 阶段 3：实现 `src/pin_text.h` / `src/pin_text.c`
+### 阶段 3：实现 `src/pin/pin_text.h` / `src/pin/pin_text.c`
 
-1. **接口设计（[pin_text.h](../src/pin_text.h)）**
+1. **接口设计（[pin_text.h](../src/pin/pin_text.h)）**
    - 结构体：`PinPos { int line; int ch; }`、`PinText`（不透明或公开只读查询状态：`has_sel`、`anchor`、`focus`、`nlines` 等）。
    - 核心 API：
      - `PinText *pin_text_from_wire(const void *data, size_t size);`
@@ -134,9 +134,9 @@
    - `pin_text_hit` 要求 `(u, v)` 落在任意行的有效收紧范围内。
    - `pin_text_locate(..., snap = true)` 在拖选移出文字框时，优先吸附到光标所在行，在分栏间隙和行间空白按原图像素距离选择最近的文字框，将 `u` 夹紧并吸附到最近字素簇缝隙（行右空白吸附到 `len`，行左空白吸附到 `0`）。
 
-### 阶段 4：`src/pin.c` 交互集成与无闪烁离屏绘制
+### 阶段 4：`src/pin/pin.c` 交互集成与无闪烁离屏绘制
 
-1. **`Pin` 结构与生命周期（[pin.h](../src/pin.h)、[pin.c](../src/pin.c)）**
+1. **`Pin` 结构与生命周期（[pin.h](../src/pin/pin.h)、[pin.c](../src/pin/pin.c)）**
    - `Pin` 新增：`PinText *text;`、`bool selecting;`、`Img scaled_cache;`、`bool cache_rough;`；全局 `P` 新增 `bool live_text;`。
    - 新增公开接口：`void pin_set_live_text(bool on);`、`bool pin_text_apply(int pin_id, const void *wire, size_t size);`。
    - `pin_add_id()` 末尾：若 `P.live_text && ocr_there`，调用 `ocr_pin_scan(p->id, p->img.px, p->img.w, p->img.h, pin_scale(p), P.daemon)`。
@@ -145,7 +145,7 @@
    - 无选区（`!p->text || !pin_text_has_sel(p->text)`）且无 HUD 胶囊（`rect_empty(&p->label_rc)`）：维持原有 `paint_picture` + `paint_outline` 直绘路径，零额外开销。
    - 有选区时：
      - 窗口为 1:1 时直接复用 `p->img` 作底图；缩放状态下按需建立或更新 `p->scaled_cache`（仅在窗口客户区尺寸或 `p->rough` 改变时重绘缓存；当选区清空或 `TIMER_REST` 后不再有选区时及时销毁 `scaled_cache`，避免高倍放大贴图长期占内存）。
-     - 在 `ps.rcPaint` 范围内创建/复用离屏 `Img` 缓冲区，拷贝底图切片 → 遍历 `pin_text_sel_quads()` 将原图多边形映射到客户区坐标，复用 `d_fill_alpha` 与 `d_convex` 填充半透明品牌蓝（`#2563EB`，alpha ≈ 88）混合 → 若存在 HUD 胶囊则叠绘胶囊 → 若 `P.frame` 处于开启状态且绘制区域覆盖底行，执行 `last[x] |= 0xFF000000u` 保护 DWM 阴影/边框 → 一次 `BitBlt` 上屏。
+     - 在 `ps.rcPaint` 范围内创建/复用离屏 `Img` 缓冲区，拷贝底图切片 → 遍历 `pin_text_sel_quads()` 将原图多边形映射到客户区坐标，复用 `d_fill_alpha` 与 `d_convex` 填充半透明品牌蓝（`#2563EB`，alpha ≈ 88）混合 → 若存在 HUD 胶囊则叠绘胶囊 → 若 传入的 `frame` 为真且绘制区域覆盖底行，执行 `last[x] |= 0xFF000000u` 保护 DWM 阴影/边框 → 一次 `BitBlt` 上屏。
      - 拖选过程中 `WM_MOUSEMOVE` 仅对“旧选区客户区包围盒 ∪ 新选区客户区包围盒”（外扩 2px）调用 `InvalidateRect`。
 3. **键鼠与菜单事件**
    - `WM_SETCURSOR`：优先 `pin_edge_hit` 缩放光标；其次若 `GetKeyState(VK_MENU) < 0` 或 `!P.live_text` 返回 `IDC_SIZEALL`；否则将鼠标位置反算至原图，命中 `pin_text_hit` 时返回 `IDC_IBEAM`，未命中返回 `IDC_SIZEALL`。
@@ -169,24 +169,24 @@
 
 ### 阶段 5：配置、首选项、8 语言文案与构建同步
 
-1. **[config.h](../src/config.h) / [config.c](../src/config.c)**：
+1. **[config.h](../src/core/config.h) / [config.c](../src/core/config.c)**：
    - `Config` 新增 `bool pin_live_text;`。
    - `config_defaults()` 设 `c->pin_live_text = true;`。
    - `config_load()` 读取 `GetPrivateProfileIntW(L"Mica", L"pin_live_text", 1, path) != 0;`。
    - `config_save()` 写入 `pin_live_text=%d\r\n`。
    - 实现 `config_set_pin_live_text(bool on)`（沿用 `config_set_pin_frame` 模式）。
-2. **[resource.h](../res/resource.h) / [preferences_pages.inc](../src/preferences_pages.inc) / [settings.c](../src/settings.c) / [main.c](../src/main.c)**：
+2. **[resource.h](../res/resource.h) / [settings_pages.c](../src/settings/settings_pages.c) / [settings.c](../src/settings/settings.c) / [main.c](../src/app/main.c)**：
    - [resource.h](../res/resource.h) 新增 `#define IDC_PIN_LIVE_TEXT 263`。
-   - [preferences_pages.inc](../src/preferences_pages.inc) 在 `PG_PIN` 卡片中 `IDC_PIN_TEXT` 后添加 `line_switch(f, IDC_PIN_LIVE_TEXT, T(G_PIN_LIVE_TEXT), 0);`。
-   - [settings.c](../src/settings.c) 补齐 `KEEP_EXTERNAL(pin_live_text)`、`settings_set_switch`（`case IDC_PIN_LIVE_TEXT: cfg->pin_live_text = on; break;`）、恢复默认与初始化勾选同步。
-   - [main.c](../src/main.c) 在配置加载应用处调用 `pin_set_live_text(c->pin_live_text)`，在首选项开关回调处处理 `if (id == IDC_PIN_LIVE_TEXT) pin_set_live_text(on);`。
-3. **[lang_text.h](../src/lang_text.h)**：
+   - [settings_pages.c](../src/settings/settings_pages.c) 在 `PG_PIN` 卡片中 `IDC_PIN_TEXT` 后添加 `pref_flow_line_switch(f, IDC_PIN_LIVE_TEXT, T(G_PIN_LIVE_TEXT), 0);`。
+   - [settings.c](../src/settings/settings.c) 与 [settings_commands.c](../src/settings/settings_commands.c) 补齐 `KEEP_EXTERNAL(pin_live_text)`、`settings_set_switch`（`case IDC_PIN_LIVE_TEXT: cfg->pin_live_text = on; break;`）、恢复默认与初始化勾选同步。
+   - [main.c](../src/app/main.c) 在配置加载应用处调用 `pin_set_live_text(c->pin_live_text)`，在首选项开关回调处处理 `if (id == IDC_PIN_LIVE_TEXT) pin_set_live_text(on);`。
+3. **[lang_text.h](../src/core/lang_text.h)**：
    - 为简中、繁中、英文、日文、韩文、法文、德文、西文 8 列新增：
      - `G_PIN_LIVE_TEXT`（贴图原位选字）
      - `PM_COPY_TEXT`（复制选中文字）
      - `PM_COPY_IMAGE`（复制图片）
      - `PIN_TEXT_COPIED`（已复制文字）
-4. **[build.bat](../build.bat)**：在 `Mica.exe` 的 `gcc` 源文件列表加入 `src\pin_text.c`。
+4. **[build.bat](../build.bat)**：在 `Mica.exe` 的 `gcc` 源文件列表加入 `src\pin\pin_text.c` 和 `src\pin\pin_paint.c`。
 5. **文档维护**：
    - 将 [live-text-research.md](live-text-research.md) 第 17 行本机绝对路径改为相对路径 `build/live-text-research/`。
    - 更新 [FEATURES.md](../FEATURES.md) 贴图交互说明与 [CHANGELOG.md](../CHANGELOG.md) `TEMP` 条目。
@@ -207,8 +207,8 @@
 
 ## 六、验证计划与验收清单
 
-### 1. 新增自动化单元测试（`tools/check_pin_text.c` + `tools/check_pin_text.ps1`）
-无 GUI 独立编译测试 `src/pin_text.c`（复用仓库 `tools/check_*.ps1` 规范）：
+### 1. 新增自动化单元测试（`tools/checks/check_pin_text.c` + `tools/checks/check_pin_text.ps1`）
+无 GUI 独立编译测试 `src/pin/pin_text.c`（复用仓库 `tools/checks/check_*.ps1` 规范）：
 - `cuts[]` 首尾收紧、代理对（emoji）与组合字符不被切开；
 - 正向/反向单块与跨块选区截取，验证 `SEP_NONE`（CJK 相邻）、`SEP_SPACE`（西文/混排）、`SEP_CRLF`（跨行）；
 - 拖到行尾右侧、行首左侧及行间空白时的吸附结果；
@@ -219,11 +219,11 @@
 ### 2. 仓库既有回归命令
 ```powershell
 .\build.bat
-.\tools\check_pin_text.ps1
-.\tools\check_ocr_modes.ps1  # 需要 build/ocr/ 中已有 Tiny 模块
-.\tools\check_preferences.ps1
-.\tools\check_tray.ps1
-.\tools\check_clipboard.ps1
+.\tools\checks\check_pin_text.ps1
+.\tools\checks\check_ocr_modes.ps1  # 需要 build/ocr/ 中已有 Tiny 模块
+.\tools\checks\preferences\check_preferences.ps1
+.\tools\checks\check_tray.ps1
+.\tools\checks\check_clipboard.ps1
 git diff --check
 ```
 

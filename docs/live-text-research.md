@@ -64,9 +64,9 @@ Umi-OCR 的[多栏无换行模式](https://github.com/hiroi-sora/Umi-OCR/blob/83
 
 | 现有位置 | 建议 |
 | --- | --- |
-| [ocr_ui.c](../src/ocr_ui.c) 的 `ocr_picture` 和 `ocr_run` 调用处 | 现有贴图识别会复制文字或打开面板。增加仅返回识别结果的异步请求，打开贴图时不改剪贴板。校验返回数组长度，按贴图标识和图片版本丢弃过期结果。 |
-| [ocr.h](../src/ocr.h) 的 `OcrLine.quad`、`OcrOut.centers` 和 [privacy.c](../src/privacy.c) 的 `boundary` | 现有 GUI 只在局部隐私打码时请求字符位置。贴图识别可开启 `locate_chars`，沿阅读方向取相邻中心的中点作为边界。位置按 UTF-16 代码单元存储，应避免切开代理对和组合字符。Windows OCR 缺少中心位置时可按测量字宽估算。 |
-| [pin.c](../src/pin.c) 的鼠标和键盘消息 | 优先处理边缘缩放，再判断文字命中，空白处保留拖动。将鼠标坐标反算到原图，缩放时复用缓存。高亮和复制共用同一选区。无选区时保留 Ctrl+C 复制图片。 |
+| [ocr_daemon.c](../src/ocr/ocr_daemon.c) 的 `ocr_picture` 和 `ocr_run` 调用处 | 现有贴图识别会复制文字或打开面板。增加仅返回识别结果的异步请求，打开贴图时不改剪贴板。校验返回数组长度，按贴图标识和图片版本丢弃过期结果。 |
+| [ocr.h](../src/ocr/ocr.h) 的 `OcrLine.quad`、`OcrOut.centers` 和 [privacy.c](../src/ocr/privacy.c) 的 `boundary` | 现有 GUI 只在局部隐私打码时请求字符位置。贴图识别可开启 `locate_chars`，沿阅读方向取相邻中心的中点作为边界。位置按 UTF-16 代码单元存储，应避免切开代理对和组合字符。Windows OCR 缺少中心位置时可按测量字宽估算。 |
+| [pin.c](../src/pin/pin.c) 的鼠标和键盘消息 | 优先处理边缘缩放，再判断文字命中，空白处保留拖动。将鼠标坐标反算到原图，缩放时复用缓存。高亮和复制共用同一选区。无选区时保留 Ctrl+C 复制图片。 |
 
 ## 已验证的行为和限制
 

@@ -225,8 +225,8 @@ Mica.com annotate --image <FILE> (--spec <FILE> | --ops <JSON> | --stdin) [--out
 | `highlight` / `marker` / `pen` | `points: [[x,y],...]` 或 `x,y,width,height`, `color, stroke, alpha` | 高亮荧光笔 / 自由画笔 |
 | `mosaic` / `blur` | `x, y, width, height, block\|radius` | 局部马赛克或高斯模糊 |
 | `spot` | `holes: [{x,y,width,height},...]` 或单框 `x,y,width,height` | 聚光灯高亮（其余区域压暗） |
-| `number` | `x, y, value, radius, color, text_color` | 自动递增序号圆标 |
-| `text` | `x, y, text, font_size, color, bold, bg, bg_alpha, max_width` | 文字标注（支持带背板背景与自动换行） |
+| `number` | `x, y, value, radius, color, text_color, text, callout_color, font, bold, italic, underline, tx, ty, text_x, text_y, font_size, max_width, card, bg, background, bg_alpha` | 自动递增序号圆标；提供 `text` 时绘制带圆角边框与牵引线的说明框（默认透明底，`card=true` 按文字色亮度自动配高对比底色，可用 `font` 指定已安装字体、`callout_color` 独立设文字色及 `bg`/`bg_alpha` 指定底色） |
+| `text` | `x, y, text, font, font_size, color, bold, italic, underline, bg, bg_alpha, max_width` | 文字标注（支持自定义已安装字体、加粗/斜体/下划线、带背板背景与自动换行，2× 超采样灰度渲染） |
 
 ### `record` — 屏幕录制 MP4 / GIF（同步与后台会话）
 

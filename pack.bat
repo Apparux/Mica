@@ -10,7 +10,7 @@ rem                                                   from wherever it is put
 rem   Mica_<version>_portable_with_OCR_x64.exe    the same program carrying the text recognition
 rem                                                   module: the module's zip is put after it, and it
 rem                                                   unpacks that beside itself when text is first
-rem                                                   read (src\ocr_get.c)
+rem                                                   read (src\ocr\ocr_get.c)
 rem
 rem The module is zipped here, with the tar that comes with Windows, out of build\ocr: onnxruntime.dll,
 rem the two models, the four files of the Visual C++ runtime that DLL needs and the licenses of its
@@ -21,16 +21,16 @@ rem                                     with OCR carries
 rem   build\Mica_ocr_runtime.zip    the runtime files and the notice: what completes a module from
 rem                                     before they came with it
 rem
-rem Upstream publishes both once, under a tag of their own, which src\ocr_get.c names with the
+rem Upstream publishes both once, under a tag of their own, which src\ocr\ocr_get.c names with the
 rem size of each: the zips made here must have those sizes, so the program and what is published
-rem cannot drift apart. In both, msvcp140.dll is the last of the runtime files: src\ocr_get.c says why.
+rem cannot drift apart. In both, msvcp140.dll is the last of the runtime files: src\ocr\ocr_get.c says why.
 rem
-rem A changed module is published under a new tag, with its hashes in src\ocr_get.c.
+rem A changed module is published under a new tag, with its hashes in src\ocr\ocr_get.c.
 setlocal
 cd /d "%~dp0"
 if not exist build\Mica.exe (echo build\Mica.exe is missing: run build.bat first & exit /b 1)
 if not exist build\Mica_win_setup_amd64.exe (echo the installer is missing: run build.bat first & exit /b 1)
-for /f "tokens=3" %%v in ('findstr /C:"#define MICA_VERSION" src\common.h') do set V=%%v
+for /f "tokens=3" %%v in ('findstr /C:"#define MICA_VERSION" src\core\common.h') do set V=%%v
 set V=%V:L"=%
 set V=%V:"=%
 set RUNTIME=ocr/vcruntime140.dll ocr/vcruntime140_1.dll ocr/msvcp140_1.dll ocr/msvcp140.dll
@@ -61,18 +61,18 @@ call :sized %RUNTIME_ZIP% RUNTIME_BYTES || exit /b 1
 
 copy /y build\Mica_win_setup_amd64.exe %D% >nul || exit /b 1
 copy /y build\Mica.exe %D%\Mica_%V%_portable_x64.exe >nul || exit /b 1
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack_line2para.ps1 || exit /b 1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack\pack_line2para.ps1 || exit /b 1
 copy /b /y build\Mica.exe + build\line2para.onnx + %ZIP% %D%\Mica_%V%_portable_with_OCR_x64.exe >nul || exit /b 1
 
 for %%f in (%D%\* %ZIP% %RUNTIME_ZIP%) do echo %%~nxf  %%~zf bytes
 exit /b 0
 
-rem %1 has the size src\ocr_get.c names as %2, or the module is not the published one
+rem %1 has the size src\ocr\ocr_get.c names as %2, or the module is not the published one
 :sized
-for /f "tokens=3" %%v in ('findstr /C:"#define %2" src\ocr_get.c') do set BYTES=%%v
+for /f "tokens=3" %%v in ('findstr /C:"#define %2" src\ocr\ocr_get.c') do set BYTES=%%v
 set BYTES=%BYTES:u=%
 for %%f in (%1) do if not "%%~zf"=="%BYTES%" (
-  echo %1 is %%~zf bytes, src\ocr_get.c names %BYTES% as %2
+  echo %1 is %%~zf bytes, src\ocr\ocr_get.c names %BYTES% as %2
   exit /b 1
 )
 exit /b 0
