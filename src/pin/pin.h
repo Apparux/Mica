@@ -2,6 +2,8 @@
 #pragma once
 #include "core/common.h"
 
+struct PinText;
+
 bool pin_init(HINSTANCE inst, HWND daemon);
 /* Takes ownership of img. at_cursor: center on the cursor and shrink to fit the monitor;
  * otherwise the top-left goes to (x, y) at 100%. */
@@ -19,6 +21,7 @@ void pin_set_frame(bool on); /* the setting: show drop shadow and border on pinn
 void pin_set_live_text(bool on);
 void pin_ocr_available(void);
 bool pin_text_apply(int pin_id, const void *wire, size_t size);
+void pin_seed_next_text(struct PinText *text, int w, int h);
 void pin_set_shelf(bool enabled, int max_items, int theme);
 bool pin_any_visible(void);
 void pin_close_all(void);

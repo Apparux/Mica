@@ -6,8 +6,8 @@ try {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $flags = Get-MicaCFlags
     $src = Get-BuildSources
-    $sources = @((Get-SourceGroups -Groups @('SRC_ENTRY', 'SRC_BASE') -Exclude @('lang.c') -Sources $src)) +
-        @('tools/checks/check_pin_text.c', 'src/pin/pin_text.c')
+    $sources = @((Get-SourceGroups -Groups @('SRC_ENTRY', 'SRC_BASE', 'SRC_PIN') `
+        -Exclude @('lang.c', 'pin.c', 'pin_paint.c', 'pin_zoom.c') -Sources $src)) + @('tools/checks/check_pin_text.c')
     & gcc @flags -DCONSOLE -o "$dir/check.exe" @sources `
         -nostdlib -nostartfiles -e start '-Wl,--gc-sections,--subsystem,console' -lkernel32 -luser32 -lgdi32 -lgcc
     if ($LASTEXITCODE -ne 0) { throw 'Pin text compilation failed.' }

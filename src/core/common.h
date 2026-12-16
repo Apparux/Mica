@@ -37,6 +37,7 @@
 #define IPC_PIN   0x4C534E04u /* bounded image payload, owned and validated by pin.c */
 #define IPC_PRIVACY 0x4C534E05u /* snapshot serial followed by selection-relative rectangles */
 #define IPC_PIN_OCR 0x4C534E06u /* character positions for a live pin */
+#define IPC_OV_OCR  0x4C534E07u /* character positions for the live capture selection */
 #define IPC_BASE  0x1000 /* WM_COPYDATA result = IPC_BASE + exit code */
 #define IPC_PENDING (IPC_BASE + 256) /* WM_COPYDATA result: the answer comes later, as IPC_DONE to the reply window */
 #define IPC_SEP   L'\x1F'

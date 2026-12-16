@@ -571,6 +571,7 @@ FUNC ov_cancel
         call ov_popup_hide_all
         call ov_preview_hide
         call ov_quick_mark_cancel
+        call ov_live_text_reset
         call ov_style_flush
         call ov_pen_cursor_free
         mov byte ptr [rip + ov_esc_down], 0
@@ -1304,6 +1305,7 @@ FUNC finish
 .Lfi_notcopy:
         cmp ebx, ACT_PIN
         jne .Lfi_save
+        call ov_live_text_handoff_pin
         call ov_cancel
         lea rcx, [rsp + FI_OUT]
         mov edx, esi

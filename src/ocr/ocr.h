@@ -101,6 +101,9 @@ bool ocr_picture(const uint32_t *px, int w, int h, RECT beside, HWND owner);
 void ocr_pin_scan(int pin_id, const uint32_t *px, int w, int h, float screen, HWND daemon);
 void ocr_pin_cancel(int pin_id);
 bool ocr_pin_receive(HWND sender, const COPYDATASTRUCT *cd);
+bool ocr_ov_scan(int serial, RECT sel, float screen, HWND daemon);
+void ocr_ov_cancel(void);
+bool ocr_ov_receive(HWND sender, const COPYDATASTRUCT *cd);
 bool ocr_picture_shown(void); /* false once that panel was closed from its own side, or its helper left before showing it */
 void ocr_picture_hide(void);
 int ocr_helper(int argc, WCHAR **argv); /* body of `Mica.exe --ocr`, `--ocr-file` and `--privacy-file` */

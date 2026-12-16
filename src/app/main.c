@@ -260,6 +260,7 @@ static void apply_config(const Config *in, bool force_keys)
     pin_top_all(c->pin_top);
     pin_set_frame(c->pin_frame);
     pin_set_live_text(c->pin_live_text);
+    ov_live_text_set_enabled(c->capture_live_text);
     pin_set_shelf(c->shelf_enabled, c->shelf_max_items, c->theme);
     shelf_sync_config(c->shelf_enabled, c->shelf_max_items, c->theme, D.once);
     if (c->gdi && gpu_enabled())
@@ -468,6 +469,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_APP_OCR_AVAILABLE:
         if (ocr_probe_done(wp != 0)) {
             pin_ocr_available();
+            ov_live_text_ocr_available();
             for (int id = 1; id < HK_COUNT; id++)
                 if (id == HK_OCR || id == HK_OCRCOPY || id == HK_TRANSLATE_CAPTURE)
                     hotkey_apply(id, D.cfg.mod[id], D.cfg.vk[id]);
@@ -509,6 +511,8 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 pin_set_frame(on);
             if (id == IDC_PIN_LIVE_TEXT)
                 pin_set_live_text(on);
+            if (id == IDC_CAPTURE_LIVE_TEXT)
+                ov_live_text_set_enabled(on);
             if (id == IDC_SHELF_ENABLED) {
                 pin_set_shelf(D.cfg.shelf_enabled, D.cfg.shelf_max_items, D.cfg.theme);
                 hotkey_apply(HK_SHELF_TOGGLE, D.hk[HK_SHELF_TOGGLE].mod, D.hk[HK_SHELF_TOGGLE].vk);

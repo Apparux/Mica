@@ -24,18 +24,12 @@ HFONT pin_label_font(float s, const WCHAR *text)
                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, face);
 }
 
-/* Stretched the fast way, which gives other pixels straight onto the window than into a bitmap. */
-bool pin_enlarged(Pin *p, const RECT *rc)
-{
-    return rc->right >= p->img.w && (rc->right != p->img.w || rc->bottom != p->img.h);
-}
-
 static bool paint_picture(Pin *p, HDC dc, const RECT *rc)
 {
     if (rc->right == p->img.w && rc->bottom == p->img.h) {
         return BitBlt(dc, 0, 0, rc->right, rc->bottom, p->img.dc, 0, 0, SRCCOPY);
     } else {
-        SetStretchBltMode(dc, pin_enlarged(p, rc) || p->rough ? COLORONCOLOR : HALFTONE);
+        SetStretchBltMode(dc, p->rough ? COLORONCOLOR : HALFTONE);
         SetBrushOrgEx(dc, 0, 0, NULL);
         return StretchBlt(dc, 0, 0, rc->right, rc->bottom, p->img.dc, 0, 0, p->img.w, p->img.h, SRCCOPY);
     }
@@ -63,7 +57,7 @@ static void paint_bottom_alpha(Pin *p, HDC dc, const RECT *rc)
     if (!img_create(&row, w, 1))
         return;
     SetViewportOrgEx(row.dc, 0, -(h - 1), NULL);
-    SetStretchBltMode(row.dc, pin_enlarged(p, rc) || p->rough ? COLORONCOLOR : HALFTONE);
+    SetStretchBltMode(row.dc, p->rough ? COLORONCOLOR : HALFTONE);
     SetBrushOrgEx(row.dc, 0, -(h - 1), NULL);
     StretchBlt(row.dc, 0, 0, w, h, p->img.dc, 0, 0, p->img.w, p->img.h, SRCCOPY);
     GdiFlush();
@@ -138,9 +132,19 @@ static void paint_label(Pin *p, Img *tmp, RECT part)
     DeleteObject(f);
 }
 
-/* Keep only the scaled, unmarked pixels. A failed cache allocation still
- * permits stretching just the dirty slice into the composition buffer. */
-static HDC selection_base(Pin *p, const RECT *rc)
+/* Cache and dirty paints must agree even after the zoom label disappears. */
+static bool render_slice(Pin *p, const RECT *rc, Img *dst, int left, int top, bool filtered)
+{
+    if (filtered && pin_resample(&p->img, rc->right, rc->bottom, dst, left, top)) return true;
+    SetViewportOrgEx(dst->dc, -left, -top, NULL);
+    bool ok = paint_picture(p, dst->dc, rc);
+    SetViewportOrgEx(dst->dc, 0, 0, NULL);
+    GdiFlush();
+    return ok;
+}
+
+/* Keep only the scaled, unmarked pixels while selecting text. */
+static HDC selection_base(Pin *p, const RECT *rc, bool filtered)
 {
     Img *cache = &p->scaled_cache;
     if (rc->right == p->img.w && rc->bottom == p->img.h) {
@@ -151,7 +155,7 @@ static HDC selection_base(Pin *p, const RECT *rc)
     if (cache->w != rc->right || cache->h != rc->bottom) img_destroy(cache);
     if (!cache->dc || p->cache_rough != p->rough) {
         if (!cache->dc && !img_create(cache, rc->right, rc->bottom)) return NULL;
-        if (!paint_picture(p, cache->dc, rc)) {
+        if (!render_slice(p, rc, cache, 0, 0, filtered)) {
             img_destroy(cache);
             return NULL;
         }
@@ -160,25 +164,25 @@ static HDC selection_base(Pin *p, const RECT *rc)
     return cache->dc;
 }
 
-static bool compose(Pin *p, HDC dc, const RECT *rc, RECT part, bool frame)
+static bool compose(Pin *p, Img *out, const RECT *rc, RECT part, bool frame, bool filtered)
 {
     Img tmp = {0};
     int w = part.right - part.left, h = part.bottom - part.top;
     if (!img_create(&tmp, w, h)) return false;
-    HDC base = selection_base(p, rc);
+    /* Intermediate wheel sizes are never reused. Composite selection on the
+     * frame itself rather than allocating and copying a second full DIB. */
+    HDC base = p->wheel.wait ? NULL : selection_base(p, rc, filtered);
     bool copied;
     if (base) {
         copied = BitBlt(tmp.dc, 0, 0, w, h, base, part.left, part.top, SRCCOPY);
+        GdiFlush();
     } else {
-        SetViewportOrgEx(tmp.dc, -part.left, -part.top, NULL);
-        copied = paint_picture(p, tmp.dc, rc);
-        SetViewportOrgEx(tmp.dc, 0, 0, NULL);
+        copied = render_slice(p, rc, &tmp, part.left, part.top, filtered);
     }
     if (!copied) {
         img_destroy(&tmp);
         return false;
     }
-    GdiFlush();
     if (pin_text_has_sel(p->text)) paint_selection(p, &tmp, part, rc);
     if (frame && !p->win11_border) {
         SetViewportOrgEx(tmp.dc, -part.left, -part.top, NULL);
@@ -195,9 +199,86 @@ static bool compose(Pin *p, HDC dc, const RECT *rc, RECT part, bool frame)
         uint32_t *last = tmp.px + (size_t)(h - 1) * w;
         for (int x = 0; x < w; x++) last[x] |= 0xFF000000u;
     }
-    bool shown = BitBlt(dc, part.left, part.top, w, h, tmp.dc, 0, 0, SRCCOPY);
-    img_destroy(&tmp);
-    return shown;
+    *out = tmp;
+    return true;
+}
+
+void pin_apply_alpha(Pin *p)
+{
+    LONG ex = GetWindowLongW(p->hwnd, GWL_EXSTYLE);
+    if (p->zoom_layer) {
+        p->zoom_layer = false;
+        ex &= ~WS_EX_LAYERED;
+        SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex);
+    }
+    if (p->alpha < 100) {
+        if (!(ex & WS_EX_LAYERED))
+            SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(p->hwnd, 0, (BYTE)(p->alpha * 255 / 100), LWA_ALPHA);
+    } else if (ex & WS_EX_LAYERED) {
+        SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+        RedrawWindow(p->hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME);
+    }
+}
+
+/* GDI and SetWindowPos are separate DWM transactions even with UPDATENOW.
+ * During a zoom burst submit position, size and pixels in a single call. */
+static bool show_zoom_layer(Pin *p, Img *next, int x, int y, bool frame)
+{
+    if (frame && p->win11_border) {
+        /* The native DWM outline is absent on a bitmap-backed window. */
+        RECT rc = {0, 0, next->w, next->h};
+        HBRUSH edge = CreateSolidBrush(ui_cref(pin_border_rgb(p)));
+        FrameRect(next->dc, &rc, edge);
+        DeleteObject(edge);
+    }
+    if (!p->zoom_layer) {
+        LONG ex = GetWindowLongW(p->hwnd, GWL_EXSTYLE);
+        /* SetLayeredWindowAttributes and UpdateLayeredWindow require a
+         * style reset when switching between their two surface types. */
+        if (ex & WS_EX_LAYERED) SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+        SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        p->zoom_layer = true;
+    }
+    POINT at = {x, y}, origin = {0};
+    SIZE size = {next->w, next->h};
+    BLENDFUNCTION blend = {AC_SRC_OVER, 0, (BYTE)(p->alpha * 255 / 100), 0};
+    if (!UpdateLayeredWindow(p->hwnd, NULL, &at, &size, next->dc, &origin, 0, &blend, ULW_ALPHA))
+        return false;
+    ValidateRect(p->hwnd, NULL);
+    return true;
+}
+
+void pin_resize(Pin *p, int x, int y, int w, int h, bool frame)
+{
+    RECT rc = {0, 0, w, h};
+    Img next = {0};
+    bool filtered = !p->rough && pin_scale_filtered(&p->img, w, h);
+    if (!compose(p, &next, &rc, rc, frame, filtered) || !show_zoom_layer(p, &next, x, y, frame)) {
+        if (p->zoom_layer) pin_apply_alpha(p);
+        p->resize_frame = &next;
+        SetWindowPos(p->hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+        RedrawWindow(p->hwnd, NULL, NULL, RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW);
+        p->resize_frame = NULL;
+    }
+    img_destroy(&next);
+}
+
+/* Back to native chrome and dirty-rectangle GDI paints at a stable size.
+ * Prepare the final pixels before releasing the transient layer. */
+void pin_finish_resize(Pin *p, bool frame)
+{
+    if (!p->zoom_layer && !p->rough) return;
+    p->rough = false;
+    RECT rc;
+    GetClientRect(p->hwnd, &rc);
+    Img next = {0};
+    bool filtered = pin_scale_filtered(&p->img, rc.right, rc.bottom);
+    if (compose(p, &next, &rc, rc, frame, filtered)) p->resize_frame = &next;
+    if (p->zoom_layer) pin_apply_alpha(p);
+    RedrawWindow(p->hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | RDW_NOERASE | RDW_UPDATENOW);
+    p->resize_frame = NULL;
+    img_destroy(&next);
 }
 
 void pin_paint(Pin *p, bool frame)
@@ -206,7 +287,18 @@ void pin_paint(Pin *p, bool frame)
     HDC dc = BeginPaint(p->hwnd, &ps);
     RECT rc;
     GetClientRect(p->hwnd, &rc);
-    if ((!pin_text_has_sel(p->text) && rect_empty(&p->label_rc)) || !compose(p, dc, &rc, ps.rcPaint, frame)) {
+    bool filtered = !p->rough && pin_scale_filtered(&p->img, rc.right, rc.bottom);
+    bool composite = filtered || pin_text_has_sel(p->text) || !rect_empty(&p->label_rc);
+    const Img *next = p->resize_frame;
+    Img tmp = {0};
+    bool shown = false;
+    if (next && next->w == rc.right && next->h == rc.bottom) {
+        shown = BitBlt(dc, 0, 0, rc.right, rc.bottom, next->dc, 0, 0, SRCCOPY);
+    } else if (composite && compose(p, &tmp, &rc, ps.rcPaint, frame, filtered)) {
+        shown = BitBlt(dc, ps.rcPaint.left, ps.rcPaint.top, tmp.w, tmp.h, tmp.dc, 0, 0, SRCCOPY);
+        img_destroy(&tmp);
+    }
+    if (!shown) {
         paint_picture(p, dc, &rc);
         if (frame) paint_outline(p, dc, &rc);
     }

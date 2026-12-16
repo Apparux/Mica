@@ -51,6 +51,7 @@ static struct {
     bool paused;       /* the translated picture stepped aside while the selection is dragged */
     uint32_t mode;     /* OP_PANEL, OP_TRANSLATE or a pending OP_PRIVACY scan */
     uint32_t serial;   /* changes with every submitted privacy snapshot */
+    volatile LONG ov_gen; /* active live-text scan generation for capture overlay */
     int then;          /* 1 show text, 2 copy, 3 translate, 4 redact */
 } H;
 
@@ -265,6 +266,106 @@ bool ocr_pin_receive(HWND sender, const COPYDATASTRUCT *cd)
         !helper_sender(sender)) return false;
     const PinOcrWire *w = cd->lpData;
     return pin_text_apply(w->pin_id, w, cd->cbData);
+}
+
+typedef struct {
+    Wire wire;
+    HANDLE map;
+} OvScanJob;
+
+static DWORD WINAPI ov_scan_thread(void *arg)
+{
+    OvScanJob *job = arg;
+    LONG serial = (LONG)job->wire.serial;
+    if (InterlockedCompareExchange(&H.ov_gen, 0, 0) != serial) {
+        CloseHandle(job->map);
+        mem_free(job);
+        return 0;
+    }
+    bool ok = false;
+    AcquireSRWLockExclusive(&H.lock);
+    for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+        if (InterlockedCompareExchange(&H.ov_gen, 0, 0) != serial || !helper_start() ||
+            InterlockedCompareExchange(&H.ov_gen, 0, 0) != serial)
+            break;
+        HANDLE theirs = NULL;
+        DWORD wrote;
+        if (!DuplicateHandle(GetCurrentProcess(), job->map, H.proc, &theirs, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+            helper_drop();
+            continue;
+        }
+        job->wire.map = (uint64_t)(UINT_PTR)theirs;
+        ok = WriteFile(H.pipe, &job->wire, sizeof job->wire, &wrote, NULL) && wrote == sizeof job->wire;
+        if (!ok)
+            helper_drop();
+    }
+    ReleaseSRWLockExclusive(&H.lock);
+    CloseHandle(job->map);
+    mem_free(job);
+    return 0;
+}
+
+bool ocr_ov_scan(int serial, RECT sel, float screen, HWND daemon)
+{
+    if (!ocr_there || !O[OV_PIXELS] || serial <= 0 || !daemon)
+        return false;
+    const Shot *sh = (const Shot *)(O + OV_SHOT);
+    if (sel.left < 0 || sel.top < 0 || sel.right > sh->vw || sel.bottom > sh->vh)
+        return false;
+    int w = sel.right - sel.left, h = sel.bottom - sel.top;
+    if (w < 8 || h < 8 || (uint64_t)w * (uint64_t)h > 16000000ull)
+        return false;
+    size_t bytes = (size_t)w * (size_t)h * 4;
+    HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
+                                    (DWORD)((uint64_t)bytes >> 32), (DWORD)bytes, NULL);
+    void *view = map ? MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, bytes) : NULL;
+    if (!view) {
+        if (map)
+            CloseHandle(map);
+        return false;
+    }
+    shot_copy(sh, sel, view, w);
+    UnmapViewOfFile(view);
+    OvScanJob *job = mem_alloc(sizeof *job);
+    if (!job) {
+        CloseHandle(map);
+        return false;
+    }
+    job->map = map;
+    job->wire = (Wire){.op = OP_OV_OCR, .w = w, .h = h, .serial = (uint32_t)serial, .screen = screen, .reply = daemon};
+    InterlockedExchange(&H.ov_gen, (LONG)serial);
+    HANDLE th = CreateThread(NULL, 0, ov_scan_thread, job, 0, NULL);
+    if (!th) {
+        InterlockedCompareExchange(&H.ov_gen, 0, (LONG)serial);
+        CloseHandle(map);
+        mem_free(job);
+        return false;
+    }
+    CloseHandle(th);
+    return true;
+}
+
+void ocr_ov_cancel(void)
+{
+    InterlockedExchange(&H.ov_gen, 0);
+    if (TryAcquireSRWLockExclusive(&H.lock)) {
+        if (H.proc && WaitForSingleObject(H.proc, 0) == WAIT_TIMEOUT) {
+            Wire w = {.op = OP_OV_CANCEL};
+            DWORD wrote;
+            if (!WriteFile(H.pipe, &w, sizeof w, &wrote, NULL) || wrote != sizeof w)
+                helper_drop();
+        }
+        ReleaseSRWLockExclusive(&H.lock);
+    }
+}
+
+bool ocr_ov_receive(HWND sender, const COPYDATASTRUCT *cd)
+{
+    if (!cd->lpData || cd->cbData < sizeof(PinOcrWire) || cd->cbData > PIN_OCR_WIRE_LIMIT ||
+        !helper_sender(sender))
+        return false;
+    const PinOcrWire *w = cd->lpData;
+    return ov_live_text_apply(w->pin_id, w, cd->cbData);
 }
 
 /* false once the panel or the card was closed from its own side (Esc, a button) */

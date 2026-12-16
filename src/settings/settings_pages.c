@@ -76,6 +76,7 @@ int pref_compose_page(int which, int width, bool create)
         pref_flow_head(f, T(TAB_CAPTURE));
         pref_flow_card_open(f);
         pref_flow_line_switch(f, IDC_EXIT_ASK, T(C_EXIT_ASK), 0);
+        pref_flow_line_switch(f, IDC_CAPTURE_LIVE_TEXT, T(C_CAPTURE_LIVE_TEXT), S_C_CAPTURE_LIVE_TEXT_TIP);
         pref_flow_line_pair_text(f, IDC_DETECT_LABEL, T(C_DETECT), IDC_DETECT, ROW_COMBO);
         pref_flow_line_pair_text(f, P_CAPTURE_DELAY_LABEL, T(C_DELAY), PREF_CAPTURE_DELAY, ROW_COMBO);
         pref_flow_card_close(f);

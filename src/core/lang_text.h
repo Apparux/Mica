@@ -1016,6 +1016,20 @@ X(C_EXIT_ASK,
   "退出截屏时提示", "結束截圖時提示", "Ask before leaving a capture", "キャプチャ終了時に確認する", "캡처를 종료할 때 확인",
   "Demander avant de quitter une capture", "Vor dem Verlassen einer Aufnahme fragen",
   "Preguntar antes de salir de una captura")
+X(C_CAPTURE_LIVE_TEXT,
+  "截图选区原位选字", "截圖選區原位選字", "Select text in capture selection",
+  "選択範囲内のテキストを直接選択", "캡처 영역에서 바로 텍스트 선택",
+  "Sélection de texte dans la zone capturée", "Text im Auswahlbereich direkt markieren",
+  "Seleccionar texto en el área capturada")
+X(C_CAPTURE_LIVE_TEXT_TIP,
+  "未激活标注工具时，停顿后在后台识字，支持拖选文字并按 Ctrl+C 复制（需本地 OCR）",
+  "未啟用標註工具時，停頓後於背景辨識文字，支援拖選並按 Ctrl+C 複製（需本機 OCR）",
+  "Recognizes text in the background when idle with no tool active; drag to select and press Ctrl+C to copy (requires local OCR)",
+  "注釈ツール未選択で静止すると背景で文字認識し、ドラッグ選択と Ctrl+C コピーができます（ローカル OCR が必要）",
+  "주석 도구가 비활성 상태일 때 잠시 멈추면 백그라운드에서 문자를 인식해 드래그 선택과 Ctrl+C 복사를 지원합니다 (로컬 OCR 필요)",
+  "Reconnaît le texte en arrière-plan à l'arrêt sans outil actif ; glissez pour sélectionner et Ctrl+C pour copier (OCR local requis)",
+  "Erkennt Text im Hintergrund ohne aktives Werkzeug; zum Markieren ziehen und mit Strg+C kopieren (lokales OCR erforderlich)",
+  "Reconoce texto en segundo plano sin herramienta activa; arrastra para seleccionar y pulsa Ctrl+C para copiar (requiere OCR local)")
 X(C_DELAY,
   "延时截屏时间:", "延時截圖時間:", "Capture delay:", "遅延時間:", "지연 시간:",
   "Délai de capture :", "Verzögerung:", "Retardo de captura:")

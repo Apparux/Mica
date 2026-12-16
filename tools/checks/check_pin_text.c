@@ -1,6 +1,10 @@
 /* No GUI, engine, live clipboard, or runtime dependencies. */
 #include "pin/pin_text.h"
 
+extern bool pin_scale_preview(const Img *src, int w, int h);
+extern bool pin_scale_filtered(const Img *src, int w, int h);
+extern bool pin_resample(const Img *src, int w, int h, Img *dst, int left, int top);
+
 static int checks, failures;
 static void check(bool ok, const char *what)
 {
@@ -107,6 +111,8 @@ static void unicode_text(void)
     check(pin_text_word_range(t, 59, 31, &a, &b), "Right half of word's last glyph");
     pin_text_select(t, a, b);
     expect(t, L"foo_42", "Double click must select the actual word");
+    check(!pin_text_word_range(t, 65, 31, &a, &b), "An inter-word space is not a double-click target");
+    check(!pin_text_word_range(t, 42, 43, &a, &b), "Double click must not snap across a blank row");
     check(pin_text_word_range(t, 26, 55, &a, &b), "CJK hit");
     pin_text_select(t, a, b);
     expect(t, L"字", "CJK double click");
@@ -227,8 +233,55 @@ static void malformed(void)
     mem_free(w);
 }
 
+static void scaled_strokes(void)
+{
+    /* A one-pixel cross on white. Arbitrary input alpha must not affect RGB. */
+    static uint32_t pixels[100 * 100], full[121 * 121], slice[13 * 11];
+    Img src = {.px = pixels, .w = 100, .h = 100};
+    Img part = {.px = slice, .w = 13, .h = 11};
+    for (int y = 0; y < 100; y++)
+        for (int x = 0; x < 100; x++)
+            pixels[y * 100 + x] = x == 49 || y == 49 ? 0 : 0x00FFFFFFu;
+    check(!pin_scale_filtered(&src, 100, 100) && !pin_scale_preview(&src, 100, 100), "Keep original at 100%");
+    check(!pin_scale_filtered(&src, 50, 50), "Strong reductions require a wider filter");
+    check(pin_scale_preview(&src, 1500, 1500) && !pin_scale_filtered(&src, 9000, 9000), "Bound large previews");
+    const int sizes[] = {90, 91, 110, 121};
+    for (int i = 0; i < COUNTOF(sizes); i++) {
+        int n = sizes[i];
+        Img dst = {.px = full, .w = n, .h = n};
+        check(pin_scale_filtered(&src, n, n) && !pin_scale_preview(&src, n, n), "Filter small pins immediately");
+        if (!pin_resample(&src, n, n, &dst, 0, 0)) {
+            check(false, "Full repaint failed");
+            continue;
+        }
+        int ink = 0, peak = 0, partial = 0;
+        bool symmetric = true;
+        for (int x = 0; x < n; x++) {
+            int dark = 255 - (int)(full[x] & 255);
+            ink += dark;
+            peak = MAXI(peak, dark);
+            if (dark > 0 && dark < 255) partial++;
+            if (full[x] != full[x * n]) symmetric = false;
+        }
+        check(symmetric && partial > 0, "Smooth horizontal and vertical strokes equally");
+        check(peak > 125 && ink > 190 && ink < 370, "Keep thin stroke contrast without doubling or dropping it");
+        check(full[0] == 0xFFFFFFFFu && full[n*n-1] == 0xFFFFFFFFu, "Keep flat colours and opaque corners");
+        int l = n / 2 - 6, t = n / 2 - 5;
+        bool same = pin_resample(&src, n, n, &part, l, t);
+        for (int y = 0; y < part.h && same; y++)
+            for (int x = 0; x < part.w; x++)
+                if (slice[y * part.w + x] != full[(t + y) * n + l + x]) same = false;
+        check(same, "Dirty label/selection repaint must match the full image");
+    }
+    src = (Img){.px = pixels, .w = 1, .h = 1};
+    pixels[0] = 0x00123456;
+    check(pin_resample(&src, 13, 11, &part, 0, 0) && slice[0] == 0xFF123456u &&
+          slice[COUNTOF(slice) - 1] == 0xFF123456u && pixels[0] == 0x00123456u, "Clamp edge samples without changing the source");
+}
+
 int wmain(int argc, WCHAR **argv)
 {
+    scaled_strokes();
     gaps();
     unicode_text();
     rows();

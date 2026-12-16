@@ -21,6 +21,7 @@ bool settings_set_switch(Config *cfg, int id, bool on)
     case IDC_U_AUTO: cfg->auto_update = on; break;
     case IDC_U_AUTO_INSTALL: cfg->auto_install = on; break;
     case IDC_EXIT_ASK: cfg->exit_ask = on; break;
+    case IDC_CAPTURE_LIVE_TEXT: cfg->capture_live_text = on; break;
     case IDC_CLI_CAPTURE: cfg->cli_capture = on; break;
     case IDC_HK_FULLSCREEN: cfg->block_fullscreen = on; break;
     case IDC_ALSO_SAVE: cfg->also_save = on; break;
@@ -79,6 +80,7 @@ void pref_populate_page(int i)
         CheckDlgButton(p, IDC_APP_NAME, g_pref.cfg.app_name);
         CheckDlgButton(p, IDC_ALSO_SAVE, g_pref.cfg.also_save);
         CheckDlgButton(p, IDC_EXIT_ASK, g_pref.cfg.exit_ask);
+        CheckDlgButton(p, IDC_CAPTURE_LIVE_TEXT, g_pref.cfg.capture_live_text);
         CheckRadioButton(p, IDC_DXGI, IDC_GDI, g_pref.cfg.gdi ? IDC_GDI : IDC_DXGI);
         pref_show_names();
         SendDlgItemMessageW(p, IDC_NAME, CB_SETCURSEL, g_pref.cfg.name, 0);
@@ -523,6 +525,8 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
             pref_show_capture_delay();
             g_pref.cfg.exit_ask = d.exit_ask;
             CheckDlgButton(page, IDC_EXIT_ASK, d.exit_ask ? BST_CHECKED : BST_UNCHECKED);
+            g_pref.cfg.capture_live_text = d.capture_live_text;
+            CheckDlgButton(page, IDC_CAPTURE_LIVE_TEXT, d.capture_live_text ? BST_CHECKED : BST_UNCHECKED);
             g_pref.cfg.save_dir[0] = 0;
             pref_show_save_dir();
             g_pref.cfg.name = d.name;

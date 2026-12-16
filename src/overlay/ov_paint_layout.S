@@ -1522,6 +1522,9 @@ SFUNC edit_picker_on
         call anno_at
         test eax, eax
         jns .Lepo_no
+        call ov_live_text_suppress_picker
+        test al, al
+        jnz .Lepo_no
         mov eax, 1
         jmp .Lepo_ret
 .Lepo_no:
@@ -1695,7 +1698,15 @@ FUNC compute_visual
         mov rdx, rcx
         lea r8, [rsp + CV_PB]
         call ovp_union
-6:      lea rcx, [rbx + VIS_ACT]                /* act = isect(a, sel) */
+6:      cmp byte ptr [rip + ov_live_text_sel], 0
+        je 60f
+        lea rcx, [rsp + CV_T]
+        call ov_live_text_bounds
+        lea rcx, [rsp + CV_A]
+        mov rdx, rcx
+        lea r8, [rsp + CV_T]
+        call ovp_union
+60:     lea rcx, [rbx + VIS_ACT]                /* act = isect(a, sel) */
         lea rdx, [rsp + CV_A]
         lea r8, Ov(OV_SEL)
         call ovp_isect

@@ -11,6 +11,7 @@
 #define TIMER_TIP                    1
 #define TIMER_CARET                  2
 #define TIMER_PREVIEW                3
+#define TIMER_LIVE_OCR               4
 #define WM_APP_SNAP_READY            (WM_APP + 5) /* from snap.c's thread: elements were found */
 #define ACCENT                       0x2563EB
 #define MAX_WINS                     1024
@@ -42,6 +43,7 @@
 #define DR_AMOVE                     5
 #define DR_AGRAB                     6
 #define DR_TSEL                      7 /* selecting in the text being typed */
+#define DR_LTEXT                     8 /* dragging live OCR text selection */
 #define EDGE_L                       1
 #define EDGE_T                       2
 #define EDGE_R                       4

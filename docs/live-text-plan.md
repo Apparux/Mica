@@ -14,7 +14,7 @@
    - 新增配置项 `pin_live_text`（INI 键 `pin_live_text`，默认 `true`），并在「首选项 → 贴图」与贴图右键菜单提供开关。
    - 开启时仅在本地 PP-OCR 或 Windows 系统 OCR 可用（`ocr_there`）时静默自动识别；无可用 OCR 引擎时静默跳过，绝不弹窗或拉起首选项下载页。
 2. **双击规则（与开关状态绑定）**
-   - `pin_live_text` **开启**时：命中文字区双击选中当前词（不关窗）；**空白处双击不关闭贴图**。
+   - `pin_live_text` **开启**时：双击识别到的文字选中当前词；双击其他位置关闭贴图。尚无识别结果时，双击任意位置关闭贴图。
    - `pin_live_text` **关闭**时：保持原有行为，双击任意位置关闭贴图。
 3. **左键交互与光标优先级**
    - 按下优先级：**边缘缩放**（`pin_edge_hit`） > **按住 `Alt` 强制拖动窗口 / 拖入顶部贴图架** > **命中文字进入选字态** > **空白处拖动窗口 / 拖入顶部贴图架**。
@@ -157,7 +157,7 @@
    - `WM_LBUTTONUP` / `WM_CAPTURECHANGED`：结束 `p->selecting = false` 并 `ReleaseCapture()`。
    - `WM_LBUTTONDBLCLK`：
      - 若 `!P.live_text`：直接 `DestroyWindow(h)`（保留关闭行为）。
-     - 若 `P.live_text`：仅当命中文字且未按住 `Alt` 时调用 `pin_text_word_range` 选中当前词并局部重绘；**空白处双击不执行任何关闭操作**。
+     - 若 `P.live_text`：按原图坐标调用 `pin_text_word_range`，命中文字时选中当前词并局部重绘；未命中或尚无识别结果时 `DestroyWindow(h)`。
    - `WM_KEYDOWN` / `WM_KEYUP`：
      - `VK_ESCAPE`：按下时若有选区则清空选区并重绘，标记本次不触发 `esc_down` 关窗；无选区时按原逻辑关闭。
      - `Ctrl+C`：有选区时调 `pin_text_copy_sel` + `clip_put_text(P.daemon, ...)` 并 `flash_label(p, T(PIN_TEXT_COPIED))`；无选区时调 `pin_copy(p)`。
@@ -229,7 +229,7 @@ git diff --check
 
 ### 3. 手工实机验收清单
 - **开关与双击规则**：
-  - 默认开启状态：文字区双击选中当前词，**空白处双击不关窗**；
+  - 默认开启状态：双击文字选中当前词，双击空白处或无识别结果的贴图立即关窗；
   - 关闭开关后：任意位置双击立即关闭贴图，已有选区全部清空。
 - **冲突与逃生交互**：
   - 铺满文字的代码/终端贴图，按住 `Alt` 可正常拖动窗口并拖入顶部贴图架；

@@ -1,5 +1,6 @@
 /* Real capture toolbar and HMENU construction with synthetic module/pin/ruler/recorder state. */
 #include "core/common.h"
+#include "pin/pin_text.h"
 static HWND fixture_recorder;
 static HWND fixture_find(const WCHAR *cls, const WCHAR *title) { return fixture_recorder; }
 #define FindWindowW fixture_find
@@ -43,6 +44,7 @@ static LRESULT CALLBACK fixture_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 void check_record_controls(void);
 void check_phase2_overlay(void);
 void check_phase3_quick_mark(HWND fixture_hwnd);
+void check_overlay_live_text(HWND fixture_hwnd);
 void check_scheme_a_reedit(void);
 void check_handles_and_chrome(void);
 
@@ -175,6 +177,143 @@ static void check_capture_toolbar(void)
     tray_check(!lstrcmpW(tip_text(B_COLOR + 2, T_RECT), T(COLOR_GREEN)) &&
                !lstrcmpW(tip_text(B_COLOR + 7, T_RECT), T(COLOR_CYAN)),
                "Color swatch 3/8 tooltips must be Green and Cyan");
+}
+
+static bool check_pin_double_click(HWND h, int id)
+{
+    OcrLine line = {.rc = {40, 60, 120, 80}, .len = 4};
+    ocr_horizontal_quad(&line);
+    OcrOut out = {.line = &line, .n = 1, .chars = {.p = L"Mica", .n = 4},
+                  .centers = {.p = L"\x2000\x6000\xA000\xE000", .n = 4}};
+    DWORD size = 0;
+    PinOcrWire *wire = pin_text_pack(id, &out, &size);
+    bool applied = wire && pin_text_apply(id, wire, size);
+    mem_free(wire);
+    if (!applied) return false;
+
+    SendMessageW(h, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(70, 70));
+    if (!IsWindow(h)) return false;
+    /* With a real selection, the first Escape clears it rather than closing. */
+    SendMessageW(h, WM_KEYDOWN, VK_ESCAPE, 0);
+    SendMessageW(h, WM_KEYUP, VK_ESCAPE, 0);
+    if (!IsWindow(h)) return false;
+    SendMessageW(h, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(70, 140));
+    return !IsWindow(h);
+}
+
+/* Dispatch real frame messages until the rest timer, not just WM_PAINT.
+ * Every frame must keep the image point under the cursor within one pixel. */
+static bool zoom_settled(HWND h, int target)
+{
+    double deadline = now_ms() + 1500.;
+    while (now_ms() < deadline) {
+        MSG msg;
+        if (!PeekMessageW(&msg, h, 0, 0, PM_REMOVE)) {
+            MsgWaitForMultipleObjectsEx(0, NULL, 100, QS_POSTMESSAGE | QS_TIMER, MWMO_INPUTAVAILABLE);
+            continue;
+        }
+        DispatchMessageW(&msg);
+        RECT r;
+        GetWindowRect(h, &r);
+        int w = r.right - r.left, ht = r.bottom - r.top;
+        int dx = r.left + MulDiv(150, w, 307) - 310, dy = r.top + MulDiv(120, ht, 251) - 260;
+        if (dx < -1 || dx > 1 || dy < -1 || dy > 1) return false;
+        if (msg.message == WM_TIMER && msg.wParam == 2) return w == target;
+    }
+    return false;
+}
+
+static bool check_zoom_layer(HWND h)
+{
+    const LPARAM point = MAKELPARAM(310, 260);
+    if (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED) return false;
+
+    SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(MK_CONTROL, -WHEEL_DELTA), point);
+    SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), point);
+    SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), point);
+    BYTE alpha = 0;
+    DWORD flags = 0;
+    if (!(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED) ||
+        GetLayeredWindowAttributes(h, NULL, &alpha, &flags)) return false;
+    if (!zoom_settled(h, 307)) return false;
+    if (!GetLayeredWindowAttributes(h, NULL, &alpha, &flags) || !(flags & LWA_ALPHA) ||
+        alpha != 90 * 255 / 100) return false;
+    SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(MK_CONTROL, WHEEL_DELTA), point);
+    return !(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED);
+}
+
+/* The private desktop keeps the real pin off the user's desktop and focus. */
+static DWORD WINAPI check_pin_zoom(void *arg)
+{
+    if (!SetThreadDesktop((HDESK)arg) || !pin_init(GetModuleHandleW(NULL), NULL)) return 1;
+    pin_set_live_text(false);
+    Img img;
+    if (!img_create(&img, 307, 251)) return 2;
+    for (int i = 0; i < img.w * img.h; i++) img.px[i] = 0xFFFFFFFFu;
+    int id = pin_add_id(&img, 160, 140, false, NULL);
+    if (!id) return 3;
+    HWND h = FindWindowW(L"Mica.pin", NULL);
+    bool ok = h && GetWindowThreadProcessId(h, NULL) == GetCurrentThreadId();
+    BOOL animate = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
+    const LPARAM point = MAKELPARAM(310, 260);
+    if (ok) {
+        SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), point);
+        RECT first;
+        GetClientRect(h, &first);
+        ok = (animate ? first.right > 307 && first.right < 338 : first.right == 338) &&
+             (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED) && !GetUpdateRect(h, NULL, FALSE);
+        for (int i = 1; i < 6; i++) SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), point);
+        ok = ok && zoom_settled(h, 544);
+        SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, -6 * WHEEL_DELTA), point);
+        ok = ok && zoom_settled(h, 307);
+        for (int i = 0; i < 4; i++) SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, 30), point);
+        ok = ok && zoom_settled(h, 338);
+        SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), point);
+        ok = ok && zoom_settled(h, 307);
+    }
+    DWORD result = ok ? 0 : 4;
+    if (ok && !check_zoom_layer(h)) result = 7;
+    uint8_t saved_ocr = ocr_there;
+    ocr_there = 0;
+    pin_set_live_text(true);
+    if (!result && !check_pin_double_click(h, id)) result = 5;
+    for (int enabled = 1; !result && enabled >= 0; enabled--) {
+        pin_set_live_text(enabled != 0);
+        if (!img_create(&img, 160, 100) || !pin_add(&img, 160, 140, false)) {
+            result = 3;
+            break;
+        }
+        h = FindWindowW(L"Mica.pin", NULL);
+        if (!h || GetWindowThreadProcessId(h, NULL) != GetCurrentThreadId()) {
+            result = 3;
+            break;
+        }
+        SendMessageW(h, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(70, 70));
+        if (IsWindow(h)) result = 6;
+    }
+    pin_close_all();
+    ocr_there = saved_ocr;
+    return result;
+}
+
+static void check_pin_resize(void)
+{
+    WCHAR name[64];
+    wsprintfW(name, L"MicaPinCheck-%lu", GetCurrentProcessId());
+    HDESK desk = CreateDesktopW(name, NULL, NULL, 0, GENERIC_ALL, NULL);
+    HANDLE thread = desk ? CreateThread(NULL, 0, check_pin_zoom, desk, 0, NULL) : NULL;
+    DWORD code = 1;
+    if (thread) {
+        WaitForSingleObject(thread, INFINITE);
+        GetExitCodeThread(thread, &code);
+        CloseHandle(thread);
+    }
+    if (desk) CloseDesktop(desk);
+    tray_check(code == 0, code == 5 ? "Double click must select words and close on blank space" :
+                          code == 6 ? "Double click must close a pin without OCR or with selection disabled" :
+                          code == 7 ? "Pin zoom must restore the original opacity and release its bitmap layer" :
+                          "Wheel zoom must interpolate, preserve the cursor anchor and reach the requested size");
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
@@ -314,6 +453,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
         tray_check(false, "delay_start failed in tray check");
     }
     check_phase3_quick_mark(fixture_recorder);
+    check_overlay_live_text(fixture_recorder);
     DestroyWindow(fixture_recorder);
     fixture_recorder = NULL;
     tray_check(tray_rec_state(NULL) == REC_IDLE, "Missing recorder must be idle");
@@ -321,6 +461,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     check_phase2_overlay();
     check_scheme_a_reedit();
     check_handles_and_chrome();
+    check_pin_resize();
     {
         bool saved_once = D.once;
         Config tc = D.cfg;

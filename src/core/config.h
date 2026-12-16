@@ -103,6 +103,7 @@ typedef struct {
     bool auto_install;                /* silently download and install when idle */
     WCHAR skip_update[32];            /* release tag dismissed by the user */
     bool exit_ask;                    /* ask before a capture with a selection is left (Esc, the close button) */
+    bool capture_live_text;           /* select recognized text directly in capture selection */
     bool cli_capture;                 /* allow headless CLI capture (--full/--window/--rect) */
     bool also_save;                   /* a capture that is copied or pinned goes into a file as well */
     bool color_hex;                    /* a picked color is copied as #RRGGBB (else R, G, B) */

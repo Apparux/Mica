@@ -39,17 +39,18 @@ static DWORD WINAPI read_thread(void *arg)
     Result *r = arg;
     const Wire *w = &r->wire;
     bool pin = w->op == OP_PIN_OCR;
-    if (pin) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    bool live = pin || w->op == OP_OV_OCR;
+    if (live) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     HANDLE map = (HANDLE)(UINT_PTR)w->map;
     const uint32_t *pic = MapViewOfFile(map, FILE_MAP_READ, 0, 0, (SIZE_T)w->w * w->h * 4);
     OcrOut out;
     POINT mid = {(w->at.left + w->at.right) / 2, (w->at.top + w->at.bottom) / 2};
     bool system = w->op != OP_PRIVACY && !ocr_installed() && !ocr_packed();
-    bool locate = pin || (w->op == OP_PRIVACY && !w->whole_line);
+    bool locate = live || (w->op == OP_PRIVACY && !w->whole_line);
     r->good = pic && (system ? ocr_system_read(pic, w->w, w->w, w->h, &out) :
-                      ocr_run(pic, w->w, w->w, w->h, pin ? w->screen : dpi_scale_at(mid), locate, &out));
-    if (r->good && pin) {
-        r->pin = pin_text_pack(w->pin_id, &out, &r->pin_size);
+                      ocr_run(pic, w->w, w->w, w->h, live ? w->screen : dpi_scale_at(mid), locate, &out));
+    if (r->good && live) {
+        r->pin = pin_text_pack(w->op == OP_OV_OCR ? (int)w->serial : w->pin_id, &out, &r->pin_size);
         r->good = r->pin != NULL;
         ocr_free(&out);
     } else if (r->good && w->op == OP_PRIVACY) {
@@ -112,9 +113,17 @@ static void bg_push(Wire *w)
 
 static void job_pump(void)
 {
-    while (!U.running && (U.next || U.bg_count)) {
-        Wire *w = U.next ? U.next : bg_pop();
-        U.next = NULL;
+    while (!U.running && (U.next || U.ov_bg || U.bg_count)) {
+        Wire *w;
+        if (U.next) {
+            w = U.next;
+            U.next = NULL;
+        } else if (U.ov_bg) {
+            w = U.ov_bg;
+            U.ov_bg = NULL;
+        } else {
+            w = bg_pop();
+        }
         Result *r = mem_alloc(sizeof *r);
         HANDLE th = NULL;
         if (r) {
@@ -124,7 +133,7 @@ static void job_pump(void)
         if (th) {
             CloseHandle(th);
             U.running = w->op;
-            if (w->op != OP_PIN_OCR) SetTimer(U.hub, TIMER_SLOW, 350, NULL);
+            if (w->op != OP_PIN_OCR && w->op != OP_OV_OCR) SetTimer(U.hub, TIMER_SLOW, 350, NULL);
             mem_free(w); /* the thread owns the mapping */
         } else {
             if (w->op == OP_PRIVACY) privacy_reply(w, NULL, -1);
@@ -147,6 +156,18 @@ static void job_take(Wire *w)
             if (pending->pin_id == w->pin_id) ocr_job_drop(pending);
             else bg_push(pending);
         }
+        mem_free(w);
+        return;
+    }
+    if (w->op == OP_OV_OCR) {
+        ocr_job_drop(U.ov_bg);
+        U.ov_bg = w;
+        job_pump();
+        return;
+    }
+    if (w->op == OP_OV_CANCEL) {
+        ocr_job_drop(U.ov_bg);
+        U.ov_bg = NULL;
         mem_free(w);
         return;
     }
@@ -188,9 +209,9 @@ static void job_take(Wire *w)
 static void job_done(Result *r)
 {
     U.running = 0;
-    if (r->wire.op == OP_PIN_OCR) {
+    if (r->wire.op == OP_PIN_OCR || r->wire.op == OP_OV_OCR) {
         if (r->good) {
-            COPYDATASTRUCT cd = {IPC_PIN_OCR, r->pin_size, r->pin};
+            COPYDATASTRUCT cd = {r->wire.op == OP_OV_OCR ? IPC_OV_OCR : IPC_PIN_OCR, r->pin_size, r->pin};
             DWORD_PTR result;
             SendMessageTimeoutW(r->wire.reply, WM_COPYDATA, (WPARAM)U.hub, (LPARAM)&cd,
                                 SMTO_ABORTIFHUNG, 2000, &result);
@@ -240,8 +261,8 @@ static void job_done(Result *r)
  * here: the pipe's thread posts it, and posted messages come before timers. */
 static bool at_work(void)
 {
-    return translate_busy() || tr_card_busy() || U.running || U.next || U.bg_count || (U.panel && IsWindowVisible(U.panel)) ||
-           notice_visible();
+    return translate_busy() || tr_card_busy() || U.running || U.next || U.ov_bg || U.bg_count ||
+           (U.panel && IsWindowVisible(U.panel)) || notice_visible();
 }
 
 static LRESULT CALLBACK hub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
@@ -253,7 +274,7 @@ static LRESULT CALLBACK hub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         if (wp == TIMER_SLOW) { /* long enough to wonder: say that it is being read */
             KillTimer(h, TIMER_SLOW);
-            if (!U.running || U.running == OP_PIN_OCR) return 0;
+            if (!U.running || U.running == OP_PIN_OCR || U.running == OP_OV_OCR) return 0;
             if (U.panel && IsWindowVisible(U.panel))
                 ocr_panel_status(T(OCR_WORKING));
             else if (U.running && !tr_card_busy()) /* the card says so itself */

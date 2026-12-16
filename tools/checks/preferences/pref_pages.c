@@ -35,6 +35,18 @@ void pt_check_pages(HWND window, const WCHAR *ini)
     pt_check(delay_cfg.capture_delay == 3 && SendMessageW(delay_combo, CB_GETCURSEL, 0, 0) == 2,
              "Capture defaults should restore 3s delay");
 
+    pt_check(IsDlgButtonChecked(g_pref.page[PG_CAPTURE], IDC_CAPTURE_LIVE_TEXT) == BST_CHECKED,
+             "Capture live text switch should default to on");
+    pt_click(PG_CAPTURE, IDC_CAPTURE_LIVE_TEXT);
+    Config live_cfg;
+    config_load(&live_cfg);
+    pt_check(!live_cfg.capture_live_text, "Capture live text switch did not persist disabled state");
+    pt_click(PG_CAPTURE, IDC_DEFAULTS);
+    config_load(&live_cfg);
+    pt_check(live_cfg.capture_live_text &&
+             IsDlgButtonChecked(g_pref.page[PG_CAPTURE], IDC_CAPTURE_LIVE_TEXT) == BST_CHECKED,
+             "Capture defaults did not restore capture live text switch");
+
     pt_check_switch_latency();
 
     pref_select_page(PG_PIN);

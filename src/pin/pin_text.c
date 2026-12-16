@@ -331,6 +331,8 @@ bool pin_text_word_range(const PinText *t, float x, float y, PinPos *start, PinP
     const TextLine *l = &t->lines[i];
     const WCHAR *s = t->chars + l->box.text;
     int a = glyph_at(l, u), b = next_gap(l, a);
+    WORD type;
+    if (GetStringTypeW(CT_CTYPE1, s + a, 1, &type) && (type & C1_SPACE)) return false;
     if (word_char(s[a])) {
         while (a && word_char(s[previous(l, a)])) a = previous(l, a);
         while (b < l->box.len && word_char(s[b])) b = next_gap(l, b);

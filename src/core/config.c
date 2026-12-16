@@ -214,6 +214,7 @@ void config_defaults(Config *c)
     c->auto_install = true;
     c->skip_update[0] = 0;
     c->exit_ask = true;
+    c->capture_live_text = true;
     c->cli_capture = true;
     c->open_capture_hotkeys = true;
     c->color_hex = true;
@@ -582,6 +583,7 @@ bool config_load(Config *c)
     GetPrivateProfileStringW(L"Mica", L"skip_update", L"", v, COUNTOF(v), path);
     sanitize_tag(c->skip_update, COUNTOF(c->skip_update), v);
     c->exit_ask = GetPrivateProfileIntW(L"Mica", L"exit_ask", 1, path) != 0;
+    c->capture_live_text = GetPrivateProfileIntW(L"Mica", L"capture_live_text", 1, path) != 0;
     c->cli_capture = GetPrivateProfileIntW(L"Mica", L"cli_capture", 1, path) != 0;
     c->also_save = GetPrivateProfileIntW(L"Mica", L"also_save", 0, path) != 0;
     c->color_hex = GetPrivateProfileIntW(L"Mica", L"color_hex", 1, path) != 0;
@@ -690,9 +692,9 @@ bool config_save(const Config *c)
     WCHAR cross[16];
     wsprintfW(cross, L"%06X", (unsigned)c->cross_color);
     str_addf(&s,
-             L"exit_ask=%d\r\ncli_capture=%d\r\ntheme=%s\r\ndetect=%s\r\ncapture_delay=%d\r\nalso_save=%d\r\ncolor_hex=%d\r\ncross_color=%s\r\n"
+             L"exit_ask=%d\r\ncapture_live_text=%d\r\ncli_capture=%d\r\ntheme=%s\r\ndetect=%s\r\ncapture_delay=%d\r\nalso_save=%d\r\ncolor_hex=%d\r\ncross_color=%s\r\n"
              L"file_name=%s\r\napp_name=%d\r\napp_title=%d\r\nopen_capture=%d\r\nopen_capture_hotkeys=%d\r\ndebug_log=%d\r\nsave_dir=",
-             c->exit_ask ? 1 : 0, c->cli_capture ? 1 : 0, kThemes[c->theme], kDetects[c->detect],
+             c->exit_ask ? 1 : 0, c->capture_live_text ? 1 : 0, c->cli_capture ? 1 : 0, kThemes[c->theme], kDetects[c->detect],
              CLAMPI(c->capture_delay, 1, 60), c->also_save ? 1 : 0, c->color_hex ? 1 : 0,
              cross, kNames[c->name], c->app_name ? 1 : 0, c->app_title ? 1 : 0, c->open_capture ? 1 : 0,
              c->open_capture_hotkeys ? 1 : 0, c->debug_log ? 1 : 0);

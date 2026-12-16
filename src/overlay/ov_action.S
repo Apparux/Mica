@@ -146,6 +146,7 @@ FUNC enter_edit
         mov ecx, eax
         call ov_style_on_tool_change
 .Lee_ref:
+        call ov_live_text_on_state_change
         add rsp, 40
         jmp refresh
 .Lee_record:
@@ -180,6 +181,7 @@ FUNC back_to_select
         call ov_popup_hide_all
         call ov_preview_hide
         call ov_quick_mark_cancel
+        call ov_live_text_reset
         mov byte ptr [rip + ov_esc_down], 0
         xor ecx, ecx
         call text_end
@@ -291,6 +293,7 @@ HFUNC sel_changed, 16
         inc ebx
         jmp .Lsc_loop
 .Lsc_done:
+        call ov_live_text_on_sel_changed
         add rsp, 56
         pop rsi
         pop rbx
@@ -321,6 +324,7 @@ FUNC set_tool
         call ov_style_set_last_tool
 1:      mov ecx, ebx
         call ov_style_on_tool_change
+        call ov_live_text_on_tool_change
         add rsp, 32
         pop rbx
         ret
@@ -796,6 +800,8 @@ HFUNC cursor_for, 48
         je .Lcf_resize
         cmp eax, DR_AGRAB
         je .Lcf_agrab
+        cmp eax, DR_LTEXT
+        je .Lcf_ibeam_raw
         cmp eax, DR_DRAW
         je .Lcf_pen_check
         cmp eax, DR_BUTTON
@@ -840,6 +846,10 @@ HFUNC cursor_for, 48
         call ov_style_popup_visible
         test al, al
         jnz .Lcf_move
+        mov rcx, rbx
+        call ov_live_text_hit
+        test al, al
+        jnz .Lcf_ibeam_raw
         jmp .Lcf_cross
 .Lcf_outside:
         cmp byte ptr OV(OV_TE_ON), 0    /* typing text or an annotation is picked: click won't expand */
@@ -943,6 +953,9 @@ HFUNC cursor_for, 48
         jnz .Lcf_ret
 .Lcf_cross:
         mov rax, qword ptr OV(OV_C_CROSS)
+        jmp .Lcf_ret
+.Lcf_ibeam_raw:
+        mov rax, qword ptr OV(OV_C_IBEAM)
         jmp .Lcf_ret
 .Lcf_arrow:
         mov rax, qword ptr OV(OV_C_ARROW)
@@ -1744,16 +1757,19 @@ FUNC on_button
 6:
         cmp ebx, B_OCR
         jne 7f
+        call ov_live_text_cancel_pending
         call ocr_panel                  /* the text panel beside the selection (ocr_ui.c) */
         jmp .Lob_refresh
 7:
         cmp ebx, B_TRANSLATE
         jne 8f
+        call ov_live_text_cancel_pending
         call ocr_translate              /* translated in place, a card beside it (ocr_ui.c) */
         jmp .Lob_refresh
 8:
         cmp ebx, B_PRIVACY
         jne 9f
+        call ov_live_text_cancel_pending
         call ocr_privacy                /* privacy masks on the current selection (ocr_ui.c) */
         jmp .Lob_refresh
 9:

@@ -57,7 +57,30 @@ uint32_t ov_style_custom_color(void);
 bool ov_quick_mark_box(RECT *out);
 void ov_preview_show_at(POINT p);
 
+/* Capture selection live text (ov_live_text.c). */
+extern uint8_t ov_live_text_sel;
+void ov_live_text_reset(void);
+void ov_live_text_cancel_pending(void);
+void ov_live_text_on_state_change(void);
+void ov_live_text_on_sel_changed(void);
+void ov_live_text_on_tool_change(void);
+void ov_live_text_on_timer(void);
+void ov_live_text_clear_sel(void);
+bool ov_live_text_cancel_sel(void);
+bool ov_live_text_hit(POINT p);
+bool ov_live_text_suppress_picker(void);
+bool ov_live_text_down(POINT p);
+void ov_live_text_move(POINT p);
+bool ov_live_text_select_all(void);
+bool ov_live_text_get_sel(Str *out);
+bool ov_live_text_copy(void);
+void ov_live_text_bounds(RECT *out);
+void ov_live_text_draw(const Surf *s);
+void ov_live_text_handoff_pin(void);
+bool ov_live_text_has_data(void);
+
 /* Assembly overlay routines (ov_base.S, ov_edit.S, ov_paint.S, ov_show.S). */
+extern void release_capture(void);
 extern bool anno_copy(OvAnno *dst, const OvAnno *src);
 extern void anno_free(OvAnno *a);
 extern bool anno_push(OvAnno *a, POINT p);

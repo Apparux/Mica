@@ -747,6 +747,7 @@ LRESULT ipc_handle(HWND h, HWND reply, const COPYDATASTRUCT *cd)
 {
     if (cd && cd->dwData == IPC_PRIVACY) return IPC_BASE + privacy_receive(reply, cd);
     if (cd && cd->dwData == IPC_PIN_OCR) return IPC_BASE + (ocr_pin_receive(reply, cd) ? EXIT_OK : EXIT_CANCELLED);
+    if (cd && cd->dwData == IPC_OV_OCR) return IPC_BASE + (ocr_ov_receive(reply, cd) ? EXIT_OK : EXIT_CANCELLED);
     if (cd && cd->dwData == IPC_PIN) return IPC_BASE + (pin_receive(cd) ? EXIT_OK : EXIT_FAIL);
     if (!cd || cd->dwData != IPC_REQ || cd->cbData < sizeof(WCHAR) || cd->cbData > 256 * 1024)
         return 0;

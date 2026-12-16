@@ -265,10 +265,16 @@ HFUNC on_mouse_move, 32
                                            the jumps to it and over it stay short and the code after it keeps
                                            its place in the cache lines */
         cmp eax, DR_TSEL
-        jne .Lmm_hover
+        jne .Lmm_ltext
         mov rcx, rbx
         mov edx, 1
         call text_caret_at
+        jmp .Lmm_refresh
+.Lmm_ltext:
+        cmp eax, DR_LTEXT
+        jne .Lmm_hover
+        mov rcx, rbx
+        call ov_live_text_move
         jmp .Lmm_refresh
         .skip 64 - (. - .Lmm_tsel), 0xCC
 
@@ -657,6 +663,7 @@ FUNC on_lbutton_down
         mov dword ptr [rip + O + OV_DRAG], DR_RESIZE
         mov dword ptr [rip + O + OV_EDGES], eax
         mov byte ptr [rip + O + OV_EXPANDING], 0
+        call ov_live_text_clear_sel
         jmp .Lld_drag0
 .Lld_label:                             /* the size label above the selection: its dialog (where there is no
                                            room above, it is drawn inside, and the click is the picture's) */
@@ -747,6 +754,7 @@ FUNC on_lbutton_down
 .Lld_pick:
         mov ecx, eax
         call pick_set
+        call ov_live_text_clear_sel
         mov ecx, dword ptr [rip + O + OV_PICK]
         mov rdx, rbx
         call ov_number_grab_code_for
@@ -776,6 +784,16 @@ FUNC on_lbutton_down
         call expand_edges
         test eax, eax
         jnz .Lld_expand
+        mov rcx, rbx
+        call ov_live_text_down
+        test al, al
+        jz .Lld_move_go
+        mov dword ptr [rip + O + OV_DRAG], DR_LTEXT
+        mov rcx, qword ptr [rip + O + OV_C_IBEAM]
+        API SetCursor
+        jmp .Lld_refresh
+.Lld_move_go:
+        call ov_live_text_clear_sel
         mov dword ptr [rip + O + OV_DRAG], DR_MOVE
 .Lld_drag0:
         movups xmm0, xmmword ptr [rip + O + OV_SEL]
@@ -933,8 +951,20 @@ FUNC on_lbutton_up
         je .Llu_grab
         cmp eax, DR_AGRAB
         je .Llu_grab
+        cmp eax, DR_LTEXT
+        je .Llu_ltext
         mov dword ptr [rip + O + OV_DRAG], DR_NONE
         call end_expand
+        call ov_live_text_on_state_change
+        mov rcx, qword ptr [rip + O + OV_CUR]
+        call cursor_for
+        mov rcx, rax
+        API SetCursor
+        jmp .Llu_refresh
+.Llu_ltext:
+        mov rcx, rbx
+        call ov_live_text_move
+        mov dword ptr [rip + O + OV_DRAG], DR_NONE
         mov rcx, qword ptr [rip + O + OV_CUR]
         call cursor_for
         mov rcx, rax
@@ -1190,6 +1220,9 @@ FUNC on_rbutton_up
         cmp byte ptr [rip + O + OV_EXPANDING], 0
         jne .Lru_expand
         call ov_popup_dismiss_top
+        test al, al
+        jnz .Lru_refresh
+        call ov_live_text_cancel_sel
         test al, al
         jnz .Lru_refresh
         add rsp, 56
@@ -1485,6 +1518,9 @@ FUNC on_key
         call cursor_for
         mov rcx, rax
         API SetCursor
+        call ov_live_text_has_data
+        test al, al
+        jnz .Lky_refresh
         jmp .Lky_ret
 .Lky_not_alt:
         cmp byte ptr [rip + O + OV_STYLE_PICK], 0
@@ -1534,6 +1570,9 @@ FUNC on_key
         call release_capture
         jmp .Lky_refresh
 21:     call ov_popup_dismiss_top
+        test al, al
+        jnz .Lky_refresh
+        call ov_live_text_cancel_sel
         test al, al
         jz .Lky_cancel
         jmp .Lky_refresh
@@ -1628,7 +1667,14 @@ FUNC on_key
         cmp ebx, K_C
         jne .Lky_notc
         test r12d, r12d
-        jz .Lky_copy
+        jnz .Lky_ret
+        cmp dword ptr [rip + O + OV_PHASE], PH_EDIT
+        jne .Lky_copy
+        cmp byte ptr [rip + ov_live_text_sel], 0
+        je .Lky_copy
+        bt rsi, 30
+        jc .Lky_ret
+        call ov_live_text_copy
         jmp .Lky_ret
 .Lky_notc:
         cmp ebx, K_Z
@@ -1693,12 +1739,15 @@ FUNC on_key
         call ov_preview_hide
         jmp .Lky_ret
 .Lky_ocr:
+        call ov_live_text_cancel_pending
         call ocr_panel                  /* the text panel, shown or hidden */
         jmp .Lky_refresh
 .Lky_translate:
+        call ov_live_text_cancel_pending
         call ocr_translate
         jmp .Lky_refresh
 .Lky_privacy:
+        call ov_live_text_cancel_pending
         call ocr_privacy
         jmp .Lky_refresh
 .Lky_copy:
@@ -1866,9 +1915,17 @@ FUNC on_key
         pop rsi
         pop rbx
         jmp size_dialog
-.Lky_all:                               /* Ctrl+A: the monitor under the cursor */
+.Lky_all:                               /* Ctrl+A: live text if active, else the monitor under the cursor */
         cmp dword ptr [rip + O + OV_DRAG], DR_NONE
         jne .Lky_ret
+        cmp dword ptr [rip + O + OV_PHASE], PH_EDIT
+        jne .Lky_all_mon
+        cmp byte ptr [rip + ov_live_text_sel], 0
+        je .Lky_all_mon
+        call ov_live_text_select_all
+        test al, al
+        jnz .Lky_refresh
+.Lky_all_mon:
         lea rcx, [rsp + KY_R]
         mov edx, dword ptr [rip + O + OV_CUR + PT_X]
         mov r8d, dword ptr [rip + O + OV_CUR + PT_Y]
@@ -2069,6 +2126,8 @@ HFUNC ov_proc, 16
         je .Lp_coalesce
         cmp eax, DR_AGRAB
         je .Lp_coalesce
+        cmp eax, DR_LTEXT
+        je .Lp_coalesce
         jmp .Lp_go
 1:      cmp dword ptr [rip + O + OV_PHASE], PH_SELECT
         jne .Lp_go
@@ -2206,12 +2265,17 @@ HFUNC ov_proc, 16
         je .Lp_caret
         cmp r8, TIMER_TIP
         je .Lp_tip
+        cmp r8, TIMER_LIVE_OCR
+        je .Lp_live_ocr
         cmp r8, TIMER_PREVIEW
         jne .Lp_zero
         mov edx, TIMER_PREVIEW
         API KillTimer
         call ov_preview_hide
         call refresh
+        jmp .Lp_zero
+.Lp_live_ocr:
+        call ov_live_text_on_timer
         jmp .Lp_zero
 .Lp_tip:
         mov edx, TIMER_TIP              /* the tooltip of the button under the cursor */
@@ -2246,6 +2310,7 @@ HFUNC ov_proc, 16
         call end_expand
         mov dword ptr [rip + O + OV_DRAG], DR_NONE
         mov word ptr [rip + O + OV_LDOWN], 0    /* O.ldown = O.rubber = false */
+        call ov_live_text_on_state_change
         call refresh
         jmp .Lp_zero
 .Lp_cancel:                             /* WM_CLOSE, WM_DISPLAYCHANGE */
@@ -2260,6 +2325,10 @@ HFUNC ov_proc, 16
         call cursor_for
         mov rcx, rax
         API SetCursor
+        call ov_live_text_has_data
+        test al, al
+        jz .Lp_zero
+        call refresh
         jmp .Lp_zero
 1:      cmp r8d, W_VK_ESCAPE
         jne .Lp_zero

@@ -757,7 +757,15 @@ SFUNC live_area
         mov rdx, rsi
         lea r8, [rsp + LA_PB]
         call ovp_union
-4:      mov rcx, rbx
+4:      cmp byte ptr [rip + ov_live_text_sel], 0
+        je 40f
+        lea rcx, [rsp + LA_PB]
+        call ov_live_text_bounds
+        mov rcx, rbx
+        mov rdx, rbx
+        lea r8, [rsp + LA_PB]
+        call ovp_union
+40:     mov rcx, rbx
         mov rdx, rbx
         lea r8, [rsp + LA_CL]
         call ovp_isect
@@ -1594,12 +1602,26 @@ SFUNC paint_rect
         cmp byte ptr Ov(OV_TE_ON), 0
         jne 1f
         cmp dword ptr Ov(OV_PICK), 0
-        jl .Lpb_deco
+        jge 1f
+        cmp byte ptr [rip + ov_live_text_sel], 0
+        je .Lpb_deco
 1:      RCOPY([rsp+PB_SC], [rsp+PB_S])          /* sc = s, clipped to the selection */
         RCOPY([rsp+PB_SC+16], [rsp+PB_S+16])
         mov rax, qword ptr [rsp + PB_S + 32]
         mov qword ptr [rsp + PB_SC + 32], rax
         RCOPY([rsp+PB_SC+SURF_CL], [rsp+PB_CS])
+        cmp byte ptr [rip + ov_live_text_sel], 0
+        je .Lpb_after_lt
+        lea rcx, [rsp + PB_SC]
+        call ov_live_text_draw
+.Lpb_after_lt:
+        cmp byte ptr Ov(OV_HAS_ACT), 0
+        jne .Lpb_clip
+        cmp byte ptr Ov(OV_TE_ON), 0
+        jne .Lpb_clip
+        cmp dword ptr Ov(OV_PICK), 0
+        jl .Lpb_deco
+.Lpb_clip:
         lea rcx, [rsp + PB_CS]
         call band_clip
         xorps xmm0, xmm0                        /* src: what a mosaic pixelates */
@@ -1944,7 +1966,9 @@ SFUNC tall_rows
         cmp byte ptr Ov(OV_TE_ON), 0
         jne 1f
         cmp dword ptr Ov(OV_PICK), 0
-        jl 2f
+        jge 1f
+        cmp byte ptr [rip + ov_live_text_sel], 0
+        je 2f
 1:      lea r11, Ov(OV_SEL)
         OVERLAP rcx, r11, 2f
         jmp 9f

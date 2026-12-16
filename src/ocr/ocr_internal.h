@@ -9,7 +9,7 @@
 #define HUB_CLASS L"Mica.ocr"
 #define HELPER_IDLE_MS 30000 /* how long a helper with nothing to do stays */
 
-enum { OP_PANEL = 1, OP_COPY, OP_HIDE, OP_TRANSLATE, OP_PAUSE, OP_RESUME, OP_PRIVACY, OP_PIN_OCR, OP_PIN_CANCEL };
+enum { OP_PANEL = 1, OP_COPY, OP_HIDE, OP_TRANSLATE, OP_PAUSE, OP_RESUME, OP_PRIVACY, OP_PIN_OCR, OP_PIN_CANCEL, OP_OV_OCR, OP_OV_CANCEL };
 
 typedef struct {
     uint32_t op;
@@ -81,6 +81,7 @@ typedef struct {
     int table_px; /* how wide the table's columns are together */
     const WCHAR *status; /* a line at the bottom left, or NULL */
     Wire *next;   /* the newest job not started; an older one waiting is dropped */
+    Wire *ov_bg;  /* pending live capture selection scan, newest replaces older */
     Wire *bg[16]; /* pending pin scans, oldest first */
     int bg_head, bg_count;
     uint32_t running; /* the reading thread's operation, or 0 */

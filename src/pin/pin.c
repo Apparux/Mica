@@ -29,7 +29,6 @@
 #define PIN_COL_REST_DARK   0x334155u
 
 #define TIMER_LABEL 1
-#define TIMER_REST 2 /* the wheel has stopped zooming */
 #define WM_APP_OUTLINE (WM_APP + 7)
 enum { CM_COPY = 1, CM_SAVE, CM_OCR, CM_TO_SHELF, CM_RESET, CM_TOP_ALL, CM_TOP, CM_FRAME, CM_CLOSE, CM_CLOSE_ALL, CM_SETTINGS,
        CM_COPY_TEXT, CM_LIVE_TEXT };
@@ -48,7 +47,18 @@ static struct {
     bool shelf_enabled;
     int shelf_max;
     int shelf_theme;
+    PinText *seed_text;
+    int seed_w, seed_h;
 } P;
+
+static void pin_seed_clear(void)
+{
+    if (P.seed_text) {
+        pin_text_free(P.seed_text);
+        P.seed_text = NULL;
+    }
+    P.seed_w = P.seed_h = 0;
+}
 
 /* Paint while cloaked. WM_PAINT can finish before DWM picks up the GDI
  * surface, leaving a white frame if the cloak comes off immediately. */
@@ -235,9 +245,22 @@ void pin_ocr_available(void)
         for (Pin *p = P.list; p; p = p->next) pin_scan(p);
 }
 
+void pin_seed_next_text(PinText *text, int w, int h)
+{
+    pin_seed_clear();
+    if (!P.live_text || !text || w <= 0 || h <= 0) {
+        pin_text_free(text);
+        return;
+    }
+    P.seed_text = text;
+    P.seed_w = w;
+    P.seed_h = h;
+}
+
 void pin_set_live_text(bool on)
 {
     if (P.live_text && !on) {
+        pin_seed_clear();
         for (Pin *p = P.list; p; p = p->next) {
             clear_selection(p);
             ocr_pin_cancel(p->id);
@@ -249,12 +272,10 @@ void pin_set_live_text(bool on)
 
 static void label_changed(Pin *p, RECT place)
 {
-    RECT rc;
-    GetClientRect(p->hwnd, &rc);
-    InvalidateRect(p->hwnd, pin_enlarged(p, &rc) ? NULL : &place, FALSE);
+    InvalidateRect(p->hwnd, p->rough ? NULL : &place, FALSE);
 }
 
-static void flash_label(Pin *p, const WCHAR *text)
+static void layout_label(Pin *p, const WCHAR *text, int cw, int ch)
 {
     lstrcpynW(p->label, text, COUNTOF(p->label));
     float s = pin_scale(p);
@@ -269,58 +290,53 @@ static void flash_label(Pin *p, const WCHAR *text)
     DeleteObject(f);
     ReleaseDC(p->hwnd, dc);
 
-    RECT cr;
-    GetClientRect(p->hwnd, &cr);
-    int cw = MAXI(1, cr.right);
-    int ch = MAXI(1, cr.bottom);
     int pw = MINI(cw, (int)sz.cx + pad_x * 2);
     int ph = MINI(ch, (int)sz.cy + pad_y * 2);
     int mg = (int)lroundf(8.f * s);
     int x0 = (pw + mg * 2 <= cw) ? mg : MAXI(0, (cw - pw) / 2);
     int y0 = (ph + mg * 2 <= ch) ? mg : MAXI(0, (ch - ph) / 2);
 
-    RECT was = p->label_rc;
     p->label_rc = (RECT){x0, y0, x0 + pw, y0 + ph};
     p->label_s = s;
     SetTimer(p->hwnd, TIMER_LABEL, 900, NULL);
+}
+
+static void flash_label(Pin *p, const WCHAR *text)
+{
+    RECT cr, was = p->label_rc;
+    GetClientRect(p->hwnd, &cr);
+    layout_label(p, text, MAXI(1, cr.right), MAXI(1, cr.bottom));
     label_changed(p, rect_union(was, p->label_rc));
 }
 
-static void set_zoom(Pin *p, float z, POINT anchor)
+void pin_resize_zoom(Pin *p, float z, int x, int y, int w, int h)
 {
-    float maxz = fminf(16.f, 16000.f / (float)MAXI(p->img.w, p->img.h));
-    z = fmaxf(0.05f, fminf(z, maxz));
-    RECT wr;
-    GetWindowRect(p->hwnd, &wr);
-    float fx = (float)(anchor.x - wr.left) / (float)MAXI(1, wr.right - wr.left);
-    float fy = (float)(anchor.y - wr.top) / (float)MAXI(1, wr.bottom - wr.top);
-    int nw = MAXI(8, (int)lroundf((float)p->img.w * z)), nh = MAXI(8, (int)lroundf((float)p->img.h * z));
-    int nx = anchor.x - (int)lroundf(fx * (float)nw), ny = anchor.y - (int)lroundf(fy * (float)nh);
     p->zoom = z;
-    SetWindowPos(p->hwnd, NULL, nx, ny, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE);
-    pin_sync_chrome(p, false);
-    if (nw != wr.right - wr.left || nh != wr.bottom - wr.top) {
-        p->rough = nw < p->img.w && SetTimer(p->hwnd, TIMER_REST, 120, NULL);
-        InvalidateRect(p->hwnd, NULL, FALSE);
-    }
     WCHAR t[16];
     wsprintfW(t, L"%d%%", (int)lroundf(z * 100.f));
-    flash_label(p, t);
+    RECT rc;
+    GetClientRect(p->hwnd, &rc);
+    if (w == rc.right && h == rc.bottom) {
+        if (!p->wheel.wait) flash_label(p, t);
+        return;
+    }
+    p->rough = pin_scale_preview(&p->img, w, h);
+    layout_label(p, t, w, h);
+    pin_resize(p, x, y, w, h, P.frame);
+    pin_sync_chrome(p, false);
+}
+
+static void stop_wheel(Pin *p)
+{
+    pin_wheel_cancel(p);
+    pin_finish_resize(p, P.frame);
 }
 
 static void set_alpha(Pin *p, int pct)
 {
     p->alpha = CLAMPI(pct, 10, 100);
-    LONG ex = GetWindowLongW(p->hwnd, GWL_EXSTYLE);
-    if (p->alpha < 100) {
-        if (!(ex & WS_EX_LAYERED))
-            SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
-        SetLayeredWindowAttributes(p->hwnd, 0, (BYTE)(p->alpha * 255 / 100), LWA_ALPHA);
-    } else if (ex & WS_EX_LAYERED) {
-        /* fully opaque again: drop the layered style, it costs composition work */
-        SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
-        RedrawWindow(p->hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME);
-    }
+    if (p->zoom_layer) pin_finish_resize(p, P.frame);
+    else pin_apply_alpha(p);
     WCHAR t[24];
     wsprintfW(t, T(PIN_OPACITY), p->alpha);
     flash_label(p, t);
@@ -411,11 +427,9 @@ static void pin_menu(Pin *p, POINT at)
             DestroyWindow(h);
         break;
     case CM_RESET: {
-        RECT wr;
-        GetWindowRect(h, &wr);
-        POINT tl = {wr.left, wr.top};
         set_alpha(p, 100);
-        set_zoom(p, 1.f, tl);
+        pin_zoom_reset(p);
+        pin_finish_resize(p, P.frame);
         break;
     }
     case CM_TOP_ALL: /* the setting of the preferences, from here */
@@ -568,6 +582,7 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         pin_paint(p, P.frame);
         return 0;
     case WM_LBUTTONDOWN: {
+        stop_wheel(p);
         POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         p->resize_edge = pin_edge_hit(p, pt);
         if (!p->resize_edge) {
@@ -654,14 +669,7 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 int ny = (e & PIN_EDGE_T) ? p->win_rc.bottom - nh
                        : (e & PIN_EDGE_B) ? p->win_rc.top
                                           : (p->win_rc.top + p->win_rc.bottom - nh) / 2;
-                p->zoom = z;
-                SetWindowPos(h, NULL, nx, ny, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE);
-                pin_sync_chrome(p, false);
-                p->rough = nw < p->img.w;
-                InvalidateRect(h, NULL, FALSE);
-                WCHAR t[16];
-                wsprintfW(t, L"%d%%", (int)lroundf(z * 100.f));
-                flash_label(p, t);
+                pin_resize_zoom(p, z, nx, ny, nw, nh);
             }
         }
         return 0;
@@ -676,7 +684,6 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (p->drag) {
-            bool was_rough = p->rough;
             bool drop_shelf = p->shelf_over;
             p->drag = false;
             p->resize_edge = 0;
@@ -691,11 +698,7 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 DestroyWindow(h);
                 return 0;
             }
-            if (was_rough) {
-                p->rough = false;
-                KillTimer(h, TIMER_REST);
-                InvalidateRect(h, NULL, FALSE);
-            }
+            pin_finish_resize(p, P.frame);
         } else {
             p->resize_edge = 0;
             p->shelf_over = false;
@@ -723,35 +726,35 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_LBUTTONDBLCLK: {
-        if (!P.live_text) {
-            DestroyWindow(h);
-            return 0;
-        }
+        stop_wheel(p);
         POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         float x, y;
         PinPos a, b;
-        if (GetKeyState(VK_MENU) >= 0 && !pin_edge_hit(p, pt) && text_point(p, pt, &x, &y) &&
-            pin_text_word_range(p->text, x, y, &a, &b)) {
-            RECT before = pin_text_sel_bounds(p->text);
-            pin_text_select(p->text, a, b);
-            selection_changed(p, before);
-            SetForegroundWindow(h);
+        if (!text_point(p, pt, &x, &y) || !pin_text_word_range(p->text, x, y, &a, &b)) {
+            DestroyWindow(h);
+            return 0;
         }
+        RECT before = pin_text_sel_bounds(p->text);
+        pin_text_select(p->text, a, b);
+        selection_changed(p, before);
+        SetForegroundWindow(h);
         return 0;
     }
     case WM_MOUSEWHEEL: {
         int d = GET_WHEEL_DELTA_WPARAM(wp);
+        if (!d) return 0;
         if (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL) {
+            pin_wheel_cancel(p);
             set_alpha(p, p->alpha + (d > 0 ? 10 : -10));
         } else {
             POINT c = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            float z = p->zoom * (d > 0 ? 1.1f : 1.f / 1.1f);
-            if ((p->zoom < 1.f && z > 1.f) || (p->zoom > 1.f && z < 1.f) || fabsf(z - 1.f) < 0.02f)
-                z = 1.f; /* always stop at 100% on the way through */
-            set_zoom(p, z, c);
+            pin_wheel_input(p, d, c);
         }
         return 0;
     }
+    case WM_PIN_ZOOM_FRAME:
+        if (p->wheel.wait && wp == (WPARAM)p->wheel.wait) pin_wheel_tick(p);
+        return 0;
     case WM_KILLFOCUS:
         p->esc_down = false;
         break;
@@ -780,6 +783,7 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_CONTEXTMENU: {
+        stop_wheel(p);
         POINT at = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         if (at.x == -1 && at.y == -1) {
             RECT wr;
@@ -795,15 +799,13 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             KillTimer(h, TIMER_LABEL);
             label_changed(p, p->label_rc);
             p->label_rc = (RECT){0};
-        } else if (wp == TIMER_REST) {
-            KillTimer(h, TIMER_REST);
-            if (p->rough) {
-                p->rough = false;
-                InvalidateRect(h, NULL, FALSE);
-            }
+        } else if (wp == PIN_TIMER_REST && !p->wheel.wait) {
+            KillTimer(h, PIN_TIMER_REST);
+            pin_finish_resize(p, P.frame);
         }
         return 0;
     case WM_NCDESTROY: {
+        pin_wheel_cancel(p);
         RemovePropW(h, L"NonRudeHWND");
         SetWindowLongPtrW(h, GWLP_USERDATA, 0);
         Pin **pp = &P.list;
@@ -844,6 +846,7 @@ int pin_add_id(Img *img, int x, int y, bool at_cursor, RECT *out_rc)
 {
     Pin *p = mem_alloc(sizeof *p);
     if (!p) {
+        pin_seed_clear();
         img_destroy(img);
         return 0;
     }
@@ -872,6 +875,7 @@ int pin_add_id(Img *img, int x, int y, bool at_cursor, RECT *out_rc)
     HWND hw = CreateWindowExW((P.top_all ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW, L"Mica.pin", L"Mica", style, x, y, w,
                               h, NULL, NULL, P.inst, p);
     if (!hw) {
+        pin_seed_clear();
         pin_free(p);
         return 0;
     }
@@ -889,6 +893,16 @@ int pin_add_id(Img *img, int x, int y, bool at_cursor, RECT *out_rc)
     pin_sync_chrome(p, true);
     if (out_rc)
         SetRect(out_rc, x, y, x + w, y + h);
+    if (P.seed_text) {
+        PinText *seed = P.seed_text;
+        int sw = P.seed_w, sh = P.seed_h;
+        P.seed_text = NULL;
+        P.seed_w = P.seed_h = 0;
+        if (P.live_text && !at_cursor && p->img.w == sw && p->img.h == sh)
+            p->text = seed;
+        else
+            pin_text_free(seed);
+    }
     pin_scan(p);
     return p->id;
 }
@@ -956,6 +970,7 @@ void pin_toggle_all(void)
     if (pin_any_visible()) {
         for (Pin *p = P.list; p; p = p->next) {
             p->hovered = false;
+            stop_wheel(p);
             ShowWindow(p->hwnd, SW_HIDE);
         }
     } else if (P.list) {
@@ -967,6 +982,7 @@ void pin_toggle_all(void)
 
 void pin_close_all(void)
 {
+    pin_seed_clear();
     while (P.list)
         DestroyWindow(P.list->hwnd);
 }

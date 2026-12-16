@@ -31,6 +31,9 @@ void ov_pin_hotkey(void); /* pin hotkey pressed while capturing */
 void ruler_copy(void);    /* the ruler's readout as text, without leaving it */
 void ov_cancel(void);
 void enter_copy(const RECT *r);
+void ov_live_text_set_enabled(bool on);
+void ov_live_text_ocr_available(void);
+bool ov_live_text_apply(int serial, const void *wire, size_t size);
 bool ov_last_timing(OvTiming *t); /* false before the first capture */
 /* ov_toolbar.c: per-capture toolbar snapshot, tips, and shortcuts. */
 extern int tb_order[], tb_count;

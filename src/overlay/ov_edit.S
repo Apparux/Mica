@@ -577,6 +577,7 @@ FUNC undo
         add rcx, qword ptr OV(OV_OPS)
         mov edx, 1
         call op_apply
+        call ov_live_text_clear_sel
         call ov_number_clear_override
         add rsp, 40
         jmp canvas_rebuild
@@ -606,6 +607,7 @@ FUNC redo
         add rcx, qword ptr OV(OV_OPS)
         xor edx, edx
         call op_apply
+        call ov_live_text_clear_sel
         call ov_number_clear_override
         add rsp, 40
         jmp canvas_rebuild
