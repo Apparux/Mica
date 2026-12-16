@@ -33,8 +33,31 @@ static const GUID k_wic_idx8 = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0
 
 /* ---- WIC animated GIF writer ---------------------------------------------------- */
 
+/* Hold one indexed frame until its duration is known. Compare pre-quantization
+ * RGB, not dithered pixels or the unused high byte of a desktop BGRX surface. */
+typedef struct GifState {
+    uint32_t *previous;
+    BYTE *indices;
+    UINT left, top, width, height;
+    WICColor colors[256], global[256];
+    UINT count, global_count;
+    int transparent;
+    int64_t start_cs, end_cs;
+    bool pending, local;
+} GifState;
+
 HRESULT rec_gif_open(Rec *r, const WCHAR *path)
 {
+    size_t pixels = (size_t)r->out_w * r->out_h;
+    if (r->out_w > 65535 || r->out_h > 65535 || pixels > UINT32_MAX / 4)
+        return E_INVALIDARG;
+    GifState *g = r->gif = mem_alloc(sizeof *g);
+    if (!g)
+        return E_OUTOFMEMORY;
+    g->previous = mem_alloc(pixels * 4);
+    g->indices = mem_alloc(pixels);
+    if (!g->previous || !g->indices)
+        return E_OUTOFMEMORY;
     HRESULT hr = r->co_create(&k_clsid_wic, NULL, CLSCTX_INPROC_SERVER, &k_iid_wic, (void **)&r->wic);
     if (FAILED(hr))
         return hr;
@@ -68,39 +91,137 @@ HRESULT rec_gif_open(Rec *r, const WCHAR *path)
     return S_OK;
 }
 
-HRESULT rec_gif_write_frame(Rec *r)
+static HRESULT gif_metadata(IWICBitmapFrameEncode *frame, const GifState *g, USHORT delay)
 {
+    IWICMetadataQueryWriter *mqw = NULL;
+    HRESULT hr = IWICBitmapFrameEncode_GetMetadataQueryWriter(frame, &mqw);
+    if (FAILED(hr))
+        return hr;
+    PROPVARIANT pv = {0};
+    pv.vt = VT_UI2;
+    pv.uiVal = (USHORT)g->left;
+    hr = IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/imgdesc/Left", &pv);
+    pv.uiVal = (USHORT)g->top;
+    if (SUCCEEDED(hr))
+        hr = IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/imgdesc/Top", &pv);
+    pv.uiVal = delay;
+    if (SUCCEEDED(hr))
+        hr = IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/grctlext/Delay", &pv);
+    pv.vt = VT_UI1;
+    pv.bVal = 1; /* Keep the composited canvas for the next delta. */
+    if (SUCCEEDED(hr))
+        hr = IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/grctlext/Disposal", &pv);
+    if (SUCCEEDED(hr) && g->transparent >= 0) {
+        pv.bVal = (BYTE)g->transparent;
+        hr = IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/grctlext/TransparentColorIndex", &pv);
+        pv.vt = VT_BOOL;
+        pv.boolVal = VARIANT_TRUE;
+        if (SUCCEEDED(hr))
+            hr = IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/grctlext/TransparencyFlag", &pv);
+    }
+    IWICMetadataQueryWriter_Release(mqw);
+    return hr;
+}
+
+static HRESULT gif_emit(Rec *r, USHORT delay)
+{
+    GifState *g = r->gif;
     IWICBitmapFrameEncode *frame = NULL;
+    IWICPalette *pal = NULL;
+    WICPixelFormatGUID fmt = k_wic_idx8;
+    HRESULT hr = IWICBitmapEncoder_CreateNewFrame(r->genc, &frame, NULL);
+    if (FAILED(hr))
+        return hr;
+    hr = IWICBitmapFrameEncode_Initialize(frame, NULL);
+    if (SUCCEEDED(hr))
+        hr = IWICBitmapFrameEncode_SetSize(frame, g->width, g->height);
+    if (SUCCEEDED(hr))
+        hr = IWICBitmapFrameEncode_SetPixelFormat(frame, &fmt);
+    if (SUCCEEDED(hr) && g->local) {
+        hr = IWICImagingFactory_CreatePalette(r->wic, &pal);
+        if (SUCCEEDED(hr))
+            hr = IWICPalette_InitializeCustom(pal, g->colors, g->count);
+        if (SUCCEEDED(hr))
+            hr = IWICBitmapFrameEncode_SetPalette(frame, pal);
+    }
+    if (SUCCEEDED(hr))
+        hr = gif_metadata(frame, g, delay);
+    if (SUCCEEDED(hr))
+        hr = IWICBitmapFrameEncode_WritePixels(frame, g->height, g->width, g->width * g->height, g->indices);
+    if (SUCCEEDED(hr))
+        hr = IWICBitmapFrameEncode_Commit(frame);
+    if (pal) IWICPalette_Release(pal);
+    IWICBitmapFrameEncode_Release(frame);
+    return hr;
+}
+
+static HRESULT gif_flush(Rec *r, int64_t end_cs)
+{
+    GifState *g = r->gif;
+    g->pending = false;
+    int64_t duration = MAXI(2, end_cs - g->start_cs);
+    /* Replaying a keep-disposal delta is idempotent. Leave at least 2 cs
+     * for the final chunk when a static hold exceeds the GIF delay field. */
+    while (duration > 65535) {
+        USHORT chunk = duration == 65536 ? 65534 : 65535;
+        HRESULT hr = gif_emit(r, chunk);
+        if (FAILED(hr))
+            return hr;
+        duration -= chunk;
+    }
+    return gif_emit(r, (USHORT)duration);
+}
+
+/* Preserve exact UI colors when they fit. Zero in the hash table means empty. */
+static bool gif_index_exact(Rec *r, UINT limit)
+{
+    GifState *g = r->gif;
+    USHORT slots[512] = {0};
+    g->count = 0;
+    BYTE *dst = g->indices;
+    for (UINT y = 0; y < g->height; ++y) {
+        UINT base = (g->top + y) * r->out_w + g->left;
+        for (UINT x = 0; x < g->width; ++x) {
+            UINT i = base + x;
+            WICColor c = r->work_bgra[i] | 0xff000000u;
+            if (limit == 255 && c == (g->previous[i] | 0xff000000u)) {
+                *dst++ = 255;
+                continue;
+            }
+            UINT slot = (c * 2654435761u) >> 23;
+            while (slots[slot] && g->colors[slots[slot] - 1] != c)
+                slot = (slot + 1) & 511;
+            if (!slots[slot]) {
+                if (g->count == limit)
+                    return false;
+                g->colors[g->count++] = c;
+                slots[slot] = (USHORT)g->count;
+            }
+            *dst++ = (BYTE)(slots[slot] - 1);
+        }
+    }
+    return true;
+}
+
+static HRESULT gif_quantize(Rec *r, UINT limit)
+{
+    GifState *g = r->gif;
     IWICBitmap *bmp = NULL;
     IWICPalette *pal = NULL;
     IWICFormatConverter *conv = NULL;
-    HRESULT hr = IWICBitmapEncoder_CreateNewFrame(r->genc, &frame, NULL);
-    if (FAILED(hr))
-        goto done;
-    hr = IWICBitmapFrameEncode_Initialize(frame, NULL);
-    if (FAILED(hr))
-        goto done;
-    IWICMetadataQueryWriter *mqw = NULL;
-    if (SUCCEEDED(IWICBitmapFrameEncode_GetMetadataQueryWriter(frame, &mqw)) && mqw) {
-        PROPVARIANT pv;
-        memset(&pv, 0, sizeof pv);
-        pv.vt = VT_UI2;
-        pv.uiVal = (USHORT)MAXI(2, (100 + r->fps / 2) / r->fps);
-        IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/grctlext/Delay", &pv);
-        pv.vt = VT_UI1;
-        pv.bVal = 1; /* do not dispose */
-        IWICMetadataQueryWriter_SetMetadataByName(mqw, L"/grctlext/Disposal", &pv);
-        IWICMetadataQueryWriter_Release(mqw);
-    }
-    UINT stride = (UINT)r->out_w * 4;
-    hr = IWICImagingFactory_CreateBitmapFromMemory(r->wic, (UINT)r->out_w, (UINT)r->out_h, &k_wic_bgr32, stride,
-                                                   stride * (UINT)r->out_h, (BYTE *)r->work_bgra, &bmp);
+    UINT stride = (UINT)r->out_w * 4, area = g->width * g->height;
+    uint32_t *src = r->work_bgra + g->top * r->out_w + g->left;
+    HRESULT hr = IWICImagingFactory_CreateBitmapFromMemory(r->wic, g->width, g->height, &k_wic_bgr32, stride,
+                         (g->height - 1) * stride + g->width * 4, (BYTE *)src, &bmp);
     if (FAILED(hr))
         goto done;
     hr = IWICImagingFactory_CreatePalette(r->wic, &pal);
     if (FAILED(hr))
         goto done;
-    hr = IWICPalette_InitializeFromBitmap(pal, (IWICBitmapSource *)bmp, 256, FALSE);
+    hr = IWICPalette_InitializeFromBitmap(pal, (IWICBitmapSource *)bmp, limit, FALSE);
+    if (FAILED(hr))
+        goto done;
+    hr = IWICPalette_GetColors(pal, limit, g->colors, &g->count);
     if (FAILED(hr))
         goto done;
     hr = IWICImagingFactory_CreateFormatConverter(r->wic, &conv);
@@ -108,20 +229,149 @@ HRESULT rec_gif_write_frame(Rec *r)
         goto done;
     hr = IWICFormatConverter_Initialize(conv, (IWICBitmapSource *)bmp, &k_wic_idx8,
                                         WICBitmapDitherTypeErrorDiffusion, pal, 0.0, WICBitmapPaletteTypeCustom);
-    if (FAILED(hr))
-        goto done;
-    hr = IWICBitmapFrameEncode_SetSize(frame, (UINT)r->out_w, (UINT)r->out_h);
     if (SUCCEEDED(hr))
-        hr = IWICBitmapFrameEncode_SetPalette(frame, pal);
-    if (SUCCEEDED(hr))
-        hr = IWICBitmapFrameEncode_WriteSource(frame, (IWICBitmapSource *)conv, NULL);
-    if (SUCCEEDED(hr))
-        hr = IWICBitmapFrameEncode_Commit(frame);
+        hr = IWICFormatConverter_CopyPixels(conv, NULL, g->width, area, g->indices);
+    if (SUCCEEDED(hr) && limit == 255) {
+        for (UINT y = 0; y < g->height; ++y) {
+            UINT base = (g->top + y) * r->out_w + g->left;
+            for (UINT x = 0; x < g->width; ++x)
+                if (!((r->work_bgra[base + x] ^ g->previous[base + x]) & 0xffffff))
+                    g->indices[y * g->width + x] = 255;
+        }
+    }
 done:
     if (conv) IWICFormatConverter_Release(conv);
     if (pal) IWICPalette_Release(pal);
     if (bmp) IWICBitmap_Release(bmp);
-    if (frame) IWICBitmapFrameEncode_Release(frame);
+    return hr;
+}
+
+/* Only reuse global entries that match exactly, including a spare slot for
+ * transparency. Do not pin later scenes to the first frame's colors. */
+static bool gif_use_global(GifState *g, bool holes)
+{
+    BYTE map[256], used[256] = {0};
+    for (UINT i = 0; i < g->count; ++i) {
+        UINT j = 0;
+        while (j < g->global_count && g->global[j] != g->colors[i])
+            ++j;
+        if (j == g->global_count)
+            return false;
+        used[j] = 1;
+        map[i] = (BYTE)j;
+    }
+    if (holes) {
+        UINT j = 0;
+        while (j < g->global_count && used[j])
+            ++j;
+        if (j == g->global_count)
+            return false;
+        g->transparent = (int)j;
+        map[255] = (BYTE)j;
+    }
+    for (UINT i = 0; i < g->width * g->height; ++i)
+        g->indices[i] = map[g->indices[i]];
+    return true;
+}
+
+static HRESULT gif_palette(Rec *r, bool holes)
+{
+    GifState *g = r->gif;
+    g->transparent = -1;
+    if (!g->global_count) {
+        IWICPalette *pal = NULL;
+        g->global_count = MAXI(2, g->count);
+        memcpy(g->global, g->colors, g->global_count * sizeof(WICColor));
+        HRESULT hr = IWICImagingFactory_CreatePalette(r->wic, &pal);
+        if (SUCCEEDED(hr))
+            hr = IWICPalette_InitializeCustom(pal, g->global, g->global_count);
+        if (SUCCEEDED(hr))
+            hr = IWICBitmapEncoder_SetPalette(r->genc, pal);
+        if (pal) IWICPalette_Release(pal);
+        return hr;
+    }
+    /* After a local table, WIC may carry it forward on frames without an
+     * explicit palette. Stay local from that point to avoid stale colors. */
+    if (!g->local && gif_use_global(g, holes))
+        return S_OK;
+    g->local = true;
+    if (holes) {
+        g->transparent = (int)g->count;
+        g->colors[g->count++] = 0;
+        for (UINT i = 0; i < g->width * g->height; ++i)
+            if (g->indices[i] == 255)
+                g->indices[i] = (BYTE)g->transparent;
+    }
+    g->count = MAXI(2, g->count);
+    return S_OK;
+}
+
+HRESULT rec_gif_write_frame(Rec *r, int tick)
+{
+    GifState *g = r->gif;
+    UINT w = r->out_w, h = r->out_h;
+    UINT left = 0, top = 0, right = w, bottom = h, changed = w * h;
+    /* Round absolute ticks, not individual delays (15 fps alternates 6/7 cs). */
+    int64_t start = ((int64_t)tick * 100 + r->fps / 2) / r->fps;
+    g->end_cs = ((int64_t)tick * 100 + 100 + r->fps / 2) / r->fps;
+    if (g->pending) {
+        left = w; top = h; right = bottom = changed = 0;
+        for (UINT y = 0; y < h; ++y) {
+            for (UINT x = 0; x < w; ++x) {
+                UINT i = y * w + x;
+                if (!((g->previous[i] ^ r->work_bgra[i]) & 0xffffff))
+                    continue;
+                left = MINI(left, x);
+                right = MAXI(right, x + 1);
+                top = MINI(top, y);
+                bottom = y + 1;
+                ++changed;
+            }
+        }
+        if (!changed)
+            return S_OK;
+        HRESULT hr = gif_flush(r, start);
+        if (FAILED(hr))
+            return hr;
+    }
+    g->left = left;
+    g->top = top;
+    g->width = right - left;
+    g->height = bottom - top;
+    bool holes = changed < g->width * g->height;
+    UINT limit = holes ? 255 : 256;
+    HRESULT hr = S_OK;
+    if (!gif_index_exact(r, limit))
+        hr = gif_quantize(r, limit);
+    if (SUCCEEDED(hr))
+        hr = gif_palette(r, holes);
+    if (SUCCEEDED(hr)) {
+        /* The capture loop refills work_bgra from clean_bgra every tick. */
+        uint32_t *tmp = g->previous;
+        g->previous = r->work_bgra;
+        r->work_bgra = tmp;
+        g->start_cs = start;
+        g->pending = true;
+    }
+    return hr;
+}
+
+HRESULT rec_gif_close(Rec *r)
+{
+    GifState *g = r->gif;
+    HRESULT hr = S_OK;
+    if (g->pending) {
+        hr = gif_flush(r, g->end_cs);
+        if (SUCCEEDED(hr))
+            hr = IWICBitmapEncoder_Commit(r->genc);
+    }
+    if (r->genc) { IWICBitmapEncoder_Release(r->genc); r->genc = NULL; }
+    if (r->gstream) { IWICStream_Release(r->gstream); r->gstream = NULL; }
+    if (r->wic) { IWICImagingFactory_Release(r->wic); r->wic = NULL; }
+    mem_free(g->previous);
+    mem_free(g->indices);
+    mem_free(g);
+    r->gif = NULL;
     return hr;
 }
 

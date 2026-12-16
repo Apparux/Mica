@@ -40,6 +40,7 @@ git diff --check
 | 滚动长截图拼接 / 裁剪 / CLI | `tools/checks/check_scroll_stitch.ps1`、`check_scroll_crop.ps1`、`check_scroll_cli.ps1` | 对齐、去重底栏、裁剪边界与无全局输入滚轮协议 |
 | 贴图缩放与原位选字 | `tools/checks/check_pin_text.ps1` | 缩放细笔画、局部重绘一致性、字符边界、选区、多栏排序与 IPC 数据校验，无需 OCR 模型 |
 | 隐私遮挡 / OCR 模式 / 分段模型 | `tools/checks/check_privacy.ps1`、`check_ocr_modes.ps1`、`check_line2para.ps1` | 隐私规则、OCR 模式探测；`check_line2para.ps1` 需 `build/ocr/` 中的本地模型 |
+| GIF 编码 | `tools/checks/check_rec_gif.ps1` | 用合成画面编码并解码，核对差分矩形、透明像素、调色板切换、重复帧合并和长延时拆分，不采集桌面 |
 | 录屏捕获 / GDI 回退 | `tools/checks/check_rec_fallback.ps1` | DXGI/D3D11 缺失回退与资源释放（链接 `render/draw.S` 与 `render/draw_aa.S`）；会在 `build/` 录制短桌面片段 |
 | CLI & AI Agent 端到端 | `tools/checks/check_cli_agent.ps1` | CLI 命令参数、JSON 输出与退出码；可选 OCR 检查通过 `$env:MICA_TEST_OCR_DIR` 指定模型目录 |
 

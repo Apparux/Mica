@@ -104,6 +104,7 @@ typedef struct {
     IWICImagingFactory *wic;
     IWICStream *gstream;
     IWICBitmapEncoder *genc;
+    struct GifState *gif;
 
     RecCursor cur;
     RecRipple rip[REC_MAX_RIPPLE];
@@ -127,6 +128,7 @@ void rec_audio_pump(Rec *r, double elapsed_ms, bool paused, bool muted);
 
 /* rec_encode.c */
 HRESULT rec_gif_open(Rec *r, const WCHAR *path);
-HRESULT rec_gif_write_frame(Rec *r);
+HRESULT rec_gif_write_frame(Rec *r, int tick);
+HRESULT rec_gif_close(Rec *r);
 HRESULT rec_open_writer_try(Rec *r, const WCHAR *path, int fps, bool with_audio);
 HRESULT rec_write_video(Rec *r, LONGLONG ts);

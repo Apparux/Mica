@@ -67,17 +67,13 @@ static HRESULT rec_close(Rec *r)
         IMFSinkWriter_Release(r->writer);
         r->writer = NULL;
     }
-    if (r->genc) {
-        HRESULT hr = IWICBitmapEncoder_Commit(r->genc);
+    if (r->gif) {
+        HRESULT hr = rec_gif_close(r);
         if (FAILED(hr)) {
             rec_log(L"gif_commit", hr);
             result = hr;
         }
-        IWICBitmapEncoder_Release(r->genc);
-        r->genc = NULL;
     }
-    if (r->gstream) { IWICStream_Release(r->gstream); r->gstream = NULL; }
-    if (r->wic) { IWICImagingFactory_Release(r->wic); r->wic = NULL; }
     rec_aud_src_close(&r->aud_sys);
     rec_aud_src_close(&r->aud_mic);
     if (r->vsample) { IMFSample_Release(r->vsample); r->vsample = NULL; }
@@ -276,7 +272,7 @@ HRESULT rec_session_run(const RecParams *p, HANDLE stop, HANDLE pause, int max_m
             rec_cursor_composite(&r);
 
         if (r.format == REC_FMT_GIF) {
-            hr = rec_gif_write_frame(&r);
+            hr = rec_gif_write_frame(&r, frame);
         } else {
             bgra_to_nv12(&r, r.work_bgra);
             hr = rec_write_video(&r, (LONGLONG)frame * 10000000LL / r.fps);
