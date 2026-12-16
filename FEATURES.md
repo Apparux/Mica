@@ -76,6 +76,8 @@
 3. **命令行打开**：运行 `Mica.com settings` 或 `Mica.exe --settings`。
 4. **修改配置文件**：打开 `Mica.exe` 同目录 `Mica.ini`，调整 `[Mica]` 下的 `open_capture`、`open_capture_hotkeys` 或 `tray`。
 - 支持安装版、便携版自动检查与原地更新，提供右下角提醒卡片、托盘入口及默认开启的「空闲时自动静默更新」开关；支持可选 OCR 包；首选项将「关于」与「更新」合并于同一页面，应用更新指向 [Mica 仓库](https://github.com/dark-hxx/Mica)。
+  - 常驻启动 15 秒后首次检查 GitHub 正式发布版，之后每 3 小时检查一次。检查失败或同一版本首次静默更新失败时，30 分钟后重新检查；静默更新再次失败则随常规检查重试。单次截图模式不自动检查。
+  - 静默更新等到没有截图、录屏、贴图或打开的首选项，且至少 10 秒无键鼠输入后才开始。下载期间关闭自动检查、关闭静默更新或跳过该版本，将不会自动安装。
 - 首选项新增独立 **AI Agent** 设置页：支持一键将 `Mica.com` 加入用户 `PATH`、管理「允许命令行无交互采集」开关，并内置 `SKILL.md` 一键可选安装到 `.agents`、Claude Code、Cursor、Antigravity (`agy`)、Codex 与 Grok 全局目录（不依赖 Node.js）。
 - 面向 AI Agent 与脚本的命令行接口：支持全部子命令 `--help`、`--json` 结构化输出、`--once` 用完即退、`--timeout` 等待超时、显示器与可见窗口枚举（`monitors` / `windows`）、窗口/显示器/等比缩放/临时目录/延时截屏（`capture --delay`）、无头本地 OCR 与行坐标输出（`ocr`）、自动隐私打码（`privacy` / `capture --privacy`）、批量图像标注与文字叠加（`annotate`）、同步/异步录屏与 GIF（`record`）、自动滚动长截图（`scroll`）、剪贴板检查与导出（`clipboard`）、贴图生命周期管理（`pin --list` / `--close` / `--pos`）和单次等待取色（`pick --wait`）。
 - 命令行自动长截图向固定目标发送滚轮消息，不移动真实鼠标或激活窗口；目标变化、拼接丢失或没有超出首屏的内容时明确失败。部分 UWP / 自绘控件不支持此方式，Skill 不会回退到全局鼠标输入。

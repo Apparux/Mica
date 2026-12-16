@@ -18,7 +18,7 @@
 #define TIMER_TRAY_RECORD 8
 #define UPDATE_FIRST_MS (15 * 1000)           /* first check 15 s after start */
 #define UPDATE_RETRY_MS (30 * 60 * 1000)      /* retry sooner when network check failed */
-#define UPDATE_EVERY_MS (24 * 60 * 60 * 1000) /* then once a day */
+#define UPDATE_EVERY_MS (3 * 60 * 60 * 1000)  /* then every 3 hours */
 
 typedef struct {
     UINT mod, vk;
@@ -45,13 +45,13 @@ typedef struct {
     UINT wm_taskbar;     /* "TaskbarCreated": Explorer restarted */
     PFN_ShellNotify notify;
     HANDLE settings;     /* the preferences helper process while it is open */
-    bool update_timer;        /* the daily update check is scheduled */
+    bool update_timer;        /* an automatic update check is scheduled */
     bool update_card_pending; /* wait for capture/recording to finish before showing card */
     bool update_auto_pending; /* wait for idle before silent auto-update */
     bool update_auto_running; /* `--update-auto` helper is active */
     WCHAR update_avail[32];      /* newer release available for tray tip/menu */
     WCHAR update_announced[32];  /* newer release already shown in the corner card */
-    WCHAR update_auto_tried[32]; /* tag for which silent auto-update already ran or failed */
+    WCHAR update_auto_failed[32]; /* last failure: only a fresh check may queue this tag again */
     HWINEVENTHOOK watch[2]; /* the window in front changed (watch_apply) */
     HWND front;          /* that window, as last seen */
     int aside;           /* the hotkeys are released for it: 1 its program is listed, 2 it fills its screen */
@@ -191,6 +191,7 @@ bool once_busy(void);
 void update_schedule(const Config *c);
 bool update_is_idle(bool check_input);
 void update_notify(const WCHAR *tag);
+void update_auto_failed(const WCHAR *tag);
 void update_idle_tick(void);
 void update_action(WPARAM wp);
 void rec_message(WPARAM failed, LPARAM lp);

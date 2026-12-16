@@ -714,16 +714,19 @@ void update_schedule(const Config *c)
         KillTimer(D.hwnd, TIMER_UPDATE);
         D.update_timer = false;
     }
-    if (D.update_avail[0] && !lstrcmpW(D.update_avail, c->skip_update))
+    if (D.update_avail[0] && (!check || !lstrcmpW(D.update_avail, c->skip_update))) {
+        notice_update_hide();
+        D.update_announced[0] = 0;
         D.update_avail[0] = 0;
-    if (c->auto_update && c->auto_install && D.update_avail[0] &&
-        lstrcmpW(D.update_avail, D.update_auto_tried) != 0 && !D.update_auto_running) {
-        D.update_auto_pending = true;
-        SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 30000, NULL);
-    } else if (!c->auto_install || !c->auto_update) {
+        D.update_card_pending = false;
+    }
+    if (!c->auto_install || !D.update_avail[0] || D.update_auto_running) {
         D.update_auto_pending = false;
         if (!D.update_card_pending)
             KillTimer(D.hwnd, TIMER_UPDATE_IDLE);
+    } else if (!D.update_auto_pending && lstrcmpW(D.update_avail, D.update_auto_failed)) {
+        D.update_auto_pending = true;
+        SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 30000, NULL);
     }
 }
 
@@ -753,23 +756,39 @@ static void update_show_card(const WCHAR *tag)
     notice_update(tag, D.hwnd);
 }
 
-static bool update_start_auto(void)
+void update_auto_failed(const WCHAR *tag)
 {
-    if (!D.update_avail[0] || D.update_auto_running)
-        return false;
+    D.update_auto_running = false;
+    if (!D.update_avail[0] || lstrcmpW(tag, D.update_avail)) {
+        update_schedule(&D.cfg);
+        return;
+    }
+    D.update_auto_pending = false;
+    /* One early recheck per release; persistent failures fall back to the regular interval. */
+    bool first = lstrcmpW(D.update_avail, D.update_auto_failed) != 0;
+    if (first && D.update_timer && D.cfg.auto_install)
+        SetTimer(D.hwnd, TIMER_UPDATE, UPDATE_RETRY_MS, NULL);
+    lstrcpyW(D.update_auto_failed, D.update_avail);
+    LOGF("update", "auto failed tag=%S first=%d", D.update_avail, first);
+    update_show_card(D.update_avail);
+}
+
+static void update_start_auto(void)
+{
     WCHAR args[64];
     wsprintfW(args, L" --update-auto %s", D.update_avail);
     D.update_auto_pending = false;
-    if (!run_helper(args, true)) {
-        lstrcpynW(D.update_auto_tried, D.update_avail, COUNTOF(D.update_auto_tried));
-        return false;
-    }
-    D.update_auto_running = true;
-    return true;
+    D.update_auto_running = run_helper(args, true);
+    if (!D.update_auto_running)
+        update_auto_failed(D.update_avail);
+    else
+        LOGF("update", "auto started tag=%S", D.update_avail);
 }
 
 void update_notify(const WCHAR *tag)
 {
+    if (D.once || !D.cfg.auto_update)
+        return; /* disabled while the check was in flight */
     for (const WCHAR *p = tag; *p; p++)
         if (!((*p >= L'0' && *p <= L'9') || (*p >= L'a' && *p <= L'z') || (*p >= L'A' && *p <= L'Z') || *p == L'.' ||
               *p == L'-' || *p == L'_'))
@@ -780,33 +799,31 @@ void update_notify(const WCHAR *tag)
         return;
     lstrcpyW(D.update_avail, tag);
     tray_refresh_tip();
-    if (D.cfg.auto_install && lstrcmpW(tag, D.update_auto_tried) != 0 && !D.update_auto_running) {
-        if (update_is_idle(true) && update_start_auto())
+    LOGF("update", "available tag=%S auto=%d", tag, D.cfg.auto_install);
+    if (D.cfg.auto_install) {
+        if (D.update_auto_running)
             return;
-        if (!D.update_auto_running) {
-            D.update_auto_pending = true;
-            SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 30000, NULL);
-            if (pin_count() > 0)
-                update_show_card(tag);
+        if (update_is_idle(true)) {
+            update_start_auto();
             return;
         }
+        D.update_auto_pending = true;
+        SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 30000, NULL);
+        if (!pin_count())
+            return;
     }
     update_show_card(tag);
 }
 
 void update_idle_tick(void)
 {
-    if (D.update_auto_pending && D.cfg.auto_install && D.cfg.auto_update && D.update_avail[0] &&
-        lstrcmpW(D.update_avail, D.update_auto_tried) != 0 && !D.update_auto_running) {
+    if (D.update_auto_pending && !D.once && D.cfg.auto_install && D.cfg.auto_update && D.update_avail[0] &&
+        !D.update_auto_running) {
         if (update_is_idle(true)) {
-            if (update_start_auto()) {
-                D.update_card_pending = false;
+            D.update_card_pending = false;
+            update_start_auto();
+            if (!D.update_card_pending)
                 KillTimer(D.hwnd, TIMER_UPDATE_IDLE);
-            } else {
-                update_show_card(D.update_avail);
-                if (!D.update_card_pending)
-                    KillTimer(D.hwnd, TIMER_UPDATE_IDLE);
-            }
             return;
         }
     } else {

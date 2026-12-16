@@ -669,27 +669,28 @@ static int cmd_run_body(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str
         return EXIT_OK;
     }
     if (arg_eq(c, L"_update_err")) {
-        if (D.update_timer && !D.update_avail[0])
+        LOGF("update", "check failed");
+        if (D.update_timer)
             SetTimer(D.hwnd, TIMER_UPDATE, UPDATE_RETRY_MS, NULL);
         return EXIT_OK;
     }
     if (arg_eq(c, L"_update_can_apply"))
-        return update_is_idle(false) ? EXIT_OK : EXIT_FAIL;
+        return argc == 2 && D.update_auto_running && !D.once && D.cfg.auto_update && D.cfg.auto_install &&
+               D.update_avail[0] && !lstrcmpW(argv[1], D.update_avail) && lstrcmpW(argv[1], D.cfg.skip_update) &&
+               update_is_idle(false) ? EXIT_OK : EXIT_FAIL;
     if (arg_eq(c, L"_update_auto_defer")) {
+        if (!D.update_auto_running)
+            return EXIT_OK;
         D.update_auto_running = false;
-        if (D.cfg.auto_install && D.cfg.auto_update && D.update_avail[0]) {
+        if (!D.once && D.cfg.auto_install && D.cfg.auto_update && D.update_avail[0]) {
             D.update_auto_pending = true;
             SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 30000, NULL);
         }
         return EXIT_OK;
     }
     if (arg_eq(c, L"_update_auto_fail")) {
-        D.update_auto_running = false;
-        D.update_auto_pending = false;
-        if (argc > 1)
-            lstrcpynW(D.update_auto_tried, argv[1], COUNTOF(D.update_auto_tried));
-        if (D.update_avail[0])
-            update_notify(D.update_avail);
+        if (argc == 2 && D.update_auto_running)
+            update_auto_failed(argv[1]);
         return EXIT_OK;
     }
     if (arg_eq(c, L"_open")) { /* Mica was opened by hand while it runs, with the setting on */

@@ -443,9 +443,11 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             if (!ov_active())
                 ov_begin();
         } else if (wp == TIMER_UPDATE) { /* the check runs in its own process */
-            SetTimer(h, TIMER_UPDATE, UPDATE_EVERY_MS, NULL);
-            if (D.cfg.auto_update && !D.once)
-                run_helper(L" --update-check", true);
+            if (D.update_timer && D.cfg.auto_update && !D.once) {
+                bool started = run_helper(L" --update-check", true);
+                LOGF("update", "check started=%d", started);
+                SetTimer(h, TIMER_UPDATE, started ? UPDATE_EVERY_MS : UPDATE_RETRY_MS, NULL);
+            }
         } else if (wp == TIMER_UPDATE_IDLE) {
             update_idle_tick();
         } else if (wp == TIMER_THEME) {
@@ -533,8 +535,11 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                     update_schedule(&D.cfg);
                 }
             }
-            if (id == IDC_TRAY || id == IDC_U_AUTO || id == IDC_U_AUTO_INSTALL)
+            if (id == IDC_TRAY || id == IDC_U_AUTO || id == IDC_U_AUTO_INSTALL) {
                 update_schedule(&D.cfg);
+                if (id == IDC_U_AUTO)
+                    tray_refresh_tip();
+            }
             if (id == IDC_HK_FULLSCREEN)
                 watch_apply();
             if (id == PREF_ANNO_SAME_COLOR || id == PREF_ANNO_PIN_REMEMBER ||

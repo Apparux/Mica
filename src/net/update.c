@@ -352,8 +352,8 @@ int update_auto_main(const WCHAR *tag, bool with_ocr)
         return EXIT_FAIL;
     }
 
-    WCHAR *chk[1] = {L"_update_can_apply"};
-    if (send_daemon_ipc(1, chk) != 0) {
+    WCHAR *chk[2] = {L"_update_can_apply", (WCHAR *)tag};
+    if (send_daemon_ipc(2, chk) != 0) {
         DeleteFileW(path);
         WCHAR *def[2] = {L"_update_auto_defer", (WCHAR *)tag};
         send_daemon_ipc(2, def);

@@ -33,6 +33,7 @@ git diff --check
 | --- | --- | --- |
 | 首选项 / 配置 / 主题 / 字体 | `tools/checks/preferences/check_preferences.ps1`、`tools/checks/check_font_list.ps1` | 模块化首选项套件（`check_preferences.c` + `pref_{annotation,daemon,pages,toolbar,translate}.c`）覆盖八语言、明暗主题、安装/便携模式、多页宽、工具栏/标注/翻译页与保存失败回滚，`check_font_list.ps1` 单独校验字体目录；隔离 INI，不碰真实配置 |
 | 托盘菜单 / 覆盖层 / 录屏控制 / IPC | `tools/checks/check_tray.ps1` | 组合 `check_tray.c` 与 `check_tray_overlay.c`，覆盖真实原生菜单、热键文案、覆盖层交互、录屏暂停/恢复幂等性、`IPC_PIN` 像素校验与隔离桌面上的贴图连续滚轮缩放重绘、双击选词和双击关窗，不采集桌面 |
+| 自动更新调度 | `tools/checks/check_tray.ps1` | `check_tray_update.c` 模拟更新辅助进程消息，验证常驻检查、忙时延后、失败重试与安装前开关和版本校验；不联网、不执行安装、不接触真实常驻进程 |
 | 剪贴板图片编码 / `image.S` | `tools/checks/check_clipboard.ps1` | PNG/DIB 兼容与失败路径；在独立窗口站运行，不操作用户剪贴板 |
 | 翻译协议 / 并发 / 译图排版 | `tools/checks/check_translation.ps1` | 本地协议、并发顺序与译图布局样例 |
 | 窗口与 UIA 元素探测 | `tools/checks/check_snap_point.ps1` | 点优先查询、回退、超时/取消与多屏负坐标 |

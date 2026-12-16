@@ -99,7 +99,7 @@ typedef struct {
     bool shelf_enabled;               /* top-edge pin shelf helper enabled */
     bool shelf_auto_capture;          /* automatically add copied/saved captures to the shelf */
     int shelf_max_items;              /* LRU capacity of the shelf (5..100, default 24) */
-    bool auto_update;                 /* look for a newer release after start-up, then daily */
+    bool auto_update;                 /* look for a newer release after start-up, then periodically */
     bool auto_install;                /* silently download and install when idle */
     WCHAR skip_update[32];            /* release tag dismissed by the user */
     bool exit_ask;                    /* ask before a capture with a selection is left (Esc, the close button) */

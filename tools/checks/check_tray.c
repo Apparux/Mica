@@ -47,6 +47,7 @@ void check_phase3_quick_mark(HWND fixture_hwnd);
 void check_overlay_live_text(HWND fixture_hwnd);
 void check_scheme_a_reedit(void);
 void check_handles_and_chrome(void);
+void check_auto_update(HWND window);
 
 typedef struct { int id; RECT rc; } ToolbarItem;
 extern int tb_items(const void *visual, ToolbarItem *items);
@@ -326,6 +327,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     wc.lpszClassName = L"Mica.test.recorder";
     RegisterClassW(&wc);
     fixture_recorder = CreateWindowW(wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
+    check_auto_update(fixture_recorder);
     D.hk[HK_CAPTURE].vk = VK_F1;
     lstrcpyW(D.hk[HK_CAPTURE].text, L"F1");
     D.hk[HK_DELAY].mod = MOD_ALT;
