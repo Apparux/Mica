@@ -203,6 +203,7 @@ static WCHAR paragraph_separator(const Str *text, const WCHAR *next, int len)
 void tr_picture_run(TrPicture *p, const TrService *service, const WCHAR *source, const WCHAR *target,
                     HANDLE cancel, TrResult *result, Img *image)
 {
+    memset(result, 0, sizeof *result);
     double began = now_ms(); result->code = TR_EMPTY;
     if (!p->layout.n) return;
     if (p->layout.n > PARA_MAX_LINES) { result->code = TR_LIMIT; return; }
@@ -244,8 +245,24 @@ void tr_picture_run(TrPicture *p, const TrService *service, const WCHAR *source,
         if (para->text.n - before != line->len + (join != 0)) result->code = TR_NETWORK;
         texts[ids[i]] = para->text.p;
     }
-    if (result->code == TR_OK)
-        tr_picture_batch(service, texts, count, source, target, cancel, translated);
+    if (result->code == TR_OK) {
+        Str sample = {0};
+        for (int i = 0; i < count && sample.n < 4096; i++) {
+            if (i && sample.n < 4096) str_addn(&sample, L"\n", 1);
+            int rem = 4096 - sample.n;
+            if (rem > 0 && paragraphs[i].text.n > 0)
+                str_addn(&sample, paragraphs[i].text.p, MINI(paragraphs[i].text.n, rem));
+        }
+        WCHAR eff_src[32], eff_dst[32];
+        const WCHAR *det = NULL;
+        bool flipped = false;
+        tr_resolve_languages(sample.p ? sample.p : L"", source, target, true, eff_src, eff_dst, &det, &flipped);
+        str_free(&sample);
+        if (det) lstrcpynW(result->detected, det, COUNTOF(result->detected));
+        lstrcpynW(result->target, eff_dst, COUNTOF(result->target));
+        result->flipped = flipped;
+        tr_picture_batch(service, texts, count, eff_src, eff_dst, cancel, translated);
+    }
     for (int i = 0; result->code == TR_OK && i < count; i++) {
         TrResult *r = &translated[i];
         if (r->code != TR_OK) {

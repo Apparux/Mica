@@ -79,6 +79,7 @@ static void spin(bool on)
 static void card_translate(void)
 {
     card_cancel();
+    C.retry_id = -1;
     img_destroy(&C.image);
     str_free(&C.text);
     tr_card_set_edit_text(L"");
@@ -120,6 +121,7 @@ static void card_done(CardJob *j)
         return;
     }
     C.job = NULL;
+    C.retry_id = -1;
     spin(false);
     int code = j->result.code;
     Str line = {0};
@@ -133,7 +135,13 @@ static void card_done(CardJob *j)
             str_add(&line, T(TR_PIC_LAYOUT));
         } else {
             str_add(&line, T(TR_SUCCESS));
-            str_add(&line, L" · ");
+            if (j->result.detected[0]) {
+                const WCHAR *dst_code = j->result.target[0] ? j->result.target : j->target;
+                str_addf(&line, L" \x00B7 %s \x2192 %s",
+                         tr_code_name(tr_code_index(j->result.detected)),
+                         tr_code_name(tr_code_index(dst_code)));
+            }
+            str_add(&line, L" \x00B7 ");
             str_add_ms(&line, j->result.ms);
             str_add(&line, L" ms");
         }
@@ -146,6 +154,8 @@ static void card_done(CardJob *j)
             str_addf(&line, L" (HTTP %u)", j->result.status);
         else if (j->result.error)
             str_addf(&line, L" (%u)", j->result.error);
+        if (tr_can_switch_retry(j->service.id, code))
+            C.retry_id = tr_fallback_service(j->service.id);
         status_set(line.p, false, code != TR_CANCEL);
     }
     str_free(&line);
@@ -167,6 +177,7 @@ static LRESULT CALLBACK card_hub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 static void card_close(bool by_user)
 {
     card_cancel();
+    C.retry_id = -1;
     spin(false);
     C.sb_drag = C.sb_on = false;
     C.sb_wheel = 0;
@@ -253,10 +264,14 @@ static void card_click(int k)
     case K_SERVICE: {
         HMENU m = CreatePopupMenu();
         TrService *s = mem_alloc(sizeof *s);
-        if (s)
-            for (int id = 0; id <= TR_LAST_ID; id++)
-                if (tr_load(id, s))
-                    AppendMenuW(m, MF_STRING | (id == C.service_id ? MF_CHECKED : 0), (UINT_PTR)id + 2, s->name);
+        if (s) {
+            int ids[TR_LAST_ID + 1];
+            int n = tr_service_order(ids, COUNTOF(ids));
+            for (int i = 0; i < n; i++)
+                if (tr_load(ids[i], s))
+                    AppendMenuW(m, MF_STRING | (ids[i] == C.service_id ? MF_CHECKED : 0),
+                                (UINT_PTR)ids[i] + 2, s->name);
+        }
         mem_free(s);
         AppendMenuW(m, MF_SEPARATOR, 0, NULL);
         AppendMenuW(m, MF_STRING, 1, T(TR_SERVICES_LABEL));
@@ -272,6 +287,13 @@ static void card_click(int k)
         }
         break;
     }
+    case K_RETRY:
+        if (C.retry_id >= 0) {
+            C.service_id = C.retry_id;
+            C.retry_id = -1;
+            retranslate();
+        }
+        break;
     case K_CLOSE: card_close(true); break;
     case K_ORIGINAL:
     case K_RESULT:
@@ -584,6 +606,7 @@ void tr_card_place(HWND owner, RECT at)
     C.owner = owner;
     C.at = at;
     C.paused = C.original = false;
+    C.retry_id = -1;
     C.hover = C.down = K_NONE;
     if (!C.card && !card_make(owner, s))
         return;
@@ -599,6 +622,7 @@ void tr_card_status(const WCHAR *line, const WCHAR *more)
 {
     if (!tr_card_shown())
         return;
+    C.retry_id = -1;
     spin(false);
     status_set(line, false, more != NULL);
     tr_card_set_edit_text(more ? more : L""); /* a reason, not a translation to copy */

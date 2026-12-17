@@ -2189,6 +2189,8 @@ X(TR_READY, "就绪", "就緒", "Ready", "準備完了", "준비됨", "Prêt", "
 X(TR_CONFIG_CHANGED, "服务配置已更新，请检查所选服务后重新翻译。", "服務設定已更新，請確認所選服務後重新翻譯。", "Service settings changed. Check the selected service and translate again.", "サービス設定が変更されました。選択を確認し、再度翻訳してください。", "서비스 설정이 변경되었습니다. 선택한 서비스를 확인하고 다시 번역하세요.", "Le service a changé. Vérifiez votre sélection et relancez la traduction.", "Diensteinstellungen geändert. Auswahl prüfen und erneut übersetzen.", "La configuración cambió. Revisa el servicio e inicia de nuevo la traducción.")
 X(TR_WORKING, "正在翻译…", "正在翻譯…", "Translating…", "翻訳中…", "번역 중…", "Traduction…", "Übersetzen…", "Traduciendo…")
 X(TR_SUCCESS, "翻译完成", "翻譯完成", "Translation complete", "翻訳完了", "번역 완료", "Traduction terminée", "Übersetzung fertig", "Traducción completa")
+X(TR_INDEX_SHORT, "B站", "B站", "Bilibili", "Bilibili", "Bilibili", "Bilibili", "Bilibili", "Bilibili")
+X(TR_RETRY_WITH, "改用 %s 重试", "改用 %s 重試", "Try %s", "%s で再試行", "%s로 다시 시도", "Essayer %s", "Mit %s", "Probar %s")
 X(TR_TEST_LABEL, "测试服务", "測試服務", "Test service", "接続テスト", "서비스 테스트", "Tester", "Dienst testen", "Probar servicio")
 X(TR_ADD_CHAT, "添加 AI 服务", "新增 AI 服務", "Add AI service", "AI を追加", "AI 서비스 추가", "Ajouter une IA", "KI hinzufügen", "Añadir IA")
 X(TR_ADD_HTTP, "添加 HTTP", "新增 HTTP", "Add HTTP", "HTTP を追加", "HTTP 추가", "Ajouter HTTP", "HTTP hinzufügen", "Añadir HTTP")

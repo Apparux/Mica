@@ -82,18 +82,10 @@ static void tr_reload_list(int prefer_id, bool keep_draft)
     g_pref.tr_list_sel = 0;
     TrService *tmp = mem_alloc(sizeof *tmp);
     if (tmp) {
-        const int builtins[] = {0, TR_INDEX_ID, TR_YOUDAO_ID, TR_BAIDU_ID, TR_MICROSOFT_ID, TR_OFFLINE_ID};
-        for (int b = 0; b < COUNTOF(builtins); b++) {
-            if (tr_load(builtins[b], tmp) && g_pref.tr_list_count < COUNTOF(g_pref.tr_items)) {
-                TrListItem *it = &g_pref.tr_items[g_pref.tr_list_count++];
-                it->id = tmp->id;
-                it->type = tmp->type;
-                lstrcpynW(it->name, tmp->name, COUNTOF(it->name));
-                tr_make_subtitle(tmp, it->subtitle, COUNTOF(it->subtitle));
-            }
-        }
-        for (int k = 1; k <= TR_SERVICES; k++) {
-            if (tr_load(k, tmp) && g_pref.tr_list_count < COUNTOF(g_pref.tr_items)) {
+        int ids[TR_LAST_ID + 1];
+        int n = tr_service_order(ids, COUNTOF(ids));
+        for (int i = 0; i < n; i++) {
+            if (tr_load(ids[i], tmp) && g_pref.tr_list_count < COUNTOF(g_pref.tr_items)) {
                 TrListItem *it = &g_pref.tr_items[g_pref.tr_list_count++];
                 it->id = tmp->id;
                 it->type = tmp->type;
@@ -122,7 +114,7 @@ static void tr_reload_list(int prefer_id, bool keep_draft)
         g_pref.tr_list_sel = found >= 0 ? found : 0;
         if (g_pref.tr_list_count > 0)
             tr_load(g_pref.tr_items[g_pref.tr_list_sel].id, &g_pref.tr_cur);
-        else
+        else if (!tr_load(TR_DEFAULT_ID, &g_pref.tr_cur))
             tr_defaults(&g_pref.tr_cur, TR_GOOGLE);
         g_pref.tr_is_draft = false;
         g_pref.tr_clear_key = false;
@@ -623,7 +615,7 @@ bool pref_tr_handle_command(HWND page, int id, int code, HWND ctl)
                 pref_tr_test_cancel_now();
                 g_pref.tr_is_draft = false;
                 g_pref.tr_clear_key = false;
-                tr_reload_list(0, false);
+                tr_reload_list(TR_DEFAULT_ID, false);
                 g_pref.tr_adv_open = (g_pref.tr_cur.type == TR_HTTP);
                 tr_set_status(page, (g_pref.tr_cur.type == TR_CHAT || g_pref.tr_cur.type == TR_HTTP)
                                         ? T(TR_TEST_HINT)

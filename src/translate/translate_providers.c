@@ -163,7 +163,7 @@ static DWORD WINAPI index_worker(void *arg)
     while (!InterlockedCompareExchange(&w->failed, 0, 0)) {
         int at = InterlockedIncrement(&w->next) - 1;
         if (at >= w->count) break;
-        tr_run(w->service, w->texts[at], w->source, w->target, w->cancel, &w->out[at]);
+        tr_run_direct(w->service, w->texts[at], w->source, w->target, w->cancel, &w->out[at]);
         if (w->out[at].code != TR_OK) InterlockedExchange(&w->failed, 1);
     }
     return 0;
@@ -193,7 +193,7 @@ void tr_picture_batch(const TrService *s, const WCHAR **texts, int count, const 
             length += more; group++;
         }
         if (official) out[i].code = official_request(s, texts+i, group, source, target, cancel, out+i);
-        else tr_run(s, texts[i], source, target, cancel, &out[i]);
+        else tr_run_direct(s, texts[i], source, target, cancel, &out[i]);
         if (out[i].code != TR_OK) break;
         i += group;
     }

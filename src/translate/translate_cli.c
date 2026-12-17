@@ -166,14 +166,19 @@ int translate_cli(int argc, WCHAR **argv, bool json, Str *out)
     if (!s) return failure(out, json, EXIT_FAIL, L"memory", T(TR_NETWORK));
     if (list) {
         bool first = true;
+        int ids[TR_LAST_ID + 1];
+        int n = tr_service_order(ids, COUNTOF(ids));
         if (json) str_add(out, L"{\"ok\":true,\"services\":[");
-        for (int k = 0; k <= TR_LAST_ID; k++) if (tr_load(k, s)) {
-            if (json) {
-                str_addf(out, L"%s{\"id\":%d,\"name\":", first ? L"" : L",", k);
-                str_add_json(out, s->name);
-                str_addf(out, L",\"default\":%s}", k == id ? L"true" : L"false");
-            } else str_addf(out, L"%d\t%s%s\n", k, s->name, k == id ? L" *" : L"");
-            first = false;
+        for (int j = 0; j < n; j++) {
+            int k = ids[j];
+            if (tr_load(k, s)) {
+                if (json) {
+                    str_addf(out, L"%s{\"id\":%d,\"name\":", first ? L"" : L",", k);
+                    str_add_json(out, s->name);
+                    str_addf(out, L",\"default\":%s}", k == id ? L"true" : L"false");
+                } else str_addf(out, L"%d\t%s%s\n", k, s->name, k == id ? L" *" : L"");
+                first = false;
+            }
         }
         if (json) str_add(out, L"]}\n");
         mem_free(s); return EXIT_OK;
@@ -192,7 +197,17 @@ int translate_cli(int argc, WCHAR **argv, bool json, Str *out)
         else if (standard) input_code = read_utf8(GetStdHandle(STD_INPUT_HANDLE), event, 0, &clip);
         else if (image) input_code = read_image(image, event, &clip);
         if (install) tr_offline_install(source, target, event, &r);
-        else if (input_code == EXIT_OK) tr_run(s, text ? text : clip.p, source, target, event, &r);
+        else if (input_code == EXIT_OK) {
+            const WCHAR *input = text ? text : clip.p;
+            WCHAR eff_src[32], eff_dst[32];
+            const WCHAR *det = NULL;
+            bool flipped = false;
+            tr_resolve_languages(input, source, target, to == NULL, eff_src, eff_dst, &det, &flipped);
+            tr_run_direct(s, input, eff_src, eff_dst, event, &r);
+            if (det) lstrcpynW(r.detected, det, COUNTOF(r.detected));
+            lstrcpynW(r.target, eff_dst, COUNTOF(r.target));
+            r.flipped = flipped;
+        }
     }
     else r.code = TR_NETWORK;
     if (handler) SetConsoleCtrlHandler(control_handler, FALSE);
@@ -216,7 +231,8 @@ int translate_cli(int argc, WCHAR **argv, bool json, Str *out)
         str_add(out, json ? L"{\"ok\":true,\"installed\":true}\n" : T(TR_OFFLINE_INSTALLED));
     } else if (json) {
         str_addf(out, L"{\"ok\":true,\"service\":%d,\"source\":", id); str_add_json(out, source);
-        str_add(out, L",\"target\":"); str_add_json(out, target);
+        if (r.detected[0]) { str_add(out, L",\"detected\":"); str_add_json(out, r.detected); }
+        str_add(out, L",\"target\":"); str_add_json(out, r.target[0] ? r.target : target);
         str_add(out, L",\"text\":"); str_add_json(out, r.text.p);
         str_add(out, L",\"elapsed_ms\":"); str_add_ms(out, r.ms); str_add(out, L"}\n");
     } else { str_add(out, r.text.p); str_add(out, L"\n"); }

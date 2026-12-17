@@ -45,6 +45,9 @@ void pt_check_translate(HWND window)
              GetDlgItem(p, PREF_TR_ADD_HTTP) != NULL && GetDlgItem(p, PREF_TR_SRC) != NULL &&
              GetDlgItem(p, PREF_TR_DST) != NULL && GetDlgItem(p, PREF_TR_KEYS) != NULL,
              "Translate page missing list, add buttons, language selectors, or shortcut link");
+    pt_check(g_pref.tr_default_id == TR_DEFAULT_ID && g_pref.tr_list_count >= 2 &&
+             g_pref.tr_items[0].id == TR_INDEX_ID && g_pref.tr_items[1].id == 0,
+             "Default translation service should be Bilibili Index followed by Google");
     int index_row = -1;
     for (int i = 0; i < g_pref.tr_list_count; ++i)
         if (g_pref.tr_items[i].id == TR_INDEX_ID) index_row = i;
@@ -139,8 +142,8 @@ void pt_check_translate(HWND window)
     g_alert_file = NULL;
     SetTimer(NULL, 0, 30, pt_render_alert);
     pt_click(PG_TRANSLATE, TR_DELETE);
-    pt_check(!tr_load(saved_id, &disk) && g_pref.tr_cur.id == 0, "Deleting custom service did not remove it cleanly");
-    pref_tr_make_default(p, 0);
+    pt_check(!tr_load(saved_id, &disk) && g_pref.tr_cur.id == TR_DEFAULT_ID, "Deleting custom service did not remove it cleanly");
+    pref_tr_make_default(p, TR_DEFAULT_ID);
 
     pt_click(PG_TRANSLATE, PREF_TR_KEYS);
     pt_check(g_pref.active_page == PG_HOTKEYS, "Translate shortcuts link did not jump to Hotkeys");

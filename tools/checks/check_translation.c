@@ -10,6 +10,7 @@ static LONG calls, peak, active;
 static int mode;
 static HANDLE overlap;
 static bool seen_azure, seen_baidu, seen_youdao;
+static WCHAR last_prompt[512];
 static WCHAR clipboard_guard[] = L"fixture"; /* synthetic credential only */
 
 static bool field(const WCHAR *body, const WCHAR *name, WCHAR *out, int cap)
@@ -63,6 +64,17 @@ bool http_text(const WCHAR *url, const WCHAR *method, const WCHAR *headers, cons
     if (mode == 1) { *status = 429; return true; }
     if (mode == 2) { str_add(response,L"[]"); return true; }
     if (mode == 3) { SetEvent(cancel); *error = ERROR_CANCELLED; return false; }
+    if (mode == 5) {
+        Json j = {0};
+        Str prompt = {0};
+        last_prompt[0] = 0;
+        if (json_parse(&j, body) && json_string(&j, json_pointer(&j, L"/messages/0/content"), &prompt) && prompt.p)
+            lstrcpynW(last_prompt, prompt.p, COUNTOF(last_prompt));
+        str_free(&prompt);
+        json_free(&j);
+        str_add(response, L"{\"choices\":[{\"message\":{\"content\":\"OK\"}}]}");
+        return true;
+    }
     if (lstrcmpW(method,L"POST")) return false;
     if (mode == 4) {
         Sleep(60); /* controlled per-request latency */
@@ -208,6 +220,102 @@ static int layout(HANDLE cancel)
     return complete ? 0 : 21;
 }
 
+static int detect_and_resolve(HANDLE cancel)
+{
+    static const struct { const WCHAR *text, *expected; } cases[] = {
+        {L"简体中文测试内容", L"zh-CN"},
+        {L"繁體中文測試內容", L"zh-TW"},
+        {L"请检查 HTTP 429 错误", L"zh-CN"},
+        {L"お客様のアカウントに関連する不審な兆候について確認しました。", L"ja"},
+        {L"안녕하세요 세계", L"ko"},
+        {L"Привет, мир", L"ru"},
+        {L"Hello, world! How are you?", L"en"},
+        {L"Bonjour le monde, comment allez-vous ?", L"fr"},
+        {L"Hallo Welt, wie geht es Ihnen?", L"de"},
+        {L"¡Hola mundo! ¿Cómo estás hoy?", L"es"},
+        {L"12345", NULL},
+        {L"🐱123456789abcdefghijklmno", NULL},
+    };
+    for (int i = 0; i < COUNTOF(cases); i++) {
+        const WCHAR *got = tr_detect_language(cases[i].text);
+        if (cases[i].expected ? (!got || !arg_eq(got, cases[i].expected)) : got != NULL)
+            return 30 + i;
+    }
+
+    WCHAR esrc[32], edst[32];
+    const WCHAR *det = NULL;
+    bool flipped = false;
+    tr_resolve_languages(L"お客様のアカウントに関連する不審な兆候について確認しました。", L"auto", L"zh-CN", true,
+                         esrc, edst, &det, &flipped);
+    if (!det || !arg_eq(det, L"ja") || !arg_eq(esrc, L"ja") || !arg_eq(edst, L"zh-CN") || flipped) return 50;
+
+    tr_resolve_languages(L"简体中文测试内容", L"auto", L"zh-CN", true, esrc, edst, &det, &flipped);
+    if (!det || !arg_eq(det, L"zh-CN") || !arg_eq(esrc, L"zh-CN") || !arg_eq(edst, L"en") || !flipped) return 51;
+
+    tr_resolve_languages(L"简体中文测试内容", L"auto", L"zh-CN", false, esrc, edst, &det, &flipped);
+    if (!det || !arg_eq(esrc, L"zh-CN") || !arg_eq(edst, L"zh-CN") || flipped) return 52;
+
+    tr_resolve_languages(L"简体中文测试内容", L"auto", L"zh-TW", true, esrc, edst, &det, &flipped);
+    if (!det || !arg_eq(esrc, L"zh-CN") || !arg_eq(edst, L"zh-TW") || flipped) return 53;
+
+    tr_resolve_languages(L"Hello, world!", L"auto", L"en", true, esrc, edst, &det, &flipped);
+    if (!det || !arg_eq(det, L"en") || !arg_eq(esrc, L"en") || !arg_eq(edst, L"zh-CN") || !flipped) return 54;
+
+    int ids[TR_LAST_ID + 1];
+    int n = tr_service_order(ids, COUNTOF(ids));
+    if (n < 6 || ids[0] != TR_INDEX_ID || ids[1] != 0) return 55;
+    if (tr_fallback_service(TR_INDEX_ID) != 0 || tr_fallback_service(0) != TR_INDEX_ID ||
+        tr_fallback_service(TR_YOUDAO_ID) != -1 || tr_fallback_service(TR_OFFLINE_ID) != -1) return 56;
+    if (!tr_can_switch_retry(0, TR_STATUS) || !tr_can_switch_retry(0, TR_LIMIT) ||
+        !tr_can_switch_retry(TR_INDEX_ID, TR_NETWORK) || tr_can_switch_retry(TR_INDEX_ID, TR_CANCEL) ||
+        tr_can_switch_retry(TR_OFFLINE_ID, TR_NETWORK)) return 57;
+    WCHAR lbl[64];
+    tr_retry_label(TR_INDEX_ID, lbl, COUNTOF(lbl));
+    if (!wcsstr(lbl, T(TR_INDEX_SHORT))) return 58;
+    tr_retry_label(0, lbl, COUNTOF(lbl));
+    if (!wcsstr(lbl, L"Google")) return 59;
+
+    TrService *s = mem_alloc(sizeof *s);
+    if (!s) return 60;
+    tr_load(TR_INDEX_ID, s);
+    TrResult r = {0};
+    mode = 5;
+    tr_run(s, L"こんにちは、世界", L"auto", L"zh-CN", cancel, &r);
+    if (r.code != TR_OK || !arg_eq(r.detected, L"ja") || !wcsstr(last_prompt, L"日语文本翻译为简体中文")) {
+        mode = 0; str_free(&r.text); mem_free(s); return 61;
+    }
+    str_free(&r.text);
+    tr_run(s, L"12345", L"auto", L"zh-CN", cancel, &r);
+    if (r.code != TR_OK || r.detected[0] != 0 || !wcsstr(last_prompt, L"将以下文本翻译为简体中文")) {
+        mode = 0; str_free(&r.text); mem_free(s); return 62;
+    }
+    mode = 0;
+    str_free(&r.text);
+
+    tr_defaults(s, TR_OFFLINE);
+    tr_run(s, L"简体中文", L"auto", L"zh-TW", cancel, &r);
+    if (r.code != TR_OK || !arg_eq(r.detected, L"zh-CN") || lstrcmpW(r.text.p, L"簡體中文")) {
+        str_free(&r.text); mem_free(s); return 63;
+    }
+    str_free(&r.text);
+
+    OcrLine lines[] = {
+        {.rc={10,10,170,55},.len=2,.direction=OCR_SLANTED,.quad={{10,33},{162,10},{166,31},{14,54}}},
+        {.rc={190,10,225,120},.text=2,.len=2,.direction=OCR_VERTICAL,.quad={{225,10},{225,120},{190,120},{190,10}}}
+    };
+    OcrOut o = {.line=lines,.n=2,.system=true};
+    str_add(&o.chars, L"简体汉字");
+    Img orig = {0}, img = {0};
+    if (!img_create(&orig, 240, 130)) { str_free(&o.chars); mem_free(s); return 64; }
+    memset(orig.px, 255, (size_t)orig.w * orig.h * 4);
+    TrPicture *pic = tr_picture_create(&orig, &o);
+    if (!pic) { img_destroy(&orig); str_free(&o.chars); mem_free(s); return 65; }
+    tr_picture_run(pic, s, L"auto", L"zh-TW", cancel, &r, &img);
+    bool pic_ok = r.code == TR_OK && arg_eq(r.detected, L"zh-CN") && r.text.p && !lstrcmpW(r.text.p, L"簡體\r\n漢字");
+    str_free(&r.text); img_destroy(&img); tr_picture_release(pic); str_free(&o.chars); img_destroy(&orig); mem_free(s);
+    return pic_ok ? 0 : 66;
+}
+
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,WCHAR *cmd,int show)
 {
     (void)inst; (void)prev; (void)cmd; (void)show;
@@ -217,6 +325,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,WCHAR *cmd,int show)
     int code = protocol(cancel);
     if (!code && !timing(cancel)) code = 13;
     if (!code) code = layout(cancel);
+    if (!code) code = detect_and_resolve(cancel);
     CloseHandle(overlap); CloseHandle(cancel);
     return code;
 }

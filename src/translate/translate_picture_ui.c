@@ -210,7 +210,20 @@ static void card_layout(int w, int h)
     /* Body well & status row */
     g_tr_card.well_rc = (RECT){pad, tr_card_cp(HEAD_H) + tr_card_cp(SEG_H) + tr_card_cp(2),
                                w - pad, h - tr_card_cp(FOOT_H) - tr_card_cp(STATUS_H)};
-    g_tr_card.status_rc = (RECT){pad, h - tr_card_cp(FOOT_H) - tr_card_cp(STATUS_H), w - pad, h - tr_card_cp(FOOT_H)};
+    RECT st = (RECT){pad, h - tr_card_cp(FOOT_H) - tr_card_cp(STATUS_H), w - pad, h - tr_card_cp(FOOT_H)};
+    RECT retry_rc = {0};
+    if (g_tr_card.retry_id >= 0 && !g_tr_card.busy) {
+        WCHAR rtxt[64];
+        tr_retry_label(g_tr_card.retry_id, rtxt, COUNTOF(rtxt));
+        if (rtxt[0]) {
+            int rw = CLAMPI(text_width(g_tr_card.small, rtxt) + tr_card_cp(18), tr_card_cp(72), (w - 2 * pad) / 2);
+            int rh = tr_card_cp(22);
+            int rmid = (st.top + st.bottom) / 2;
+            retry_rc = (RECT){st.right - rw, rmid - rh / 2, st.right, rmid + rh / 2};
+            st.right = retry_rc.left - tr_card_cp(8);
+        }
+    }
+    g_tr_card.status_rc = st;
 
     /* Footer row: primary Copy Image pill on left (flex), secondary Pin / Save / Copy Text pills on right */
     int fy = h - tr_card_cp(FOOT_H) / 2, bh = tr_card_cp(32), fg = tr_card_cp(8);
@@ -233,6 +246,7 @@ static void card_layout(int w, int h)
     x = k[K_PIN].left - fg;
     k[K_COPY_IMAGE] = (RECT){pad, fy - bh / 2, MAXI(pad + tr_card_cp(64), x), fy + bh / 2};
     k[K_SCROLL] = (RECT){0};
+    k[K_RETRY] = retry_rc;
 }
 
 /* As wide as the footer and header need; as high as the text, between a few lines and BODY_MAX. beside:
@@ -465,6 +479,18 @@ void tr_card_paint(HWND h)
         } else {
             text_at(g_tr_card.small, g_tr_card.error ? c->error : c->muted, g_tr_card.status, st,
                     DT_LEFT | DT_END_ELLIPSIS);
+        }
+        if (tr_card_key_enabled(K_RETRY) && !IsRectEmpty(&g_tr_card.hit[K_RETRY])) {
+            RECT rr = g_tr_card.hit[K_RETRY];
+            WCHAR rtxt[64];
+            tr_retry_label(g_tr_card.retry_id, rtxt, COUNTOF(rtxt));
+            bool hot = g_tr_card.hover == K_RETRY;
+            uint32_t bg = hot ? (g_tr_card.down == K_RETRY ? c->hover : ui_mix_rgb(c->badge_bg, c->badge_fg, 0.12f))
+                              : c->badge_bg;
+            ui_round_box(&s, rr, (float)tr_card_cp(6), 1.f, bg, c->badge_border);
+            text_at(g_tr_card.small, c->badge_fg, rtxt,
+                    (RECT){rr.left + tr_card_cp(6), rr.top, rr.right - tr_card_cp(6), rr.bottom},
+                    DT_CENTER | DT_END_ELLIPSIS);
         }
 
         /* Footer: primary Copy Image pill + secondary Pin / Save / Copy Text pills */

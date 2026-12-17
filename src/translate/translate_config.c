@@ -178,7 +178,7 @@ bool tr_delete(int id)
     bool ok = begin_file(path, temp);
     if (ok) ok = WritePrivateProfileStringW(group, NULL, NULL, temp) != 0;
     /* The deleted default becomes unconfigured; it is never silently replaced by Google. */
-    if (ok && (int)GetPrivateProfileIntW(L"general", L"service", 0, temp) == id)
+    if (ok && (int)GetPrivateProfileIntW(L"general", L"service", TR_DEFAULT_ID, temp) == id)
         ok = WritePrivateProfileStringW(L"general", L"service", L"-1", temp) != 0;
     return finish_file(path, temp, lock, ok);
 }
@@ -186,7 +186,7 @@ bool tr_preferences(int *id, WCHAR *source, WCHAR *target, bool save)
 {
     WCHAR path[MAX_PATH]; config_file(path);
     if (!save) {
-        *id = (int)GetPrivateProfileIntW(L"general", L"service", 0, path);
+        *id = (int)GetPrivateProfileIntW(L"general", L"service", TR_DEFAULT_ID, path);
         GetPrivateProfileStringW(L"general", L"source", L"auto", source, 32, path);
         const WCHAR *lang = lang_code(lang_choice() == LG_AUTO ? lang_system() : lang_choice());
         GetPrivateProfileStringW(L"general", L"target", lang, target, 32, path);

@@ -21,7 +21,7 @@
 
 enum {
     K_NONE, K_SOURCE, K_SWAP, K_TARGET, K_CLOSE, K_SERVICE, K_ORIGINAL, K_RESULT,
-    K_COPY_IMAGE, K_PIN, K_SAVE, K_COPY_TEXT, K_SCROLL, K_COUNT
+    K_COPY_IMAGE, K_PIN, K_SAVE, K_COPY_TEXT, K_SCROLL, K_RETRY, K_COUNT
 };
 
 typedef struct {
@@ -58,7 +58,7 @@ typedef struct {
     Img image; /* the translated picture: none while translating, or when it could not be laid out */
     Str text;
     CardJob *job;
-    int service_id;
+    int service_id, retry_id;
     WCHAR source[32], target[32], service[96], status[256];
 } TrCardState;
 
@@ -79,10 +79,7 @@ static inline const Img *tr_card_shown_image(void)
 }
 static inline int tr_card_code_index(const WCHAR *code)
 {
-    for (int i = 0; i < TR_CODES; i++)
-        if (arg_eq(tr_codes[i], code))
-            return i;
-    return 0;
+    return tr_code_index(code);
 }
 static inline bool tr_card_key_enabled(int k)
 {
@@ -95,6 +92,7 @@ static inline bool tr_card_key_enabled(int k)
     case K_COPY_TEXT: return g_tr_card.text.n > 0 && !g_tr_card.busy;
     case K_SWAP: return tr_card_code_index(g_tr_card.source) > 0;
     case K_SCROLL: return g_tr_card.sb_on;
+    case K_RETRY: return g_tr_card.retry_id >= 0 && !g_tr_card.busy;
     default: return k != K_NONE;
     }
 }

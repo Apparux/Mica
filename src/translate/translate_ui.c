@@ -55,12 +55,12 @@ typedef struct View {
     bool dark, high;
     float scale;
     bool loading;
-    int selected, status_kind;
+    int selected, status_kind, retry_id;
     Job *job;
     TrService service;
     RECT cards[3], hairlines[3];
-    HWND btn_hwnd[5], combo_hwnd[3], cover_hwnd[3];
-    WNDPROC btn_proc[5], combo_proc[3], cover_proc[3];
+    HWND btn_hwnd[6], combo_hwnd[3], cover_hwnd[3];
+    WNDPROC btn_proc[6], combo_proc[3], cover_proc[3];
 } View;
 
 static HWND hub;
@@ -69,6 +69,13 @@ static int jobs;
 const WCHAR *const tr_codes[TR_CODES] = {L"auto", L"zh-CN", L"zh-TW", L"en", L"ja", L"ko", L"fr", L"de", L"es", L"ru"};
 #define codes tr_codes
 const WCHAR *tr_code_name(int i) { return i == 0 ? T(TR_AUTO) : i <= 8 ? lang_name(i - 1) : L"Русский"; }
+int tr_code_index(const WCHAR *code)
+{
+    for (int i = 0; i < TR_CODES; i++)
+        if (arg_eq(tr_codes[i], code))
+            return i;
+    return 0;
+}
 
 static int dp(View *v, int n) { return (int)lroundf((float)n * v->scale); }
 static HWND ctl(View *v, int id) { return GetDlgItem(v->hwnd, id); }
@@ -406,7 +413,7 @@ static void new_font(View *v)
     for (HWND h = GetWindow(v->hwnd, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT)) {
         int id = GetDlgCtrlID(h);
         HFONT f = (id == TR_LABEL + 1 || id == TR_LABEL + 2 || id == TR_SEND) ? v->font_bold
-                : (id == TR_LABEL || id == TR_STATUS_TEXT) ? v->font_small : v->font;
+                : (id == TR_LABEL || id == TR_STATUS_TEXT || id == TR_RETRY) ? v->font_small : v->font;
         SendMessageW(h, WM_SETFONT, (WPARAM)f, TRUE);
     }
     int cids[3] = {TR_SERVICE, TR_SOURCE, TR_TARGET};
@@ -461,9 +468,20 @@ static void layout(View *v)
     move(v, TR_OUTPUT, m + col_w + g + p, edit_top, col_w - 2 * p, edit_h);
 
     /* Status & footer buttons */
-    move(v, TR_STATUS_TEXT, m + 2, h - 76, w - 2 * m - 4, 22);
     int send_w = CLAMPI((int)lroundf((float)measure_w(v, v->font_bold, T(TR_TRANSLATE)) / v->scale) + 40, 140, 220);
     int copy_w = CLAMPI((int)lroundf((float)measure_w(v, v->font, T(TR_COPY_RESULT)) / v->scale) + 40, 160, 260);
+    HWND retry_btn = ctl(v, TR_RETRY);
+    if (v->retry_id >= 0 && retry_btn) {
+        WCHAR rtxt[64];
+        GetWindowTextW(retry_btn, rtxt, COUNTOF(rtxt));
+        int rw = CLAMPI((int)lroundf((float)measure_w(v, v->font_small, rtxt) / v->scale) + 24, 96, 220);
+        move(v, TR_STATUS_TEXT, m + 2, h - 76, MAXI(80, w - 2 * m - 4 - rw - 10), 22);
+        move(v, TR_RETRY, w - m - rw, h - 79, rw, 26);
+        ShowWindow(retry_btn, SW_SHOW);
+    } else {
+        if (retry_btn) ShowWindow(retry_btn, SW_HIDE);
+        move(v, TR_STATUS_TEXT, m + 2, h - 76, w - 2 * m - 4, 22);
+    }
     move(v, TR_SEND, m, h - 46, send_w, 32);
     move(v, TR_COPY, w - m - copy_w, h - 46, copy_w, 32);
 
@@ -505,7 +523,7 @@ static void draw_btn(View *v, const DRAWITEMSTRUCT *item)
     if (!img_create(&im, w, ht)) return;
     Surf s = surf_img(&im, 0, 0);
     const TrPal *p = &v->pal;
-    uint32_t ground = (id == TR_SEND || id == TR_COPY) ? p->paper : p->card;
+    uint32_t ground = (id == TR_SEND || id == TR_COPY || id == TR_RETRY) ? p->paper : p->card;
     d_fill(&s, (RECT){0, 0, w, ht}, ground);
 
     bool enabled = !(item->itemState & ODS_DISABLED);
@@ -517,6 +535,10 @@ static void draw_btn(View *v, const DRAWITEMSTRUCT *item)
     if (primary) {
         uint32_t bg = !enabled ? p->field : pressed ? p->accent_down : hot ? p->accent_hover : p->accent;
         ui_round_box(&s, (RECT){0, 0, w, ht}, (float)dp(v, 8), v->high ? 1.f : 0.f, bg, p->ink);
+    } else if (id == TR_RETRY) {
+        uint32_t bg = v->high ? (pressed ? p->field_down : hot ? p->field_hover : p->field)
+                              : (pressed ? p->field_down : hot ? p->field_hover : p->selected);
+        ui_round_box(&s, (RECT){0, 0, w, ht}, (float)dp(v, 7), 1.f, bg, v->high ? p->ink : p->accent);
     } else {
         uint32_t base_bg = (id == TR_COPY) ? p->card : p->field;
         uint32_t bg = !enabled ? base_bg : pressed ? p->field_down : hot ? p->field_hover : base_bg;
@@ -534,9 +556,12 @@ static void draw_btn(View *v, const DRAWITEMSTRUCT *item)
     } else {
         WCHAR txt[128];
         GetWindowTextW(h, txt, COUNTOF(txt));
-        HGDIOBJ old = SelectObject(im.dc, primary ? v->font_bold : v->font);
+        HGDIOBJ old = SelectObject(im.dc, primary ? v->font_bold : id == TR_RETRY ? v->font_small : v->font);
         SetBkMode(im.dc, TRANSPARENT);
-        uint32_t fg = primary ? (enabled ? p->on_accent : p->muted) : (enabled ? p->ink : p->muted);
+        uint32_t fg = primary ? (enabled ? p->on_accent : p->muted)
+                    : id == TR_RETRY ? (v->high ? ((hot || pressed) ? p->on_accent : p->ink)
+                                                : (v->dark ? p->accent_hover : p->accent))
+                    : (enabled ? p->ink : p->muted);
         SetTextColor(im.dc, ui_cref(fg));
         RECT tr = {dp(v, 8), 0, w - dp(v, 8), ht};
         DrawTextW(im.dc, txt, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -586,7 +611,24 @@ static void cancel(View *v)
 static void changed(View *v)
 {
     if (v->loading) return;
-    cancel(v); text_set(v, TR_OUTPUT, L""); status_set(v, T(TR_READY), 0);
+    cancel(v); text_set(v, TR_OUTPUT, L"");
+    if (v->retry_id >= 0) { v->retry_id = -1; layout(v); }
+    Str status = {0};
+    int src = (int)SendMessageW(ctl(v, TR_SOURCE), CB_GETCURSEL, 0, 0);
+    int dst = (int)SendMessageW(ctl(v, TR_TARGET), CB_GETCURSEL, 0, 0) + 1;
+    if (src == 0 && dst >= 1 && dst < COUNTOF(codes)) {
+        WCHAR sample[512] = {0};
+        GetWindowTextW(ctl(v, TR_INPUT), sample, COUNTOF(sample));
+        WCHAR eff_src[32], eff_dst[32];
+        const WCHAR *det = NULL;
+        bool flipped = false;
+        tr_resolve_languages(sample, L"auto", codes[dst], true, eff_src, eff_dst, &det, &flipped);
+        if (det)
+            str_addf(&status, L"%s \x00B7 %s \x2192 %s", T(TR_READY),
+                     tr_code_name(tr_code_index(det)), tr_code_name(tr_code_index(eff_dst)));
+    }
+    status_set(v, status.p ? status.p : T(TR_READY), 0);
+    str_free(&status);
     EnableWindow(ctl(v, TR_COPY), FALSE);
 }
 static int selected_service(View *v)
@@ -608,11 +650,16 @@ static void services(View *v, int id)
 {
     v->loading = true;
     SendMessageW(ctl(v, TR_SERVICE), CB_RESETCONTENT, 0, 0);
+    int ids[TR_LAST_ID + 1];
+    int n = tr_service_order(ids, COUNTOF(ids));
     TrService *s = mem_alloc(sizeof *s);
-    if (s) for (int k = 0; k <= TR_LAST_ID; k++) if (tr_load(k, s)) {
-        LRESULT i = SendMessageW(ctl(v, TR_SERVICE), CB_ADDSTRING, 0, (LPARAM)s->name);
-        SendMessageW(ctl(v, TR_SERVICE), CB_SETITEMDATA, i, k);
-        if (k == id) SendMessageW(ctl(v, TR_SERVICE), CB_SETCURSEL, i, 0);
+    if (s) for (int j = 0; j < n; j++) {
+        int k = ids[j];
+        if (tr_load(k, s)) {
+            LRESULT i = SendMessageW(ctl(v, TR_SERVICE), CB_ADDSTRING, 0, (LPARAM)s->name);
+            SendMessageW(ctl(v, TR_SERVICE), CB_SETITEMDATA, i, k);
+            if (k == id) SendMessageW(ctl(v, TR_SERVICE), CB_SETCURSEL, i, 0);
+        }
     }
     mem_free(s); v->selected = id;
     if (!tr_load(id, &v->service)) { memset(&v->service, 0, sizeof v->service); v->service.id = -1; }
@@ -631,6 +678,7 @@ static DWORD WINAPI worker(void *arg)
 static void start_request(View *v, bool install)
 {
     if (v->job) { cancel(v); status_set(v, T(TR_CANCELLED), 0); return; }
+    if (v->retry_id >= 0) { v->retry_id = -1; layout(v); }
     Job *j = mem_alloc(sizeof *j); if (!j) return;
     j->install = install;
     bool ok = tr_load(selected_service(v), &j->service);
@@ -647,6 +695,12 @@ static void start_request(View *v, bool install)
         lstrcpyW(j->source, codes[source]); lstrcpyW(j->target, codes[target]);
         int id = selected_service(v);
         if (!tr_preferences(&id, j->source, j->target, true)) status_set(v, T(SETTINGS_SAVE_FAILED), 2);
+        if (install && arg_eq(j->source, L"auto") && j->text && *j->text) {
+            WCHAR eff_src[32], eff_dst[32];
+            tr_resolve_languages(j->text, j->source, j->target, true, eff_src, eff_dst, NULL, NULL);
+            lstrcpyW(j->source, eff_src);
+            lstrcpyW(j->target, eff_dst);
+        }
     }
     j->window = v->hwnd; j->cancel = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!ok || !j->text || !j->cancel) {
@@ -677,7 +731,14 @@ static LRESULT CALLBACK hub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 str_add(&status, T(TR_OFFLINE_INSTALLED));
                 kind = 1;
             } else if (j->result.code == TR_OK || j->result.code == TR_LAYOUT) {
-                str_add(&status, j->result.code == TR_LAYOUT ? T(TR_PIC_LAYOUT) : T(TR_SUCCESS)); str_add(&status, L" · "); str_add_ms(&status, j->result.ms); str_add(&status, L" ms");
+                str_add(&status, j->result.code == TR_LAYOUT ? T(TR_PIC_LAYOUT) : T(TR_SUCCESS));
+                if (j->result.code == TR_OK && j->result.detected[0]) {
+                    const WCHAR *dst_code = j->result.target[0] ? j->result.target : j->target;
+                    str_addf(&status, L" \x00B7 %s \x2192 %s",
+                             tr_code_name(tr_code_index(j->result.detected)),
+                             tr_code_name(tr_code_index(dst_code)));
+                }
+                str_add(&status, L" \x00B7 "); str_add_ms(&status, j->result.ms); str_add(&status, L" ms");
                 text_set(v, TR_OUTPUT, j->result.text.p); EnableWindow(ctl(v, TR_COPY), TRUE);
                 kind = j->result.code == TR_OK ? 1 : 0;
             } else {
@@ -685,6 +746,13 @@ static LRESULT CALLBACK hub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 if (j->result.status) str_addf(&status, L" (HTTP %u)", j->result.status);
                 else if (j->result.error) str_addf(&status, L" (%u)", j->result.error);
                 kind = j->result.code == TR_CANCEL ? 0 : 2;
+                if (!j->install && tr_can_switch_retry(j->service.id, j->result.code)) {
+                    v->retry_id = tr_fallback_service(j->service.id);
+                    WCHAR rtxt[64];
+                    tr_retry_label(v->retry_id, rtxt, COUNTOF(rtxt));
+                    text_set(v, TR_RETRY, rtxt);
+                    layout(v);
+                }
             }
             status_set(v, status.p ? status.p : L"", kind); str_free(&status);
         }
@@ -786,6 +854,25 @@ static LRESULT CALLBACK view_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 int src = (int)SendMessageW(ctl(v, TR_SOURCE), CB_GETCURSEL, 0, 0);
                 int dst = (int)SendMessageW(ctl(v, TR_TARGET), CB_GETCURSEL, 0, 0);
                 if (src > 0) { SendMessageW(ctl(v, TR_SOURCE), CB_SETCURSEL, dst + 1, 0); SendMessageW(ctl(v, TR_TARGET), CB_SETCURSEL, src - 1, 0); changed(v); }
+            } else if (id == TR_RETRY && v->retry_id >= 0) {
+                int alt = v->retry_id;
+                v->retry_id = -1;
+                HWND cb = ctl(v, TR_SERVICE);
+                int cnt = (int)SendMessageW(cb, CB_GETCOUNT, 0, 0);
+                for (int i = 0; i < cnt; i++) {
+                    if ((int)SendMessageW(cb, CB_GETITEMDATA, i, 0) == alt) {
+                        SendMessageW(cb, CB_SETCURSEL, i, 0);
+                        break;
+                    }
+                }
+                HWND cover = GetDlgItem(cb, TR_COMBO_COVER);
+                if (cover) InvalidateRect(cover, NULL, FALSE);
+                v->selected = alt;
+                tr_load(alt, &v->service);
+                text_set(v, TR_LABEL, v->service.type == TR_OFFLINE ? T(TR_OFFLINE_NOTICE) : T(TR_SERVICE_NOTICE));
+                layout(v);
+                remember(v);
+                start(v);
             } else if (id == IDCANCEL) { DestroyWindow(h); return 0; }
         }
         if (((id == TR_SERVICE || id == TR_SOURCE || id == TR_TARGET) && notification == CBN_SELCHANGE) ||
@@ -818,6 +905,7 @@ static View *create_view(HWND owner)
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP));
     RegisterClassW(&wc);
     View *v = mem_alloc(sizeof *v); if (!v) return NULL;
+    v->retry_id = -1;
     POINT pt; GetCursorPos(&pt); v->scale = dpi_scale_at(pt);
     MONITORINFO mi = {sizeof mi}; GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi);
     int width = MINI(dp(v, 840), mi.rcWork.right - mi.rcWork.left);
@@ -842,6 +930,7 @@ static View *create_view(HWND owner)
     edit(v, TR_INPUT, true, 1024 * 1024); edit(v, TR_OUTPUT, true, 2 * 1024 * 1024);
     SendMessageW(ctl(v, TR_OUTPUT), EM_SETREADONLY, TRUE, 0);
     button(v, TR_OFFLINE_GET, T(TR_OFFLINE_GET));
+    button(v, TR_RETRY, L""); ShowWindow(ctl(v, TR_RETRY), SW_HIDE);
     button(v, TR_SEND, T(TR_TRANSLATE)); button(v, TR_COPY, T(TR_COPY_RESULT)); EnableWindow(ctl(v, TR_COPY), FALSE);
     int id; WCHAR source[32], target[32]; tr_preferences(&id, source, target, false); services(v, id);
     SendMessageW(ctl(v, TR_SOURCE), CB_SETCURSEL, 0, 0); SendMessageW(ctl(v, TR_TARGET), CB_SETCURSEL, 0, 0);
