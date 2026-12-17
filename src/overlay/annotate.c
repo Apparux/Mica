@@ -4,6 +4,7 @@
 #include "render/draw.h"
 #include "ui/font_list.h"
 #include "image/image.h"
+#include "image/beautify.h"
 #include "net/json.h"
 #include "core/lang.h"
 #include "overlay/ov_layout.inc"
@@ -746,42 +747,135 @@ static bool apply_op(const Json *j, int op, Img *img, const Surf *dst, const Sur
     return ok;
 }
 
+static bool parse_beautify_json(const Json *j, int obj, BeautifyPrefs *bp)
+{
+    int bt = obj_find(j, obj, L"beautify");
+    if (bt < 0)
+        return true;
+    if (j->v[bt].type == JSON_VALUE)
+        return tok_bool(j, bt, &bp->enabled);
+    if (j->v[bt].type == JSON_STRING) {
+        Str ps = {0};
+        bool ok = json_string(j, bt, &ps) && ps.p && beautify_parse_preset(ps.p, &bp->preset);
+        str_free(&ps);
+        if (ok)
+            bp->enabled = true;
+        return ok;
+    }
+    if (j->v[bt].type != JSON_OBJECT)
+        return false;
+    bp->enabled = true;
+    int pt = obj_find(j, bt, L"preset");
+    if (pt >= 0) {
+        Str ps = {0};
+        bool ok = json_string(j, pt, &ps) && ps.p && beautify_parse_preset(ps.p, &bp->preset);
+        str_free(&ps);
+        if (!ok)
+            return false;
+    }
+    int pd = obj_find(j, bt, L"padding");
+    if (pd >= 0) {
+        Str pds = {0};
+        bool ok = json_string(j, pd, &pds) && pds.p && beautify_parse_padding(pds.p, &bp->padding);
+        str_free(&pds);
+        if (!ok)
+            return false;
+    }
+    int st = obj_find(j, bt, L"shadow");
+    if (st >= 0 && !tok_bool(j, st, &bp->shadow))
+        return false;
+    int rt = obj_find(j, bt, L"round");
+    if (rt >= 0 && !tok_bool(j, rt, &bp->round))
+        return false;
+    return true;
+}
+
 int annotate_cli_main(int argc, WCHAR **argv)
 {
     bool json = false, bad = argc < 5;
+    bool cli_has_beautify = false, cli_has_pad = false, bad_beautify = false;
+    int cli_preset = BEAUTIFY_BG_OCEAN, cli_pad = BEAUTIFY_PAD_STANDARD;
     for (int i = 5; i < argc; i++) {
-        if (arg_eq(argv[i], L"--json") && !json)
+        if (arg_eq(argv[i], L"--json") && !json) {
             json = true;
-        else
+        } else if (arg_eq(argv[i], L"--beautify") && !cli_has_beautify && i + 1 < argc) {
+            cli_has_beautify = true;
+            if (!beautify_parse_preset(argv[++i], &cli_preset))
+                bad_beautify = true;
+        } else if (arg_eq(argv[i], L"--beautify-pad") && !cli_has_pad && i + 1 < argc) {
+            cli_has_pad = true;
+            if (!beautify_parse_padding(argv[++i], &cli_pad))
+                bad_beautify = true;
+        } else {
             bad = true;
+        }
+    }
+    if (bad_beautify) {
+        ann_err(json, EXIT_USAGE, L"usage", T(ERR_BEAUTIFY));
+        return EXIT_USAGE;
     }
     if (bad) {
         ann_err(json, EXIT_USAGE, L"usage", L"Invalid --annotate arguments\n");
         return EXIT_USAGE;
     }
 
+    Config cfg;
+    config_load(&cfg);
+    BeautifyPrefs bp = cfg.beautify;
+    bp.enabled = false;
+
     WCHAR *spec_text = NULL;
-    if (!read_utf8_file(argv[3], &spec_text)) {
-        ann_err(json, EXIT_USAGE, L"bad_spec", T(ERR_BAD_SPEC));
-        return EXIT_USAGE;
+    Json j = {0};
+    int ops = -1, count = 0;
+    if (arg_eq(argv[3], L"-")) {
+        if (!cli_has_beautify) {
+            ann_err(json, EXIT_USAGE, L"usage", T(ERR_OPT_CONFLICT));
+            return EXIT_USAGE;
+        }
+    } else {
+        if (!read_utf8_file(argv[3], &spec_text)) {
+            ann_err(json, EXIT_USAGE, L"bad_spec", T(ERR_BAD_SPEC));
+            return EXIT_USAGE;
+        }
+        if (!json_parse(&j, spec_text) || j.n <= 0) {
+            mem_free(spec_text);
+            ann_err(json, EXIT_USAGE, L"bad_spec", T(ERR_BAD_SPEC));
+            return EXIT_USAGE;
+        }
+        if (j.v[0].type == JSON_ARRAY) {
+            ops = 0;
+        } else if (j.v[0].type == JSON_OBJECT) {
+            if (!parse_beautify_json(&j, 0, &bp)) {
+                json_free(&j);
+                mem_free(spec_text);
+                ann_err(json, EXIT_USAGE, L"usage", T(ERR_BEAUTIFY));
+                return EXIT_USAGE;
+            }
+            ops = obj_find(&j, 0, L"ops");
+        }
+        bool has_ops = ops >= 0;
+        if ((has_ops && j.v[ops].type != JSON_ARRAY) || (!has_ops && !(bp.enabled || cli_has_beautify))) {
+            json_free(&j);
+            mem_free(spec_text);
+            ann_err(json, EXIT_USAGE, L"bad_spec", T(ERR_BAD_SPEC));
+            return EXIT_USAGE;
+        }
+        if (has_ops)
+            count = j.v[ops].count;
     }
-    Json j;
-    if (!json_parse(&j, spec_text) || j.n <= 0) {
-        mem_free(spec_text);
-        ann_err(json, EXIT_USAGE, L"bad_spec", T(ERR_BAD_SPEC));
-        return EXIT_USAGE;
-    }
-    int ops = -1;
-    if (j.v[0].type == JSON_ARRAY)
-        ops = 0;
-    else if (j.v[0].type == JSON_OBJECT)
-        ops = obj_find(&j, 0, L"ops");
-    if (ops < 0 || j.v[ops].type != JSON_ARRAY) {
+
+    if (cli_has_pad && !cli_has_beautify && !bp.enabled) {
         json_free(&j);
         mem_free(spec_text);
-        ann_err(json, EXIT_USAGE, L"bad_spec", T(ERR_BAD_SPEC));
+        ann_err(json, EXIT_USAGE, L"usage", T(ERR_OPT_CONFLICT));
         return EXIT_USAGE;
     }
+    if (cli_has_beautify) {
+        bp.enabled = true;
+        bp.preset = cli_preset;
+    }
+    if (cli_has_pad)
+        bp.padding = cli_pad;
 
     Img img;
     if (!image_load(argv[2], &img)) {
@@ -795,19 +889,16 @@ int annotate_cli_main(int argc, WCHAR **argv)
     }
     int iw = img.w, ih = img.h;
     size_t npx = (size_t)iw * (size_t)ih;
-    uint32_t *orig_px = mem_alloc(npx * 4);
+    uint32_t *orig_px = count > 0 ? mem_alloc(npx * 4) : NULL;
     if (orig_px)
         memcpy(orig_px, img.px, npx * 4);
 
     Surf dst = surf_img(&img, 0, 0);
     Surf orig_s = orig_px ? (Surf){orig_px, iw, 0, 0, {0, 0, iw, ih}} : dst;
 
-    Config cfg;
-    config_load(&cfg);
-    uint16_t default_fid = annot_font_intern(cfg.anno.text_font);
+    uint16_t default_fid = count > 0 ? annot_font_intern(cfg.anno.text_font) : 0;
 
-    int count = j.v[ops].count;
-    int el = ops + 1;
+    int el = count > 0 ? ops + 1 : 0;
     int next_num = 1;
     for (int i = 0; i < count; i++) {
         if (!apply_op(&j, el, &img, &dst, &orig_s, &next_num, default_fid)) {
@@ -821,7 +912,8 @@ int annotate_cli_main(int argc, WCHAR **argv)
         }
         el = j.v[el].next;
     }
-    ov_text_free();
+    if (count > 0)
+        ov_text_free();
     mem_free(orig_px);
     json_free(&j);
     mem_free(spec_text);
@@ -830,7 +922,22 @@ int annotate_cli_main(int argc, WCHAR **argv)
     for (size_t i = 0; i < npx; i++)
         img.px[i] |= 0xFF000000u;
 
-    bool saved = image_save(argv[4], img.px, iw, iw, ih);
+    bool has_alpha = false;
+    if (bp.enabled) {
+        Img bout = {0};
+        if (!beautify_apply(img.px, iw, iw, ih, &bp, &bout, &has_alpha)) {
+            img_destroy(&img);
+            ann_err(json, EXIT_FAIL, L"beautify_failed", T(NO_MEMORY));
+            return EXIT_FAIL;
+        }
+        img_destroy(&img);
+        img = bout;
+        iw = img.w;
+        ih = img.h;
+    }
+
+    bool saved = has_alpha ? image_save_rgba(argv[4], img.px, iw, iw, ih)
+                           : image_save(argv[4], img.px, iw, iw, ih);
     img_destroy(&img);
     if (!saved) {
         Str msg = {0};

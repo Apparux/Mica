@@ -1619,6 +1619,8 @@ FUNC on_key
         je .Lky_translate
         cmp ebx, B_PRIVACY
         je .Lky_privacy
+        cmp ebx, B_BEAUTIFY
+        je .Lky_beautify
         mov ecx, ACT_PIN
         cmp ebx, B_PIN
         je .Lky_finish
@@ -1749,6 +1751,11 @@ FUNC on_key
 .Lky_privacy:
         call ov_live_text_cancel_pending
         call ocr_privacy
+        jmp .Lky_refresh
+.Lky_beautify:
+        bt rsi, 30
+        jc .Lky_ret
+        call ov_beautify_toggle
         jmp .Lky_refresh
 .Lky_copy:
         mov ecx, ACT_COPY

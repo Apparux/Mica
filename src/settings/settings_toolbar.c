@@ -12,6 +12,7 @@ const uint8_t kPrefActionBtns[TB_ACT_COUNT] = {
     [TB_ACT_REC] = B_REC,
     [TB_ACT_GIF] = B_GIF,
     [TB_ACT_PRIVACY] = B_PRIVACY,
+    [TB_ACT_BEAUTIFY] = B_BEAUTIFY,
 };
 
 /* One scalar carries the saved layout to the daemon without a second INI read.
@@ -160,8 +161,8 @@ void pref_set_toolbar_tab(int tab)
 
 void pref_toollist_split_tip(bool actions, int item, const WCHAR **name, int *nlen, const WCHAR **sc)
 {
-    _Static_assert(IC_PRIVACY - IC_UNDO == B_PRIVACY - B_UNDO, "action icon order");
-    _Static_assert(S_TIP_PRIVACY - S_TIP_UNDO == B_PRIVACY - B_UNDO, "action tip order");
+    _Static_assert(IC_BEAUTIFY - IC_UNDO == B_BEAUTIFY - B_UNDO, "action icon order");
+    _Static_assert(S_TIP_BEAUTIFY - S_TIP_UNDO == B_BEAUTIFY - B_UNDO, "action tip order");
     const WCHAR *txt = actions ? g_tr[S_TIP_UNDO + (kPrefActionBtns[item] - B_UNDO)] : g_tr[S_TIP_TOOL1 + item - T_RECT];
     *name = txt ? txt : L"";
     const WCHAR *gap = txt ? wcsstr(txt, L"  ") : NULL;

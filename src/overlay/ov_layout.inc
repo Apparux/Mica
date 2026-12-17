@@ -75,8 +75,9 @@
 #define B_GIF                        32
 #define B_TRANSLATE                  33
 #define B_PRIVACY                    34
-#define B_LAST                       B_PRIVACY /* the commands are B_UNDO .. B_LAST */
-#define TB_ITEMS                     26    /* maximum toolbar entries, separators included */
+#define B_BEAUTIFY                   35
+#define B_LAST                       B_BEAUTIFY /* the commands are B_UNDO .. B_LAST */
+#define TB_ITEMS                     28    /* maximum toolbar entries, separators included */
 #define B_SIZE                       40
 #define B_COLOR                      80 /* up to ANNO_PALETTE_MAX (12) swatches: 80..91 */
 #define B_CUSTOM                     92 /* custom color swatch and color dialog */

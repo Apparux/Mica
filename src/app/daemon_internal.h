@@ -71,7 +71,9 @@ typedef struct {
     int how;                  /* END_*: what came of it so far */
     RECT r;                   /* the selection on the screen; empty when none was made */
     bool clip, pin, folder;   /* the outputs asked for in place of the copy: also out, a file or a folder */
-    bool json;
+    bool json, rgba;
+    bool has_beautify, has_beautify_pad;
+    BeautifyPrefs beautify;
     bool saved, copied, pinned;
     int max_width;
     WCHAR out[MAX_PATH * 2];
@@ -83,6 +85,8 @@ typedef struct {
     HWND waiter;
     bool pending;
     bool has_rect, has_out, folder, clip, pin, json;
+    bool has_beautify, has_beautify_pad;
+    BeautifyPrefs beautify;
     RECT sr;
     int mon_idx, max_width;
     WCHAR win_spec[256];

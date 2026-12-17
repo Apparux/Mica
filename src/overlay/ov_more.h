@@ -6,3 +6,4 @@ void ov_more_toggle(void);
 void ov_more_hide(void);
 bool ov_more_visible(void);
 bool ov_more_has_tool(int tool);
+bool ov_more_has_action(int id);

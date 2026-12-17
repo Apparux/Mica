@@ -398,7 +398,7 @@ void ov_live_text_draw(const Surf *s)
 
 void ov_live_text_handoff_pin(void)
 {
-    if (!lt.text || ov_get_int(OV_NANN) != 0)
+    if (!lt.text || ov_get_int(OV_NANN) != 0 || ov_beautify_active())
         return;
     RECT cur = ov_get_rc(OV_SEL);
     if (!rect_eq(&cur, &lt.sel))

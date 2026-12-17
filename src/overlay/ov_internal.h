@@ -109,3 +109,9 @@ extern void text_caret_at(POINT p, bool extend);
 extern HCURSOR cursor_for(POINT p);
 extern void refresh(void);
 extern void draw_text_in(const RECT *B, const RECT *r, const WCHAR *t, uint32_t color);
+
+/* Capture-session screenshot beautification (ov_beautify.c). */
+void ov_beautify_begin(void);
+void ov_beautify_toggle(void);
+bool ov_beautify_active(void);
+void ov_beautify_finish(Img *img);

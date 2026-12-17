@@ -26,6 +26,7 @@ const WCHAR *const kConfigActionNames[TB_ACT_COUNT] = {
     [TB_ACT_PIN] = L"pin",         [TB_ACT_SAVE] = L"save",       [TB_ACT_TRANSLATE] = L"translate",
     [TB_ACT_OCR] = L"ocr",         [TB_ACT_OCRCOPY] = L"ocrcopy", [TB_ACT_LONG] = L"long",
     [TB_ACT_REC] = L"rec",         [TB_ACT_GIF] = L"gif",         [TB_ACT_PRIVACY] = L"privacy",
+    [TB_ACT_BEAUTIFY] = L"beautify",
 };
 
 WCHAR *config_trim_ws(WCHAR *s)
@@ -127,6 +128,7 @@ TbKey toolbar_action_default_key(int act)
     case TB_ACT_REC:       return (TbKey){MOD_CONTROL | MOD_SHIFT, 'R'};
     case TB_ACT_GIF:       return (TbKey){MOD_CONTROL | MOD_SHIFT, 'G'};
     case TB_ACT_PRIVACY:   return (TbKey){MOD_CONTROL | MOD_SHIFT, 'O'};
+    case TB_ACT_BEAUTIFY:  return (TbKey){MOD_CONTROL | MOD_SHIFT, 'B'};
     default:               return (TbKey){0, 0};
     }
 }
@@ -234,12 +236,12 @@ static void load_toolbar(ToolbarLayout *layout, const WCHAR *path)
             layout->order[count++] = (uint8_t)tool;
 }
 
-static void load_toolbar_actions(ToolbarLayout *layout, const WCHAR *path)
+static unsigned load_toolbar_actions(ToolbarLayout *layout, const WCHAR *path)
 {
     WCHAR list[256];
     DWORD n = GetPrivateProfileStringW(L"Mica", L"toolbar_actions", L"", list, COUNTOF(list), path);
     if (!n || n == COUNTOF(list) - 1)
-        return;
+        return 0;
     unsigned seen = 0;
     int count = 0;
     for (WCHAR *name = list, *next; name; name = next) {
@@ -261,6 +263,7 @@ static void load_toolbar_actions(ToolbarLayout *layout, const WCHAR *path)
     for (int act = 0; act < TB_ACT_COUNT; act++)
         if (!(seen & (1u << act)))
             layout->action_order[count++] = (uint8_t)act;
+    return seen;
 }
 
 static void load_toolbar_more(unsigned *mask, const WCHAR *key, const WCHAR *const *names, int first, int last,
@@ -353,9 +356,11 @@ static void save_toolbar_keys(Str *s, const WCHAR *prefix, const WCHAR *const *n
 void config_load_toolbar_layout(ToolbarLayout *layout, const WCHAR *path)
 {
     load_toolbar(layout, path);
-    load_toolbar_actions(layout, path);
+    unsigned act_seen = load_toolbar_actions(layout, path);
     load_toolbar_more(&layout->folded, L"toolbar_tools_more", kConfigToolNames, T_RECT, T_LAST, path);
     load_toolbar_more(&layout->action_folded, L"toolbar_actions_more", kConfigActionNames, 0, TB_ACT_COUNT - 1, path);
+    if (act_seen && !(act_seen & (1u << TB_ACT_BEAUTIFY)))
+        layout->action_folded |= 1u << TB_ACT_BEAUTIFY;
     if (GetPrivateProfileIntW(L"Mica", L"toolbar_ver", 0, path) < 2)
         layout->action_folded &= ~(1u << TB_ACT_GIF);
     layout->fold = GetPrivateProfileIntW(L"Mica", L"toolbar_fold", 1, path) != 0;
@@ -363,6 +368,52 @@ void config_load_toolbar_layout(ToolbarLayout *layout, const WCHAR *path)
                       T_RECT, T_LAST, path);
     load_toolbar_keys(layout->action_key, &layout->action_key_custom, L"toolbar_action_keys",
                       kConfigActionNames, 0, TB_ACT_COUNT - 1, path);
+}
+
+static const WCHAR *const kBeautifyPresets[BEAUTIFY_BG_COUNT] = {
+    [BEAUTIFY_BG_TRANSPARENT] = L"transparent",
+    [BEAUTIFY_BG_WHITE]       = L"white",
+    [BEAUTIFY_BG_SLATE]       = L"slate",
+    [BEAUTIFY_BG_OCEAN]       = L"ocean",
+    [BEAUTIFY_BG_EMERALD]     = L"emerald",
+    [BEAUTIFY_BG_SUNSET]      = L"sunset",
+    [BEAUTIFY_BG_VIOLET]      = L"violet",
+};
+
+static const WCHAR *const kBeautifyPads[BEAUTIFY_PAD_COUNT] = {
+    [BEAUTIFY_PAD_COMPACT]  = L"compact",
+    [BEAUTIFY_PAD_STANDARD] = L"standard",
+    [BEAUTIFY_PAD_WIDE]     = L"wide",
+};
+
+void config_beautify_defaults(BeautifyPrefs *b)
+{
+    b->enabled = false;
+    b->preset = BEAUTIFY_BG_OCEAN;
+    b->padding = BEAUTIFY_PAD_STANDARD;
+    b->shadow = true;
+    b->round = true;
+}
+
+void config_load_beautify(BeautifyPrefs *b, const WCHAR *path)
+{
+    config_beautify_defaults(b);
+    b->enabled = GetPrivateProfileIntW(L"Mica", L"beautify_enabled", 0, path) != 0;
+    WCHAR v[32];
+    GetPrivateProfileStringW(L"Mica", L"beautify_preset", L"", v, COUNTOF(v), path);
+    beautify_parse_preset(v, &b->preset);
+    GetPrivateProfileStringW(L"Mica", L"beautify_padding", L"", v, COUNTOF(v), path);
+    beautify_parse_padding(v, &b->padding);
+    b->shadow = GetPrivateProfileIntW(L"Mica", L"beautify_shadow", 1, path) != 0;
+    b->round = GetPrivateProfileIntW(L"Mica", L"beautify_round", 1, path) != 0;
+}
+
+void config_save_beautify(Str *s, const BeautifyPrefs *b)
+{
+    int p = CLAMPI(b->preset, 0, BEAUTIFY_BG_COUNT - 1);
+    int pad = CLAMPI(b->padding, 0, BEAUTIFY_PAD_COUNT - 1);
+    str_addf(s, L"beautify_enabled=%d\r\nbeautify_preset=%s\r\nbeautify_padding=%s\r\nbeautify_shadow=%d\r\nbeautify_round=%d\r\n",
+             b->enabled ? 1 : 0, kBeautifyPresets[p], kBeautifyPads[pad], b->shadow ? 1 : 0, b->round ? 1 : 0);
 }
 
 void config_save_toolbar_layout(Str *s, const ToolbarLayout *layout)

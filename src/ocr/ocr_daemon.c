@@ -26,8 +26,8 @@
 #include "settings/settings.h"
 #include "capture/shot.h"
 #include "overlay/ov_layout.inc"
-_Static_assert(IC_PRIVACY - IC_UNDO == B_PRIVACY - B_UNDO, "toolbar command icons stay in ID order");
-_Static_assert(S_TIP_PRIVACY - S_TIP_UNDO == B_PRIVACY - B_UNDO, "toolbar command tips stay in ID order");
+_Static_assert(IC_BEAUTIFY - IC_UNDO == B_BEAUTIFY - B_UNDO, "toolbar command icons stay in ID order");
+_Static_assert(S_TIP_BEAUTIFY - S_TIP_UNDO == B_BEAUTIFY - B_UNDO, "toolbar command tips stay in ID order");
 
 extern uint8_t O[]; /* the capture's state, laid out as ov_layout.inc says */
 void enter_edit(const RECT *r);

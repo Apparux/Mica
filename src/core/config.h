@@ -22,8 +22,35 @@ enum {
     TB_ACT_REC,
     TB_ACT_GIF,
     TB_ACT_PRIVACY,
+    TB_ACT_BEAUTIFY,
     TB_ACT_COUNT
 };
+
+enum {
+    BEAUTIFY_BG_TRANSPARENT,
+    BEAUTIFY_BG_WHITE,
+    BEAUTIFY_BG_SLATE,
+    BEAUTIFY_BG_OCEAN,
+    BEAUTIFY_BG_EMERALD,
+    BEAUTIFY_BG_SUNSET,
+    BEAUTIFY_BG_VIOLET,
+    BEAUTIFY_BG_COUNT
+};
+
+enum {
+    BEAUTIFY_PAD_COMPACT,
+    BEAUTIFY_PAD_STANDARD,
+    BEAUTIFY_PAD_WIDE,
+    BEAUTIFY_PAD_COUNT
+};
+
+typedef struct {
+    bool enabled;
+    int preset;  /* BEAUTIFY_BG_* */
+    int padding; /* BEAUTIFY_PAD_* */
+    bool shadow;
+    bool round;
+} BeautifyPrefs;
 
 typedef struct {
     uint8_t mod; /* MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN */
@@ -132,6 +159,7 @@ typedef struct {
     bool rec_cursor;                  /* capture mouse pointer */
     bool rec_click_fx;                /* mouse click ripple highlight */
     int rec_audio;                    /* REC_AUD_* */
+    BeautifyPrefs beautify;
     WCHAR last_dir[MAX_PATH];         /* the folder of the file last saved through the save dialog */
     WCHAR block_apps[256];            /* no hotkeys while a program of these is in front: file names, | between them */
 } Config;
@@ -168,3 +196,35 @@ TbKey toolbar_action_default_key(int act);
 void toolbar_resolve_keys(const ToolbarLayout *layout, ToolbarKeys *out);
 uint64_t toolbar_pack_key(bool actions, int item, bool custom, TbKey key);
 bool toolbar_unpack_key(ToolbarLayout *layout, uint64_t packed);
+
+static inline bool beautify_parse_preset(const WCHAR *s, int *out)
+{
+    static const WCHAR *const kNames[BEAUTIFY_BG_COUNT] = {
+        L"transparent", L"white", L"slate", L"ocean", L"emerald", L"sunset", L"violet",
+    };
+    if (!s || !*s)
+        return false;
+    for (int i = 0; i < BEAUTIFY_BG_COUNT; i++) {
+        if (arg_eq(s, kNames[i])) {
+            if (out)
+                *out = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+static inline bool beautify_parse_padding(const WCHAR *s, int *out)
+{
+    static const WCHAR *const kNames[BEAUTIFY_PAD_COUNT] = {L"compact", L"standard", L"wide"};
+    if (!s || !*s)
+        return false;
+    for (int i = 0; i < BEAUTIFY_PAD_COUNT; i++) {
+        if (arg_eq(s, kNames[i])) {
+            if (out)
+                *out = i;
+            return true;
+        }
+    }
+    return false;
+}

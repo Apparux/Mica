@@ -164,6 +164,7 @@ typedef struct {
     int32_t w, h;
     POINT at;             /* the mouse: the notice goes to its monitor */
     int32_t quiet;        /* say nothing unless it failed */
+    int32_t rgba;         /* 32bpp straight-BGRA alpha when writing PNG */
     WCHAR name[NAME_CAP]; /* the file's name, without its ending */
     WCHAR dir[MAX_PATH];  /* the folder from the settings or the default one; empty: the desktop */
 } Quick;
@@ -180,7 +181,7 @@ static Quick *quick_open(int w, int h, POINT at, POINT mid, HANDLE give[2])
     give[1] = CreateEventW(&sa, TRUE, FALSE, NULL);
     Quick *q = give[0] && give[1] ? MapViewOfFile(give[0], FILE_MAP_WRITE, 0, 0, 0) : NULL;
     if (q) {
-        q->w = w, q->h = h, q->at = at;
+        q->w = w, q->h = h, q->at = at, q->quiet = 0, q->rgba = 0;
         file_name(q->name, mid);
         lstrcpynW(q->dir, D.cfg.save_dir, MAX_PATH);
         if (!q->dir[0])
@@ -361,7 +362,7 @@ static DWORD WINAPI also_helper(void *give)
 /* Called when the copy or the pin is done and the capture is gone, so nothing here delays them.
  * The file is written like a quick capture's, by the same helper, which speaks only when that failed.
  * x, y: the middle of where the capture was on the screen. */
-void also_save(const uint32_t *px, int w, int h, int x, int y)
+static void also_save_ex(const uint32_t *px, int w, int h, int x, int y, bool rgba)
 {
     HANDLE *give = D.cfg.also_save ? mem_alloc(2 * sizeof *give) : NULL, th = NULL;
     if (!give)
@@ -371,6 +372,7 @@ void also_save(const uint32_t *px, int w, int h, int x, int y)
     Quick *q = quick_open(w, h, at, (POINT){x, y}, give);
     if (q) {
         q->quiet = 1;
+        q->rgba = rgba ? 1 : 0;
         memcpy((uint8_t *)q + QUICK_PX, px, (size_t)w * h * 4);
         UnmapViewOfFile(q);
         SetEvent(give[1]);
@@ -386,6 +388,24 @@ void also_save(const uint32_t *px, int w, int h, int x, int y)
     quick_close(give);
     mem_free(give);
     also_failed();
+}
+
+void also_save(const uint32_t *px, int w, int h, int x, int y) { also_save_ex(px, w, h, x, y, false); }
+
+static void shelf_add_maybe_rgba(const uint32_t *px, int stride, int w, int h, bool rgba)
+{
+    if (!rgba) {
+        shelf_add_pixels(px, stride, w, h, true, true, D.cfg.shelf_max_items, D.cfg.theme);
+        return;
+    }
+    uint32_t *flat = mem_alloc((size_t)w * (size_t)h * 4u);
+    if (!flat)
+        return;
+    for (int y = 0; y < h; y++)
+        memcpy(flat + (size_t)y * w, px + (size_t)y * stride, (size_t)w * 4u);
+    image_flatten_matte(flat, w, w, h, 0xFFFFFFu);
+    shelf_add_pixels(flat, w, w, h, true, true, D.cfg.shelf_max_items, D.cfg.theme);
+    mem_free(flat);
 }
 
 /* The helper: write the file under its name, and say so in the corner (when quiet, only a failure). */
@@ -415,7 +435,8 @@ int quick_save(const WCHAR *arg)
         ok = f != INVALID_HANDLE_VALUE;
         if (ok) {
             CloseHandle(f);
-            ok = image_save(path, (const uint32_t *)((const uint8_t *)q + QUICK_PX), q->w, q->w, q->h);
+            const uint32_t *qpx = (const uint32_t *)((const uint8_t *)q + QUICK_PX);
+            ok = (q->rgba ? image_save_rgba : image_save)(path, qpx, q->w, q->w, q->h);
             if (!ok)
                 DeleteFileW(path);
         }
@@ -494,26 +515,34 @@ void capture_end(int how, const uint32_t *px, int w, int h)
     bool asked = how == END_COPY && capture_asked();
     if (asked && px) {
         Img scaled = {0};
+        bool rgba = K.rgba;
         if (K.max_width > 0 && w > K.max_width && img_create(&scaled, w, h)) {
             memcpy(scaled.px, px, (size_t)w * h * 4);
+            if (rgba) {
+                image_flatten_matte(scaled.px, w, w, h, 0xFFFFFFu);
+                rgba = false;
+            }
             if (img_scale_max_width(&scaled, K.max_width)) {
                 px = scaled.px;
                 w = scaled.w;
                 h = scaled.h;
             } else {
                 img_destroy(&scaled);
+                rgba = K.rgba;
             }
         }
         Img im;
         if (K.out[0]) {
             lstrcpyW(K.file, K.out);
             K.saved = (!K.folder || folder_file(K.file, (POINT){(K.r.left + K.r.right) / 2, (K.r.top + K.r.bottom) / 2})) &&
-                      image_save(K.file, px, w, w, h);
+                      (rgba ? image_save_rgba : image_save)(K.file, px, w, w, h);
         }
         if (K.clip)
-            K.copied = clip_put_image(D.hwnd, px, w, w, h);
+            K.copied = (rgba ? clip_put_image_rgba : clip_put_image)(D.hwnd, px, w, w, h);
         if (K.pin && img_create(&im, w, h)) {
             memcpy(im.px, px, (size_t)w * h * 4);
+            if (rgba)
+                image_flatten_matte(im.px, w, w, h, 0xFFFFFFu);
             K.pinned = pin_add(&im, K.r.left, K.r.top, false);
         }
         img_destroy(&scaled);
@@ -655,25 +684,31 @@ void capture_closing(void)
 
 bool capture_copy(HWND owner, const uint32_t *px, int stride, int w, int h)
 {
-    if (K.phase == CAP_OPEN && capture_asked())
+    bool rgba = ov_beautify_alpha();
+    if (K.phase == CAP_OPEN && capture_asked()) {
+        K.rgba = rgba;
         return true; /* capture_end, once the capture is gone */
-    bool ok = clip_put_image(owner, px, stride, w, h);
+    }
+    bool ok = (rgba ? clip_put_image_rgba : clip_put_image)(owner, px, stride, w, h);
     capture_note(END_COPY, NULL, ok);
     return ok;
 }
 
 void capture_copied(const uint32_t *px, int w, int h, int x, int y)
 {
+    bool rgba = ov_beautify_alpha();
     if (K.phase != CAP_CLOSED || !capture_asked()) {
-        also_save(px, w, h, x, y);
+        also_save_ex(px, w, h, x, y, rgba);
         if (D.cfg.shelf_enabled && D.cfg.shelf_auto_capture && !D.once)
-            shelf_add_pixels(px, w, w, h, true, true, D.cfg.shelf_max_items, D.cfg.theme);
+            shelf_add_maybe_rgba(px, w, w, h, rgba);
     }
     capture_end(END_COPY, px, w, h);
 }
 
 bool capture_pin(Img *img, int x, int y, bool at_cursor)
 {
+    if (img && img->px && ov_beautify_alpha())
+        image_flatten_matte(img->px, img->w, img->w, img->h, 0xFFFFFFu);
     bool ok = pin_add(img, x, y, at_cursor);
     capture_note(END_PIN, NULL, ok);
     return ok;
@@ -681,9 +716,10 @@ bool capture_pin(Img *img, int x, int y, bool at_cursor)
 
 bool capture_saved(const WCHAR *path, const uint32_t *px, int stride, int w, int h)
 {
-    bool ok = image_save(path, px, stride, w, h);
+    bool rgba = ov_beautify_alpha();
+    bool ok = (rgba ? image_save_rgba : image_save)(path, px, stride, w, h);
     if (ok && D.cfg.shelf_enabled && D.cfg.shelf_auto_capture && !D.once)
-        shelf_add_pixels(px, stride, w, h, true, true, D.cfg.shelf_max_items, D.cfg.theme);
+        shelf_add_maybe_rgba(px, stride, w, h, rgba);
     capture_note(END_SAVE, path, ok);
     return ok;
 }

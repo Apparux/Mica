@@ -3,6 +3,7 @@
 #include "core/common.h"
 
 bool clip_put_image(HWND owner, const uint32_t *px, int stride, int w, int h);
+bool clip_put_image_rgba(HWND owner, const uint32_t *px, int stride, int w, int h);
 /* image.S: PNG companion for its 24bpp DIB; caller owns the returned HGLOBAL. */
 HGLOBAL image_clip_png(HGLOBAL dib);
 bool clip_put_text(HWND owner, const WCHAR *text);
@@ -12,6 +13,8 @@ int clip_get_image(HWND owner, Img *out, bool text);
 
 bool image_load(const WCHAR *path, Img *out);
 bool image_save(const WCHAR *path, const uint32_t *px, int stride, int w, int h); /* by extension */
+bool image_save_rgba(const WCHAR *path, const uint32_t *px, int stride, int w, int h);
+void image_flatten_matte(uint32_t *px, int stride, int w, int h, uint32_t matte_rgb);
 bool text_image(const WCHAR *text, Img *out); /* sized for the monitor under the cursor */
 bool text_image_at(const WCHAR *text, float scale, int max_width, Img *out);
 

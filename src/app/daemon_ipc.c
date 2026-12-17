@@ -3,6 +3,7 @@
 #include "capture/delay.h"
 #include "capture/shot.h"
 #include "image/image.h"
+#include "image/beautify.h"
 #include "core/lang.h"
 #include "ocr/ocr.h"
 #include "overlay/overlay.h"
@@ -54,7 +55,8 @@ static int cmd_start(int argc, WCHAR **argv, bool json, Str *out)
     return hotkeys_ok() ? EXIT_OK : EXIT_HOTKEY;
 }
 
-static int capture_now(RECT sr, WCHAR *path, bool folder, bool clip, bool pin, int max_width, bool json, Str *out)
+static int capture_now(RECT sr, WCHAR *path, bool folder, bool clip, bool pin, int max_width,
+                       const BeautifyPrefs *bp, bool json, Str *out)
 {
     Shot sh;
     if (!shot_take_in(&sh, &sr)) { /* only the monitors that meet sr */
@@ -84,18 +86,32 @@ static int capture_now(RECT sr, WCHAR *path, bool folder, bool clip, bool pin, i
         str_add(out, T(NO_MEMORY));
         return EXIT_FAIL;
     }
+    bool has_alpha = false;
+    if (bp && bp->enabled) {
+        Img bout = {0};
+        if (!beautify_apply(im.px, im.w, im.w, im.h, bp, &bout, &has_alpha)) {
+            img_destroy(&im);
+            str_add(out, T(NO_MEMORY));
+            return EXIT_FAIL;
+        }
+        img_destroy(&im);
+        im = bout;
+    }
     w = im.w;
     h = im.h;
     bool saved = false, copied = false, pinned = false;
     if (path) /* a folder: the file's name is made for the middle of what was taken */
         saved = (!folder || folder_file(path, (POINT){(r.left + r.right) / 2, (r.top + r.bottom) / 2})) &&
-                image_save(path, im.px, w, w, h);
+                (has_alpha ? image_save_rgba : image_save)(path, im.px, w, w, h);
     if (clip)
-        copied = clip_put_image(D.hwnd, im.px, w, w, h);
-    if (pin)
+        copied = (has_alpha ? clip_put_image_rgba : clip_put_image)(D.hwnd, im.px, w, w, h);
+    if (pin) {
+        if (has_alpha)
+            image_flatten_matte(im.px, w, w, h, 0xFFFFFFu);
         pinned = pin_add(&im, r.left, r.top, false);
-    else
+    } else {
         img_destroy(&im);
+    }
     bool ok = (!path || saved) && (!clip || copied) && (!pin || pinned);
     if (json) {
         str_addf(out, L"{\"ok\":%s,\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d,\"grab_ms\":", ok ? L"true" : L"false",
@@ -179,7 +195,8 @@ static void headless_delay_done(bool cancelled, void *ctx)
             SetRect(&sr, x, y, x + GetSystemMetrics(SM_CXVIRTUALSCREEN), y + GetSystemMetrics(SM_CYVIRTUALSCREEN));
         }
         if (code == EXIT_OK)
-            code = capture_now(sr, HD.has_out ? HD.out : NULL, HD.folder, HD.clip, HD.pin, HD.max_width, json, &out);
+            code = capture_now(sr, HD.has_out ? HD.out : NULL, HD.folder, HD.clip, HD.pin, HD.max_width,
+                               HD.has_beautify ? &HD.beautify : NULL, json, &out);
     }
     if (json && code != EXIT_OK)
         wrap_json_err(code, &out);
@@ -192,20 +209,34 @@ static void headless_delay_done(bool cancelled, void *ctx)
 static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str *out)
 {
     static const WCHAR *flags[] = {L"--json", L"--full", L"--clip", L"--pin", L"--wait", L"--once", L"--temp", NULL};
-    static const WCHAR *opts[] = {L"--rect", L"--out", L"--window", L"--monitor", L"--max-width", L"--timeout", L"--delay", NULL};
+    static const WCHAR *opts[] = {L"--rect", L"--out", L"--window", L"--monitor", L"--max-width", L"--timeout", L"--delay", L"--beautify", L"--beautify-pad", NULL};
     if (!args_valid(argc, argv, flags, opts, 0, out))
         return EXIT_USAGE;
     const WCHAR *rect = opt_val(argc, argv, L"--rect"), *file = opt_val(argc, argv, L"--out");
     const WCHAR *win_spec = opt_val(argc, argv, L"--window"), *mon_spec = opt_val(argc, argv, L"--monitor");
     const WCHAR *maxw_spec = opt_val(argc, argv, L"--max-width"), *to_spec = opt_val(argc, argv, L"--timeout");
     const WCHAR *delay_spec = opt_val(argc, argv, L"--delay");
+    const WCHAR *bt_spec = opt_val(argc, argv, L"--beautify"), *bpad_spec = opt_val(argc, argv, L"--beautify-pad");
     bool full = opt_has(argc, argv, L"--full"), clip = opt_has(argc, argv, L"--clip"),
          pin = opt_has(argc, argv, L"--pin"), temp = opt_has(argc, argv, L"--temp"),
          wait = opt_has(argc, argv, L"--wait");
 
     if ((full ? 1 : 0) + (rect != NULL) + (win_spec != NULL) > 1 || (mon_spec && !full) || (temp && file) ||
-        (to_spec && !wait)) {
+        (to_spec && !wait) || (bpad_spec && !bt_spec)) {
         str_add(out, T(ERR_OPT_CONFLICT));
+        return EXIT_USAGE;
+    }
+    BeautifyPrefs bp = D.cfg.beautify;
+    bool has_bt = bt_spec != NULL, has_bpad = bpad_spec != NULL;
+    if (has_bt) {
+        if (!beautify_parse_preset(bt_spec, &bp.preset)) {
+            str_add(out, T(ERR_BEAUTIFY));
+            return EXIT_USAGE;
+        }
+        bp.enabled = true;
+    }
+    if (has_bpad && !beautify_parse_padding(bpad_spec, &bp.padding)) {
+        str_add(out, T(ERR_BEAUTIFY));
         return EXIT_USAGE;
     }
     int tv = 0, max_w = 0, delay_sec = 0;
@@ -247,6 +278,9 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         memset(&K, 0, sizeof K);
         K.phase = delay_sec > 0 ? CAP_DELAY : CAP_OPEN;
         K.clip = clip, K.pin = pin, K.folder = folder, K.json = json, K.max_width = max_w;
+        K.has_beautify = has_bt;
+        K.has_beautify_pad = has_bpad;
+        K.beautify = bp;
         if (has_out)
             lstrcpyW(K.out, path);
         notice_update_hide();
@@ -316,6 +350,9 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         HD.sr = sr;
         HD.mon_idx = mon_idx;
         HD.max_width = max_w;
+        HD.has_beautify = has_bt;
+        HD.has_beautify_pad = has_bpad;
+        HD.beautify = bp;
         if (win_spec)
             lstrcpynW(HD.win_spec, win_spec, COUNTOF(HD.win_spec));
         if (mon_spec)
@@ -329,7 +366,7 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         }
         return EXIT_PENDING;
     }
-    return capture_now(sr, has_out ? path : NULL, folder, clip, pin, max_w, json, out);
+    return capture_now(sr, has_out ? path : NULL, folder, clip, pin, max_w, has_bt ? &bp : NULL, json, out);
 }
 
 /* Mica opened by hand with the setting on: the capture of `capture`, unless one is on the screen */

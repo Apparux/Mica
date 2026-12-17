@@ -303,28 +303,28 @@ X(HELP_START,
 X(HELP_CAPTURE,
   "用法：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                    [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                    [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                    [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "用法：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                    [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                    [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                    [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Usage: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                     [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                     [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                     [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "使い方：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                      [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "사용법: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                      [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Usage : Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                      [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Aufruf: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                      [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Uso: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                   [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                   [--privacy [--privacy-line] [--blur]] [--once] [--json]\n")
+  "                   [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n")
 X(HELP_OCR,
   "用法：Mica ocr [--copy]\n"
   "      Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
@@ -506,14 +506,14 @@ X(HELP_RECORD,
   "                  [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
   "     Mica record (--status | --stop) [--json]\n")
 X(HELP_ANNOTATE,
-  "用法：Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "用法：Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Usage: Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "使い方：Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "사용법: Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Usage : Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Aufruf: Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Uso: Mica annotate --image FILE (--spec FILE | --ops JSON | --stdin) [--out FILE|DIR\\ | --temp] [--json]\n")
+  "用法：Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
+  "用法：Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Usage: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
+  "使い方：Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
+  "사용법: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Usage : Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Aufruf: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Uso: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n")
 X(HELP_SCROLL,
   "用法：Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                   [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
@@ -1035,6 +1035,44 @@ X(C_DELAY,
   "Délai de capture :", "Verzögerung:", "Retardo de captura:")
 X(C_DELAY_SEC,
   "%d 秒", "%d 秒", "%d s", "%d 秒", "%d초", "%d s", "%d s", "%d s")
+X(C_BEAUTIFY_HEAD,
+  "截图美化", "截圖美化", "Screenshot beautify", "スクリーンショット装飾",
+  "캡처 꾸미기", "Embellissement", "Screenshot-Verschönerung", "Embellecido de captura")
+X(C_BEAUTIFY_ENABLE,
+  "默认启用截图美化", "預設啟用截圖美化", "Enable beautify by default", "既定で装飾を有効にする",
+  "기본적으로 꾸미기 켜기", "Activer l'embellissement par défaut", "Standardmäßig verschönern", "Activar embellecido por defecto")
+X(C_BEAUTIFY_PRESET,
+  "背景预设:", "背景預設:", "Background preset:", "背景プリセット:",
+  "배경 프리셋:", "Fond prédéfini :", "Hintergrund:", "Fondo predefinido:")
+X(C_BEAUTIFY_PAD,
+  "留白大小:", "留白大小:", "Padding:", "余白:",
+  "여백:", "Marge :", "Abstand:", "Relleno:")
+X(C_BEAUTIFY_SHADOW,
+  "柔和阴影", "柔和陰影", "Soft shadow", "ソフトシャドウ",
+  "부드러운 그림자", "Ombre douce", "Weicher Schatten", "Sombra suave")
+X(C_BEAUTIFY_ROUND,
+  "圆角边框", "圓角邊框", "Rounded corners", "角丸フレーム",
+  "둥근 모서리", "Coins arrondis", "Abgerundete Ecken", "Esquinas redondeadas")
+X(C_BEAUTIFY_PAD_COMPACT,
+  "紧凑", "緊湊", "Compact", "コンパクト", "좁게", "Compact", "Kompakt", "Compacto")
+X(C_BEAUTIFY_PAD_STANDARD,
+  "标准", "標準", "Standard", "標準", "표준", "Standard", "Standard", "Estándar")
+X(C_BEAUTIFY_PAD_WIDE,
+  "宽大", "寬大", "Wide", "ワイド", "넓게", "Large", "Breit", "Amplio")
+X(C_BEAUTIFY_BG_TRANSPARENT,
+  "纯透明", "純透明", "Transparent", "透明", "투명", "Transparent", "Transparent", "Transparente")
+X(C_BEAUTIFY_BG_WHITE,
+  "纯净白", "純淨白", "Pure white", "ピュアホワイト", "퓨어 화이트", "Blanc pur", "Reinweiß", "Blanco puro")
+X(C_BEAUTIFY_BG_SLATE,
+  "石墨深灰", "石墨深灰", "Slate dark", "スレートダーク", "슬레이트 다크", "Ardoise sombre", "Schieferdunkel", "Pizarra oscuro")
+X(C_BEAUTIFY_BG_OCEAN,
+  "晴空海洋", "晴空海洋", "Ocean mist", "オーシャンミスト", "오션 미스트", "Brume océan", "Ozeannebel", "Bruma marina")
+X(C_BEAUTIFY_BG_EMERALD,
+  "薄荷森林", "薄荷森林", "Emerald mint", "エメラルド", "에메랄드 민트", "Émeraude menthe", "Smaragd-Minze", "Menta esmeralda")
+X(C_BEAUTIFY_BG_SUNSET,
+  "日落暖阳", "日落暖陽", "Warm sunset", "サンセット", "선셋 웜", "Coucher de soleil", "Sonnenuntergang", "Atardecer cálido")
+X(C_BEAUTIFY_BG_VIOLET,
+  "暮光紫霞", "暮光紫霞", "Twilight violet", "トワイライト", "트와일라잇 바이올렛", "Violet crépuscule", "Abendviolett", "Violeta crepúsculo")
 X(C_SAVE_DIR,
   "默认保存位置", "預設儲存位置", "Default save location", "既定の保存先", "기본 저장 위치",
   "Dossier d'enregistrement par défaut", "Standardspeicherort", "Carpeta de guardado predeterminada")
@@ -1192,6 +1230,8 @@ X(SC_LONG, "长截图", "長截圖", "Scrolling capture", "スクロールキャ
   "Captura con desplazamiento")
 X(SC_GIF, "录制 GIF", "錄製 GIF", "Record GIF", "GIF 録画", "GIF 녹화", "Enregistrer en GIF",
   "GIF aufnehmen", "Grabar GIF")
+X(SC_BEAUTIFY, "截图美化", "截圖美化", "Beautify screenshot", "スクリーンショット装飾", "캡처 꾸미기",
+  "Embellir la capture", "Screenshot verschönern", "Embellecer captura")
 X(SC_REC, "录屏", "螢幕錄影", "Screen recording", "画面録画", "화면 녹화", "Enregistrement d'écran",
   "Bildschirmaufnahme", "Grabar pantalla")
 X(SC_CANCEL, "退出", "取消", "Cancel", "キャンセル", "취소", "Quitter", "Abbrechen", "Cancelar")
@@ -1403,6 +1443,9 @@ X(TIP_TRANSLATE, "翻译当前选区", "翻譯目前選取範圍", "Translate se
 X(TIP_PRIVACY, "隐私截图  Ctrl+Shift+O", "隱私截圖  Ctrl+Shift+O", "Privacy screenshot  Ctrl+Shift+O",
   "プライバシー保護  Ctrl+Shift+O", "개인정보 가림  Ctrl+Shift+O", "Capture privée  Ctrl+Shift+O",
   "Datenschutzaufnahme  Ctrl+Shift+O", "Captura privada  Ctrl+Shift+O")
+X(TIP_BEAUTIFY, "截图美化  Ctrl+Shift+B", "截圖美化  Ctrl+Shift+B", "Beautify screenshot  Ctrl+Shift+B",
+  "スクリーンショット装飾  Ctrl+Shift+B", "캡처 꾸미기  Ctrl+Shift+B", "Embellir la capture  Ctrl+Shift+B",
+  "Screenshot verschönern  Ctrl+Shift+B", "Embellecer captura  Ctrl+Shift+B")
 X(TIP_MORE, "更多", "更多", "More", "その他", "더보기", "Plus", "Mehr", "Más")
 /* size controls */
 X(TIP_SIZE0, "粗细  (点击选择 / 滚轮)", "粗細  (點擊選擇 / 滾輪)", "Size  (click or wheel)", "太さ  (クリック / ホイール)",
@@ -2359,6 +2402,15 @@ X(ERR_BAD_SPEC,
   "Invalid annotation spec JSON\n", "注釈 JSON の形式が不正か読み込めません\n",
   "잘못된 주석 JSON 사양입니다\n", "Spécification JSON d'annotation invalide\n",
   "Ungültige JSON-Spezifikation für Anmerkungen\n", "Especificación JSON de anotación no válida\n")
+X(ERR_BEAUTIFY,
+  "美化参数无效（预设：transparent/white/slate/ocean/emerald/sunset/violet；留白：compact/standard/wide）\n",
+  "美化參數無效（預設：transparent/white/slate/ocean/emerald/sunset/violet；留白：compact/standard/wide）\n",
+  "Invalid beautify option (preset: transparent/white/slate/ocean/emerald/sunset/violet; pad: compact/standard/wide)\n",
+  "装飾オプションが不正です（preset: transparent/white/slate/ocean/emerald/sunset/violet、pad: compact/standard/wide）\n",
+  "꾸미기 옵션이 잘못되었습니다 (preset: transparent/white/slate/ocean/emerald/sunset/violet, pad: compact/standard/wide)\n",
+  "Option d'embellissement invalide (preset : transparent/white/slate/ocean/emerald/sunset/violet ; pad : compact/standard/wide)\n",
+  "Ungültige Verschönerungsoption (Preset: transparent/white/slate/ocean/emerald/sunset/violet; Pad: compact/standard/wide)\n",
+  "Opción de embellecimiento inválida (preset: transparent/white/slate/ocean/emerald/sunset/violet; pad: compact/standard/wide)\n")
 X(ERR_SCROLL_SMALL,
   "滚动截图区域宽高至少需要 32×32 像素\n", "捲動截圖區域寬高至少需要 32×32 像素\n",
   "Scroll region must be at least 32×32 pixels\n", "スクロール範囲は 32×32 ピクセル以上必要です\n",

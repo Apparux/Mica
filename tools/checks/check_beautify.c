@@ -1,0 +1,215 @@
+/* Beautify presets, config compatibility, 32bpp RGBA PNG export, matte flatten, and preview check. */
+#include "core/config.h"
+#include "core/lang.h"
+#include "image/beautify.h"
+#include "image/image.h"
+
+static int checks, failures;
+
+static void check(bool ok, const char *what)
+{
+    checks++;
+    if (!ok) {
+        DWORD n;
+        failures++;
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "FAIL: ", 6, &n, NULL);
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), what, lstrlenA(what), &n, NULL);
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "\r\n", 2, &n, NULL);
+    }
+}
+
+void save_dialog_args(Str *cmd, int x, int y) { (void)cmd; (void)x; (void)y; }
+void save_dialog_done(const WCHAR *path) { (void)path; }
+void save_dialog_file(int argc, WCHAR **argv, WCHAR *file) { (void)argc; (void)argv; (void)file; }
+
+static bool read_png_ihdr(const WCHAR *path, uint32_t *w_out, uint32_t *h_out, uint8_t *depth, uint8_t *ctype)
+{
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return false;
+    uint8_t hdr[32];
+    DWORD rd = 0;
+    BOOL ok = ReadFile(f, hdr, sizeof hdr, &rd, NULL);
+    CloseHandle(f);
+    if (!ok || rd < 26)
+        return false;
+    static const uint8_t kSig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+    if (memcmp(hdr, kSig, 8) || memcmp(hdr + 12, "IHDR", 4))
+        return false;
+    *w_out = ((uint32_t)hdr[16] << 24) | ((uint32_t)hdr[17] << 16) | ((uint32_t)hdr[18] << 8) | hdr[19];
+    *h_out = ((uint32_t)hdr[20] << 24) | ((uint32_t)hdr[21] << 16) | ((uint32_t)hdr[22] << 8) | hdr[23];
+    *depth = hdr[24];
+    *ctype = hdr[25];
+    return true;
+}
+
+static void check_parsers_and_config(void)
+{
+    int v = -1;
+    check(beautify_parse_preset(L"transparent", &v) && v == BEAUTIFY_BG_TRANSPARENT, "parse transparent preset");
+    check(beautify_parse_preset(L"Ocean", &v) && v == BEAUTIFY_BG_OCEAN, "parse Ocean case-insensitively");
+    check(beautify_parse_preset(L"violet", &v) && v == BEAUTIFY_BG_VIOLET, "parse violet preset");
+    check(!beautify_parse_preset(L"neon", &v) && !beautify_parse_preset(L"", &v) && !beautify_parse_preset(NULL, &v),
+          "reject invalid beautify preset");
+    check(beautify_parse_padding(L"compact", &v) && v == BEAUTIFY_PAD_COMPACT, "parse compact pad");
+    check(beautify_parse_padding(L"STANDARD", &v) && v == BEAUTIFY_PAD_STANDARD, "parse standard pad");
+    check(beautify_parse_padding(L"wide", &v) && v == BEAUTIFY_PAD_WIDE, "parse wide pad");
+    check(!beautify_parse_padding(L"huge", &v) && !beautify_parse_padding(NULL, &v), "reject invalid pad");
+
+    WCHAR ini[MAX_PATH];
+    config_path(ini, MAX_PATH);
+    DeleteFileW(ini);
+
+    Config c;
+    config_defaults(&c);
+    check(!c.beautify.enabled && c.beautify.preset == BEAUTIFY_BG_OCEAN &&
+          c.beautify.padding == BEAUTIFY_PAD_STANDARD && c.beautify.shadow && c.beautify.round,
+          "beautify defaults mismatch");
+    check((c.toolbar.action_folded & (1u << TB_ACT_BEAUTIFY)) != 0,
+          "beautify should default to folded inside More menu");
+    check(c.toolbar.action_key[TB_ACT_BEAUTIFY].mod == (MOD_CONTROL | MOD_SHIFT) &&
+          c.toolbar.action_key[TB_ACT_BEAUTIFY].vk == 'B',
+          "beautify default hotkey should be Ctrl+Shift+B");
+
+    c.beautify.enabled = true;
+    c.beautify.preset = BEAUTIFY_BG_TRANSPARENT;
+    c.beautify.padding = BEAUTIFY_PAD_WIDE;
+    c.beautify.shadow = false;
+    c.beautify.round = false;
+    c.toolbar.action_folded &= ~(1u << TB_ACT_BEAUTIFY);
+    check(config_save(&c), "config_save beautify round-trip failed");
+
+    Config loaded;
+    check(config_load(&loaded), "config_load beautify round-trip failed");
+    check(loaded.beautify.enabled && loaded.beautify.preset == BEAUTIFY_BG_TRANSPARENT &&
+          loaded.beautify.padding == BEAUTIFY_PAD_WIDE && !loaded.beautify.shadow && !loaded.beautify.round &&
+          !(loaded.toolbar.action_folded & (1u << TB_ACT_BEAUTIFY)),
+          "config round-trip lost beautify or unfolded action state");
+
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions", L"pin,save,translate,ocr,ocrcopy,long,rec,gif,privacy", ini);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions_more", L"translate,ocrcopy", ini);
+    config_load(&loaded);
+    check((loaded.toolbar.action_folded & (1u << TB_ACT_BEAUTIFY)) != 0 &&
+          (loaded.toolbar.action_enabled & (1u << TB_ACT_BEAUTIFY)) != 0,
+          "legacy INI missing beautify did not auto-fold beautify");
+    DeleteFileW(ini);
+}
+
+static void check_render_and_export(void)
+{
+    enum { SW = 64, SH = 48 };
+    uint32_t src[SW * SH];
+    for (int i = 0; i < SW * SH; i++)
+        src[i] = 0x00123456u; /* zero alpha byte mirrors live shot/GDI surface */
+
+    int prev_w = 0;
+    for (int pad = 0; pad < BEAUTIFY_PAD_COUNT; pad++) {
+        BeautifyPrefs bp = {.enabled = true, .preset = BEAUTIFY_BG_OCEAN, .padding = pad, .shadow = true, .round = true};
+        Img out = {0};
+        bool alpha = true;
+        check(beautify_apply(src, SW, SW, SH, &bp, &out, &alpha) && !alpha && out.px && out.w > SW && out.h > SH,
+              "opaque ocean beautify_apply failed");
+        check(out.w > prev_w && (out.w - SW) == (out.h - SH), "beautify padding dimensions inconsistent");
+        prev_w = out.w;
+        check((out.px[0] >> 24) == 255u && (out.px[out.w * out.h / 2 + out.w / 2] >> 24) == 255u,
+              "opaque preset must yield full alpha");
+        check((out.px[out.w * out.h / 2 + out.w / 2] & 0xFFFFFFu) == 0x123456u,
+              "center pixel should preserve screenshot RGB regardless of input high byte");
+        img_destroy(&out);
+    }
+
+    for (int bg = BEAUTIFY_BG_WHITE; bg < BEAUTIFY_BG_COUNT; bg++) {
+        BeautifyPrefs bp = {.enabled = true, .preset = bg, .padding = BEAUTIFY_PAD_STANDARD, .shadow = true, .round = true};
+        Img out = {0};
+        bool alpha = true;
+        check(beautify_apply(src, SW, SW, SH, &bp, &out, &alpha) && !alpha && (out.px[0] >> 24) == 255u,
+              "opaque preset output mismatch");
+        img_destroy(&out);
+    }
+
+    /* Transparent preset: straight alpha PNG + white matte flattening for non-PNG and Pin/Shelf */
+    BeautifyPrefs tr = {.enabled = true, .preset = BEAUTIFY_BG_TRANSPARENT, .padding = BEAUTIFY_PAD_STANDARD,
+                        .shadow = true, .round = true};
+    Img tout = {0};
+    bool has_alpha = false;
+    check(beautify_apply(src, SW, SW, SH, &tr, &tout, &has_alpha) && has_alpha, "transparent beautify_apply failed");
+    check(tout.px[0] == 0u, "transparent outer corner should be alpha=0");
+    int pad = (tout.w - SW) / 2;
+    uint32_t center = tout.px[(size_t)(pad + SH / 2) * tout.w + (pad + SW / 2)];
+    check(center == 0xFF123456u, "transparent center pixel must be opaque source pixel");
+    uint32_t sh_px = tout.px[(size_t)(pad + SH + 2) * tout.w + (pad + SW / 2)];
+    uint32_t sh_a = sh_px >> 24;
+    check(sh_a > 0u && sh_a < 255u && (sh_px & 0xFFFFFFu) == 0u,
+          "transparent drop shadow should have soft black straight alpha");
+
+    WCHAR png_path[MAX_PATH], bmp_path[MAX_PATH], exe_dir[MAX_PATH];
+    GetModuleFileNameW(NULL, exe_dir, COUNTOF(exe_dir));
+    WCHAR *sl = wcsrchr(exe_dir, L'\\');
+    if (sl) sl[1] = 0;
+    wsprintfW(png_path, L"%sbeautify_test.png", exe_dir);
+    wsprintfW(bmp_path, L"%sbeautify_test.bmp", exe_dir);
+    DeleteFileW(png_path);
+    DeleteFileW(bmp_path);
+
+    check(image_save_rgba(png_path, tout.px, tout.w, tout.w, tout.h), "image_save_rgba PNG failed");
+    uint32_t pw = 0, ph = 0;
+    uint8_t pdepth = 0, pctype = 0;
+    check(read_png_ihdr(png_path, &pw, &ph, &pdepth, &pctype) &&
+          (int)pw == tout.w && (int)ph == tout.h && pdepth == 8 && pctype == 6,
+          "transparent PNG did not encode as 8-bit color_type=6 (32bpp RGBA)");
+
+    check(image_save_rgba(bmp_path, tout.px, tout.w, tout.w, tout.h), "image_save_rgba BMP matte fallback failed");
+    Img loaded_bmp = {0};
+    check(image_load(bmp_path, &loaded_bmp) && loaded_bmp.w == tout.w && loaded_bmp.h == tout.h &&
+          (loaded_bmp.px[0] & 0xFFFFFFu) == 0xFFFFFFu &&
+          (loaded_bmp.px[(size_t)(pad + SH / 2) * loaded_bmp.w + (pad + SW / 2)] & 0xFFFFFFu) == 0x123456u,
+          "non-PNG save did not auto-flatten transparent backdrop to white");
+    img_destroy(&loaded_bmp);
+
+    image_flatten_matte(tout.px, tout.w, tout.w, tout.h, 0xFFFFFFu);
+    check(tout.px[0] == 0xFFFFFFFFu && tout.px[(size_t)(pad + SH / 2) * tout.w + (pad + SW / 2)] == 0xFF123456u,
+          "image_flatten_matte failed on transparent/opaque pixels");
+    img_destroy(&tout);
+    DeleteFileW(png_path);
+    DeleteFileW(bmp_path);
+
+    /* Shadow off on transparent removes soft shadow */
+    BeautifyPrefs tr_nosh = {.enabled = true, .preset = BEAUTIFY_BG_TRANSPARENT, .padding = BEAUTIFY_PAD_COMPACT,
+                              .shadow = false, .round = false};
+    Img ns = {0};
+    check(beautify_apply(src, SW, SW, SH, &tr_nosh, &ns, &has_alpha) && has_alpha, "no-shadow beautify failed");
+    int npad = (ns.w - SW) / 2;
+    check(ns.px[(size_t)(npad + SH + 2) * ns.w + (npad + SW / 2)] == 0u, "disabled shadow should keep alpha=0 outside card");
+    img_destroy(&ns);
+
+    /* Tiny image boundary check + preview rendering */
+    uint32_t tiny[12 * 12];
+    for (int i = 0; i < 12 * 12; i++) tiny[i] = 0x00336699u;
+    Img tiny_out = {0};
+    check(beautify_apply(tiny, 12, 12, 12, &tr, &tiny_out, &has_alpha) && tiny_out.w > 12, "tiny image beautify failed");
+    img_destroy(&tiny_out);
+
+    static uint32_t pv[240 * 120];
+    beautify_render_preview(pv, 240, 240, 120, &tr, true);
+    check((pv[0] >> 24) == 255u && (pv[240 * 60 + 120] >> 24) == 255u, "preview dark transparent failed");
+    BeautifyPrefs su = {.enabled = true, .preset = BEAUTIFY_BG_SUNSET, .padding = BEAUTIFY_PAD_WIDE, .shadow = true, .round = true};
+    beautify_render_preview(pv, 240, 240, 120, &su, false);
+    check((pv[0] >> 24) == 255u && (pv[240 * 60 + 120] >> 24) == 255u, "preview light sunset failed");
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
+{
+    (void)inst;
+    (void)prev;
+    (void)cmd;
+    (void)show;
+    lang_init(NULL);
+    check_parsers_and_config();
+    check_render_and_export();
+
+    char summary[64];
+    wsprintfA(summary, "beautify checks: %d/%d passed\r\n", checks - failures, checks);
+    DWORD written;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), summary, lstrlenA(summary), &written, NULL);
+    return failures ? 1 : 0;
+}

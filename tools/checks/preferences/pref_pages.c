@@ -47,6 +47,39 @@ void pt_check_pages(HWND window, const WCHAR *ini)
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], IDC_CAPTURE_LIVE_TEXT) == BST_CHECKED,
              "Capture defaults did not restore capture live text switch");
 
+    HWND bt_pv = GetDlgItem(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_PREVIEW);
+    HWND bt_preset = GetDlgItem(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_PRESET);
+    HWND bt_pad = GetDlgItem(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_PAD);
+    pt_check(bt_pv != NULL && bt_preset != NULL && bt_pad != NULL &&
+             SendMessageW(bt_preset, CB_GETCOUNT, 0, 0) == BEAUTIFY_BG_COUNT &&
+             SendMessageW(bt_preset, CB_GETCURSEL, 0, 0) == BEAUTIFY_BG_OCEAN &&
+             SendMessageW(bt_pad, CB_GETCOUNT, 0, 0) == BEAUTIFY_PAD_COUNT &&
+             SendMessageW(bt_pad, CB_GETCURSEL, 0, 0) == BEAUTIFY_PAD_STANDARD &&
+             IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ENABLE) == BST_UNCHECKED &&
+             IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_SHADOW) == BST_CHECKED &&
+             IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ROUND) == BST_CHECKED,
+             "Beautify controls defaults mismatch");
+    pt_click(PG_CAPTURE, PREF_BEAUTIFY_ENABLE);
+    pt_choose(PG_CAPTURE, PREF_BEAUTIFY_PRESET, BEAUTIFY_BG_TRANSPARENT);
+    pt_choose(PG_CAPTURE, PREF_BEAUTIFY_PAD, BEAUTIFY_PAD_WIDE);
+    pt_click(PG_CAPTURE, PREF_BEAUTIFY_SHADOW);
+    pt_click(PG_CAPTURE, PREF_BEAUTIFY_ROUND);
+    Config bt_cfg;
+    config_load(&bt_cfg);
+    pt_check(bt_cfg.beautify.enabled && bt_cfg.beautify.preset == BEAUTIFY_BG_TRANSPARENT &&
+             bt_cfg.beautify.padding == BEAUTIFY_PAD_WIDE && !bt_cfg.beautify.shadow && !bt_cfg.beautify.round,
+             "Beautify controls did not persist to INI");
+    pt_click(PG_CAPTURE, IDC_DEFAULTS);
+    config_load(&bt_cfg);
+    pt_check(!bt_cfg.beautify.enabled && bt_cfg.beautify.preset == BEAUTIFY_BG_OCEAN &&
+             bt_cfg.beautify.padding == BEAUTIFY_PAD_STANDARD && bt_cfg.beautify.shadow && bt_cfg.beautify.round &&
+             SendMessageW(bt_preset, CB_GETCURSEL, 0, 0) == BEAUTIFY_BG_OCEAN &&
+             SendMessageW(bt_pad, CB_GETCURSEL, 0, 0) == BEAUTIFY_PAD_STANDARD &&
+             IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ENABLE) == BST_UNCHECKED &&
+             IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_SHADOW) == BST_CHECKED &&
+             IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ROUND) == BST_CHECKED,
+             "Capture defaults did not restore beautify settings");
+
     pt_check_switch_latency();
 
     pref_select_page(PG_PIN);

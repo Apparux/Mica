@@ -665,6 +665,10 @@ bool ov_style_command(int id)
         ov_more_toggle();
         return true;
     }
+    if (id == B_BEAUTIFY) {
+        ov_beautify_toggle();
+        return true;
+    }
     if (id == B_SPOT_MODE || id == B_HIGHLIGHT_MODE) {
         /* Choose the tool for the next drag, leaving existing regions in place. */
         pick_clear();
@@ -902,6 +906,7 @@ uint64_t ov_style_key(void)
     ch ^= (uint32_t)(ov_number_active_text_color() + 2) * 0x27D4EB2Du;
     if (ov_more_visible()) ch ^= 0x9E3779B9u;
     if (ov_more_has_tool(ov_get_int(OV_TOOL))) ch ^= 0x85EBCA6Bu;
+    if (ov_beautify_active()) ch ^= 0xC2B2AE35u;
     uint32_t color_tag = (ch ^ (ch >> 16)) & 0x3FFu;
     uint32_t sz = (uint32_t)ov_style_prop_size() & 0x7Fu;
     uint32_t pop = (uint32_t)ov_style_popup_kind() & 3u;
@@ -914,7 +919,9 @@ uint64_t ov_style_key(void)
 
 bool ov_style_active(int id)
 {
-    if (id == B_MORE) return ov_more_visible() || ov_more_has_tool(ov_get_int(OV_TOOL));
+    if (id == B_MORE) return ov_more_visible() || ov_more_has_tool(ov_get_int(OV_TOOL)) ||
+                             (ov_beautify_active() && ov_more_has_action(B_BEAUTIFY));
+    if (id == B_BEAUTIFY) return ov_beautify_active();
     if (id == B_SIZE) return ov_style_popup_kind() == 1;
     if (id == B_ARROW_HEAD) return ov_style_popup_kind() == 2;
     if (id == B_STROKE_GRADIENT) return (ov_style_fill_mode() & STROKE_GRADIENT) != 0;

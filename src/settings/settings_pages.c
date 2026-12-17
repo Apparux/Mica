@@ -84,6 +84,17 @@ int pref_compose_page(int which, int width, bool create)
         pref_flow_card_open(f);
         pref_flow_line_pair_text(f, P_PRIVACY_LABEL, T(PRIVACY_BODY), PREF_PRIVACY_MODE, ROW_COMBO);
         pref_flow_card_close(f);
+        pref_flow_head(f, T(C_BEAUTIFY_HEAD));
+        pref_flow_card_open(f);
+        int by = pref_flow_row(f), bh = pref_dip(p, 128);
+        pref_flow_widget(f, PREF_BEAUTIFY_PREVIEW, ROW_BEAUTIFY_PREVIEW, NULL, f->x, by + pref_dip(p, 10), f->w, bh);
+        f->y += bh + pref_dip(p, 18);
+        pref_flow_line_switch(f, PREF_BEAUTIFY_ENABLE, T(C_BEAUTIFY_ENABLE), 0);
+        pref_flow_line_pair_text(f, P_BEAUTIFY_PRESET_LABEL, T(C_BEAUTIFY_PRESET), PREF_BEAUTIFY_PRESET, ROW_COMBO);
+        pref_flow_line_pair_text(f, P_BEAUTIFY_PAD_LABEL, T(C_BEAUTIFY_PAD), PREF_BEAUTIFY_PAD, ROW_COMBO);
+        pref_flow_line_switch(f, PREF_BEAUTIFY_SHADOW, T(C_BEAUTIFY_SHADOW), 0);
+        pref_flow_line_switch(f, PREF_BEAUTIFY_ROUND, T(C_BEAUTIFY_ROUND), 0);
+        pref_flow_card_close(f);
         pref_flow_head(f, T(C_MODE));
         pref_flow_card_open(f);
         pref_flow_line_radio(f, IDC_DXGI, T(C_DXGI));

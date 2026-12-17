@@ -49,6 +49,17 @@ void ov_host_disable_exit_ask(void)
     config_set_exit_ask(false);
 }
 
+void ov_host_beautify(BeautifyPrefs *out)
+{
+    *out = D.cfg.beautify;
+    if (K.has_beautify) {
+        out->enabled = true;
+        out->preset = K.beautify.preset;
+        if (K.has_beautify_pad)
+            out->padding = K.beautify.padding;
+    }
+}
+
 /* ---- hotkeys & foreground/fullscreen watch --------------------------------------- */
 
 void hotkey_apply(int id, UINT mod, UINT vk)

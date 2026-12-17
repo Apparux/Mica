@@ -15,7 +15,7 @@
 | `M0-1` | 便携压缩包产物（含 `Mica.exe` + `Mica.com`） | M0 分发基建 | P0 | 已完成 | `2.2.5` | `pack.bat` / `release.yml` 产出 `Mica_<V>_portable_x64.zip` |
 | `M0-2` | Scoop 分发 | M0 分发基建 | P0 | 进行中 | `2.2.5` | 独立 bucket 清单生成与发版同步就绪，待建外部 bucket 仓库并实测 |
 | `M0-3` | WinGet 分发 | M0 分发基建 | P0 | 进行中 | `2.2.5` | HKCU ARP 卸载项、WinGet 清单校验与自动 PR 流水线就绪，待首次发版提 PR |
-| `M1-1` | 轻量截图美化预设 | M1 分享与录屏收尾 | P1 | 未开始 | — | 圆角/阴影/内边距/克制背景预设，GUI 与 CLI `--beautify` 同源 |
+| `M1-1` | 轻量截图美化预设 | M1 分享与录屏收尾 | P1 | 已完成 | `TEMP` | 圆角/阴影/内边距/克制背景预设，GUI 与 CLI `--beautify` 同源 |
 | `M1-2` | 录屏按键气泡 | M1 分享与录屏收尾 | P1 | 未开始 | — | 录屏期间轻量快捷键胶囊浮层（与点击波纹互补，默认防密码泄露） |
 | `M1-3` | 录屏首尾快速裁剪与截帧 | M1 分享与录屏收尾 | P1 | 未开始 | — | 保存提示入口的极简起止点裁剪与单帧 PNG 导出（GIF / MP4） |
 | `M2-1` | 隐私脱敏网关升级 | M2 AI Agent 壁垒 | P1 | 未开始 | — | 扩展 `chat` / `dev` / `all` 规则集（API Key/Token/IP/路径等）与 `--privacy-mode` |
@@ -36,7 +36,7 @@
 | --- | --- | --- | --- | --- |
 | `D-1` | `M0-3` | WinGet 分发路线选择 | **方案 A**：在 [setup.c](../src/app/setup.c) / [uninstall.c](../src/app/uninstall.c) 补齐当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mica` ARP 卸载项，走标准安装版 `Mica_win_setup_amd64.exe`；<br>**方案 B**：坚持零注册表，走 `Mica_<V>_portable_x64.zip` 的 `InstallerType: zip` + `NestedInstallerType: portable` | 已确认（方案 A：标准安装版 + HKCU ARP 卸载项） |
 | `D-2` | `M0-2` | Scoop 清单维护载体 | 独立建立 `dark-hxx/scoop-bucket` 仓库 / 主仓附带 manifest 模板 / 达标后直接向 `ScoopInstaller/Extras` 提 PR | 已确认（独立 Scoop bucket 仓库 + 主仓生成脚本与 CI 自动同步） |
-| `D-3` | `M1-1` | 截图美化入口位置与预设数量 | 默认收入截图工具栏溢出菜单还是作为主栏可配置按钮；预设数量（如透明 / 纯白 / 深灰 / 3–4 套内置渐变）及自定义持久化范围 | 待确认 |
+| `D-3` | `M1-1` | 截图美化入口位置与预设数量 | 默认收入截图工具栏溢出菜单还是作为主栏可配置按钮；预设数量（如透明 / 纯白 / 深灰 / 3–4 套内置渐变）及自定义持久化范围 | 已确认（默认折叠进「更多」菜单且默认关闭，在首选项 → 截图配置与预览，7 套预设 + 3 档留白，CLI 同源接入） |
 | `D-4` | `M1-2` | 录屏按键气泡捕获策略 | 默认仅展示组合快捷键与功能键（防密码与敏感文本泄露）还是提供可选的普通字符键展示开关 | 待确认 |
 | `D-5` | `M2-2` | 原生 MCP Server 首批暴露的工具面 | 将 `Mica.com` 现有 CLI 子命令全量映射为 MCP tools，还是先推出高频精简子集（`windows`/`monitors`/`capture`/`ocr`/`privacy`/`annotate`/`record`/`pin`） | 待确认 |
 
@@ -71,9 +71,9 @@
 ### M1：分享感与录屏收尾体验（P1，高感知体验闭环）
 
 - **`M1-1` 轻量截图美化预设**
-  - [ ] 基于现有 `src/render/` 抗锯齿圆角与 [blur.c](../src/render/blur.c) 等渲染能力，实现轻量的画布外框合成：圆角裁切、柔和投影、内边距与克制背景预设（透明 / 纯白 / 深灰 / 少量内置渐变）。
-  - [ ] 确定工具栏入口与默认布局（见 `D-3`），使美化功能作用于复制、保存与贴图导出链路，不影响普通截图零延迟默认路径。
-  - [ ] 在 [annotate.h](../src/overlay/annotate.h) 与 CLI `capture` / `annotate` 中同源接入 `--beautify <preset>`，使 GUI 与命令行共享同一渲染实现。
+  - [x] 基于现有 `src/render/` 抗锯齿圆角与 [blur.c](../src/render/blur.c) 等渲染能力，实现轻量的画布外框合成：圆角裁切、柔和投影、内边距与克制背景预设（透明 / 纯白 / 深灰 / 少量内置渐变）。
+  - [x] 确定工具栏入口与默认布局（见 `D-3`），使美化功能作用于复制、保存与贴图导出链路，不影响普通截图零延迟默认路径。
+  - [x] 在 [annotate.h](../src/overlay/annotate.h) 与 CLI `capture` / `annotate` 中同源接入 `--beautify <preset>`，使 GUI 与命令行共享同一渲染实现。
 - **`M1-2` 录屏按键气泡**
   - [ ] 在 [rec_ui.c](../src/record/rec_ui.c) 录屏会话期间挂载轻量临时输入监听，并在选区角落绘制不抢焦点的圆角键帽胶囊，与现有点击波纹（`rec_click_fx`）互补。
   - [ ] 按 `D-4` 落实脱敏与折叠策略（默认优先展示组合快捷键与功能键，避免普通打字及密码框明文泄露；录屏结束即卸载监听，不常驻全局钩子）。

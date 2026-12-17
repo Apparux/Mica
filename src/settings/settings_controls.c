@@ -1,6 +1,8 @@
 /* Owner-drawn combo boxes, progress bars, and recessed edit wells for Preferences. */
 #include <math.h>
+#include <xmmintrin.h>
 #include "settings/settings_internal.h"
+#include "image/beautify.h"
 #include <windowsx.h>
 
 /* Keep the native combo's selection, keyboard navigation, list and accessible
@@ -446,4 +448,69 @@ LRESULT CALLBACK pref_edit_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id,
             InvalidateRect(h, NULL, FALSE);
     }
     return res;
+}
+
+static uint32_t blend_preview_corner(uint32_t fg, uint32_t bg, float cov)
+{
+    uint32_t a = (uint32_t)(cov * 255.f + 0.5f);
+    uint32_t inv = 255u - a;
+    uint32_t r = (((fg >> 16) & 255u) * a + ((bg >> 16) & 255u) * inv + 127u) / 255u;
+    uint32_t g = (((fg >> 8) & 255u) * a + ((bg >> 8) & 255u) * inv + 127u) / 255u;
+    uint32_t b = ((fg & 255u) * a + (bg & 255u) * inv + 127u) / 255u;
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+static void draw_beautify_preview(HWND h, HDC dc)
+{
+    RECT rc;
+    GetClientRect(h, &rc);
+    int w = rc.right - rc.left, ht = rc.bottom - rc.top;
+    SetDCBrushColor(dc, g_pref_style.card);
+    FillRect(dc, &rc, GetStockObject(DC_BRUSH));
+    if (w < 16 || ht < 16 || !g_pref_style.pix.px || w > g_pref_style.pix.w || ht > g_pref_style.pix.h)
+        return;
+    GdiFlush();
+    beautify_render_preview((uint32_t *)g_pref_style.pix.px, g_pref_style.pix.w, w, ht,
+                            &g_pref.cfg.beautify, g_pref_style.dark);
+    float rad = (float)pref_dip(h, 10);
+    int ir = (int)(rad + 2.f);
+    uint32_t card = pref_dib_color(g_pref_style.card) | 0xFF000000u;
+    for (int y = 0; y < ht; y++) {
+        if (y >= ir && y < ht - ir)
+            continue;
+        float dy = y < ir ? rad - ((float)y + 0.5f) : ((float)y + 0.5f) - ((float)ht - rad);
+        if (dy <= 0.f)
+            continue;
+        uint32_t *row = (uint32_t *)g_pref_style.pix.px + (size_t)y * g_pref_style.pix.w;
+        for (int x = 0; x < w; x++) {
+            if (x >= ir && x < w - ir)
+                continue;
+            float dx = x < ir ? rad - ((float)x + 0.5f) : ((float)x + 0.5f) - ((float)w - rad);
+            if (dx <= 0.f)
+                continue;
+            float dist = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(dx * dx + dy * dy))) - rad;
+            float cov = 0.5f - dist;
+            if (cov <= 0.f)
+                row[x] = card;
+            else if (cov < 1.f)
+                row[x] = blend_preview_corner(row[x], card, cov);
+        }
+    }
+    pref_px_shape(0.f, 0.f, (float)w, (float)ht, rad, 1.f,
+                  g_pref_style.high ? g_pref_style.ink : g_pref_style.line);
+}
+
+LRESULT CALLBACK pref_beautifypreview_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    if (m == WM_ERASEBKGND)
+        return 1;
+    if (m == WM_PAINT || m == WM_PRINTCLIENT) {
+        PAINTSTRUCT ps;
+        HDC dc = m == WM_PAINT ? BeginPaint(h, &ps) : (HDC)wp;
+        pref_paint_control(h, dc, draw_beautify_preview);
+        if (m == WM_PAINT)
+            EndPaint(h, &ps);
+        return 0;
+    }
+    return DefWindowProcW(h, m, wp, lp);
 }

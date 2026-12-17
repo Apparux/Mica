@@ -11,6 +11,7 @@ $repoRoot = Get-RepoRoot $PSScriptRoot
 Push-Location $repoRoot
 try {
     $catalog = @(
+        [pscustomobject]@{ Name = 'beautify';      Suite = 'fast';    Path = 'tools/checks/check_beautify.ps1' }
         [pscustomobject]@{ Name = 'clipboard';     Suite = 'fast';    Path = 'tools/checks/check_clipboard.ps1' }
         [pscustomobject]@{ Name = 'font_list';     Suite = 'fast';    Path = 'tools/checks/check_font_list.ps1' }
         [pscustomobject]@{ Name = 'install_pkg';   Suite = 'fast';    Path = 'tools/checks/check_install_pkg.ps1' }

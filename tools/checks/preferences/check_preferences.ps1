@@ -10,6 +10,7 @@ try {
     $groups = Get-SourceGroups -Groups @('SRC_ENTRY', 'SRC_BASE', 'SRC_IPC', 'SRC_CONFIG', 'SRC_NET', 'SRC_TR_SHARED', 'SRC_UI', 'SRC_RENDER', 'SRC_SETTINGS') -Exclude @('notice.c') -Sources $src
     $tests = Get-ChildItem 'tools/checks/preferences/*.c' | Sort-Object Name | ForEach-Object { "tools/checks/preferences/$($_.Name)" }
     $sources = @($groups) + @($tests) + @(
+        'src/image/beautify.c',
         'src/translate/translate_ui.c',
         'src/ocr/ocr_get.c',
         'src/ocr/ocr.c',

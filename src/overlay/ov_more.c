@@ -45,6 +45,14 @@ bool ov_more_has_tool(int tool)
     return false;
 }
 
+bool ov_more_has_action(int id)
+{
+    for (int i = 0; i < tb_more_actions_count; i++)
+        if (tb_more_actions[i] == id)
+            return true;
+    return false;
+}
+
 void ov_more_hide(void)
 {
     if (!M.hwnd)
@@ -75,7 +83,7 @@ static void split_tip(const WCHAR *txt, const WCHAR **name, int *name_len, const
 static int entry_icon(int id)
 {
     _Static_assert(IC_LENS - IC_RECT == T_LENS - T_RECT, "tool icons");
-    _Static_assert(IC_PRIVACY - IC_UNDO == B_PRIVACY - B_UNDO, "action icons");
+    _Static_assert(IC_BEAUTIFY - IC_UNDO == B_BEAUTIFY - B_UNDO, "action icons");
     if (id >= T_RECT && id <= T_LAST)
         return IC_RECT + (id - T_RECT);
     if (id >= B_UNDO && id <= B_LAST)
@@ -124,7 +132,8 @@ static void render_menu(const POINT *pos)
     for (int i = 0; i < M.count; i++) {
         int id = M.entries[i].id;
         RECT r = M.entries[i].rc;
-        bool active = (id >= T_RECT && id <= T_LAST && id == cur_tool);
+        bool active = (id >= T_RECT && id <= T_LAST && id == cur_tool) ||
+                      (id == B_BEAUTIFY && ov_beautify_active());
         bool disabled = entry_disabled(id);
         bool hovered = M.hover == i && !disabled;
         bool pressed = M.down == i && hovered;

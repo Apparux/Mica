@@ -121,8 +121,10 @@ static void check_capture_toolbar(void)
         tray_check(tb_more_tools_count == 3 && tb_more_tools[0] == T_NUMBER &&
                    tb_more_tools[1] == T_SPOT && tb_more_tools[2] == T_LENS,
                    "Default More menu hides a common annotation tool");
-        tray_check(toolbar_index(B_REDO) < 0 && tb_more_actions[0] == B_REDO,
-                   "Redo must be in More while Undo stays on the toolbar");
+        tray_check(toolbar_index(B_REDO) < 0 && toolbar_index(B_BEAUTIFY) < 0 &&
+                   tb_more_actions[0] == B_REDO && tb_more_actions_count == (ocr ? 4 : 3) &&
+                   tb_more_actions[tb_more_actions_count - 1] == B_BEAUTIFY,
+                   "Redo and Beautify must be in More by default");
         check_toolbar_hits();
 
         D.cfg.toolbar.folded = 0;

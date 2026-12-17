@@ -1,5 +1,6 @@
 /* Mica.com operational subcommands: record, annotate, scroll, and update. */
 #include "app/cli_internal.h"
+#include "core/config.h"
 #include "core/lang.h"
 #include "record/rec.h"
 #include "net/update.h"
@@ -313,6 +314,7 @@ static bool cli_read_stdin_to_file(const WCHAR *path)
 int cli_cmd_annotate(int ac, WCHAR **av, bool json)
 {
     const WCHAR *image = NULL, *spec = NULL, *ops = NULL, *out_arg = NULL;
+    const WCHAR *beautify = NULL, *beautify_pad = NULL;
     bool use_stdin = false, temp = false;
     for (int i = 1; i < ac; i++) {
         const WCHAR **val = NULL;
@@ -320,6 +322,8 @@ int cli_cmd_annotate(int ac, WCHAR **av, bool json)
         else if (arg_eq(av[i], L"--spec")) val = &spec;
         else if (arg_eq(av[i], L"--ops")) val = &ops;
         else if (arg_eq(av[i], L"--out")) val = &out_arg;
+        else if (arg_eq(av[i], L"--beautify")) val = &beautify;
+        else if (arg_eq(av[i], L"--beautify-pad")) val = &beautify_pad;
         else if (arg_eq(av[i], L"--stdin") && !use_stdin) { use_stdin = true; continue; }
         else if (arg_eq(av[i], L"--temp") && !temp) { temp = true; continue; }
         else if (arg_eq(av[i], L"--json")) continue;
@@ -343,8 +347,14 @@ int cli_cmd_annotate(int ac, WCHAR **av, bool json)
         *val = av[++i];
     }
     int specs = (spec != NULL) + (ops != NULL) + use_stdin;
-    if (!image || specs != 1 || (out_arg && temp)) {
+    if (!image || specs > 1 || (specs == 0 && !beautify) || (beautify_pad && !beautify && specs == 0) ||
+        (out_arg && temp)) {
         cli_print_fail(json, EXIT_USAGE, L"usage", T(ERR_OPT_CONFLICT));
+        return EXIT_USAGE;
+    }
+    if ((beautify && !beautify_parse_preset(beautify, NULL)) ||
+        (beautify_pad && !beautify_parse_padding(beautify_pad, NULL))) {
+        cli_print_fail(json, EXIT_USAGE, L"usage", T(ERR_BEAUTIFY));
         return EXIT_USAGE;
     }
 
@@ -357,7 +367,9 @@ int cli_cmd_annotate(int ac, WCHAR **av, bool json)
     }
 
     bool del_spec = false;
-    if (spec) {
+    if (specs == 0 || (spec && arg_eq(spec, L"-"))) {
+        lstrcpyW(spec_path, L"-");
+    } else if (spec) {
         DWORD sn = GetFullPathNameW(spec, COUNTOF(spec_path), spec_path, NULL);
         if (!sn || (int)sn >= COUNTOF(spec_path))
             lstrcpynW(spec_path, spec, COUNTOF(spec_path));
@@ -382,6 +394,14 @@ int cli_cmd_annotate(int ac, WCHAR **av, bool json)
     str_add_quoted(&args, spec_path);
     str_add(&args, L" ");
     str_add_quoted(&args, out_path);
+    if (beautify) {
+        str_add(&args, L" --beautify ");
+        str_add_quoted(&args, beautify);
+    }
+    if (beautify_pad) {
+        str_add(&args, L" --beautify-pad ");
+        str_add_quoted(&args, beautify_pad);
+    }
     if (json)
         str_add(&args, L" --json");
     int rc = cli_spawn_helper_pipe(args.p, &out, 120000);

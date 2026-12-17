@@ -941,6 +941,7 @@ FUNC ov_begin_ex
         mov dword ptr OV(OV_DRAG), DR_NONE
         mov dword ptr OV(OV_TOOL), T_NONE
         call ov_toolbar_begin
+        call ov_beautify_begin
         call ov_style_reset
         mov byte ptr OV(OV_STYLE_PICK), 0
         mov byte ptr OV(OV_STYLE_SKIP), 0
@@ -1274,6 +1275,8 @@ FUNC finish
         call output_image
         test al, al
         jz .Lfi_cancel
+        lea rcx, [rsp + FI_OUT]
+        call ov_beautify_finish
         mov esi, dword ptr OV(OV_SHOT + SHOT_VX)
         add esi, dword ptr OV(OV_SEL + RC_L)    /* sx */
         mov edi, dword ptr OV(OV_SHOT + SHOT_VY)

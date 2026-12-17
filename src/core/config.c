@@ -176,8 +176,9 @@ void config_defaults(Config *c)
         c->toolbar.action_enabled |= 1u << act;
         c->toolbar.action_key[act] = toolbar_action_default_key(act);
     }
-    c->toolbar.action_folded = (1u << TB_ACT_TRANSLATE) | (1u << TB_ACT_OCRCOPY);
+    c->toolbar.action_folded = (1u << TB_ACT_TRANSLATE) | (1u << TB_ACT_OCRCOPY) | (1u << TB_ACT_BEAUTIFY);
     c->toolbar.fold = true;
+    config_beautify_defaults(&c->beautify);
     c->anno_prefs.same_color = true;
     c->anno_prefs.reedit = ANNO_REEDIT_ON;
     c->anno_prefs.quick_mark = ANNO_QUICK_ON;
@@ -566,6 +567,7 @@ bool config_load(Config *c)
     GetPrivateProfileStringW(L"Mica", L"capture", L"dxgi", v, COUNTOF(v), path);
     c->gdi = arg_eq(v, L"gdi");
     config_load_toolbar_layout(&c->toolbar, path);
+    config_load_beautify(&c->beautify, path);
     c->ocr_small = GetPrivateProfileIntW(L"Mica", L"ocr_small", 0, path) == 1;
     c->privacy_whole_line = GetPrivateProfileIntW(L"Mica", L"privacy_whole_line", 0, path) == 1;
     c->tray = GetPrivateProfileIntW(L"Mica", L"tray", 1, path) != 0;
@@ -689,6 +691,7 @@ bool config_save(const Config *c)
     str_addf(&s, L"ocr_small=%d\r\n", c->ocr_small);
     str_addf(&s, L"privacy_whole_line=%d\r\n", c->privacy_whole_line);
     config_save_toolbar_layout(&s, &c->toolbar);
+    config_save_beautify(&s, &c->beautify);
     WCHAR cross[16];
     wsprintfW(cross, L"%06X", (unsigned)c->cross_color);
     str_addf(&s,

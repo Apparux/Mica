@@ -1,5 +1,6 @@
 /* Mica.com inspection & privacy subcommands: monitors, windows, ocr, privacy, capture --privacy, and region resolution. */
 #include "app/cli_internal.h"
+#include "core/config.h"
 #include "core/lang.h"
 #include "net/json.h"
 
@@ -518,7 +519,8 @@ static void cli_print_daemon_err(bool json, const Str *reply)
 }
 
 static int run_privacy_capture_pipeline(WCHAR **cap_av, int cap_ac, const WCHAR *out_path,
-                                        bool whole_line, bool blur, bool once, bool json)
+                                        bool whole_line, bool blur, const WCHAR *beautify,
+                                        const WCHAR *beautify_pad, bool once, bool json)
 {
     Str cap_reply = {0};
     int cap_rc = cli_run_daemon_cmd(cap_ac, cap_av, false, once, json, &cap_reply);
@@ -539,11 +541,22 @@ static int run_privacy_capture_pipeline(WCHAR **cap_av, int cap_ac, const WCHAR 
         cli_print_fail(json, EXIT_FAIL, L"capture_failed", T(NO_CONNECT));
         return EXIT_FAIL;
     }
+    WCHAR priv_tmp[MAX_PATH * 2];
+    const WCHAR *priv_out = out_path;
+    if (beautify) {
+        if (!cli_make_temp_file(L"mica_priv_bt", L".png", priv_tmp, COUNTOF(priv_tmp))) {
+            DeleteFileW(raw_temp.p);
+            str_free(&raw_temp);
+            cli_print_fail(json, EXIT_FAIL, L"failed", L"Cannot create temporary file\n");
+            return EXIT_FAIL;
+        }
+        priv_out = priv_tmp;
+    }
     Str args = {0}, out = {0};
     str_add(&args, L" --privacy-file ");
     str_add_quoted(&args, raw_temp.p);
     str_add(&args, L" ");
-    str_add_quoted(&args, out_path);
+    str_add_quoted(&args, priv_out);
     if (whole_line) str_add(&args, L" --whole-line");
     if (blur) str_add(&args, L" --blur");
     if (json) str_add(&args, L" --json");
@@ -552,13 +565,45 @@ static int run_privacy_capture_pipeline(WCHAR **cap_av, int cap_ac, const WCHAR 
     DeleteFileW(raw_temp.p);
     str_free(&raw_temp);
     if (rc < 0) {
+        if (beautify)
+            DeleteFileW(priv_tmp);
         str_free(&out);
         cli_print_fail(json, EXIT_FAIL, L"spawn", T(CANNOT_START));
         return EXIT_FAIL;
     }
-    if (out.p)
-        cli_print(out.p, rc != EXIT_OK && !json);
+    if (!beautify || rc != EXIT_OK) {
+        if (beautify)
+            DeleteFileW(priv_tmp);
+        if (out.p)
+            cli_print(out.p, rc != EXIT_OK && !json);
+        str_free(&out);
+        return rc;
+    }
     str_free(&out);
+    Str bargs = {0}, bout = {0};
+    str_add(&bargs, L" --annotate ");
+    str_add_quoted(&bargs, priv_tmp);
+    str_add(&bargs, L" - ");
+    str_add_quoted(&bargs, out_path);
+    str_add(&bargs, L" --beautify ");
+    str_add_quoted(&bargs, beautify);
+    if (beautify_pad) {
+        str_add(&bargs, L" --beautify-pad ");
+        str_add_quoted(&bargs, beautify_pad);
+    }
+    if (json)
+        str_add(&bargs, L" --json");
+    rc = cli_spawn_helper_pipe(bargs.p, &bout, 120000);
+    str_free(&bargs);
+    DeleteFileW(priv_tmp);
+    if (rc < 0) {
+        str_free(&bout);
+        cli_print_fail(json, EXIT_FAIL, L"spawn", T(CANNOT_START));
+        return EXIT_FAIL;
+    }
+    if (bout.p)
+        cli_print(bout.p, rc != EXIT_OK && !json);
+    str_free(&bout);
     return rc;
 }
 
@@ -677,13 +722,13 @@ int cli_cmd_privacy(int ac, WCHAR **av, bool json)
     cap_av[cap_ac++] = L"--json";
     if (once)
         cap_av[cap_ac++] = L"--once";
-    return run_privacy_capture_pipeline(cap_av, cap_ac, out_path, whole_line, blur, once, json);
+    return run_privacy_capture_pipeline(cap_av, cap_ac, out_path, whole_line, blur, NULL, NULL, once, json);
 }
 
 int cli_cmd_capture_privacy(int ac, WCHAR **av, bool json)
 {
     const WCHAR *window = NULL, *rect = NULL, *monitor = NULL, *timeout = NULL, *delay = NULL,
-                *out_arg = NULL, *max_w = NULL;
+                *out_arg = NULL, *max_w = NULL, *beautify = NULL, *beautify_pad = NULL;
     bool full = false, wait = false, temp = false, clip = false, pin = false, once = false;
     bool privacy = false, whole_line = false, blur = false;
     for (int i = 1; i < ac; i++) {
@@ -695,6 +740,8 @@ int cli_cmd_capture_privacy(int ac, WCHAR **av, bool json)
         else if (arg_eq(av[i], L"--delay")) val = &delay;
         else if (arg_eq(av[i], L"--out")) val = &out_arg;
         else if (arg_eq(av[i], L"--max-width")) val = &max_w;
+        else if (arg_eq(av[i], L"--beautify")) val = &beautify;
+        else if (arg_eq(av[i], L"--beautify-pad")) val = &beautify_pad;
         else if (arg_eq(av[i], L"--full") && !full) { full = true; continue; }
         else if (arg_eq(av[i], L"--wait") && !wait) { wait = true; continue; }
         else if (arg_eq(av[i], L"--temp") && !temp) { temp = true; continue; }
@@ -729,8 +776,14 @@ int cli_cmd_capture_privacy(int ac, WCHAR **av, bool json)
         cli_print_fail(json, EXIT_USAGE, L"usage", T(ERR_NO_SOURCE));
         return EXIT_USAGE;
     }
-    if (!privacy || clip || pin || (monitor && !full) || (timeout && !wait) || (out_arg && temp) || sources > 1) {
+    if (!privacy || clip || pin || (monitor && !full) || (timeout && !wait) || (out_arg && temp) ||
+        sources > 1 || (beautify_pad && !beautify)) {
         cli_print_fail(json, EXIT_USAGE, L"usage", T(ERR_OPT_CONFLICT));
+        return EXIT_USAGE;
+    }
+    if ((beautify && !beautify_parse_preset(beautify, NULL)) ||
+        (beautify_pad && !beautify_parse_padding(beautify_pad, NULL))) {
+        cli_print_fail(json, EXIT_USAGE, L"usage", T(ERR_BEAUTIFY));
         return EXIT_USAGE;
     }
     int tv = 0;
@@ -780,5 +833,5 @@ int cli_cmd_capture_privacy(int ac, WCHAR **av, bool json)
     cap_av[cap_ac++] = L"--temp";
     cap_av[cap_ac++] = L"--json";
     if (once) cap_av[cap_ac++] = L"--once";
-    return run_privacy_capture_pipeline(cap_av, cap_ac, out_path, whole_line, blur, once, json);
+    return run_privacy_capture_pipeline(cap_av, cap_ac, out_path, whole_line, blur, beautify, beautify_pad, once, json);
 }

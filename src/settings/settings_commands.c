@@ -33,6 +33,9 @@ bool settings_set_switch(Config *cfg, int id, bool on)
     case PREF_ANNO_PIN_REMEMBER: cfg->anno_prefs.pin_remember_tool = on; break;
     case PREF_ANNO_CAP_REMEMBER: cfg->anno_prefs.capture_remember_tool = on; break;
     case PREF_ANNO_CLIP_SEL: cfg->anno_prefs.clip_selection = on; break;
+    case PREF_BEAUTIFY_ENABLE: cfg->beautify.enabled = on; break;
+    case PREF_BEAUTIFY_SHADOW: cfg->beautify.shadow = on; break;
+    case PREF_BEAUTIFY_ROUND: cfg->beautify.round = on; break;
     default: return false;
     }
     return true;
@@ -73,6 +76,21 @@ void pref_populate_page(int i)
         SendDlgItemMessageW(p, PREF_PRIVACY_MODE, CB_ADDSTRING, 0, (LPARAM)T(PRIVACY_KEYWORDS));
         SendDlgItemMessageW(p, PREF_PRIVACY_MODE, CB_ADDSTRING, 0, (LPARAM)T(PRIVACY_LINE));
         SendDlgItemMessageW(p, PREF_PRIVACY_MODE, CB_SETCURSEL, g_pref.cfg.privacy_whole_line, 0);
+        _Static_assert(S_C_BEAUTIFY_BG_VIOLET - S_C_BEAUTIFY_BG_TRANSPARENT == BEAUTIFY_BG_COUNT - 1,
+                       "beautify preset strings stay in enum order");
+        _Static_assert(S_C_BEAUTIFY_PAD_WIDE - S_C_BEAUTIFY_PAD_COMPACT == BEAUTIFY_PAD_COUNT - 1,
+                       "beautify padding strings stay in enum order");
+        for (int k = 0; k < BEAUTIFY_BG_COUNT; k++)
+            SendDlgItemMessageW(p, PREF_BEAUTIFY_PRESET, CB_ADDSTRING, 0, (LPARAM)g_tr[S_C_BEAUTIFY_BG_TRANSPARENT + k]);
+        SendDlgItemMessageW(p, PREF_BEAUTIFY_PRESET, CB_SETCURSEL,
+                            CLAMPI(g_pref.cfg.beautify.preset, 0, BEAUTIFY_BG_COUNT - 1), 0);
+        for (int k = 0; k < BEAUTIFY_PAD_COUNT; k++)
+            SendDlgItemMessageW(p, PREF_BEAUTIFY_PAD, CB_ADDSTRING, 0, (LPARAM)g_tr[S_C_BEAUTIFY_PAD_COMPACT + k]);
+        SendDlgItemMessageW(p, PREF_BEAUTIFY_PAD, CB_SETCURSEL,
+                            CLAMPI(g_pref.cfg.beautify.padding, 0, BEAUTIFY_PAD_COUNT - 1), 0);
+        CheckDlgButton(p, PREF_BEAUTIFY_ENABLE, g_pref.cfg.beautify.enabled);
+        CheckDlgButton(p, PREF_BEAUTIFY_SHADOW, g_pref.cfg.beautify.shadow);
+        CheckDlgButton(p, PREF_BEAUTIFY_ROUND, g_pref.cfg.beautify.round);
         for (int k = 0; k < 2; k++)
             SendDlgItemMessageW(p, IDC_APP_TITLE, CB_ADDSTRING, 0, (LPARAM)g_tr[S_C_APP_PROGRAM + k]);
         SendDlgItemMessageW(p, IDC_APP_TITLE, CB_SETCURSEL, g_pref.cfg.app_title, 0);
@@ -226,6 +244,8 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
         return;
     int *choice = id == IDC_THEME ? &g_pref.cfg.theme : id == IDC_DETECT ? &g_pref.cfg.detect : id == IDC_NAME ? &g_pref.cfg.name
                  : id == IDC_APP_TITLE ? &g_pref.cfg.app_title : id == PREF_PRIVACY_MODE ? &g_pref.cfg.privacy_whole_line
+                 : id == PREF_BEAUTIFY_PRESET ? &g_pref.cfg.beautify.preset
+                 : id == PREF_BEAUTIFY_PAD ? &g_pref.cfg.beautify.padding
                  : id == PREF_ANNO_REEDIT ? &g_pref.cfg.anno_prefs.reedit
                  : id == PREF_ANNO_QUICK_MARK ? &g_pref.cfg.anno_prefs.quick_mark
                  : id == PREF_ANNO_PEN_CURSOR ? &g_pref.cfg.anno_prefs.pen_cursor : NULL;
@@ -234,6 +254,11 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
         if (code == CBN_SELCHANGE && i >= 0) {
             *choice = i;
             pref_apply();
+            if (id == PREF_BEAUTIFY_PRESET || id == PREF_BEAUTIFY_PAD) {
+                HWND pv = GetDlgItem(page, PREF_BEAUTIFY_PREVIEW);
+                if (pv)
+                    InvalidateRect(pv, NULL, FALSE);
+            }
             if (id == IDC_THEME) {
                 pref_palette();
                 pref_tr_apply_theme_edits();
@@ -278,6 +303,11 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
             }
             if (id == IDC_U_AUTO)
                 EnableWindow(GetDlgItem(page, IDC_U_AUTO_INSTALL), on);
+            if (id == PREF_BEAUTIFY_ENABLE || id == PREF_BEAUTIFY_SHADOW || id == PREF_BEAUTIFY_ROUND) {
+                HWND pv = GetDlgItem(page, PREF_BEAUTIFY_PREVIEW);
+                if (pv)
+                    InvalidateRect(pv, NULL, FALSE);
+            }
             if (pref_save_settings())
                 pref_notify_daemon(id, on);
             return;
@@ -539,6 +569,15 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
             EnableWindow(GetDlgItem(page, IDC_APP_TITLE), d.app_name);
             g_pref.cfg.also_save = d.also_save;
             CheckDlgButton(page, IDC_ALSO_SAVE, d.also_save ? BST_CHECKED : BST_UNCHECKED);
+            g_pref.cfg.beautify = d.beautify;
+            CheckDlgButton(page, PREF_BEAUTIFY_ENABLE, d.beautify.enabled ? BST_CHECKED : BST_UNCHECKED);
+            SendDlgItemMessageW(page, PREF_BEAUTIFY_PRESET, CB_SETCURSEL, (WPARAM)d.beautify.preset, 0);
+            SendDlgItemMessageW(page, PREF_BEAUTIFY_PAD, CB_SETCURSEL, (WPARAM)d.beautify.padding, 0);
+            CheckDlgButton(page, PREF_BEAUTIFY_SHADOW, d.beautify.shadow ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(page, PREF_BEAUTIFY_ROUND, d.beautify.round ? BST_CHECKED : BST_UNCHECKED);
+            HWND pv = GetDlgItem(page, PREF_BEAUTIFY_PREVIEW);
+            if (pv)
+                InvalidateRect(pv, NULL, FALSE);
         } else if (page == g_pref.page[PG_ANNOTATION]) {
             g_pref.cfg.anno_prefs = d.anno_prefs;
             CheckDlgButton(page, PREF_ANNO_SAME_COLOR, d.anno_prefs.same_color ? BST_CHECKED : BST_UNCHECKED);

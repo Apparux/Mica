@@ -19,6 +19,7 @@ static const int kTbActionBtn[TB_ACT_COUNT] = {
     [TB_ACT_PIN] = B_PIN,       [TB_ACT_SAVE] = B_SAVE,   [TB_ACT_TRANSLATE] = B_TRANSLATE,
     [TB_ACT_OCR] = B_OCR,       [TB_ACT_OCRCOPY] = B_OCRCOPY, [TB_ACT_LONG] = B_LONG,
     [TB_ACT_REC] = B_REC,       [TB_ACT_GIF] = B_GIF,       [TB_ACT_PRIVACY] = B_PRIVACY,
+    [TB_ACT_BEAUTIFY] = B_BEAUTIFY,
 };
 extern uint32_t ovp_scale_key;
 

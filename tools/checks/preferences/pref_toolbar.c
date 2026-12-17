@@ -86,7 +86,7 @@ void pt_check_toolbar(void)
     unsigned def_tools_more = 0;
     for (int t = T_NUMBER; t <= T_LAST; t++)
         def_tools_more |= 1u << t;
-    unsigned def_act_more = (1u << TB_ACT_TRANSLATE) | (1u << TB_ACT_OCRCOPY);
+    unsigned def_act_more = (1u << TB_ACT_TRANSLATE) | (1u << TB_ACT_OCRCOPY) | (1u << TB_ACT_BEAUTIFY);
     pt_check(disk.toolbar.folded == def_tools_more && disk.toolbar.action_folded == def_act_more &&
              !(disk.toolbar.action_folded & ((1u << TB_ACT_PIN) | (1u << TB_ACT_SAVE) |
                                              (1u << TB_ACT_OCR) | (1u << TB_ACT_LONG) | (1u << TB_ACT_REC) |
@@ -198,7 +198,7 @@ void pt_check_toolbar(void)
     for (int i = 0; i < TB_ACT_COUNT; i++)
         pt_tool_key(act_list, VK_DOWN, false);
     pt_tool_key(act_list, VK_DOWN, true);
-    pt_check(g_pref.cfg.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_PRIVACY, "Last action can move past the list");
+    pt_check(g_pref.cfg.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_BEAUTIFY, "Last action can move past the list");
 
     for (int i = 1; i < TB_ACT_COUNT; i++)
         pt_tool_row_set_seg(act_list, i, HIT_SEG_OFF);
@@ -256,9 +256,9 @@ void pt_check_toolbar(void)
              disk.toolbar.enabled == (all & ~(1u << T_PEN)) &&
              disk.toolbar.folded == (1u << T_RECT) &&
              disk.toolbar.action_order[0] == TB_ACT_SAVE && disk.toolbar.action_order[1] == TB_ACT_OCR &&
-             disk.toolbar.action_order[2] == TB_ACT_PIN && disk.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_PRIVACY &&
+             disk.toolbar.action_order[2] == TB_ACT_PIN && disk.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_BEAUTIFY &&
              disk.toolbar.action_enabled == (all_act & ~(1u << TB_ACT_SAVE)) &&
-             disk.toolbar.action_folded == (1u << TB_ACT_REC) && !disk.toolbar.fold,
+             disk.toolbar.action_folded == ((1u << TB_ACT_REC) | (1u << TB_ACT_BEAUTIFY)) && !disk.toolbar.fold,
              "Partial or repeated toolbar/action entries corrupted the order or fold setting");
 
     WritePrivateProfileStringW(L"Mica", L"toolbar_ver", NULL, path);

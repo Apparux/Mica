@@ -276,6 +276,7 @@ static const Shortcut kShortcuts[] = {
     {0, S_SC_PIN, NULL, 0, 0, TB_ACT_PIN},
     {0, S_SC_OCR, NULL, 0, 0, TB_ACT_OCR},
     {0, S_PRIVACY_CAPTURE, NULL, 0, 0, TB_ACT_PRIVACY},
+    {0, S_SC_BEAUTIFY, NULL, 0, 0, TB_ACT_BEAUTIFY},
     {0, S_PM_OCR, NULL, 0, 0, TB_ACT_OCRCOPY},
     {0, S_SC_LONG, NULL, 0, 0, TB_ACT_LONG},
     {0, S_SC_SIZE, L"Ctrl+R", 0, 0, -1},

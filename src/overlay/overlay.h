@@ -56,6 +56,8 @@ const ToolbarLayout *ov_host_toolbar(const WCHAR **pin_hotkey_out);
 int ov_host_theme(void);
 bool ov_host_exit_ask(void);
 void ov_host_disable_exit_ask(void);
+void ov_host_beautify(BeautifyPrefs *out);
+bool ov_beautify_alpha(void);
 void color_hex_set(int on); /* main.c: keep the picker's HEX / RGB choice */
 int pick_picked(uint32_t rgb, int sx, int sy); /* main.c: non-zero if `pick --wait` handled it and picker should close */
 /* main.c: a capture was copied or pinned and is off the screen. While the settings say "also save",
