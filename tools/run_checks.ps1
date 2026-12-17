@@ -13,6 +13,7 @@ try {
     $catalog = @(
         [pscustomobject]@{ Name = 'clipboard';     Suite = 'fast';    Path = 'tools/checks/check_clipboard.ps1' }
         [pscustomobject]@{ Name = 'font_list';     Suite = 'fast';    Path = 'tools/checks/check_font_list.ps1' }
+        [pscustomobject]@{ Name = 'install_pkg';   Suite = 'fast';    Path = 'tools/checks/check_install_pkg.ps1' }
         [pscustomobject]@{ Name = 'pin_text';      Suite = 'fast';    Path = 'tools/checks/check_pin_text.ps1' }
         [pscustomobject]@{ Name = 'privacy';       Suite = 'fast';    Path = 'tools/checks/check_privacy.ps1' }
         [pscustomobject]@{ Name = 'rec_gif';       Suite = 'fast';    Path = 'tools/checks/check_rec_gif.ps1' }

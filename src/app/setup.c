@@ -1,11 +1,12 @@
 /* Mica_win_setup_amd64.exe: the installer.
  *
- * Per-user (no admin, no UAC), no registry. Copies the two program files that are
- * embedded as resources into the install folder, adds a Start menu folder (Mica and
- * its uninstaller), optionally the Startup shortcut, then starts Mica. The new files
- * are written first (*.new); only then is a running Mica closed and both files
- * swapped in, or neither. Replaced files are moved aside as *.old (allowed even while
- * they run); Mica deletes them on its next start.
+ * Per-user (no admin, no UAC). Copies the two program files that are embedded as
+ * resources into the install folder, adds a Start menu folder (Mica and its
+ * uninstaller), optionally the Startup shortcut, and registers the per-user
+ * uninstall entry in HKCU, then starts Mica. The new files are written first (*.new);
+ * only then is a running Mica closed and both files swapped in, or neither. Replaced
+ * files are moved aside as *.old (allowed even while they run); Mica deletes them on
+ * its next start.
  *
  * The install folder: the one given with /D=, else where Mica is installed already
  * (the folder its Start menu shortcut points into), else %LOCALAPPDATA%\Programs\Mica.
@@ -95,29 +96,102 @@ static bool set_dir(const WCHAR *dir)
     return true;
 }
 
-/* Where Mica is installed: the folder its Start menu shortcut points into, if the
- * program is still there. The shortcut is read as it is, nothing is searched for. */
+static bool reg_set_sz(HKEY hk, const WCHAR *name, const WCHAR *val)
+{
+    DWORD cb = (DWORD)(lstrlenW(val) + 1) * sizeof(WCHAR);
+    return RegSetValueExW(hk, name, 0, REG_SZ, (const BYTE *)val, cb) == ERROR_SUCCESS;
+}
+
+static bool reg_set_dword(HKEY hk, const WCHAR *name, DWORD val)
+{
+    return RegSetValueExW(hk, name, 0, REG_DWORD, (const BYTE *)&val, sizeof val) == ERROR_SUCCESS;
+}
+
+bool install_arp_write(const WCHAR *dir, const WCHAR *exe, DWORD size_kb)
+{
+    if (!dir || !*dir || !exe || !*exe)
+        return false;
+    if (lstrlenW(dir) >= MAX_PATH || lstrlenW(exe) >= MAX_PATH)
+        return false;
+    HKEY hk = NULL;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, UNINSTALL_REG_KEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &hk, NULL) != ERROR_SUCCESS)
+        return false;
+
+    WCHAR icon[MAX_PATH + 8], cmd[MAX_PATH + 32], quiet[MAX_PATH + 32], date[16];
+    wsprintfW(icon, L"%s,0", exe);
+    wsprintfW(cmd, L"\"%s\" --uninstall", exe);
+    wsprintfW(quiet, L"\"%s\" --uninstall /S", exe);
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    wsprintfW(date, L"%04u%02u%02u", st.wYear, st.wMonth, st.wDay);
+
+    bool ok = true;
+    ok &= reg_set_sz(hk, L"DisplayName", L"Mica");
+    ok &= reg_set_sz(hk, L"DisplayVersion", MICA_VERSION);
+    ok &= reg_set_sz(hk, L"Publisher", INSTALL_PUBLISHER);
+    ok &= reg_set_sz(hk, L"DisplayIcon", icon);
+    ok &= reg_set_sz(hk, L"InstallLocation", dir);
+    ok &= reg_set_sz(hk, L"UninstallString", cmd);
+    ok &= reg_set_sz(hk, L"QuietUninstallString", quiet);
+    ok &= reg_set_sz(hk, L"URLInfoAbout", INSTALL_URL_ABOUT);
+    ok &= reg_set_sz(hk, L"HelpLink", INSTALL_URL_HELP);
+    ok &= reg_set_sz(hk, L"URLUpdateInfo", INSTALL_URL_UPDATES);
+    ok &= reg_set_sz(hk, L"InstallDate", date);
+    ok &= reg_set_dword(hk, L"EstimatedSize", size_kb ? size_kb : 1u);
+    ok &= reg_set_dword(hk, L"NoModify", 1u);
+    ok &= reg_set_dword(hk, L"NoRepair", 1u);
+    RegCloseKey(hk);
+    return ok;
+}
+
+bool install_arp_dir(WCHAR *dir)
+{
+    if (!dir)
+        return false;
+    HKEY hk = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, UNINSTALL_REG_KEY, 0, KEY_QUERY_VALUE, &hk) != ERROR_SUCCESS)
+        return false;
+    WCHAR buf[MAX_PATH], exe[MAX_PATH];
+    DWORD type = 0, cb = sizeof buf - sizeof(WCHAR);
+    LSTATUS st = RegQueryValueExW(hk, L"InstallLocation", NULL, &type, (BYTE *)buf, &cb);
+    RegCloseKey(hk);
+    if (st != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || cb < sizeof(WCHAR) || cb > sizeof buf - sizeof(WCHAR))
+        return false;
+    int n = (int)(cb / sizeof(WCHAR));
+    buf[n] = 0;
+    n = lstrlenW(buf);
+    while (n > 0 && (buf[n - 1] == L'\\' || buf[n - 1] == L'/'))
+        buf[--n] = 0;
+    if (!n || !join(exe, buf, L"Mica.exe") || !exists(exe))
+        return false;
+    lstrcpyW(dir, buf);
+    return true;
+}
+
+/* Where Mica is installed: the folder its Start menu shortcut points into, or the HKCU
+ * uninstall record if the shortcut was moved or removed. */
 static bool installed_dir(WCHAR *dir)
 {
     WCHAR menu[MAX_PATH], lnk[MAX_PATH], exe[MAX_PATH] = L"";
     IShellLinkW *sl = NULL;
     IPersistFile *pf = NULL;
-    if (!special(CSIDL_PROGRAMS, MENU_FOLDER, menu) || !join(lnk, menu, MENU_APP_LNK) || !exists(lnk))
-        return false;
-    if (SUCCEEDED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl))) {
-        if (SUCCEEDED(IShellLinkW_QueryInterface(sl, &IID_IPersistFile, (void **)&pf))) {
-            if (FAILED(IPersistFile_Load(pf, lnk, STGM_READ)) || IShellLinkW_GetPath(sl, exe, MAX_PATH, NULL, SLGP_RAWPATH) != S_OK)
-                exe[0] = 0;
-            IPersistFile_Release(pf);
+    if (special(CSIDL_PROGRAMS, MENU_FOLDER, menu) && join(lnk, menu, MENU_APP_LNK) && exists(lnk)) {
+        if (SUCCEEDED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl))) {
+            if (SUCCEEDED(IShellLinkW_QueryInterface(sl, &IID_IPersistFile, (void **)&pf))) {
+                if (FAILED(IPersistFile_Load(pf, lnk, STGM_READ)) || IShellLinkW_GetPath(sl, exe, MAX_PATH, NULL, SLGP_RAWPATH) != S_OK)
+                    exe[0] = 0;
+                IPersistFile_Release(pf);
+            }
+            IShellLinkW_Release(sl);
         }
-        IShellLinkW_Release(sl);
+        WCHAR *name = wcsrchr(exe, L'\\');
+        if (name && !lstrcmpiW(name + 1, L"Mica.exe") && exists(exe)) {
+            *name = 0;
+            lstrcpyW(dir, exe);
+            return true;
+        }
     }
-    WCHAR *name = wcsrchr(exe, L'\\');
-    if (!name || lstrcmpiW(name + 1, L"Mica.exe") || !exists(exe))
-        return false;
-    *name = 0;
-    lstrcpyW(dir, exe);
-    return true;
+    return install_arp_dir(dir);
 }
 
 /* The folder picker of Windows. The program gets a folder of its own in what was picked,
@@ -273,6 +347,18 @@ static void delete_new(void)
             DeleteFileW(tmp);
 }
 
+static DWORD installed_size_kb(void)
+{
+    DWORD total = 0;
+    for (int i = 0; i < COUNTOF(kFiles); i++) {
+        HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(kFiles[i].id), (LPCWSTR)RT_RCDATA);
+        if (r)
+            total += SizeofResource(NULL, r);
+    }
+    DWORD kb = (total + 1023u) / 1024u;
+    return kb ? kb : 1u;
+}
+
 /* autostart: 1 on, 0 off, -1 leave as it is. ocr: have Mica download its text
  * recognition module (its preferences open on that page and begin). */
 static bool install(int autostart, bool ocr)
@@ -313,6 +399,7 @@ static bool install(int autostart, bool ocr)
             else
                 DeleteFileW(lnk);
         }
+        install_arp_write(I.dir, I.exe, installed_size_kb());
     }
     /* Start Mica again: the new version, or the old one if the swap failed.
      * Break away from a terminal's job (`Mica update --install`) like the CLI does. */

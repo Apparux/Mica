@@ -43,6 +43,7 @@ git diff --check
 | GIF 编码 | `tools/checks/check_rec_gif.ps1` | 用合成画面编码并解码，核对差分矩形、透明像素、调色板切换、重复帧合并和长延时拆分，不采集桌面 |
 | 录屏捕获 / GDI 回退 | `tools/checks/check_rec_fallback.ps1` | DXGI/D3D11 缺失回退与资源释放（链接 `render/draw.S` 与 `render/draw_aa.S`）；会在 `build/` 录制短桌面片段 |
 | CLI & AI Agent 端到端 | `tools/checks/check_cli_agent.ps1` | CLI 命令参数、JSON 输出与退出码；可选 OCR 检查通过 `$env:MICA_TEST_OCR_DIR` 指定模型目录 |
+| 安装程序 / 打包产物 / 包管理器清单 | `tools/checks/check_install_pkg.ps1` | 隔离验证 HKCU ARP 卸载项写/读/删、便携 zip 压缩包、Scoop JSON 与 WinGet 清单（含 `winget validate`） |
 
 ### 首选项可视化辅助模式
 

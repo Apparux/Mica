@@ -1,8 +1,8 @@
 /* `Mica.exe --uninstall [/S]`: removes exactly what the installer and the app
- * created, by name: the Start menu folder, the Startup shortcut, the program files
- * and the INI files next to this exe. Never deletes anything recursively; the folder
- * itself is only removed when it is empty. The running exe is deleted by a small
- * hidden cmd.exe after this process exits. */
+ * created, by name: the Start menu folder, the Startup shortcut, the HKCU uninstall
+ * entry, the program files and the INI files next to this exe. Never deletes anything
+ * recursively; the folder itself is only removed when it is empty. The running exe is
+ * deleted by a small hidden cmd.exe after this process exits. */
 #include "ocr/ocr.h"
 #include "core/common.h"
 #include "core/install.h"
@@ -68,6 +68,18 @@ static BOOL CALLBACK close_translation(HWND window, LPARAM param)
     return TRUE;
 }
 
+void install_arp_remove(void)
+{
+    typedef LSTATUS(WINAPI *PFN_RegDeleteKeyW)(HKEY, LPCWSTR);
+    HMODULE adv = LoadLibraryW(L"advapi32.dll");
+    if (!adv)
+        return;
+    PFN_RegDeleteKeyW reg_del = (PFN_RegDeleteKeyW)(void *)GetProcAddress(adv, "RegDeleteKeyW");
+    if (reg_del)
+        reg_del(HKEY_CURRENT_USER, UNINSTALL_REG_KEY);
+    FreeLibrary(adv);
+}
+
 int uninstall_main(bool silent)
 {
     WCHAR exe[MAX_PATH], dir[MAX_PATH], p[MAX_PATH], q[MAX_PATH];
@@ -107,6 +119,9 @@ int uninstall_main(bool silent)
     }
     if (special(get, CSIDL_STARTUP, STARTUP_LNK, p))
         DeleteFileW(p);
+    if (sh)
+        FreeLibrary(sh);
+    install_arp_remove();
 
     for (int i = 0; i < 20 && !ocr_remove(); i++) /* the text recognition module; its helper may take a moment to leave */
         Sleep(100);

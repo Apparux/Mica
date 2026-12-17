@@ -1,5 +1,5 @@
 @echo off
-rem The three files of a release, into build\dist. Run build.bat first.
+rem The four files of a release, into build\dist. Run build.bat first.
 rem Pass /published-ocr to reuse the original build\Mica_ocr*.zip archives instead
 rem of rebuilding them from build\ocr. Their published sizes are still checked.
 rem
@@ -7,6 +7,8 @@ rem   Mica_win_setup_amd64.exe                    the installer. Its name never 
 rem                                                   copies ask for it by name when they update
 rem   Mica_<version>_portable_x64.exe             Mica.exe by itself: nothing to install, it runs
 rem                                                   from wherever it is put
+rem   Mica_<version>_portable_x64.zip             Mica.exe + Mica.com: portable archive for Scoop
+rem                                                   and CLI / AI Agent usage
 rem   Mica_<version>_portable_with_OCR_x64.exe    the same program carrying the text recognition
 rem                                                   module: the module's zip is put after it, and it
 rem                                                   unpacks that beside itself when text is first
@@ -29,6 +31,7 @@ rem A changed module is published under a new tag, with its hashes in src\ocr\oc
 setlocal
 cd /d "%~dp0"
 if not exist build\Mica.exe (echo build\Mica.exe is missing: run build.bat first & exit /b 1)
+if not exist build\Mica.com (echo build\Mica.com is missing: run build.bat first & exit /b 1)
 if not exist build\Mica_win_setup_amd64.exe (echo the installer is missing: run build.bat first & exit /b 1)
 for /f "tokens=3" %%v in ('findstr /C:"#define MICA_VERSION" src\core\common.h') do set V=%%v
 set V=%V:L"=%
@@ -60,6 +63,7 @@ call :sized %ZIP% MODULE_BYTES || exit /b 1
 call :sized %RUNTIME_ZIP% RUNTIME_BYTES || exit /b 1
 
 copy /y build\Mica_win_setup_amd64.exe %D% >nul || exit /b 1
+"%TAR%" -a -c -f %D%\Mica_%V%_portable_x64.zip -C build Mica.exe Mica.com || exit /b 1
 copy /y build\Mica.exe %D%\Mica_%V%_portable_x64.exe >nul || exit /b 1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack\pack_line2para.ps1 || exit /b 1
 copy /b /y build\Mica.exe + build\line2para.onnx + %ZIP% %D%\Mica_%V%_portable_with_OCR_x64.exe >nul || exit /b 1

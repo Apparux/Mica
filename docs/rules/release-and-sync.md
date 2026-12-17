@@ -4,7 +4,7 @@
 
 ## 1. 打包与可选模块校验
 
-- **构建与打包入口**：`build.bat` 是唯一完整构建入口；`pack.bat` 在构建完成后生成 `build/dist/` 发布包。
+- **构建与打包入口**：`build.bat` 是唯一完整构建入口；`pack.bat` 在构建完成后生成 `build/dist/` 发布包（含安装版 `Mica_win_setup_amd64.exe`、单文件便携版 `Mica_<版本>_portable_x64.exe`、含 `Mica.exe` + `Mica.com` 的便携压缩包 `Mica_<版本>_portable_x64.zip` 与带 OCR 便携完整版 `Mica_<版本>_portable_with_OCR_x64.exe`）。
 - **OCR 模块打包**：
   - 默认 `pack.bat` 需预先准备 `build/ocr/` 中的模块文件；`pack.bat /published-ocr` 复用 `build/Mica_ocr.zip` 与 `build/Mica_ocr_runtime.zip`，但仍会校验发布包体积（解析 `src/ocr/ocr_get.c` 中的 `MODULE_BYTES` / `RUNTIME_BYTES`）。
   - 带 OCR 的便携版额外调用 `tools/pack/pack_line2para.ps1`，将经 SHA-256 校验的 `line2para` 权重打包在原版 OCR ZIP 之前；其它构建按需下载，离线译图仅读取本地或包内权重。
@@ -22,7 +22,14 @@
 3. **产物命名稳定**：安装包固定名称 `Mica_win_setup_amd64.exe` 被自动更新器依赖，不要随意更改。
 4. **发布触发**：版本 tag 使用 `vMAJOR.MINOR.PATCH`；推送该 tag 后 `.github/workflows/release.yml` 自动完成版本一致性校验、构建、打包与 GitHub Release 发布。
 
-## 3. 仓库远程与上游选择性同步
+## 3. 包管理器清单与发版同步（Scoop / WinGet）
+
+- **本地生成清单**：打包完成后可运行 `tools/pack/gen_pkg_manifests.ps1`（缺省读取 `src/core/common.h` 版本号与 `build/dist/` 产物哈希），在 `build/pkg-manifests/` 生成独立 Scoop bucket 所需的 `scoop/bucket/mica.json` 与 WinGet 四文件清单 `winget/manifests/d/dark-hxx/Mica/<版本>/`。
+- **发版可选自动同步**：`.github/workflows/release.yml` 在发布 GitHub Release 后以非阻塞方式生成清单并按密钥开关执行同步（未配置密钥时自动跳过）：
+  - **Scoop 独立 bucket**：配置仓库 Secret `SCOOP_BUCKET_TOKEN`（及可选仓库 Variable `SCOOP_BUCKET_REPO`，默认 `dark-hxx/scoop-bucket`）后，自动将 `bucket/mica.json` 提交推送至目标 bucket 仓库。
+  - **WinGet（`winget-pkgs`）**：首次需凭带 HKCU 卸载项的正式版手动向 `microsoft/winget-pkgs` 提交初始 PR；配置 Secret `WINGET_TOKEN` 后，后续发版由 `winget-releaser` 自动提交版本更新 PR。
+
+## 4. 仓库远程与上游选择性同步
 
 详细同步流程与历次集成记录见 [docs/upstream-sync.md](../upstream-sync.md)。核心约定：
 

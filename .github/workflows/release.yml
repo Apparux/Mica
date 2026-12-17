@@ -118,6 +118,7 @@ jobs:
           $assets = @(
             'build/dist/Mica_win_setup_amd64.exe',
             "build/dist/Mica_$($env:RELEASE_VERSION)_portable_x64.exe",
+            "build/dist/Mica_$($env:RELEASE_VERSION)_portable_x64.zip",
             "build/dist/Mica_$($env:RELEASE_VERSION)_portable_with_OCR_x64.exe"
           )
           foreach ($asset in $assets) {
@@ -152,6 +153,7 @@ jobs:
             '| --- | --- |',
             '| `Mica_win_setup_amd64.exe` | 安装包（推荐大多数用户，支持应用内自动更新） |',
             "| ``Mica_${ver}_portable_x64.exe`` | 便携单文件版（按需下载本地 OCR 模块） |",
+            "| ``Mica_${ver}_portable_x64.zip`` | 便携压缩包（含 ``Mica.exe`` 与 ``Mica.com``，适合 Scoop 与命令行 / AI Agent） |",
             "| ``Mica_${ver}_portable_with_OCR_x64.exe`` | 便携完整版（内置 PP-OCRv6 Tiny 本地识字模块，开箱即用） |",
             '',
             "完整历史变更见 [CHANGELOG.md](https://github.com/$repo/blob/$tag/CHANGELOG.md)。"
@@ -169,3 +171,63 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not upload release assets.' }
           gh release edit $tag --repo $repo --title "Mica $tag" --notes-file $notesFile --draft=false --latest
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish release.' }
+
+      - name: Generate package manifests
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & tools/pack/gen_pkg_manifests.ps1 -Version $env:RELEASE_VERSION -OutDir build/dist/pkg-manifests
+
+      - name: Check package manager tokens
+        id: tokens
+        env:
+          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          $hasScoop = -not [string]::IsNullOrWhiteSpace($env:SCOOP_BUCKET_TOKEN)
+          $hasWinget = -not [string]::IsNullOrWhiteSpace($env:WINGET_TOKEN)
+          "scoop=$($hasScoop.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "winget=$($hasWinget.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - name: Update Scoop bucket
+        if: steps.tokens.outputs.scoop == 'true'
+        continue-on-error: true
+        env:
+          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          SCOOP_BUCKET_REPO: ${{ vars.SCOOP_BUCKET_REPO || 'dark-hxx/scoop-bucket' }}
+          RELEASE_VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bucketDir = 'build/scoop-bucket'
+          if (Test-Path -LiteralPath $bucketDir) { Remove-Item -Recurse -Force $bucketDir }
+          $repoUrl = "https://x-access-token:$($env:SCOOP_BUCKET_TOKEN)@github.com/$($env:SCOOP_BUCKET_REPO).git"
+          git clone --depth 1 $repoUrl $bucketDir
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clone Scoop bucket repository.' }
+          New-Item -ItemType Directory -Path "$bucketDir/bucket" -Force | Out-Null
+          Copy-Item -LiteralPath 'build/dist/pkg-manifests/scoop/bucket/mica.json' -Destination "$bucketDir/bucket/mica.json" -Force
+          Push-Location $bucketDir
+          try {
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add bucket/mica.json
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "mica: Update to version $($env:RELEASE_VERSION)"
+              if ($LASTEXITCODE -ne 0) { throw 'Could not commit Scoop manifest update.' }
+              git push
+              if ($LASTEXITCODE -ne 0) { throw 'Could not push Scoop bucket update.' }
+            }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Submit WinGet manifest PR
+        if: steps.tokens.outputs.winget == 'true'
+        continue-on-error: true
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: dark-hxx.Mica
+          version: ${{ steps.version.outputs.number }}
+          installers-regex: 'Mica_win_setup_amd64\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
