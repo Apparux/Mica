@@ -81,18 +81,20 @@ void pt_check_pages(HWND window, const WCHAR *ini)
     pt_check(pin_cfg.pin_frame && pin_cfg.pin_text && IsDlgButtonChecked(g_pref.page[PG_PIN], IDC_PIN_FRAME) == BST_CHECKED,
              "Pin defaults reset did not restore external pin shadow and border change");
 
-    pt_choose(PG_RECORD, PREF_REC_FORMAT, REC_FMT_GIF);
-    pt_check(!IsWindowEnabled(GetDlgItem(g_pref.page[PG_RECORD], PREF_AUDIO)), "GIF must disable audio selection");
-    pt_choose(PG_RECORD, PREF_FPS, 3);
+    pref_select_page(PG_RECORD);
+    HWND rec_cfg_page = g_pref.page[PG_RECORD];
+    pt_check(SendDlgItemMessageW(rec_cfg_page, PREF_FPS, CB_GETCOUNT, 0, 0) == COUNTOF(kPrefRecFrameRates) &&
+             SendDlgItemMessageW(rec_cfg_page, PREF_GIF_FPS, CB_GETCOUNT, 0, 0) == COUNTOF(kPrefGifFrameRates) &&
+             IsWindowEnabled(GetDlgItem(rec_cfg_page, PREF_AUDIO)),
+             "Recording page MP4/GIF FPS counts or enabled audio mismatch");
+    pt_choose(PG_RECORD, PREF_FPS, 2);
+    pt_choose(PG_RECORD, PREF_GIF_FPS, 0);
+    pt_choose(PG_RECORD, PREF_AUDIO, REC_AUD_BOTH);
     pt_click(PG_RECORD, PREF_CURSOR);
     config_load(&disk);
-    pt_check(disk.rec_format == REC_FMT_GIF && disk.rec_fps == 60 && disk.rec_cursor == g_pref.cfg.rec_cursor,
-             "Recording controls did not persist to the existing configuration");
-    pt_choose(PG_RECORD, PREF_REC_FORMAT, REC_FMT_MP4);
-    pt_choose(PG_RECORD, PREF_AUDIO, REC_AUD_BOTH);
-    pt_check(IsWindowEnabled(GetDlgItem(g_pref.page[PG_RECORD], PREF_AUDIO)), "MP4 must enable audio selection");
-    config_load(&disk);
-    pt_check(disk.rec_audio == REC_AUD_BOTH, "Audio choice was not saved");
+    pt_check(disk.rec_fps == 60 && disk.rec_gif_fps == 10 && disk.rec_audio == REC_AUD_BOTH &&
+             disk.rec_cursor == g_pref.cfg.rec_cursor,
+             "Recording controls did not persist independent MP4/GIF FPS and audio to disk");
 
     pref_select_page(PG_GENERAL);
     pt_check(pt_ctrl_visible(g_pref.page[PG_GENERAL], IDC_INI_PATH) && pt_ctrl_visible(g_pref.page[PG_GENERAL], IDC_OPEN_INI) &&
@@ -211,21 +213,33 @@ void pt_check_pages(HWND window, const WCHAR *ini)
     pt_click(PG_PICKER, PREF_PICK_FMT + 60);
     config_load(&disk);
     pt_check(!disk.color_hex, "Picker RGB choice was not saved");
-    config_set_rec(REC_FMT_GIF, 15, 3, false, true, REC_AUD_MIC);
+    config_set_rec(15, 10, 3, false, true, REC_AUD_MIC);
     pt_choose(PG_GENERAL, IDC_THEME, THEME_DARK);
     config_load(&disk);
-    pt_check(disk.rec_format == REC_FMT_GIF && disk.rec_fps == 15 && disk.rec_audio == REC_AUD_MIC,
+    pt_check(disk.rec_fps == 15 && disk.rec_gif_fps == 10 && disk.rec_audio == REC_AUD_MIC,
              "Preferences overwrote recording helper changes");
     SendMessageW(window, WM_ACTIVATE, WA_ACTIVE, 0);
-    pt_check(SendDlgItemMessageW(g_pref.page[PG_RECORD], PREF_FPS, CB_GETCURSEL, 0, 0) == 1,
+    pt_check(SendDlgItemMessageW(g_pref.page[PG_RECORD], PREF_FPS, CB_GETCURSEL, 0, 0) == 0 &&
+             SendDlgItemMessageW(g_pref.page[PG_RECORD], PREF_GIF_FPS, CB_GETCURSEL, 0, 0) == 0,
              "Recording controls did not refresh after another helper changed the settings");
     pt_click(PG_RECORD, IDC_DEFAULTS);
     Config defaults;
     config_defaults(&defaults);
     config_load(&disk);
-    pt_check(disk.rec_format == defaults.rec_format && disk.rec_fps == defaults.rec_fps &&
+    pt_check(disk.rec_fps == defaults.rec_fps && disk.rec_gif_fps == defaults.rec_gif_fps &&
              disk.rec_audio == defaults.rec_audio && disk.theme == THEME_DARK,
              "Recording reset changed other pages or missed recording defaults");
+    {
+        WCHAR path[MAX_PATH];
+        config_path(path, COUNTOF(path));
+        WritePrivateProfileStringW(L"Mica", L"rec_format", L"gif", path);
+        WritePrivateProfileStringW(L"Mica", L"rec_fps", L"10", path);
+        WritePrivateProfileStringW(L"Mica", L"rec_gif_fps", NULL, path);
+        config_load(&disk);
+        pt_check(disk.rec_fps == 30 && disk.rec_gif_fps == 10,
+                 "Legacy rec_fps=10 did not migrate to GIF 10 FPS with MP4 30 FPS default");
+        config_save(&g_pref.cfg);
+    }
 
     pref_select_page(PG_AGENT);
     pt_check(IsDlgButtonChecked(g_pref.page[PG_AGENT], IDC_CLI_CAPTURE) == BST_CHECKED,

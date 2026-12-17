@@ -86,12 +86,12 @@ void pt_check_toolbar(void)
     unsigned def_tools_more = 0;
     for (int t = T_NUMBER; t <= T_LAST; t++)
         def_tools_more |= 1u << t;
-    unsigned def_act_more = (1u << TB_ACT_TRANSLATE) | (1u << TB_ACT_OCRCOPY) | (1u << TB_ACT_GIF);
+    unsigned def_act_more = (1u << TB_ACT_TRANSLATE) | (1u << TB_ACT_OCRCOPY);
     pt_check(disk.toolbar.folded == def_tools_more && disk.toolbar.action_folded == def_act_more &&
              !(disk.toolbar.action_folded & ((1u << TB_ACT_PIN) | (1u << TB_ACT_SAVE) |
                                              (1u << TB_ACT_OCR) | (1u << TB_ACT_LONG) | (1u << TB_ACT_REC) |
-                                             (1u << TB_ACT_PRIVACY))),
-             "Default More-menu fold masks missed keeping OCR/Long/Record/Privacy unfolded");
+                                             (1u << TB_ACT_GIF) | (1u << TB_ACT_PRIVACY))),
+             "Default More-menu fold masks missed keeping OCR/Long/Record/GIF/Privacy unfolded");
 
     pt_tool_row_set_seg(list, 6, HIT_SEG_MORE); /* fold mosaic */
     pt_tool_tab_click(page, 1);
@@ -260,6 +260,20 @@ void pt_check_toolbar(void)
              disk.toolbar.action_enabled == (all_act & ~(1u << TB_ACT_SAVE)) &&
              disk.toolbar.action_folded == (1u << TB_ACT_REC) && !disk.toolbar.fold,
              "Partial or repeated toolbar/action entries corrupted the order or fold setting");
+
+    WritePrivateProfileStringW(L"Mica", L"toolbar_ver", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions",
+                               L"pin,save,translate,ocr,ocrcopy,long,rec,gif,privacy", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions_more", L"translate,ocrcopy,gif", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_fold", L"1", path);
+    config_load(&disk);
+    pt_check(!(disk.toolbar.action_folded & (1u << TB_ACT_GIF)) && disk.toolbar.action_folded == def_act_more,
+             "Legacy toolbar upgrade did not unfold GIF automatically");
+    disk.toolbar.action_folded |= 1u << TB_ACT_GIF;
+    config_save(&disk);
+    config_load(&disk);
+    pt_check((disk.toolbar.action_folded & (1u << TB_ACT_GIF)) != 0,
+             "Manually re-folding GIF after upgrade was not preserved");
 
     /* Customizable toolbar shortcuts + dynamic Ctrl+1..9 order-following. */
     pt_click(PG_TOOLBAR, IDC_DEFAULTS);

@@ -84,7 +84,7 @@ typedef struct {
 extern PrefState g_pref;
 extern const WCHAR kPrefViewport[];
 extern const int kPrefTabLabels[PG_COUNT];
-extern const int kPrefRecFrameRates[4], kPrefShelfMaxPresets[4], kPrefCaptureDelayPresets[7];
+extern const int kPrefRecFrameRates[3], kPrefGifFrameRates[2], kPrefShelfMaxPresets[4], kPrefCaptureDelayPresets[7];
 extern const PrefAgentSkill kPrefAgentSkills[PREF_AGENT_SKILL_COUNT];
 
 #include "settings/settings_ui_internal.h"

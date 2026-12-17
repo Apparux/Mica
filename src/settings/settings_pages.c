@@ -167,11 +167,16 @@ int pref_compose_page(int which, int width, bool create)
             .primary_id = IDC_REC_PICK, .primary_label = T(C_CHANGE), .open_id = PREF_REC_OPEN,
         });
         pref_flow_card_close(f);
+        pref_flow_head(f, L"MP4 (H.264)");
         pref_flow_card_open(f);
-        pref_flow_line_pair_text(f, P_FORMAT_LABEL, T(P_RECORD_FORMAT), PREF_REC_FORMAT, ROW_COMBO);
         pref_flow_line_pair_text(f, P_FPS_LABEL, T(P_FPS), PREF_FPS, ROW_COMBO);
         pref_flow_line_pair_text(f, P_QUALITY_LABEL, T(P_AUDIO), PREF_AUDIO, ROW_COMBO);
         pref_flow_card_close(f);
+        pref_flow_head(f, L"GIF");
+        pref_flow_card_open(f);
+        pref_flow_line_pair_text(f, P_GIF_FPS_LABEL, T(P_FPS), PREF_GIF_FPS, ROW_COMBO);
+        pref_flow_card_close(f);
+        pref_flow_head(f, T(TAB_GENERAL));
         pref_flow_card_open(f);
         pref_flow_line_switch(f, PREF_COUNTDOWN, T(REC_COUNTDOWN), 0);
         pref_flow_line_switch(f, PREF_CURSOR, T(REC_CURSOR), 0);

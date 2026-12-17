@@ -1820,7 +1820,6 @@ X(P_PICKER, "取色器", "取色器", "Color picker", "スポイト", "색상 �
 X(P_PICK_HINT, "单击复制颜色，Esc 退出。", "點一下複製顏色，Esc 離開。", "Click to copy a color. Esc exits.", "クリックで色をコピー、Esc で終了。", "클릭하여 색상을 복사하고 Esc로 종료합니다.", "Cliquez pour copier. Échap pour quitter.", "Klicken kopiert die Farbe. Esc beendet.", "Clic para copiar el color. Esc para salir.")
 X(P_PICK_KEYS,"设置取色快捷键","設定取色快速鍵","Set picker shortcut","スポイトのショートカットを設定","색상 추출 단축키 설정","Raccourci de la pipette","Pipettenkürzel festlegen","Configurar atajo de cuentagotas")
 X(P_RECORD, "录屏", "錄影", "Recording", "画面録画", "화면 녹화", "Enregistrement", "Aufnahme", "Grabación")
-X(P_RECORD_FORMAT, "录制格式", "錄影格式", "Recording format", "録画形式", "녹화 형식", "Format vidéo", "Videoformat", "Formato de vídeo")
 X(P_RECORD_KEYS,"设置录屏快捷键","設定錄影快速鍵","Set recording shortcut","録画ショートカットを設定","녹화 단축키 설정","Raccourci d’enregistrement","Aufnahmekürzel festlegen","Configurar atajo de grabación")
 X(P_SAVED, "已保存", "已儲存", "Saved", "保存しました", "저장됨", "Enregistré", "Gespeichert", "Guardado")
 X(P_UPDATE_PORTABLE,

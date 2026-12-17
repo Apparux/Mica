@@ -121,11 +121,13 @@ void pref_populate_page(int i)
         break;
     case PG_RECORD:
         pref_add_tip(p, IDC_SAVE_LABEL, g_pref.shared_path);
-        SendDlgItemMessageW(p, PREF_REC_FORMAT, CB_ADDSTRING, 0, (LPARAM)L"MP4 (H.264)");
-        SendDlgItemMessageW(p, PREF_REC_FORMAT, CB_ADDSTRING, 0, (LPARAM)L"GIF");
         for (int k = 0; k < COUNTOF(kPrefRecFrameRates); k++) {
             wsprintfW(t, L"%d FPS", kPrefRecFrameRates[k]);
             SendDlgItemMessageW(p, PREF_FPS, CB_ADDSTRING, 0, (LPARAM)t);
+        }
+        for (int k = 0; k < COUNTOF(kPrefGifFrameRates); k++) {
+            wsprintfW(t, L"%d FPS", kPrefGifFrameRates[k]);
+            SendDlgItemMessageW(p, PREF_GIF_FPS, CB_ADDSTRING, 0, (LPARAM)t);
         }
         for (int k = 0; k < 4; k++)
             SendDlgItemMessageW(p, PREF_AUDIO, CB_ADDSTRING, 0, (LPARAM)g_tr[S_REC_AUD_OFF + k]);
@@ -177,14 +179,13 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
         return;
     }
     if (code == CBN_SELCHANGE &&
-        (id == PREF_REC_FORMAT || id == PREF_FPS || id == PREF_AUDIO || id == PREF_SHELF_MAX || id == PREF_CAPTURE_DELAY)) {
+        (id == PREF_FPS || id == PREF_GIF_FPS || id == PREF_AUDIO || id == PREF_SHELF_MAX || id == PREF_CAPTURE_DELAY)) {
         int value = (int)SendMessageW(ctl, CB_GETCURSEL, 0, 0);
         if (value < 0) return;
-        if (id == PREF_REC_FORMAT) {
-            g_pref.cfg.rec_format = value;
-            EnableWindow(GetDlgItem(page, PREF_AUDIO), value == REC_FMT_MP4);
-        } else if (id == PREF_FPS) {
-            g_pref.cfg.rec_fps = kPrefRecFrameRates[value];
+        if (id == PREF_FPS) {
+            g_pref.cfg.rec_fps = kPrefRecFrameRates[CLAMPI(value, 0, COUNTOF(kPrefRecFrameRates) - 1)];
+        } else if (id == PREF_GIF_FPS) {
+            g_pref.cfg.rec_gif_fps = kPrefGifFrameRates[CLAMPI(value, 0, COUNTOF(kPrefGifFrameRates) - 1)];
         } else if (id == PREF_SHELF_MAX) {
             g_pref.cfg.shelf_max_items = kPrefShelfMaxPresets[CLAMPI(value, 0, COUNTOF(kPrefShelfMaxPresets) - 1)];
         } else if (id == PREF_CAPTURE_DELAY) {
@@ -571,15 +572,15 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
                              d.color_hex ? PREF_PICK_FMT : PREF_PICK_FMT + 60);
         } else if (page == g_pref.page[PG_RECORD]) {
             g_pref.cfg.rec_dir[0] = 0;
-            g_pref.cfg.rec_format = d.rec_format;
             g_pref.cfg.rec_fps = d.rec_fps;
+            g_pref.cfg.rec_gif_fps = d.rec_gif_fps;
             g_pref.cfg.rec_countdown = d.rec_countdown;
             g_pref.cfg.rec_cursor = d.rec_cursor;
             g_pref.cfg.rec_click_fx = d.rec_click_fx;
             g_pref.cfg.rec_audio = d.rec_audio;
             g_pref.custom = false;
-            SendDlgItemMessageW(page, PREF_REC_FORMAT, CB_RESETCONTENT, 0, 0);
             SendDlgItemMessageW(page, PREF_FPS, CB_RESETCONTENT, 0, 0);
+            SendDlgItemMessageW(page, PREF_GIF_FPS, CB_RESETCONTENT, 0, 0);
             SendDlgItemMessageW(page, PREF_AUDIO, CB_RESETCONTENT, 0, 0);
             pref_populate_page(PG_RECORD);
         } else if (page == g_pref.page[PG_HOTKEYS]) {

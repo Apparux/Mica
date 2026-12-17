@@ -96,7 +96,7 @@ static void rec_begin_worker(void)
     }
     KillTimer(g_rec.bar, TMR_CD);
     rec_hotkeys_ready(false);
-    config_set_rec(g_rec.format, rec_active_fps(), g_rec.countdown, g_rec.opt_cursor != 0, g_rec.click_fx, g_rec.audio);
+    config_set_rec(g_rec.fps_mp4, g_rec.fps_gif, g_rec.countdown, g_rec.opt_cursor != 0, g_rec.click_fx, g_rec.audio);
     rec_make_out_path();
 
     g_rec.state = ST_RECORDING;
@@ -472,7 +472,7 @@ int rec_main(int argc, WCHAR **argv)
     }
     ui_pal = theme_is_dark(cfg.theme) ? kPalDark : kPalLight;
 
-    g_rec.format = cfg.rec_format;
+    g_rec.format = REC_FMT_MP4;
     if (argc > 7) {
         if (arg_eq(argv[7], L"gif"))
             g_rec.format = REC_FMT_GIF;
@@ -480,7 +480,7 @@ int rec_main(int argc, WCHAR **argv)
             g_rec.format = REC_FMT_MP4;
     }
     g_rec.fps_mp4 = (cfg.rec_fps == 15 || cfg.rec_fps == 60) ? cfg.rec_fps : 30;
-    g_rec.fps_gif = (cfg.rec_fps == 10) ? 10 : 15;
+    g_rec.fps_gif = (cfg.rec_gif_fps == 10) ? 10 : 15;
     g_rec.countdown = cfg.rec_countdown;
     g_rec.audio = cfg.rec_audio;
     g_rec.click_fx = cfg.rec_click_fx;

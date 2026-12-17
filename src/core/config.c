@@ -176,7 +176,7 @@ void config_defaults(Config *c)
         c->toolbar.action_enabled |= 1u << act;
         c->toolbar.action_key[act] = toolbar_action_default_key(act);
     }
-    c->toolbar.action_folded = (1u << TB_ACT_TRANSLATE) | (1u << TB_ACT_OCRCOPY) | (1u << TB_ACT_GIF);
+    c->toolbar.action_folded = (1u << TB_ACT_TRANSLATE) | (1u << TB_ACT_OCRCOPY);
     c->toolbar.fold = true;
     c->anno_prefs.same_color = true;
     c->anno_prefs.reedit = ANNO_REEDIT_ON;
@@ -221,8 +221,8 @@ void config_defaults(Config *c)
     c->cross_color = 0x00D6F5;
     c->detect = DETECT_ELEMENTS;
     c->capture_delay = 3;
-    c->rec_format = REC_FMT_MP4;
     c->rec_fps = 30;
+    c->rec_gif_fps = 15;
     c->rec_countdown = 3;
     c->rec_cursor = true;
     c->rec_click_fx = false;
@@ -294,7 +294,6 @@ static const WCHAR *kHkKeys[HK_COUNT] = {
 };
 static const WCHAR *kThemes[] = {L"auto", L"light", L"dark"}; /* by THEME_* */
 static const WCHAR *kDetects[] = {L"controls", L"windows", L"elements"}; /* by DETECT_* */
-static const WCHAR *kRecFormats[] = {L"mp4", L"gif"}; /* by REC_FMT_* */
 static const WCHAR *kRecAudios[] = {L"off", L"system", L"mic", L"both"}; /* by REC_AUD_* */
 static const WCHAR *kAnnoReedits[ANNO_REEDIT_COUNT] = {L"on", L"off", L"never", L"text_only"}; /* by ANNO_REEDIT_* */
 static const WCHAR *kAnnoQuicks[ANNO_QUICK_COUNT] = {L"on", L"off"}; /* by ANNO_QUICK_* */
@@ -600,9 +599,10 @@ bool config_load(Config *c)
     c->open_capture = GetPrivateProfileIntW(L"Mica", L"open_capture", 0, path) != 0;
     c->open_capture_hotkeys = GetPrivateProfileIntW(L"Mica", L"open_capture_hotkeys", 1, path) != 0;
     c->debug_log = GetPrivateProfileIntW(L"Mica", L"debug_log", 0, path) != 0;
-    c->rec_format = ini_pick(path, L"rec_format", kRecFormats, COUNTOF(kRecFormats), REC_FMT_MP4);
     int rfps = (int)GetPrivateProfileIntW(L"Mica", L"rec_fps", 30, path);
-    c->rec_fps = (rfps == 10 || rfps == 15 || rfps == 30 || rfps == 60) ? rfps : 30;
+    c->rec_fps = (rfps == 15 || rfps == 60) ? rfps : 30;
+    int gfps = (int)GetPrivateProfileIntW(L"Mica", L"rec_gif_fps", 0, path);
+    c->rec_gif_fps = (gfps == 10 || gfps == 15) ? gfps : (rfps == 10 ? 10 : 15);
     int rcd = (int)GetPrivateProfileIntW(L"Mica", L"rec_countdown", 3, path);
     c->rec_countdown = rcd > 0 ? 3 : 0;
     c->rec_cursor = GetPrivateProfileIntW(L"Mica", L"rec_cursor", 1, path) != 0;
@@ -701,8 +701,10 @@ bool config_save(const Config *c)
     str_add(&s, c->save_dir); /* by itself: str_addf stops at 1024 characters */
     str_add(&s, L"\r\nrec_dir=");
     str_add(&s, c->rec_dir);
-    str_addf(&s, L"\r\nrec_format=%s\r\nrec_fps=%d\r\nrec_countdown=%d\r\nrec_cursor=%d\r\nrec_click_fx=%d\r\nrec_audio=%s",
-             kRecFormats[CLAMPI(c->rec_format, 0, 1)], c->rec_fps, c->rec_countdown, c->rec_cursor ? 1 : 0,
+    int rfps = (c->rec_fps == 15 || c->rec_fps == 60) ? c->rec_fps : 30;
+    int gfps = (c->rec_gif_fps == 10) ? 10 : 15;
+    str_addf(&s, L"\r\nrec_fps=%d\r\nrec_gif_fps=%d\r\nrec_countdown=%d\r\nrec_cursor=%d\r\nrec_click_fx=%d\r\nrec_audio=%s",
+             rfps, gfps, c->rec_countdown, c->rec_cursor ? 1 : 0,
              c->rec_click_fx ? 1 : 0, kRecAudios[CLAMPI(c->rec_audio, 0, 3)]);
     AnnoPrefs ap = c->anno_prefs;
     sanitize_anno_prefs(&ap);
@@ -827,12 +829,12 @@ void config_set_last_dir(const WCHAR *dir)
     config_save(&c);
 }
 
-void config_set_rec(int format, int fps, int countdown, bool cursor, bool click_fx, int audio)
+void config_set_rec(int fps_mp4, int fps_gif, int countdown, bool cursor, bool click_fx, int audio)
 {
     Config c;
     config_load(&c);
-    c.rec_format = CLAMPI(format, REC_FMT_MP4, REC_FMT_GIF);
-    c.rec_fps = (fps == 10 || fps == 15 || fps == 30 || fps == 60) ? fps : 30;
+    c.rec_fps = (fps_mp4 == 15 || fps_mp4 == 60) ? fps_mp4 : 30;
+    c.rec_gif_fps = (fps_gif == 10) ? 10 : 15;
     c.rec_countdown = countdown > 0 ? 3 : 0;
     c.rec_cursor = cursor;
     c.rec_click_fx = click_fx;

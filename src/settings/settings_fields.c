@@ -343,7 +343,8 @@ void pref_open_in_explorer(HWND anchor, const WCHAR *path, bool select_file)
     g_pref.shell_exec(g_pref.dlg, NULL, explorer, arg, NULL, SW_SHOWNORMAL);
 }
 
-const int kPrefRecFrameRates[4] = {10, 15, 30, 60};
+const int kPrefRecFrameRates[3] = {15, 30, 60};
+const int kPrefGifFrameRates[2] = {10, 15};
 const int kPrefShelfMaxPresets[4] = {12, 24, 36, 48};
 const int kPrefCaptureDelayPresets[7] = {1, 2, 3, 5, 10, 15, 30};
 
@@ -387,12 +388,17 @@ void pref_show_record_options(void)
     HWND page = g_pref.page[PG_RECORD];
     if (!page)
         return;
-    SendDlgItemMessageW(page, PREF_REC_FORMAT, CB_SETCURSEL, g_pref.cfg.rec_format, 0);
+    int mp4_sel = 1;
     for (int i = 0; i < COUNTOF(kPrefRecFrameRates); i++)
         if (g_pref.cfg.rec_fps == kPrefRecFrameRates[i])
-            SendDlgItemMessageW(page, PREF_FPS, CB_SETCURSEL, i, 0);
+            mp4_sel = i;
+    SendDlgItemMessageW(page, PREF_FPS, CB_SETCURSEL, mp4_sel, 0);
+    int gif_sel = 1;
+    for (int i = 0; i < COUNTOF(kPrefGifFrameRates); i++)
+        if (g_pref.cfg.rec_gif_fps == kPrefGifFrameRates[i])
+            gif_sel = i;
+    SendDlgItemMessageW(page, PREF_GIF_FPS, CB_SETCURSEL, gif_sel, 0);
     SendDlgItemMessageW(page, PREF_AUDIO, CB_SETCURSEL, g_pref.cfg.rec_audio, 0);
-    EnableWindow(GetDlgItem(page, PREF_AUDIO), g_pref.cfg.rec_format == REC_FMT_MP4);
     CheckDlgButton(page, PREF_COUNTDOWN, g_pref.cfg.rec_countdown != 0);
     CheckDlgButton(page, PREF_CURSOR, g_pref.cfg.rec_cursor);
     CheckDlgButton(page, PREF_CLICK_FX, g_pref.cfg.rec_click_fx);

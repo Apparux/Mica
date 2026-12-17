@@ -65,8 +65,8 @@ bool pref_save_settings(void)
     KEEP_EXTERNAL(pin_live_text);
     KEEP_EXTERNAL(exit_ask);
     KEEP_EXTERNAL(color_hex);
-    KEEP_EXTERNAL(rec_format);
     KEEP_EXTERNAL(rec_fps);
+    KEEP_EXTERNAL(rec_gif_fps);
     KEEP_EXTERNAL(rec_countdown);
     KEEP_EXTERNAL(rec_cursor);
     KEEP_EXTERNAL(rec_click_fx);
@@ -710,8 +710,8 @@ INT_PTR CALLBACK pref_main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 g_pref.saved.color_hex = g_pref.cfg.color_hex = f.color_hex;
                 lstrcpynW(g_pref.saved.skip_update, f.skip_update, COUNTOF(g_pref.saved.skip_update));
                 lstrcpynW(g_pref.cfg.skip_update, f.skip_update, COUNTOF(g_pref.cfg.skip_update));
-                g_pref.saved.rec_format = g_pref.cfg.rec_format = f.rec_format;
                 g_pref.saved.rec_fps = g_pref.cfg.rec_fps = f.rec_fps;
+                g_pref.saved.rec_gif_fps = g_pref.cfg.rec_gif_fps = f.rec_gif_fps;
                 g_pref.saved.rec_audio = g_pref.cfg.rec_audio = f.rec_audio;
                 g_pref.saved.rec_countdown = g_pref.cfg.rec_countdown = f.rec_countdown;
                 g_pref.saved.rec_cursor = g_pref.cfg.rec_cursor = f.rec_cursor;

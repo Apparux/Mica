@@ -103,7 +103,7 @@ static void check_capture_toolbar(void)
     bool saved_ocr = ocr_there;
     static const int expected[] = {
         T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MARKER, T_MOSAIC, T_TEXT,
-        -1, B_UNDO, -1, B_OCR, B_LONG, B_REC, B_PRIVACY, B_MORE, B_PIN, B_SAVE, B_CLOSE, B_OK
+        -1, B_UNDO, -1, B_OCR, B_LONG, B_REC, B_GIF, B_PRIVACY, B_MORE, B_PIN, B_SAVE, B_CLOSE, B_OK
     };
     for (int ocr = 0; ocr < 2; ocr++) {
         ocr_there = ocr != 0;

@@ -126,8 +126,8 @@ typedef struct {
     bool debug_log;                   /* write diagnostic log to Mica.log next to the INI file */
     WCHAR save_dir[MAX_PATH];         /* default save location; empty: config_default_dir */
     WCHAR rec_dir[MAX_PATH];          /* where recordings go; empty: save_dir, then config_default_dir */
-    int rec_format;                   /* REC_FMT_MP4, REC_FMT_GIF */
-    int rec_fps;                      /* 10, 15, 30, 60 */
+    int rec_fps;                      /* MP4 frame rate: 15, 30, 60 */
+    int rec_gif_fps;                  /* GIF frame rate: 10, 15 */
     int rec_countdown;                /* 0 or 3 seconds */
     bool rec_cursor;                  /* capture mouse pointer */
     bool rec_click_fx;                /* mouse click ripple highlight */
@@ -146,7 +146,7 @@ void config_set_pin_frame(bool on);          /* and pin shadow/border, changed f
 void config_set_exit_ask(bool on);           /* and that one, from the question itself */
 void config_set_last_dir(const WCHAR *dir);  /* and the save dialog's folder, after it closed */
 void config_set_color_hex(bool on);          /* and the picker's HEX / RGB, from the picker */
-void config_set_rec(int format, int fps, int countdown, bool cursor, bool click_fx, int audio);
+void config_set_rec(int fps_mp4, int fps_gif, int countdown, bool cursor, bool click_fx, int audio);
 void config_set_anno_style(const AnnoStyle *a);
 void config_set_skip_update(const WCHAR *tag);
 void config_path(WCHAR *out, int cap);
