@@ -113,7 +113,10 @@ void pt_render_window(HWND window, const WCHAR *name)
     HGDIOBJ old = SelectObject(dc, bitmap);
     ShowWindow(window, SW_SHOWNOACTIVATE);
     UpdateWindow(window);
-    PrintWindow(window, dc, 2 /* PW_RENDERFULLCONTENT */);
+    if (g_pref_alert.conflicts)
+        SendMessageW(window, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT);
+    else
+        PrintWindow(window, dc, 2 /* PW_RENDERFULLCONTENT */);
     GdiFlush();
     WCHAR path[MAX_PATH];
     GetModuleFileNameW(NULL, path, COUNTOF(path));
@@ -136,16 +139,45 @@ void CALLBACK pt_render_alert(HWND window, UINT message, UINT_PTR id, DWORD time
 {
     KillTimer(NULL, id);
     HWND shown = FindWindowW(PREF_ALERT_CLASS, NULL);
+    if (shown && GetWindowThreadProcessId(shown, NULL) != GetCurrentThreadId())
+        shown = NULL;
     if (shown && g_alert_file)
         pt_render_window(shown, g_alert_file);
+    if (g_pref_alert.conflicts) {
+        pt_check(shown != NULL, "Hotkey alert window missing");
+        int rows = g_pref_alert.conflicts[HK_CAPTURE][0] ? 2 : 1;
+        RECT list = g_pref_alert.list;
+        pt_check(list.bottom - list.top == rows * g_pref_alert.row_height && list.top > g_pref_alert.body.bottom &&
+                 list.bottom < g_pref_alert.button[0].top, "Conflict rows missing or overlapping text or buttons");
+        pt_check(g_pref_alert.button[1].left > 0 && g_pref_alert.button[1].right < g_pref_alert.button[0].left,
+                 "Hotkey alert buttons overlap");
+        if (shown) {
+            SendMessageW(shown, WM_KEYDOWN, rows == 1 ? VK_RETURN : VK_ESCAPE, 0);
+            return;
+        }
+    }
     g_pref_alert.result = IDOK;
     PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
+}
+
+static void check_hotkey_alert(int theme, const WCHAR *file)
+{
+    WCHAR keys[HK_COUNT][40] = {[HK_SHELF_TOGGLE] = L"Alt+F3"};
+    if (theme == THEME_DARK)
+        lstrcpyW(keys[HK_CAPTURE], L"Ctrl+Shift+A");
+    g_alert_file = file;
+    SetTimer(NULL, 0, 50, pt_render_alert);
+    pt_check(settings_hotkey_alert(theme, keys) == (theme == THEME_LIGHT), "Hotkey alert keyboard action failed");
+    pt_check(!g_pref_alert.conflicts && !g_pref_style.body && !g_pref_style.title && !g_pref_style.nav_sel,
+             "Hotkey alert retained temporary state");
+    g_alert_file = NULL;
 }
 
 static void run_render_mode(HINSTANCE inst)
 {
     g_pref.portable = false;
     for (int theme = THEME_LIGHT; theme <= THEME_DARK; theme++) {
+        check_hotkey_alert(theme, theme == THEME_LIGHT ? L"conflict-light.bmp" : L"conflict-dark.bmp");
         config_defaults(&g_pref.cfg);
         g_pref.cfg.theme = theme;
         g_pref.saved = g_pref.cfg;
@@ -225,8 +257,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     pref_helper_init(inst);
     if (wcsstr(GetCommandLineW(), L"--render")) {
         run_render_mode(inst);
-        return 0;
+        return failures ? 1 : 0;
     }
+    check_hotkey_alert(THEME_LIGHT, NULL);
+    lang_choose(LG_DE);
+    check_hotkey_alert(THEME_DARK, NULL);
+    lang_choose(LG_ZH_CN);
     WCHAR ini[MAX_PATH], stale[MAX_PATH];
     config_path(ini, COUNTOF(ini));
     lstrcpyW(stale, ini);

@@ -498,6 +498,35 @@ void pref_add_tip(HWND page, int field, const WCHAR *text)
  * when it asks. Modal to the preferences; returns IDOK or IDCANCEL. ---- */
 PrefAlertState g_pref_alert;
 
+static const WCHAR *alert_label(int index)
+{
+    if (g_pref_alert.conflicts)
+        return index ? T(TR_CLOSE) : T(HK_WARN_EDIT);
+    return index ? T(TR_CANCEL) : T(OK_BTN);
+}
+
+static void alert_conflicts(HWND window, HDC dc)
+{
+    RECT list = g_pref_alert.list;
+    int inset = pref_dip(window, 12), row_height = g_pref_alert.row_height;
+    pref_px_round(list.left, list.top, list.right, list.bottom, pref_dip(window, 8), g_pref_style.field);
+    for (int id = 1; id < HK_COUNT; id++) {
+        const WCHAR *key = g_pref_alert.conflicts[id];
+        if (!*key)
+            continue;
+        RECT row = {list.left + inset, list.top, list.right - inset, list.top + row_height};
+        SelectObject(dc, g_pref_style.nav_sel);
+        SIZE size = {0};
+        GetTextExtentPoint32W(dc, key, lstrlenW(key), &size);
+        SetTextColor(dc, g_pref_style.ink);
+        DrawTextW(dc, key, -1, &row, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        row.right -= size.cx + inset;
+        SelectObject(dc, g_pref_style.body);
+        DrawTextW(dc, g_tr[kPrefGlobalLabels[id]], -1, &row, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        list.top += row_height;
+    }
+}
+
 static int alert_hit(LPARAM l)
 {
     POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
@@ -527,7 +556,7 @@ static void alert_paint(HWND h, HDC target)
     SetDCBrushColor(dc, bg);
     FillRect(dc, &r, GetStockObject(DC_BRUSH));
     int side = g_pref_alert.icon.right - g_pref_alert.icon.left;
-    HICON icon = (HICON)LoadImageW(g_pref.inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, side, side, 0);
+    HICON icon = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, side, side, 0);
     if (icon) {
         DrawIconEx(dc, g_pref_alert.icon.left, g_pref_alert.icon.top, icon, side, side, 0, NULL, DI_NORMAL);
         DestroyIcon(icon);
@@ -535,7 +564,16 @@ static void alert_paint(HWND h, HDC target)
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, g_pref_style.ink);
     RECT body = g_pref_alert.body;
+    if (g_pref_alert.conflicts) {
+        RECT title = {body.left, g_pref_alert.icon.top, body.right, body.top};
+        SelectObject(dc, g_pref_style.title);
+        DrawTextW(dc, T(HK_WARN_TITLE), -1, &title, DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, g_pref_style.body);
+        SetTextColor(dc, g_pref_style.high ? g_pref_style.ink : g_pref_style.muted);
+    }
     DrawTextW(dc, g_pref_alert.text, -1, &body, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    if (g_pref_alert.conflicts)
+        alert_conflicts(h, dc);
     for (int i = 0; i <= (int)g_pref_alert.ask; i++) {
         RECT b = g_pref_alert.button[i];
         bool primary = i == 0, lit = g_pref_alert.hot == i, pressed = lit && g_pref_alert.down == i;
@@ -555,7 +593,7 @@ static void alert_paint(HWND h, HDC target)
         }
         SelectObject(dc, primary ? g_pref_style.nav_sel : g_pref_style.body);
         SetTextColor(dc, primary ? g_pref_style.on_accent : g_pref_style.ink);
-        DrawTextW(dc, primary ? T(OK_BTN) : T(TR_CANCEL), -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(dc, alert_label(i), -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
     GdiFlush();
     BitBlt(target, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
@@ -636,58 +674,74 @@ static LRESULT CALLBACK alert_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProcW(h, m, w, l);
 }
 
-int pref_alert(const WCHAR *text, bool ask)
+static HWND alert_create(HWND owner, RECT anchor, const WCHAR *text, bool ask)
 {
-    pref_hide_tip();
-    WNDCLASSW wc = {CS_DROPSHADOW, alert_proc, 0, 0, g_pref.inst, NULL, LoadCursorW(NULL, IDC_ARROW), NULL, NULL,
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {CS_DROPSHADOW, alert_proc, 0, 0, inst, NULL, LoadCursorW(NULL, IDC_ARROW), NULL, NULL,
                     PREF_ALERT_CLASS};
     RegisterClassW(&wc);
     memset(&g_pref_alert, 0, sizeof g_pref_alert);
     g_pref_alert.ask = ask;
     g_pref_alert.hot = g_pref_alert.down = -1;
     g_pref_alert.text = text;
-    HWND o = g_pref.dlg;
-    int pad = pref_dip(o, 24), side = pref_dip(o, 40), gap = pref_dip(o, 16), width = pref_dip(o, 420);
+    return CreateWindowExW(0, PREF_ALERT_CLASS, T(SETTINGS_TITLE), WS_POPUP, (anchor.left + anchor.right) / 2,
+                           (anchor.top + anchor.bottom) / 2, 1, 1, owner, NULL, inst, NULL);
+}
+
+static int alert_run(HWND o, HWND owner, RECT anchor)
+{
+    bool ask = g_pref_alert.ask;
+    bool conflicts = g_pref_alert.conflicts != NULL;
+    int pad = pref_dip(o, 24), side = pref_dip(o, 40), gap = pref_dip(o, 16), width = pref_dip(o, conflicts ? 444 : 420);
     int bh = pref_dip(o, 32), bgap = pref_dip(o, 10), body_w = width - 2 * pad - side - gap;
     RECT body = {0, 0, body_w, 0};
     int label[2] = {0, 0};
     HDC dc = GetDC(o);
     if (dc) {
         HGDIOBJ old = SelectObject(dc, g_pref_style.body);
-        DrawTextW(dc, text, -1, &body, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+        DrawTextW(dc, g_pref_alert.text, -1, &body, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
         SelectObject(dc, g_pref_style.nav_sel);
         for (int i = 0; i <= (int)ask; i++) {
             RECT t = {0};
-            DrawTextW(dc, i ? T(TR_CANCEL) : T(OK_BTN), -1, &t, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            DrawTextW(dc, alert_label(i), -1, &t, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
             label[i] = t.right;
         }
         SelectObject(dc, old);
         ReleaseDC(o, dc);
     }
-    int text_h = MAXI(body.bottom, pref_dip(o, 18)), block = MAXI(side, text_h);
+    int heading = conflicts ? pref_dip(o, 28) : 0;
+    int text_h = MAXI(body.bottom, pref_dip(o, 18)), block = MAXI(side, heading + text_h);
     int height = pad + block + pref_dip(o, 24) + bh + pad;
     g_pref_alert.icon = (RECT){pad, pad, pad + side, pad + side};
-    g_pref_alert.body = (RECT){pad + side + gap, pad + (block - text_h) / 2, width - pad, pad + (block - text_h) / 2 + text_h};
+    int body_top = pad + (conflicts ? heading : (block - text_h) / 2);
+    g_pref_alert.body = (RECT){pad + side + gap, body_top, width - pad, body_top + text_h};
+    if (conflicts) {
+        int count = 0;
+        for (int id = 1; id < HK_COUNT; id++)
+            count += !!g_pref_alert.conflicts[id][0];
+        int available = anchor.bottom - anchor.top - height - 2 * gap;
+        int row = CLAMPI(available / count, pref_dip(o, 20), pref_dip(o, 40));
+        int start = pad + block + gap;
+        g_pref_alert.row_height = row;
+        g_pref_alert.list = (RECT){pad, start, width - pad, start + row * count};
+        height += gap + row * count;
+    }
     int top = height - pad - bh, right = width - pad;
     for (int i = 0; i <= (int)ask; i++) {
         int bw = MAXI(pref_dip(o, 88), label[i] + pref_dip(o, 32));
         g_pref_alert.button[i] = (RECT){right - bw, top, right, top + bh};
         right -= bw + bgap;
     }
-    RECT owner;
-    GetWindowRect(o, &owner);
-    int x = (owner.left + owner.right - width) / 2, y = (owner.top + owner.bottom - height) / 2;
-    HWND w = CreateWindowExW(0, PREF_ALERT_CLASS, T(SETTINGS_TITLE), WS_POPUP, x, y, width, height, o, NULL, g_pref.inst, NULL);
-    if (!w)
-        return ask ? MessageBoxW(o, text, T(SETTINGS_TITLE), MB_OKCANCEL | MB_ICONQUESTION)
-                   : MessageBoxW(o, text, T(SETTINGS_TITLE), MB_OK | MB_ICONWARNING);
+    int left = (anchor.left + anchor.right - width) / 2, top_pos = (anchor.top + anchor.bottom - height) / 2;
+    SetWindowPos(o, NULL, left, top_pos, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
     DWORD round = 2; /* DWMWCP_ROUND */
-    DwmSetWindowAttribute(w, 33, &round, sizeof round);
+    DwmSetWindowAttribute(o, 33, &round, sizeof round);
     BOOL dark = g_pref_style.dark;
-    DwmSetWindowAttribute(w, 20, &dark, sizeof dark);
-    EnableWindow(o, FALSE);
-    ShowWindow(w, SW_SHOW);
-    MessageBeep(ask ? MB_ICONQUESTION : MB_ICONWARNING);
+    DwmSetWindowAttribute(o, 20, &dark, sizeof dark);
+    if (owner)
+        EnableWindow(owner, FALSE);
+    ShowWindow(o, SW_SHOW);
+    MessageBeep(ask && !conflicts ? MB_ICONQUESTION : MB_ICONWARNING);
     MSG msg;
     while (!g_pref_alert.result) {
         BOOL got = GetMessageW(&msg, NULL, 0, 0);
@@ -700,7 +754,51 @@ int pref_alert(const WCHAR *text, bool ask)
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    EnableWindow(o, TRUE); /* first, so that the preferences take the activation back */
-    DestroyWindow(w);
+    if (owner)
+        EnableWindow(owner, TRUE);
+    DestroyWindow(o);
     return g_pref_alert.result;
+}
+
+int pref_alert(const WCHAR *text, bool ask)
+{
+    pref_hide_tip();
+    RECT anchor;
+    GetWindowRect(g_pref.dlg, &anchor);
+    HWND window = alert_create(g_pref.dlg, anchor, text, ask);
+    if (!window)
+        return MessageBoxW(g_pref.dlg, text, T(SETTINGS_TITLE), ask ? MB_OKCANCEL | MB_ICONQUESTION : MB_OK | MB_ICONWARNING);
+    return alert_run(window, g_pref.dlg, anchor);
+}
+
+bool settings_hotkey_alert(int theme, const WCHAR keys[HK_COUNT][40])
+{
+    POINT cursor = {0};
+    GetCursorPos(&cursor);
+    MONITORINFO monitor = {sizeof monitor};
+    if (!GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &monitor))
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &monitor.rcWork, 0);
+    HWND window = alert_create(NULL, monitor.rcWork, T(HK_WARN_HINT), true);
+    if (!window) {
+        Str message = {0};
+        str_add(&message, T(HK_WARN_HINT));
+        for (int id = 1; id < HK_COUNT; id++)
+            if (keys[id][0])
+                str_addf(&message, L"\n%s  %s", g_tr[kPrefGlobalLabels[id]], keys[id]);
+        MessageBoxW(NULL, message.p, T(HK_WARN_TITLE), MB_OK | MB_ICONWARNING);
+        str_free(&message);
+        return false;
+    }
+    pref_colors(theme);
+    g_pref_style.body = pref_font(window, 14, FW_NORMAL);
+    g_pref_style.nav_sel = pref_font(window, 14, FW_SEMIBOLD);
+    g_pref_style.title = pref_font(window, 18, FW_SEMIBOLD);
+    g_pref_alert.conflicts = keys;
+    int result = alert_run(window, NULL, monitor.rcWork);
+    g_pref_alert.conflicts = NULL;
+    DeleteObject(g_pref_style.title);
+    DeleteObject(g_pref_style.nav_sel);
+    DeleteObject(g_pref_style.body);
+    memset(&g_pref_style, 0, sizeof g_pref_style);
+    return result == IDOK;
 }

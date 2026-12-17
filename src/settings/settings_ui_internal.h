@@ -26,6 +26,9 @@ typedef struct {
     int result, focus, hot, down;
     RECT button[2], icon, body;
     const WCHAR *text;
+    const WCHAR (*conflicts)[40];
+    RECT list;
+    int row_height;
 } PrefAlertState;
 typedef struct {
     AnnoPrefs draft;
@@ -61,6 +64,7 @@ extern PrefPalState g_pref_pal;
 extern HWND g_pref_tip, g_pref_tip_anchor;
 extern const WCHAR kPrefTextWidth[], kPrefRowIcon[], kPrefExpanded[];
 extern const int kPrefPageIcon[PG_COUNT];
+extern const int kPrefGlobalLabels[HK_COUNT];
 extern const uint8_t kPrefActionBtns[TB_ACT_COUNT];
 
 /* Inline geometry & color helpers. */
@@ -78,6 +82,8 @@ static inline int pref_toollist_row_height(HWND h) { return MAXI(1, pref_dip(h, 
 
 /* settings_style.c */
 void pref_palette(void);
+void pref_colors(int theme);
+HFONT pref_font(HWND window, int size, int weight);
 void pref_fonts(HWND h);
 void pref_shape(HDC dc, RECT r, int radius, COLORREF color);
 void pref_px_shape(float l, float t, float r, float b, float radius, float ring, COLORREF c);

@@ -825,12 +825,12 @@ static int daemon_main(HINSTANCE inst, int argc, WCHAR **argv, bool from_cli, in
     LOGF("main", "start once=%d open=%d from_cli=%d hk_cap_ok=%d", D.once, open, from_cli, D.hk[HK_CAPTURE].ok);
 
     if (!from_cli && !hotkeys_ok()) {
-        Str msg = {0};
-        str_add(&msg, T(HK_WARN_1));
-        status_text(&msg);
-        str_add(&msg, T(HK_WARN_2));
-        MessageBoxW(NULL, msg.p, L"Mica", MB_OK | MB_ICONWARNING);
-        str_free(&msg);
+        WCHAR keys[HK_COUNT][40] = {0};
+        for (int id = 1; id < HK_COUNT; id++)
+            if (!D.hk[id].ok)
+                lstrcpyW(keys[id], D.hk[id].text);
+        if (settings_hotkey_alert(D.cfg.theme, keys) && settings_open(L"hotkeys"))
+            open = 0;
     }
     if (open == 1)
         open_capture();

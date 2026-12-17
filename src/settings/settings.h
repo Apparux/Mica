@@ -28,5 +28,6 @@ bool settings_set_switch(Config *cfg, int id, bool on);
 int settings_main(HINSTANCE inst, const WCHAR *page); /* `Mica.exe --settings [update|ocr|translate|...]` */
 /* main.c, in the background program: open that window; page: NULL, "update" or "ocr". */
 bool settings_open(const WCHAR *page);
+bool settings_hotkey_alert(int theme, const WCHAR keys[HK_COUNT][40]);
 void settings_translate_manage(HWND owner); /* modal themed Translation Services manager */
 int shortcuts_main(HINSTANCE inst); /* `Mica.exe --shortcuts`: the short shortcut list */

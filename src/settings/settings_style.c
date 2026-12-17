@@ -22,21 +22,12 @@ const int kPrefPageIcon[PG_COUNT] = {
 };
 _Static_assert(COUNTOF(kPrefPageIcon) == PG_COUNT, "one icon per page");
 
-void pref_palette(void)
+void pref_colors(int theme)
 {
     HIGHCONTRASTW hc = {sizeof hc};
     SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0);
     g_pref_style.high = (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
-    g_pref_style.motion = ripple_motion();
-    bool dark = g_pref.cfg.theme == THEME_DARK;
-    if (g_pref.cfg.theme == THEME_AUTO) {
-        typedef LSTATUS(WINAPI * GetValue)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
-        GetValue get = (GetValue)(void *)GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "RegGetValueW");
-        DWORD light = 1, n = sizeof light;
-        if (get && !get(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                        L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &n))
-            dark = !light;
-    }
+    bool dark = theme_is_dark(theme);
     g_pref_style.dark = dark && !g_pref_style.high;
     if (g_pref_style.high) {
         g_pref_style.paper = g_pref_style.card = g_pref_style.field = g_pref_style.well = GetSysColor(COLOR_WINDOW);
@@ -87,6 +78,12 @@ void pref_palette(void)
         g_pref_style.chip_done_bg = RGB(234, 248, 242);
         g_pref_style.chip_done_fg = RGB(16, 138, 89);
     }
+}
+
+void pref_palette(void)
+{
+    pref_colors(g_pref.cfg.theme);
+    g_pref_style.motion = ripple_motion();
     HBRUSH *brushes[] = {&g_pref_style.paper_brush, &g_pref_style.rail_brush, &g_pref_style.field_brush,
                          &g_pref_style.card_brush, &g_pref_style.well_brush};
     COLORREF colors[] = {g_pref_style.paper, g_pref_style.rail, g_pref_style.field, g_pref_style.card,
@@ -96,13 +93,13 @@ void pref_palette(void)
             DeleteObject(*brushes[i]);
         *brushes[i] = CreateSolidBrush(colors[i]);
     }
-    BOOL use_dark = dark && !g_pref_style.high;
+    BOOL use_dark = g_pref_style.dark;
     DwmSetWindowAttribute(g_pref.dlg, 20, &use_dark, sizeof use_dark);
     COLORREF caption = g_pref_style.high ? 0xFFFFFFFF : g_pref_style.rail; /* DWMWA_CAPTION_COLOR (Windows 11); default in high contrast */
     DwmSetWindowAttribute(g_pref.dlg, 35, &caption, sizeof caption);
 }
 
-void pref_fonts(HWND h)
+HFONT pref_font(HWND window, int size, int weight)
 {
     LOGFONTW lf = {0};
     lf.lfCharSet = DEFAULT_CHARSET;
@@ -111,38 +108,35 @@ void pref_fonts(HWND h)
     lf.lfQuality = CLEARTYPE_QUALITY;
     lf.lfPitchAndFamily = DEFAULT_PITCH;
     lstrcpynW(lf.lfFaceName, ui_font_face(), LF_FACESIZE);
-    lf.lfHeight = -pref_dip(h, 14);
-    lf.lfWeight = FW_NORMAL;
+    lf.lfHeight = -pref_dip(window, size);
+    lf.lfWeight = weight;
+    return CreateFontIndirectW(&lf);
+}
+
+void pref_fonts(HWND h)
+{
     if (g_pref_style.body)
         DeleteObject(g_pref_style.body);
-    g_pref_style.body = CreateFontIndirectW(&lf);
-    lf.lfWeight = FW_SEMIBOLD;
+    g_pref_style.body = pref_font(h, 14, FW_NORMAL);
     if (g_pref_style.nav_sel)
         DeleteObject(g_pref_style.nav_sel);
-    g_pref_style.nav_sel = CreateFontIndirectW(&lf);
-    lf.lfHeight = -pref_dip(h, 12);
+    g_pref_style.nav_sel = pref_font(h, 14, FW_SEMIBOLD);
     if (g_pref_style.heading)
         DeleteObject(g_pref_style.heading);
-    g_pref_style.heading = CreateFontIndirectW(&lf);
-    lf.lfHeight = -pref_dip(h, 13);
-    lf.lfWeight = FW_BOLD;
+    g_pref_style.heading = pref_font(h, 12, FW_SEMIBOLD);
     if (g_pref_style.brand)
         DeleteObject(g_pref_style.brand);
-    g_pref_style.brand = CreateFontIndirectW(&lf);
-    lf.lfHeight = -pref_dip(h, 21);
+    g_pref_style.brand = pref_font(h, 13, FW_BOLD);
     if (g_pref_style.title)
         DeleteObject(g_pref_style.title);
-    g_pref_style.title = CreateFontIndirectW(&lf);
-    lf.lfHeight = -pref_dip(h, 12);
-    lf.lfWeight = FW_NORMAL;
+    g_pref_style.title = pref_font(h, 21, FW_BOLD);
     if (g_pref_style.small)
         DeleteObject(g_pref_style.small);
-    g_pref_style.small = CreateFontIndirectW(&lf);
-    lf.lfWeight = FW_SEMIBOLD;
+    g_pref_style.small = pref_font(h, 12, FW_NORMAL);
     if (g_pref_style.small_sel)
         DeleteObject(g_pref_style.small_sel);
-    g_pref_style.small_sel = CreateFontIndirectW(&lf);
-    LOGFONTW mlf = lf;
+    g_pref_style.small_sel = pref_font(h, 12, FW_SEMIBOLD);
+    LOGFONTW mlf = {.lfCharSet = DEFAULT_CHARSET, .lfQuality = CLEARTYPE_QUALITY};
     mlf.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
     lstrcpynW(mlf.lfFaceName, L"Consolas", LF_FACESIZE);
     mlf.lfHeight = -pref_dip(h, 13);

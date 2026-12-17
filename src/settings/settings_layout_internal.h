@@ -23,8 +23,6 @@ typedef struct {
     int open_id;
 } PrefLocation;
 
-extern const int kPrefGlobalLabels[HK_COUNT];
-
 HWND pref_flow_widget(Flow *f, int id, int kind, const WCHAR *text, int x, int y, int width, int height);
 int pref_flow_measured(Flow *f, const WCHAR *text, int width, HFONT font);
 int pref_flow_action_width(Flow *f, const WCHAR *label);

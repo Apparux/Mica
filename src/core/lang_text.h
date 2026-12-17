@@ -862,22 +862,20 @@ X(TAGLINE,
   "軽くて速いスクリーンショット＆ピン留めツール", "가볍고 빠른 화면 캡처, 고정 도구",
   "Captures et épingles, légères et rapides", "Schlank und schnell: Screenshots und Pins",
   "Capturar y fijar, rápido y ligero")
-X(HK_WARN_1,
-  "有热键注册失败，可能已被其他程序（比如 Snipaste）占用：\n\n",
-  "有快速鍵註冊失敗，可能已被其他程式（例如 Snipaste）佔用：\n\n",
-  "Some hotkeys could not be registered. Another app (Snipaste, say) may be using them:\n\n",
-  "登録できないホットキーがあります。他のアプリ（Snipaste など）が使用中かもしれません：\n\n",
-  "일부 단축키를 등록하지 못했습니다. 다른 앱(예: Snipaste)이 사용 중일 수 있습니다:\n\n",
-  "Raccourcis indisponibles, peut-être pris par une autre appli (Snipaste, par exemple) :\n\n",
-  "Einige Tastenkürzel sind schon belegt, evtl. von einer anderen App (etwa Snipaste):\n\n",
-  "No se pudieron registrar algunos atajos. Puede que otra app (como Snipaste) los use:\n\n")
-X(HK_WARN_2,
-  "\n可以在托盘图标的首选项里换一个。", "\n可以在系統匣圖示的偏好設定裡換一個。",
-  "\nChange them in Settings, from the tray icon.", "\nトレイアイコンの設定から変更できます。",
-  "\n트레이 아이콘의 설정에서 바꿀 수 있습니다.",
-  "\nChangez-les dans les préférences, depuis l'icône de la zone de notification.",
-  "\nÄndern lassen sie sich in den Einstellungen über das Tray-Symbol.",
-  "\nCámbialos en los ajustes, desde el icono de la bandeja.")
+X(HK_WARN_TITLE,
+  "快捷键冲突", "快速鍵衝突", "Hotkey conflict", "ホットキーの競合", "단축키 충돌",
+  "Conflit de raccourcis", "Tastenkonflikt", "Conflicto de atajos")
+X(HK_WARN_HINT,
+  "以下快捷键暂时不可用，可能已被其他程序占用。", "以下快速鍵暫時無法使用，可能已被其他程式佔用。",
+  "These hotkeys are unavailable. Another app may be using them.",
+  "次のホットキーは使用できません。他のアプリが使用している可能性があります。",
+  "다음 단축키를 사용할 수 없습니다. 다른 앱에서 사용 중일 수 있습니다.",
+  "Ces raccourcis sont indisponibles. Une autre application les utilise peut-être.",
+  "Diese Tastenkürzel sind nicht verfügbar. Möglicherweise nutzt sie eine andere App.",
+  "Estos atajos no están disponibles. Puede que otra aplicación los esté usando.")
+X(HK_WARN_EDIT,
+  "修改快捷键", "修改快速鍵", "Edit hotkeys", "ホットキーを変更", "단축키 변경",
+  "Modifier les raccourcis", "Tastenkürzel ändern", "Cambiar atajos")
 
 /* ---- preferences (settings.c, Mica.rc) ---- */
 X(SETTINGS_TITLE,
