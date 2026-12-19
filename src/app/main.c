@@ -57,6 +57,8 @@ void ov_host_beautify(BeautifyPrefs *out)
         out->preset = K.beautify.preset;
         if (K.has_beautify_pad)
             out->padding = K.beautify.padding;
+        if (K.has_beautify_frame)
+            out->frame = K.beautify.frame;
     }
 }
 

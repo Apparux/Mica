@@ -40,6 +40,183 @@ static bool starts(const WCHAR *s, int n, const WCHAR *word)
     return n >= k && !memcmp(s, word, k * sizeof *s);
 }
 
+static bool ascii_alpha(WCHAR c)
+{
+    return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z');
+}
+
+static bool hex_char(WCHAR c)
+{
+    return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F');
+}
+
+static int digit_val(WCHAR c)
+{
+    if (c >= L'0' && c <= L'9') return c - L'0';
+    if (c >= L'０' && c <= L'９') return c - L'０';
+    return -1;
+}
+
+static bool ip_dot(WCHAR c) { return c == L'.' || c == L'．'; }
+
+static bool ip_left_ok(const WCHAR *s, int i, bool disallow_colon)
+{
+    if (!i) return true;
+    WCHAR prev = s[i - 1];
+    return !ascii_alpha(prev) && !digit(prev) && prev != L'_' && !ip_dot(prev) &&
+           !(disallow_colon && prev == L':');
+}
+
+static int parse_uint(const WCHAR *s, int n, int max_digits, int min_val, int max_val)
+{
+    int val = 0, len = 0;
+    while (len < n && len < max_digits) {
+        int d = digit_val(s[len]);
+        if (d < 0) break;
+        val = val * 10 + d;
+        ++len;
+    }
+    if (!len || (len < n && digit(s[len])) || val < min_val || val > max_val) return 0;
+    return len;
+}
+
+static int port_suffix(const WCHAR *s, int n, int k)
+{
+    if (k + 1 >= n || s[k] != L':' || !digit(s[k + 1])) return 0;
+    int pl = parse_uint(s + k + 1, n - k - 1, 5, 1, 65535);
+    if (!pl) return 0;
+    int p = k + 1 + pl;
+    if (p < n && (ascii_alpha(s[p]) || digit(s[p]) || s[p] == L'_' || s[p] == L':' ||
+                  (ip_dot(s[p]) && p + 1 < n && digit(s[p + 1]))))
+        return 0;
+    return 1 + pl;
+}
+
+static int cidr_suffix(const WCHAR *s, int n, int k, int max_bits)
+{
+    if (k + 1 >= n || s[k] != L'/' || !digit(s[k + 1])) return 0;
+    int pl = parse_uint(s + k + 1, n - k - 1, max_bits > 99 ? 3 : 2, 0, max_bits);
+    if (!pl) return 0;
+    int p = k + 1 + pl;
+    if (p < n && (ascii_alpha(s[p]) || digit(s[p]) || s[p] == L'_' || s[p] == L'/' || ip_dot(s[p])))
+        return 0;
+    return 1 + pl;
+}
+
+static int ipv4_core(const WCHAR *s, int n, int i, bool check_left)
+{
+    if (check_left && !ip_left_ok(s, i, false)) return 0;
+    int k = i;
+    for (int part = 0; part < 4; ++part) {
+        if (part) {
+            if (k >= n || !ip_dot(s[k])) return 0;
+            ++k;
+        }
+        int len = parse_uint(s + k, n - k, 3, 0, 255);
+        if (!len) return 0;
+        k += len;
+    }
+    if (k < n && (ascii_alpha(s[k]) || digit(s[k]) || s[k] == L'_')) return 0;
+    if (k + 1 < n && ip_dot(s[k]) && digit(s[k + 1])) return 0;
+    return k - i;
+}
+
+static int ipv4_end(const WCHAR *s, int n, int i)
+{
+    int len = ipv4_core(s, n, i, true);
+    if (!len) return 0;
+    int extra = port_suffix(s, n, i + len);
+    if (!extra) extra = cidr_suffix(s, n, i + len, 32);
+    return len + extra;
+}
+
+static int ipv6_body(const WCHAR *s, int n, int i)
+{
+    int k = i, groups = 0, colons = 0;
+    bool dbl = false, has_digit = false;
+    if (k + 1 < n && s[k] == L':' && s[k + 1] == L':') {
+        dbl = true;
+        colons = 2;
+        k += 2;
+    }
+    while (k < n) {
+        if (groups == 0 && dbl && !hex_char(s[k])) break;
+        if (groups > 0 || !dbl) {
+            int v4 = ipv4_core(s, n, k, false);
+            if (v4 && groups <= 6 && (dbl || groups == 6)) {
+                groups += 2;
+                has_digit = true;
+                k += v4;
+                break;
+            }
+            int h = 0;
+            while (k + h < n && h < 4 && hex_char(s[k + h])) {
+                if (digit(s[k + h])) has_digit = true;
+                ++h;
+            }
+            if (!h || (k + h < n && hex_char(s[k + h]))) return 0;
+            k += h;
+            ++groups;
+        }
+        if (k >= n || s[k] != L':') break;
+        if (k + 1 < n && s[k + 1] == L':') {
+            if (dbl) return 0;
+            dbl = true;
+            colons += 2;
+            k += 2;
+            if (k >= n || !hex_char(s[k])) break;
+            int v4 = ipv4_core(s, n, k, false);
+            if (v4 && groups <= 5) {
+                groups += 2;
+                has_digit = true;
+                k += v4;
+                break;
+            }
+            int h = 0;
+            while (k + h < n && h < 4 && hex_char(s[k + h])) {
+                if (digit(s[k + h])) has_digit = true;
+                ++h;
+            }
+            if (!h || (k + h < n && hex_char(s[k + h]))) return 0;
+            k += h;
+            ++groups;
+            if (k >= n || s[k] != L':') break;
+            if (k + 1 < n && s[k + 1] == L':') return 0;
+            ++colons;
+            ++k;
+        } else {
+            ++colons;
+            ++k;
+            if (k >= n) return 0;
+        }
+    }
+    if (!dbl) return groups == 8 ? k - i : 0;
+    if (groups > 7 || groups < 1 || colons < 2 || !has_digit || k - i < 6) return 0;
+    return k - i;
+}
+
+static int ipv6_end(const WCHAR *s, int n, int i, bool bracketed)
+{
+    if (!ip_left_ok(s, i, true)) return 0;
+    if (bracketed) {
+        if (s[i] != L'[') return 0;
+        int bl = ipv6_body(s, n, i + 1);
+        if (!bl) return 0;
+        int k = i + 1 + bl;
+        if (k >= n || s[k] != L']') return 0;
+        ++k;
+        k += port_suffix(s, n, k);
+        return k - i;
+    }
+    int bl = ipv6_body(s, n, i);
+    if (!bl) return 0;
+    int k = i + bl;
+    if (k < n && (ascii_alpha(s[k]) || digit(s[k]) || s[k] == L'_' || ip_dot(s[k]) || s[k] == L':'))
+        return 0;
+    k += cidr_suffix(s, n, k, 128);
+    return k - i;
+}
+
 /* URLs are opaque: neither their user info nor numeric path or query is a match. */
 static int url_end(const WCHAR *s, int n)
 {
@@ -51,6 +228,28 @@ static int url_end(const WCHAR *s, int n)
         return k;
     }
     return 0;
+}
+
+static bool url_ip_span(const WCHAR *s, int url_len, int *first, int *end)
+{
+    int h = 0;
+    if (url_len >= 8 && CompareStringOrdinal(s, 8, L"https://", 8, TRUE) == CSTR_EQUAL) h = 8;
+    else if (url_len >= 7 && CompareStringOrdinal(s, 7, L"http://", 7, TRUE) == CSTR_EQUAL) h = 7;
+    else return false;
+    int len = 0;
+    if (h < url_len && s[h] == L'[') {
+        len = ipv6_end(s, url_len, h, true);
+    } else if (h < url_len && digit(s[h])) {
+        len = ipv4_core(s, url_len, h, false);
+        if (len) len += port_suffix(s, url_len, h + len);
+    }
+    if (!len) return false;
+    int host_end = h + len;
+    if (host_end < url_len && s[host_end] != L'/' && s[host_end] != L'?' && s[host_end] != L'#')
+        return false;
+    *first = h;
+    *end = host_end;
+    return true;
 }
 
 /* The CTC peaks are in recognizer reading order (top to bottom for turned text).
@@ -199,7 +398,15 @@ static void mask_text(Regions *r, const OcrOut *ocr, const OcrLine *line, bool w
     int n = line->len;
     for (int i = 0; i < n;) {
         int url = url_end(s+i, n-i);
-        if (url) { i += url; continue; }
+        if (url) {
+            int uf = 0, ue = 0;
+            if (url_ip_span(s+i, url, &uf, &ue)) {
+                mask_span(r, line, centers, i + uf, i + ue);
+                if (whole_line) return;
+            }
+            i += url;
+            continue;
+        }
         int first = i, end = i;
         if (s[i] == L'@' || s[i] == L'＠') {
             int name = mention_end(ocr, s+i+1, n-i-1);
@@ -216,15 +423,32 @@ static void mask_text(Regions *r, const OcrOut *ocr, const OcrLine *line, bool w
                     while (first && (word_char(s[first-1]) || han(s[first-1]))) --first;
                 }
             }
+        } else if (s[i] == L'[') {
+            end += ipv6_end(s, n, i, true);
         } else if (digit(s[i])) {
-            end += number_end(s+i, n-i, 5);
-        } else if (starts(s+i, n-i, L"wxid_")) {
-            end += 5;
-            while (end < n && word_char(s[end])) ++end;
+            int ip = ipv4_end(s, n, i);
+            if (!ip) ip = ipv6_end(s, n, i, false);
+            if (ip) {
+                end += ip;
+            } else {
+                int num = number_end(s+i, n-i, 5);
+                if (num && num <= 8 && i >= 2 && ip_dot(s[i-1]) && digit(s[i-2]) &&
+                    i + num + 1 < n && ip_dot(s[i+num]) && digit(s[i+num+1]))
+                    num = 0;
+                end += num;
+            }
         } else {
-            int offset = 0;
-            end += labeled_value(s+i, n-i, &offset);
-            first += offset;
+            int ip = (hex_char(s[i]) || s[i] == L':') ? ipv6_end(s, n, i, false) : 0;
+            if (ip) {
+                end += ip;
+            } else if (starts(s+i, n-i, L"wxid_")) {
+                end += 5;
+                while (end < n && word_char(s[end])) ++end;
+            } else {
+                int offset = 0;
+                end += labeled_value(s+i, n-i, &offset);
+                first += offset;
+            }
         }
         if (end <= i) { ++i; continue; }
         mask_span(r, line, centers, first, end);

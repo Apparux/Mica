@@ -34,7 +34,21 @@ enum {
     BEAUTIFY_BG_EMERALD,
     BEAUTIFY_BG_SUNSET,
     BEAUTIFY_BG_VIOLET,
+    BEAUTIFY_BG_DAWN,
+    BEAUTIFY_BG_AURORA,
+    BEAUTIFY_BG_MIST,
     BEAUTIFY_BG_COUNT
+};
+
+enum {
+    BEAUTIFY_FRAME_NONE,
+    BEAUTIFY_FRAME_GLASS,
+    BEAUTIFY_FRAME_MACOS,
+    BEAUTIFY_FRAME_BROWSER,
+    BEAUTIFY_FRAME_STACK,
+    BEAUTIFY_FRAME_MBP_BLACK,
+    BEAUTIFY_FRAME_MBP_SILVER,
+    BEAUTIFY_FRAME_COUNT
 };
 
 enum {
@@ -48,6 +62,7 @@ typedef struct {
     bool enabled;
     int preset;  /* BEAUTIFY_BG_* */
     int padding; /* BEAUTIFY_PAD_* */
+    int frame;   /* BEAUTIFY_FRAME_* */
     bool shadow;
     bool round;
 } BeautifyPrefs;
@@ -200,7 +215,8 @@ bool toolbar_unpack_key(ToolbarLayout *layout, uint64_t packed);
 static inline bool beautify_parse_preset(const WCHAR *s, int *out)
 {
     static const WCHAR *const kNames[BEAUTIFY_BG_COUNT] = {
-        L"transparent", L"white", L"slate", L"ocean", L"emerald", L"sunset", L"violet",
+        L"transparent", L"white", L"slate", L"ocean", L"emerald",
+        L"sunset",      L"violet", L"dawn",  L"aurora", L"mist",
     };
     if (!s || !*s)
         return false;
@@ -210,6 +226,33 @@ static inline bool beautify_parse_preset(const WCHAR *s, int *out)
                 *out = i;
             return true;
         }
+    }
+    return false;
+}
+
+static inline bool beautify_parse_frame(const WCHAR *s, int *out)
+{
+    static const WCHAR *const kNames[BEAUTIFY_FRAME_COUNT] = {
+        L"none", L"glass", L"macos", L"browser", L"stack", L"mbp_black", L"mbp_silver",
+    };
+    if (!s || !*s)
+        return false;
+    for (int i = 0; i < BEAUTIFY_FRAME_COUNT; i++) {
+        if (arg_eq(s, kNames[i])) {
+            if (out)
+                *out = i;
+            return true;
+        }
+    }
+    if (arg_eq(s, L"mbp-black")) {
+        if (out)
+            *out = BEAUTIFY_FRAME_MBP_BLACK;
+        return true;
+    }
+    if (arg_eq(s, L"mbp-silver")) {
+        if (out)
+            *out = BEAUTIFY_FRAME_MBP_SILVER;
+        return true;
     }
     return false;
 }

@@ -136,8 +136,8 @@ Mica.com capture [--full [--monitor <N>] | --window <hwnd|title|active> | --rect
 - `--max-width <PX>`：超过该宽度时按比例高质量缩放（`16`–`16384`），降低多模态模型视觉 token 消耗。
 - `--wait [--timeout <1..3600>]`：打开交互框选界面并等待用户确认，支持超时自动关闭。
 - `--delay <1..60>`：延时指定秒数后开始截屏；交互模式（含 `--wait`）会显示顶部居中倒计时圆盘，无头模式（`--full` / `--window` / `--rect`）默认静默等待，其中 `--window active` 会在倒计时归零时解析前台窗口。
-- `--beautify <PRESET> [--beautify-pad <PAD>]`：应用圆角、柔和阴影、外边距留白与克制背景预设（`transparent` 保存 `.png` 与剪贴板 `PNG` 格式时输出真实 32bpp 透明通道，非 `.png`、贴图及 `CF_DIB` 自动叠白底）；可与 `--privacy` 组合使用。
-- `--privacy [--privacy-line] [--blur]`：先截屏并自动识别敏感信息（手机号/邮箱/密钥/聊天头像等）打码后保存（支持整行与高斯模糊，不可与 `--clip`/`--pin` 混用）。
+- `--beautify <PRESET> [--beautify-pad <PAD>] [--beautify-frame <FRAME>]`：应用 10 套多焦点 Mesh 渐变背景、双层柔和阴影与 7 种边框样式（`none` / `glass` / `macos` / `browser` / `stack` / `mbp_black` / `mbp_silver`，支持 `mbp-black` / `mbp-silver` 别名）；`transparent` 保存 `.png` 与剪贴板 `PNG` 格式时输出真实 32bpp 透明通道，非 `.png`、贴图及 `CF_DIB` 自动叠白底；可与 `--privacy` 组合使用。
+- `--privacy [--privacy-line] [--blur]`：先截屏并自动识别敏感信息（手机号/邮箱/IP 地址/密钥/聊天头像等）打码后保存（支持整行与高斯模糊，不可与 `--clip`/`--pin` 混用）。
 
 ### `ocr` — 本地离线文字识别（需 OCR 模块）
 

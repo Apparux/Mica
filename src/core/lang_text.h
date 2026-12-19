@@ -1078,6 +1078,31 @@ X(C_BEAUTIFY_BG_SUNSET,
   "日落暖阳", "日落暖陽", "Warm sunset", "サンセット", "선셋 웜", "Coucher de soleil", "Sonnenuntergang", "Atardecer cálido")
 X(C_BEAUTIFY_BG_VIOLET,
   "暮光紫霞", "暮光紫霞", "Twilight violet", "トワイライト", "트와일라잇 바이올렛", "Violet crépuscule", "Abendviolett", "Violeta crepúsculo")
+X(C_BEAUTIFY_BG_DAWN,
+  "晨曦柔粉", "晨曦柔粉", "Dawn peach", "ドーンピーチ", "던 피치", "Pêche aube", "Morgenpfirsich", "Melocotón alba")
+X(C_BEAUTIFY_BG_AURORA,
+  "极光午夜", "極光午夜", "Midnight aurora", "ミッドナイトオーロラ", "미드나잇 오로라", "Aurore polaire", "Mitternachtsaurora", "Aurora boreal")
+X(C_BEAUTIFY_BG_MIST,
+  "云雾银灰", "雲霧銀灰", "Studio mist", "スタジオミスト", "스튜디오 미스트", "Brume studio", "Studiomist", "Niebla estudio")
+X(C_BEAUTIFY_FRAME,
+  "边框样式:", "邊框樣式:", "Frame style:", "フレーム:",
+  "프레임 스타일:", "Style de cadre :", "Rahmenstil:", "Estilo de marco:")
+X(C_BEAUTIFY_FRAME_NONE,
+  "无边框", "無邊框", "None", "なし", "없음", "Aucun", "Keiner", "Ninguno")
+X(C_BEAUTIFY_FRAME_GLASS,
+  "磨砂玻璃框", "磨砂玻璃框", "Glass bezel", "フロストガラス", "글래스 베젤", "Verre dépoli", "Milchglasrahmen", "Cristal esmerilado")
+X(C_BEAUTIFY_FRAME_MACOS,
+  "macOS 窗口栏", "macOS 視窗欄", "macOS window", "macOS ウィンドウ", "macOS 창", "Fenêtre macOS", "macOS-Fenster", "Ventana macOS")
+X(C_BEAUTIFY_FRAME_BROWSER,
+  "浏览器窗口", "瀏覽器視窗", "Browser window", "ブラウザウィンドウ", "브라우저 창", "Fenêtre navigateur", "Browserfenster", "Ventana de navegador")
+X(C_BEAUTIFY_FRAME_STACK,
+  "层叠卡片", "層疊卡片", "Stacked cards", "スタックカード", "스택 카드", "Cartes empilées", "Kartenstapel", "Tarjetas apiladas")
+X(C_BEAUTIFY_FRAME_MBP_BLACK,
+  "MacBook Pro 深空黑", "MacBook Pro 太空黑", "MacBook Pro Space Black", "MacBook Pro スペースブラック",
+  "MacBook Pro 스페이스 블랙", "MacBook Pro Noir sidéral", "MacBook Pro Space Schwarz", "MacBook Pro Negro espacial")
+X(C_BEAUTIFY_FRAME_MBP_SILVER,
+  "MacBook Pro 银色", "MacBook Pro 銀色", "MacBook Pro Silver", "MacBook Pro シルバー",
+  "MacBook Pro 실버", "MacBook Pro Argent", "MacBook Pro Silber", "MacBook Pro Plata")
 X(C_SAVE_DIR,
   "默认保存位置", "預設儲存位置", "Default save location", "既定の保存先", "기본 저장 위치",
   "Dossier d'enregistrement par défaut", "Standardspeicherort", "Carpeta de guardado predeterminada")
@@ -2459,14 +2484,14 @@ X(ERR_BAD_SPEC,
   "잘못된 주석 JSON 사양입니다\n", "Spécification JSON d'annotation invalide\n",
   "Ungültige JSON-Spezifikation für Anmerkungen\n", "Especificación JSON de anotación no válida\n")
 X(ERR_BEAUTIFY,
-  "美化参数无效（预设：transparent/white/slate/ocean/emerald/sunset/violet；留白：compact/standard/wide）\n",
-  "美化參數無效（預設：transparent/white/slate/ocean/emerald/sunset/violet；留白：compact/standard/wide）\n",
-  "Invalid beautify option (preset: transparent/white/slate/ocean/emerald/sunset/violet; pad: compact/standard/wide)\n",
-  "装飾オプションが不正です（preset: transparent/white/slate/ocean/emerald/sunset/violet、pad: compact/standard/wide）\n",
-  "꾸미기 옵션이 잘못되었습니다 (preset: transparent/white/slate/ocean/emerald/sunset/violet, pad: compact/standard/wide)\n",
-  "Option d'embellissement invalide (preset : transparent/white/slate/ocean/emerald/sunset/violet ; pad : compact/standard/wide)\n",
-  "Ungültige Verschönerungsoption (Preset: transparent/white/slate/ocean/emerald/sunset/violet; Pad: compact/standard/wide)\n",
-  "Opción de embellecimiento inválida (preset: transparent/white/slate/ocean/emerald/sunset/violet; pad: compact/standard/wide)\n")
+  "美化参数无效（预设：transparent/white/slate/ocean/emerald/sunset/violet/dawn/aurora/mist；留白：compact/standard/wide；边框：none/glass/macos/browser/stack/mbp_black/mbp_silver）\n",
+  "美化參數無效（預設：transparent/white/slate/ocean/emerald/sunset/violet/dawn/aurora/mist；留白：compact/standard/wide；邊框：none/glass/macos/browser/stack/mbp_black/mbp_silver）\n",
+  "Invalid beautify option (preset: transparent/white/slate/ocean/emerald/sunset/violet/dawn/aurora/mist; pad: compact/standard/wide; frame: none/glass/macos/browser/stack/mbp_black/mbp_silver)\n",
+  "装飾オプションが不正です（preset: transparent/white/slate/ocean/emerald/sunset/violet/dawn/aurora/mist、pad: compact/standard/wide、frame: none/glass/macos/browser/stack/mbp_black/mbp_silver）\n",
+  "꾸미기 옵션이 잘못되었습니다 (preset: transparent/white/slate/ocean/emerald/sunset/violet/dawn/aurora/mist, pad: compact/standard/wide, frame: none/glass/macos/browser/stack/mbp_black/mbp_silver)\n",
+  "Option d'embellissement invalide (preset : transparent/white/slate/ocean/emerald/sunset/violet/dawn/aurora/mist ; pad : compact/standard/wide ; frame : none/glass/macos/browser/stack/mbp_black/mbp_silver)\n",
+  "Ungültige Verschönerungsoption (Preset: transparent/white/slate/ocean/emerald/sunset/violet/dawn/aurora/mist; Pad: compact/standard/wide; Frame: none/glass/macos/browser/stack/mbp_black/mbp_silver)\n",
+  "Opción de embellecimiento inválida (preset: transparent/white/slate/ocean/emerald/sunset/violet/dawn/aurora/mist; pad: compact/standard/wide; frame: none/glass/macos/browser/stack/mbp_black/mbp_silver)\n")
 X(ERR_SCROLL_SMALL,
   "滚动截图区域宽高至少需要 32×32 像素\n", "捲動截圖區域寬高至少需要 32×32 像素\n",
   "Scroll region must be at least 32×32 pixels\n", "スクロール範囲は 32×32 ピクセル以上必要です\n",

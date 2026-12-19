@@ -781,6 +781,14 @@ static bool parse_beautify_json(const Json *j, int obj, BeautifyPrefs *bp)
         if (!ok)
             return false;
     }
+    int ft = obj_find(j, bt, L"frame");
+    if (ft >= 0) {
+        Str fs = {0};
+        bool ok = json_string(j, ft, &fs) && fs.p && beautify_parse_frame(fs.p, &bp->frame);
+        str_free(&fs);
+        if (!ok)
+            return false;
+    }
     int st = obj_find(j, bt, L"shadow");
     if (st >= 0 && !tok_bool(j, st, &bp->shadow))
         return false;
@@ -793,8 +801,8 @@ static bool parse_beautify_json(const Json *j, int obj, BeautifyPrefs *bp)
 int annotate_cli_main(int argc, WCHAR **argv)
 {
     bool json = false, bad = argc < 5;
-    bool cli_has_beautify = false, cli_has_pad = false, bad_beautify = false;
-    int cli_preset = BEAUTIFY_BG_OCEAN, cli_pad = BEAUTIFY_PAD_STANDARD;
+    bool cli_has_beautify = false, cli_has_pad = false, cli_has_frame = false, bad_beautify = false;
+    int cli_preset = BEAUTIFY_BG_OCEAN, cli_pad = BEAUTIFY_PAD_STANDARD, cli_frame = BEAUTIFY_FRAME_NONE;
     for (int i = 5; i < argc; i++) {
         if (arg_eq(argv[i], L"--json") && !json) {
             json = true;
@@ -805,6 +813,10 @@ int annotate_cli_main(int argc, WCHAR **argv)
         } else if (arg_eq(argv[i], L"--beautify-pad") && !cli_has_pad && i + 1 < argc) {
             cli_has_pad = true;
             if (!beautify_parse_padding(argv[++i], &cli_pad))
+                bad_beautify = true;
+        } else if (arg_eq(argv[i], L"--beautify-frame") && !cli_has_frame && i + 1 < argc) {
+            cli_has_frame = true;
+            if (!beautify_parse_frame(argv[++i], &cli_frame))
                 bad_beautify = true;
         } else {
             bad = true;
@@ -864,7 +876,7 @@ int annotate_cli_main(int argc, WCHAR **argv)
             count = j.v[ops].count;
     }
 
-    if (cli_has_pad && !cli_has_beautify && !bp.enabled) {
+    if ((cli_has_pad || cli_has_frame) && !cli_has_beautify && !bp.enabled) {
         json_free(&j);
         mem_free(spec_text);
         ann_err(json, EXIT_USAGE, L"usage", T(ERR_OPT_CONFLICT));
@@ -876,6 +888,8 @@ int annotate_cli_main(int argc, WCHAR **argv)
     }
     if (cli_has_pad)
         bp.padding = cli_pad;
+    if (cli_has_frame)
+        bp.frame = cli_frame;
 
     Img img;
     if (!image_load(argv[2], &img)) {

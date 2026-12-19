@@ -48,11 +48,13 @@ void pt_check_pages(HWND window, const WCHAR *ini)
              "Capture defaults did not restore capture live text switch");
 
     HWND bt_pv = GetDlgItem(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_PREVIEW);
-    HWND bt_preset = GetDlgItem(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_PRESET);
+    HWND bt_frame = GetDlgItem(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_FRAME);
+    HWND bt_swatch = GetDlgItem(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_SWATCH);
     HWND bt_pad = GetDlgItem(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_PAD);
-    pt_check(bt_pv != NULL && bt_preset != NULL && bt_pad != NULL &&
-             SendMessageW(bt_preset, CB_GETCOUNT, 0, 0) == BEAUTIFY_BG_COUNT &&
-             SendMessageW(bt_preset, CB_GETCURSEL, 0, 0) == BEAUTIFY_BG_OCEAN &&
+    pt_check(bt_pv != NULL && bt_frame != NULL && bt_swatch != NULL && bt_pad != NULL &&
+             SendMessageW(bt_frame, CB_GETCOUNT, 0, 0) == BEAUTIFY_FRAME_COUNT &&
+             SendMessageW(bt_frame, CB_GETCURSEL, 0, 0) == BEAUTIFY_FRAME_NONE &&
+             g_pref.cfg.beautify.preset == BEAUTIFY_BG_OCEAN &&
              SendMessageW(bt_pad, CB_GETCOUNT, 0, 0) == BEAUTIFY_PAD_COUNT &&
              SendMessageW(bt_pad, CB_GETCURSEL, 0, 0) == BEAUTIFY_PAD_STANDARD &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ENABLE) == BST_UNCHECKED &&
@@ -60,20 +62,27 @@ void pt_check_pages(HWND window, const WCHAR *ini)
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ROUND) == BST_CHECKED,
              "Beautify controls defaults mismatch");
     pt_click(PG_CAPTURE, PREF_BEAUTIFY_ENABLE);
-    pt_choose(PG_CAPTURE, PREF_BEAUTIFY_PRESET, BEAUTIFY_BG_TRANSPARENT);
+    pt_choose(PG_CAPTURE, PREF_BEAUTIFY_FRAME, BEAUTIFY_FRAME_MBP_BLACK);
+    SendMessageW(bt_swatch, WM_KEYDOWN, VK_LEFT, 0);
+    SendMessageW(bt_swatch, WM_KEYDOWN, VK_LEFT, 0);
+    SendMessageW(bt_swatch, WM_KEYDOWN, VK_LEFT, 0);
+    SendMessageW(bt_swatch, WM_KEYDOWN, VK_LEFT, 0);
+    SendMessageW(bt_swatch, WM_KEYDOWN, VK_LEFT, 0);
     pt_choose(PG_CAPTURE, PREF_BEAUTIFY_PAD, BEAUTIFY_PAD_WIDE);
     pt_click(PG_CAPTURE, PREF_BEAUTIFY_SHADOW);
     pt_click(PG_CAPTURE, PREF_BEAUTIFY_ROUND);
     Config bt_cfg;
     config_load(&bt_cfg);
-    pt_check(bt_cfg.beautify.enabled && bt_cfg.beautify.preset == BEAUTIFY_BG_TRANSPARENT &&
+    pt_check(bt_cfg.beautify.enabled && bt_cfg.beautify.frame == BEAUTIFY_FRAME_MBP_BLACK &&
+             bt_cfg.beautify.preset == BEAUTIFY_BG_AURORA &&
              bt_cfg.beautify.padding == BEAUTIFY_PAD_WIDE && !bt_cfg.beautify.shadow && !bt_cfg.beautify.round,
              "Beautify controls did not persist to INI");
     pt_click(PG_CAPTURE, IDC_DEFAULTS);
     config_load(&bt_cfg);
-    pt_check(!bt_cfg.beautify.enabled && bt_cfg.beautify.preset == BEAUTIFY_BG_OCEAN &&
+    pt_check(!bt_cfg.beautify.enabled && bt_cfg.beautify.frame == BEAUTIFY_FRAME_NONE &&
+             bt_cfg.beautify.preset == BEAUTIFY_BG_OCEAN &&
              bt_cfg.beautify.padding == BEAUTIFY_PAD_STANDARD && bt_cfg.beautify.shadow && bt_cfg.beautify.round &&
-             SendMessageW(bt_preset, CB_GETCURSEL, 0, 0) == BEAUTIFY_BG_OCEAN &&
+             SendMessageW(bt_frame, CB_GETCURSEL, 0, 0) == BEAUTIFY_FRAME_NONE &&
              SendMessageW(bt_pad, CB_GETCURSEL, 0, 0) == BEAUTIFY_PAD_STANDARD &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ENABLE) == BST_UNCHECKED &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_SHADOW) == BST_CHECKED &&

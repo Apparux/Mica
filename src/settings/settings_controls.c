@@ -498,6 +498,33 @@ static void draw_beautify_preview(HWND h, HDC dc)
     }
     pref_px_shape(0.f, 0.f, (float)w, (float)ht, rad, 1.f,
                   g_pref_style.high ? g_pref_style.ink : g_pref_style.line);
+
+    int fr = CLAMPI(g_pref.cfg.beautify.frame, 0, BEAUTIFY_FRAME_COUNT - 1);
+    int bg = CLAMPI(g_pref.cfg.beautify.preset, 0, BEAUTIFY_BG_COUNT - 1);
+    WCHAR badge[128];
+    wsprintfW(badge, L"%s · %s", g_tr[S_C_BEAUTIFY_FRAME_NONE + fr], g_tr[S_C_BEAUTIFY_BG_TRANSPARENT + bg]);
+    HFONT bf = g_pref_style.small_sel ? g_pref_style.small_sel : g_pref_style.body;
+    HGDIOBJ old = SelectObject(dc, bf);
+    SIZE tsz = {0};
+    GetTextExtentPoint32W(dc, badge, lstrlenW(badge), &tsz);
+    int bpad_x = pref_dip(h, 8), bpad_y = pref_dip(h, 3);
+    int bw = tsz.cx + bpad_x * 2, bh = tsz.cy + bpad_y * 2;
+    int margin = pref_dip(h, 8);
+    if (bw < w - margin * 2 && bh < ht - margin * 2) {
+        int bx = w - margin - bw, by = ht - margin - bh;
+        float brad = (float)bh * 0.5f;
+        COLORREF b_bg = g_pref_style.high ? g_pref_style.paper : (g_pref_style.dark ? RGB(20, 24, 32) : RGB(255, 255, 255));
+        COLORREF b_bd = g_pref_style.high ? g_pref_style.ink : (g_pref_style.dark ? RGB(64, 72, 86) : RGB(220, 226, 234));
+        COLORREF b_fg = g_pref_style.high ? g_pref_style.ink : (g_pref_style.dark ? RGB(230, 236, 244) : RGB(36, 44, 58));
+        pref_px_round((float)bx, (float)by, (float)(bx + bw), (float)(by + bh), brad, b_bd);
+        pref_px_round((float)bx + 1.f, (float)by + 1.f, (float)(bx + bw) - 1.f, (float)(by + bh) - 1.f,
+                      MAXI(0.f, brad - 1.f), b_bg);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, b_fg);
+        RECT tr = {bx + bpad_x, by, bx + bw - bpad_x, by + bh};
+        DrawTextW(dc, badge, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    SelectObject(dc, old);
 }
 
 LRESULT CALLBACK pref_beautifypreview_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
@@ -512,5 +539,281 @@ LRESULT CALLBACK pref_beautifypreview_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             EndPaint(h, &ps);
         return 0;
     }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+static int s_swatch_hover = -1;
+
+static int swatch_cell_rect(HWND h, int cw, int ch, int idx, RECT *out)
+{
+    int gap = pref_dip(h, 6);
+    int pad_x = pref_dip(h, 2);
+    int n = BEAUTIFY_BG_COUNT;
+    int cell_w = MAXI(16, (cw - pad_x * 2 - gap * (n - 1)) / n);
+    int total_w = cell_w * n + gap * (n - 1);
+    int x0 = (cw - total_w) / 2;
+    int sq = CLAMPI(MINI(cell_w - pref_dip(h, 4), ch - pref_dip(h, 22)), 20, pref_dip(h, 42));
+    int sx = x0 + idx * (cell_w + gap) + (cell_w - sq) / 2;
+    int sy = pref_dip(h, 4);
+    if (out)
+        *out = (RECT){sx, sy, sx + sq, sy + sq};
+    return sq;
+}
+
+static int swatch_hit(HWND h, int x, int y)
+{
+    RECT rc;
+    GetClientRect(h, &rc);
+    int cw = rc.right - rc.left, ch = rc.bottom - rc.top;
+    int gap = pref_dip(h, 6);
+    for (int i = 0; i < BEAUTIFY_BG_COUNT; i++) {
+        RECT sr;
+        swatch_cell_rect(h, cw, ch, i, &sr);
+        RECT hit = {sr.left - gap / 2, 0, sr.right + gap / 2, ch};
+        if (x >= hit.left && x < hit.right && y >= hit.top && y < hit.bottom)
+            return i;
+    }
+    return -1;
+}
+
+static void select_beautify_swatch(HWND h, int idx)
+{
+    idx = CLAMPI(idx, 0, BEAUTIFY_BG_COUNT - 1);
+    if (g_pref.cfg.beautify.preset == idx)
+        return;
+    g_pref.cfg.beautify.preset = idx;
+    pref_apply();
+    HWND page = GetParent(h);
+    if (page) {
+        HWND val = GetDlgItem(page, P_BEAUTIFY_PRESET_VAL);
+        if (val) {
+            SetWindowTextW(val, g_tr[S_C_BEAUTIFY_BG_TRANSPARENT + idx]);
+            InvalidateRect(val, NULL, TRUE);
+        }
+        HWND pv = GetDlgItem(page, PREF_BEAUTIFY_PREVIEW);
+        if (pv)
+            InvalidateRect(pv, NULL, FALSE);
+    }
+    InvalidateRect(h, NULL, FALSE);
+}
+
+static void draw_swatch_check(HWND h, int cx, int cy, int sz, COLORREF fg)
+{
+    if (!g_pref_style.pix.px)
+        return;
+    float r = MAXI(1.f, (float)sz * 0.085f);
+    float x0 = (float)cx - (float)sz * 0.24f, y0 = (float)cy + (float)sz * 0.02f;
+    float x1 = (float)cx - (float)sz * 0.05f, y1 = (float)cy + (float)sz * 0.21f;
+    float x2 = (float)cx + (float)sz * 0.26f, y2 = (float)cy - (float)sz * 0.17f;
+    float dx1 = x1 - x0, dy1 = y1 - y0, len1 = dx1 * dx1 + dy1 * dy1;
+    float dx2 = x2 - x1, dy2 = y2 - y1, len2 = dx2 * dx2 + dy2 * dy2;
+    int px0 = MAXI(0, cx - sz), px1 = MINI(g_pref_style.pix.w, cx + sz + 1);
+    int py0 = MAXI(0, cy - sz), py1 = MINI(g_pref_style.pix.h, cy + sz + 1);
+    uint32_t fr = GetRValue(fg), fgc = GetGValue(fg), fb = GetBValue(fg);
+    for (int y = py0; y < py1; y++) {
+        float py = (float)y + 0.5f;
+        uint32_t *row = (uint32_t *)g_pref_style.pix.px + (size_t)y * g_pref_style.pix.w;
+        for (int x = px0; x < px1; x++) {
+            float px = (float)x + 0.5f;
+            float t1 = len1 > 0.f ? ((px - x0) * dx1 + (py - y0) * dy1) / len1 : 0.f;
+            if (t1 < 0.f) t1 = 0.f; else if (t1 > 1.f) t1 = 1.f;
+            float ex1 = px - (x0 + dx1 * t1), ey1 = py - (y0 + dy1 * t1);
+            float d1 = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(ex1 * ex1 + ey1 * ey1))) - r;
+            float t2 = len2 > 0.f ? ((px - x1) * dx2 + (py - y1) * dy2) / len2 : 0.f;
+            if (t2 < 0.f) t2 = 0.f; else if (t2 > 1.f) t2 = 1.f;
+            float ex2 = px - (x1 + dx2 * t2), ey2 = py - (y1 + dy2 * t2);
+            float d2 = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(ex2 * ex2 + ey2 * ey2))) - r;
+            float cov = 0.5f - (d1 < d2 ? d1 : d2);
+            if (cov <= 0.f)
+                continue;
+            if (cov > 1.f)
+                cov = 1.f;
+            uint32_t a = (uint32_t)(cov * 255.f + 0.5f), inv = 255u - a;
+            uint32_t bg = row[x];
+            uint32_t rr = (fr * a + ((bg >> 16) & 255u) * inv + 127u) / 255u;
+            uint32_t gg = (fgc * a + ((bg >> 8) & 255u) * inv + 127u) / 255u;
+            uint32_t bb = (fb * a + (bg & 255u) * inv + 127u) / 255u;
+            row[x] = 0xFF000000u | (rr << 16) | (gg << 8) | bb;
+        }
+    }
+    (void)h;
+}
+
+static void swatch_short_label(int preset, WCHAR *out, int cap)
+{
+    const WCHAR *full = g_tr[S_C_BEAUTIFY_BG_TRANSPARENT + preset];
+    int n = lstrlenW(full);
+    if (n <= 3) {
+        lstrcpynW(out, full, cap);
+        return;
+    }
+    /* Prefer compact 2-char caption for CJK names (like Stitch design); keep short words for Latin scripts. */
+    if (full[0] >= 0x3000) {
+        if (preset == BEAUTIFY_BG_TRANSPARENT) {
+            lstrcpynW(out, full + 1, MINI(cap, 3));
+            return;
+        }
+        if (preset == BEAUTIFY_BG_WHITE) {
+            lstrcpynW(out, full + 1, MINI(cap, 3));
+            return;
+        }
+        if (preset == BEAUTIFY_BG_SLATE) {
+            lstrcpynW(out, full + 2, MINI(cap, 3));
+            return;
+        }
+        if (preset == BEAUTIFY_BG_OCEAN || preset == BEAUTIFY_BG_EMERALD || preset == BEAUTIFY_BG_VIOLET ||
+            preset == BEAUTIFY_BG_MIST) {
+            lstrcpynW(out, full + 2, MINI(cap, 3));
+            return;
+        }
+        lstrcpynW(out, full, MINI(cap, 3));
+        return;
+    }
+    lstrcpynW(out, full, cap);
+}
+
+static void draw_beautify_swatch(HWND h, HDC dc)
+{
+    RECT rc;
+    GetClientRect(h, &rc);
+    int cw = rc.right - rc.left, ch = rc.bottom - rc.top;
+    SetDCBrushColor(dc, g_pref_style.card);
+    FillRect(dc, &rc, GetStockObject(DC_BRUSH));
+    if (cw < 32 || ch < 24 || !g_pref_style.pix.px || cw > g_pref_style.pix.w || ch > g_pref_style.pix.h)
+        return;
+
+    int sel = CLAMPI(g_pref.cfg.beautify.preset, 0, BEAUTIFY_BG_COUNT - 1);
+    COLORREF card_c = g_pref_style.card;
+    uint32_t card_px = pref_dib_color(card_c) | 0xFF000000u;
+    COLORREF accent = g_pref_style.high ? g_pref_style.ink : g_pref_style.accent;
+    HFONT lf = g_pref_style.small ? g_pref_style.small : g_pref_style.body;
+    HFONT lfs = g_pref_style.small_sel ? g_pref_style.small_sel : lf;
+    SetBkMode(dc, TRANSPARENT);
+
+    RECT label_rects[BEAUTIFY_BG_COUNT];
+    for (int i = 0; i < BEAUTIFY_BG_COUNT; i++) {
+        RECT sr;
+        int sq = swatch_cell_rect(h, cw, ch, i, &sr);
+        float rad = (float)pref_dip(h, 8);
+        if (i == sel) {
+            pref_px_round((float)sr.left - 3.f, (float)sr.top - 3.f,
+                          (float)sr.right + 3.f, (float)sr.bottom + 3.f, rad + 2.5f, accent);
+            pref_px_round((float)sr.left - 1.f, (float)sr.top - 1.f,
+                          (float)sr.right + 1.f, (float)sr.bottom + 1.f, rad + 0.8f, card_c);
+        } else if (i == s_swatch_hover) {
+            COLORREF hbd = pref_tone(g_pref_style.line, g_pref_style.ink, g_pref_style.dark ? 70 : 45);
+            pref_px_round((float)sr.left - 2.f, (float)sr.top - 2.f,
+                          (float)sr.right + 2.f, (float)sr.bottom + 2.f, rad + 1.5f, hbd);
+            pref_px_round((float)sr.left - 0.5f, (float)sr.top - 0.5f,
+                          (float)sr.right + 0.5f, (float)sr.bottom + 0.5f, rad + 0.4f, card_c);
+        }
+
+        uint32_t *dst = (uint32_t *)g_pref_style.pix.px + (size_t)sr.top * g_pref_style.pix.w + sr.left;
+        beautify_render_swatch(dst, g_pref_style.pix.w, sq, sq, i, g_pref_style.dark);
+        int ir = (int)(rad + 2.f);
+        for (int y = 0; y < sq; y++) {
+            if (y >= ir && y < sq - ir)
+                continue;
+            float dy = y < ir ? rad - ((float)y + 0.5f) : ((float)y + 0.5f) - ((float)sq - rad);
+            if (dy <= 0.f)
+                continue;
+            uint32_t *row = dst + (size_t)y * g_pref_style.pix.w;
+            for (int x = 0; x < sq; x++) {
+                if (x >= ir && x < sq - ir)
+                    continue;
+                float dx = x < ir ? rad - ((float)x + 0.5f) : ((float)x + 0.5f) - ((float)sq - rad);
+                if (dx <= 0.f)
+                    continue;
+                float dist = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(dx * dx + dy * dy))) - rad;
+                float cov = 0.5f - dist;
+                if (cov <= 0.f)
+                    row[x] = card_px;
+                else if (cov < 1.f)
+                    row[x] = blend_preview_corner(row[x], card_px, cov);
+            }
+        }
+        pref_px_shape((float)sr.left, (float)sr.top, (float)sr.right, (float)sr.bottom, rad, 1.f,
+                      i == sel ? accent : g_pref_style.line);
+
+        if (i == sel) {
+            bool dark_sw = (i == BEAUTIFY_BG_SLATE || i == BEAUTIFY_BG_AURORA);
+            COLORREF ck = dark_sw ? RGB(255, 255, 255) : RGB(20, 26, 36);
+            if (i == BEAUTIFY_BG_TRANSPARENT && g_pref_style.dark)
+                ck = RGB(240, 244, 250);
+            int csz = CLAMPI(sq * 46 / 100, 12, pref_dip(h, 18));
+            draw_swatch_check(h, (sr.left + sr.right) / 2, (sr.top + sr.bottom) / 2, csz, ck);
+        }
+
+        int gap = pref_dip(h, 4);
+        label_rects[i] = (RECT){sr.left - gap, sr.bottom + pref_dip(h, 4), sr.right + gap, ch};
+    }
+
+    for (int i = 0; i < BEAUTIFY_BG_COUNT; i++) {
+        WCHAR short_lbl[32];
+        swatch_short_label(i, short_lbl, COUNTOF(short_lbl));
+        HGDIOBJ old_f = SelectObject(dc, i == sel ? lfs : lf);
+        SetTextColor(dc, i == sel ? accent : g_pref_style.muted);
+        DrawTextW(dc, short_lbl, -1, &label_rects[i], DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(dc, old_f);
+    }
+
+    if (pref_show_focus(h))
+        pref_focus_ring(h, dc, rc, pref_dip(h, 8), accent);
+}
+
+LRESULT CALLBACK pref_beautifyswatch_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    if (m == WM_ERASEBKGND)
+        return 1;
+    if (m == WM_PAINT || m == WM_PRINTCLIENT) {
+        PAINTSTRUCT ps;
+        HDC dc = m == WM_PAINT ? BeginPaint(h, &ps) : (HDC)wp;
+        pref_paint_control(h, dc, draw_beautify_swatch);
+        if (m == WM_PAINT)
+            EndPaint(h, &ps);
+        return 0;
+    }
+    if (m == WM_SETCURSOR) {
+        SetCursor(LoadCursorW(NULL, IDC_HAND));
+        return TRUE;
+    }
+    if (m == WM_MOUSEMOVE) {
+        int hit = swatch_hit(h, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        if (hit != s_swatch_hover) {
+            s_swatch_hover = hit;
+            TRACKMOUSEEVENT t = {sizeof t, TME_LEAVE, h, 0};
+            TrackMouseEvent(&t);
+            InvalidateRect(h, NULL, FALSE);
+        }
+        return 0;
+    }
+    if (m == WM_MOUSELEAVE) {
+        if (s_swatch_hover >= 0) {
+            s_swatch_hover = -1;
+            InvalidateRect(h, NULL, FALSE);
+        }
+        return 0;
+    }
+    if (m == WM_LBUTTONDOWN) {
+        SetFocus(h);
+        int hit = swatch_hit(h, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        if (hit >= 0)
+            select_beautify_swatch(h, hit);
+        return 0;
+    }
+    pref_track_key_focus(m, wp);
+    if (m == WM_KEYDOWN) {
+        int cur = CLAMPI(g_pref.cfg.beautify.preset, 0, BEAUTIFY_BG_COUNT - 1);
+        if (wp == VK_LEFT) {
+            select_beautify_swatch(h, cur > 0 ? cur - 1 : BEAUTIFY_BG_COUNT - 1);
+            return 0;
+        }
+        if (wp == VK_RIGHT) {
+            select_beautify_swatch(h, (cur + 1) % BEAUTIFY_BG_COUNT);
+            return 0;
+        }
+    }
+    if (m == WM_SETFOCUS || m == WM_KILLFOCUS)
+        InvalidateRect(h, NULL, FALSE);
     return DefWindowProcW(h, m, wp, lp);
 }

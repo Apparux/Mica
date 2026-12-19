@@ -10,6 +10,7 @@ try {
         'src/image/image.S',
         'src/image/image_clip.c',
         'src/image/beautify.c',
+        'src/image/beautify_frame.c',
         'tools/checks/check_beautify.c'
     )
     & gcc @flags '-Wl,--subsystem,console' -o build/beautify-check/check.exe @sources `

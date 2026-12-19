@@ -86,11 +86,29 @@ int pref_compose_page(int which, int width, bool create)
         pref_flow_card_close(f);
         pref_flow_head(f, T(C_BEAUTIFY_HEAD));
         pref_flow_card_open(f);
-        int by = pref_flow_row(f), bh = pref_dip(p, 128);
-        pref_flow_widget(f, PREF_BEAUTIFY_PREVIEW, ROW_BEAUTIFY_PREVIEW, NULL, f->x, by + pref_dip(p, 10), f->w, bh);
-        f->y += bh + pref_dip(p, 18);
+        int by = pref_flow_row(f), bh = pref_dip(p, 176);
+        pref_flow_widget(f, PREF_BEAUTIFY_PREVIEW, ROW_BEAUTIFY_PREVIEW, NULL, f->x, by + pref_dip(p, 12), f->w, bh);
+        f->y += bh + pref_dip(p, 22);
         pref_flow_line_switch(f, PREF_BEAUTIFY_ENABLE, T(C_BEAUTIFY_ENABLE), 0);
-        pref_flow_line_pair_text(f, P_BEAUTIFY_PRESET_LABEL, T(C_BEAUTIFY_PRESET), PREF_BEAUTIFY_PRESET, ROW_COMBO);
+        pref_flow_line_pair_text(f, P_BEAUTIFY_FRAME_LABEL, T(C_BEAUTIFY_FRAME), PREF_BEAUTIFY_FRAME, ROW_COMBO);
+        int sy = pref_flow_row(f);
+        int lbl_w = MAXI(1, f->w * 52 / 100);
+        int lbl_h = pref_flow_measured(f, T(C_BEAUTIFY_PRESET), lbl_w, g_pref_style.body);
+        pref_flow_widget(f, P_BEAUTIFY_PRESET_LABEL, ROW_TEXT, T(C_BEAUTIFY_PRESET),
+                         f->x, sy + pref_dip(p, 10), lbl_w, lbl_h + 2);
+        HWND pval = pref_flow_widget(f, P_BEAUTIFY_PRESET_VAL, ROW_TEXT,
+                                     g_tr[S_C_BEAUTIFY_BG_TRANSPARENT +
+                                          CLAMPI(g_pref.cfg.beautify.preset, 0, BEAUTIFY_BG_COUNT - 1)],
+                                     f->x + lbl_w, sy + pref_dip(p, 10), f->w - lbl_w, lbl_h + 2);
+        if (pval) {
+            SetWindowLongPtrW(pval, GWL_STYLE,
+                              (GetWindowLongPtrW(pval, GWL_STYLE) & ~SS_TYPEMASK) | SS_RIGHT);
+            pref_look(pval, LOOK_MUTED);
+        }
+        int sw_y = sy + pref_dip(p, 14) + lbl_h + pref_dip(p, 4);
+        int sw_h = pref_dip(p, 64);
+        pref_flow_widget(f, PREF_BEAUTIFY_SWATCH, ROW_BEAUTIFY_SWATCH, NULL, f->x, sw_y, f->w, sw_h);
+        f->y = sw_y + sw_h + pref_dip(p, 6);
         pref_flow_line_pair_text(f, P_BEAUTIFY_PAD_LABEL, T(C_BEAUTIFY_PAD), PREF_BEAUTIFY_PAD, ROW_COMBO);
         pref_flow_line_switch(f, PREF_BEAUTIFY_SHADOW, T(C_BEAUTIFY_SHADOW), 0);
         pref_flow_line_switch(f, PREF_BEAUTIFY_ROUND, T(C_BEAUTIFY_ROUND), 0);

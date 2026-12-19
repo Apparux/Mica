@@ -827,6 +827,9 @@ void pref_helper_init(HINSTANCE inst)
         wc.lpfnWndProc = pref_beautifypreview_proc;
         wc.lpszClassName = L"Mica.beautifypreview";
         RegisterClassW(&wc);
+        wc.lpfnWndProc = pref_beautifyswatch_proc;
+        wc.lpszClassName = L"Mica.beautifyswatch";
+        RegisterClassW(&wc);
         wc.lpfnWndProc = pref_tooltabs_proc;
         wc.lpszClassName = L"Mica.tooltabs";
         RegisterClassW(&wc);

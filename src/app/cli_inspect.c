@@ -520,7 +520,8 @@ static void cli_print_daemon_err(bool json, const Str *reply)
 
 static int run_privacy_capture_pipeline(WCHAR **cap_av, int cap_ac, const WCHAR *out_path,
                                         bool whole_line, bool blur, const WCHAR *beautify,
-                                        const WCHAR *beautify_pad, bool once, bool json)
+                                        const WCHAR *beautify_pad, const WCHAR *beautify_frame,
+                                        bool once, bool json)
 {
     Str cap_reply = {0};
     int cap_rc = cli_run_daemon_cmd(cap_ac, cap_av, false, once, json, &cap_reply);
@@ -590,6 +591,10 @@ static int run_privacy_capture_pipeline(WCHAR **cap_av, int cap_ac, const WCHAR 
     if (beautify_pad) {
         str_add(&bargs, L" --beautify-pad ");
         str_add_quoted(&bargs, beautify_pad);
+    }
+    if (beautify_frame) {
+        str_add(&bargs, L" --beautify-frame ");
+        str_add_quoted(&bargs, beautify_frame);
     }
     if (json)
         str_add(&bargs, L" --json");
@@ -722,13 +727,13 @@ int cli_cmd_privacy(int ac, WCHAR **av, bool json)
     cap_av[cap_ac++] = L"--json";
     if (once)
         cap_av[cap_ac++] = L"--once";
-    return run_privacy_capture_pipeline(cap_av, cap_ac, out_path, whole_line, blur, NULL, NULL, once, json);
+    return run_privacy_capture_pipeline(cap_av, cap_ac, out_path, whole_line, blur, NULL, NULL, NULL, once, json);
 }
 
 int cli_cmd_capture_privacy(int ac, WCHAR **av, bool json)
 {
     const WCHAR *window = NULL, *rect = NULL, *monitor = NULL, *timeout = NULL, *delay = NULL,
-                *out_arg = NULL, *max_w = NULL, *beautify = NULL, *beautify_pad = NULL;
+                *out_arg = NULL, *max_w = NULL, *beautify = NULL, *beautify_pad = NULL, *beautify_frame = NULL;
     bool full = false, wait = false, temp = false, clip = false, pin = false, once = false;
     bool privacy = false, whole_line = false, blur = false;
     for (int i = 1; i < ac; i++) {
@@ -742,6 +747,7 @@ int cli_cmd_capture_privacy(int ac, WCHAR **av, bool json)
         else if (arg_eq(av[i], L"--max-width")) val = &max_w;
         else if (arg_eq(av[i], L"--beautify")) val = &beautify;
         else if (arg_eq(av[i], L"--beautify-pad")) val = &beautify_pad;
+        else if (arg_eq(av[i], L"--beautify-frame")) val = &beautify_frame;
         else if (arg_eq(av[i], L"--full") && !full) { full = true; continue; }
         else if (arg_eq(av[i], L"--wait") && !wait) { wait = true; continue; }
         else if (arg_eq(av[i], L"--temp") && !temp) { temp = true; continue; }
@@ -777,12 +783,13 @@ int cli_cmd_capture_privacy(int ac, WCHAR **av, bool json)
         return EXIT_USAGE;
     }
     if (!privacy || clip || pin || (monitor && !full) || (timeout && !wait) || (out_arg && temp) ||
-        sources > 1 || (beautify_pad && !beautify)) {
+        sources > 1 || ((beautify_pad || beautify_frame) && !beautify)) {
         cli_print_fail(json, EXIT_USAGE, L"usage", T(ERR_OPT_CONFLICT));
         return EXIT_USAGE;
     }
     if ((beautify && !beautify_parse_preset(beautify, NULL)) ||
-        (beautify_pad && !beautify_parse_padding(beautify_pad, NULL))) {
+        (beautify_pad && !beautify_parse_padding(beautify_pad, NULL)) ||
+        (beautify_frame && !beautify_parse_frame(beautify_frame, NULL))) {
         cli_print_fail(json, EXIT_USAGE, L"usage", T(ERR_BEAUTIFY));
         return EXIT_USAGE;
     }
@@ -833,5 +840,5 @@ int cli_cmd_capture_privacy(int ac, WCHAR **av, bool json)
     cap_av[cap_ac++] = L"--temp";
     cap_av[cap_ac++] = L"--json";
     if (once) cap_av[cap_ac++] = L"--once";
-    return run_privacy_capture_pipeline(cap_av, cap_ac, out_path, whole_line, blur, beautify, beautify_pad, once, json);
+    return run_privacy_capture_pipeline(cap_av, cap_ac, out_path, whole_line, blur, beautify, beautify_pad, beautify_frame, once, json);
 }

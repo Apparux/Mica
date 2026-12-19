@@ -195,5 +195,96 @@ int wmain(int argc, WCHAR **argv)
     if (on != 3 || !covered(&masks, on, la) || !covered(&masks, on, ra2) ||
         !covered(&masks, on, ra3) || overlaps_any(&masks, on, rb2) ||
         overlaps_any(&masks, on, rimg) || overlaps_any(&masks, on, solo)) return 11;
+
+    /* 12: IPv4 formats (standalone, adjacent CJK, ellipsis, dual IP, port, CIDR, URL host). */
+    im = (Img){.px = pixels, .w = 640, .h = 160};
+    s = surf_img(&im, 0, 0);
+    d_fill(&s, s.clip, 0x202020);
+    static const struct {
+        const WCHAR *line;
+        const WCHAR *m1;
+        const WCHAR *m2;
+    } v4_cases[] = {
+        {L"10.223.7.3", L"10.223.7.3", NULL},
+        {L"广州创客10.48.200.18", L"10.48.200.18", NULL},
+        {L"172.20.135.170开发环境", L"172.20.135.170", NULL},
+        {L"121.229.204.110..", L"121.229.204.110", NULL},
+        {L"47.239.30.59公网服务部 47.239.30.59", L"47.239.30.59", L"47.239.30.59"},
+        {L"192.168.1.10:8080", L"192.168.1.10:8080", NULL},
+        {L"10.0.0.0/24", L"10.0.0.0/24", NULL},
+        {L"http://10.223.7.3:8080/api/123456", L"10.223.7.3:8080", NULL},
+    };
+    for (int ci = 0; ci < (int)COUNTOF(v4_cases); ++ci) {
+        WCHAR buf[128], cbuf[128];
+        int clen = lstrlenW(v4_cases[ci].line), cw = 8;
+        lstrcpyW(buf, v4_cases[ci].line);
+        for (int i = 0; i < clen; ++i) cbuf[i] = (WCHAR)((2 * i + 1) * 65535 / (2 * clen));
+        lines[0] = (OcrLine){.rc = {10, 30, 10 + clen * cw, 46}, .len = clen};
+        ocr = (OcrOut){.line = lines, .n = 1, .chars = {.p = buf, .n = clen}, .centers = {.p = cbuf, .n = clen}};
+        int want = v4_cases[ci].m2 ? 2 : 1;
+        int got = privacy_detect(&im, &ocr, false, &masks);
+        if (got != want) return 12;
+        const WCHAR *p1 = wcsstr(buf, v4_cases[ci].m1);
+        int a1 = (int)(p1 - buf), e1 = a1 + lstrlenW(v4_cases[ci].m1);
+        if (masks.rect[0].left < 10 + a1 * cw - 2 || masks.rect[0].left > 10 + a1 * cw + 1 ||
+            masks.rect[0].right < 10 + e1 * cw - 1 || masks.rect[0].right > 10 + e1 * cw + 2)
+            return 12;
+        if (v4_cases[ci].m2) {
+            const WCHAR *p2 = wcsstr(p1 + lstrlenW(v4_cases[ci].m1), v4_cases[ci].m2);
+            int a2 = (int)(p2 - buf), e2 = a2 + lstrlenW(v4_cases[ci].m2);
+            if (masks.rect[1].left < 10 + a2 * cw - 2 || masks.rect[1].left > 10 + a2 * cw + 1 ||
+                masks.rect[1].right < 10 + e2 * cw - 1 || masks.rect[1].right > 10 + e2 * cw + 2)
+                return 12;
+        }
+        if (privacy_detect(&im, &ocr, true, &masks) != 1 || !covered(&masks, 1, lines[0].rc))
+            return 12;
+    }
+
+    /* 13: IPv6 formats (plain, CIDR, bracketed with port, URL host). */
+    static const struct {
+        const WCHAR *line;
+        const WCHAR *want;
+    } v6_cases[] = {
+        {L"2001:db8::1", L"2001:db8::1"},
+        {L"fe80::1ff:fe23:4567:890a/64", L"fe80::1ff:fe23:4567:890a/64"},
+        {L"[2001:db8::1]:443", L"[2001:db8::1]:443"},
+        {L"https://[2001:db8::2]:8443/v1", L"[2001:db8::2]:8443"},
+    };
+    for (int ci = 0; ci < (int)COUNTOF(v6_cases); ++ci) {
+        WCHAR buf[128], cbuf[128];
+        int clen = lstrlenW(v6_cases[ci].line), cw = 8;
+        lstrcpyW(buf, v6_cases[ci].line);
+        for (int i = 0; i < clen; ++i) cbuf[i] = (WCHAR)((2 * i + 1) * 65535 / (2 * clen));
+        lines[0] = (OcrLine){.rc = {10, 30, 10 + clen * cw, 46}, .len = clen};
+        ocr = (OcrOut){.line = lines, .n = 1, .chars = {.p = buf, .n = clen}, .centers = {.p = cbuf, .n = clen}};
+        if (privacy_detect(&im, &ocr, false, &masks) != 1) return 13;
+        const WCHAR *p1 = wcsstr(buf, v6_cases[ci].want);
+        int a1 = (int)(p1 - buf), e1 = a1 + lstrlenW(v6_cases[ci].want);
+        if (masks.rect[0].left < 10 + a1 * cw - 2 || masks.rect[0].left > 10 + a1 * cw + 1 ||
+            masks.rect[0].right < 10 + e1 * cw - 1 || masks.rect[0].right > 10 + e1 * cw + 2)
+            return 13;
+    }
+
+    /* 14: Negative samples that must not trigger IP masks. */
+    static const WCHAR *const neg_cases[] = {
+        L"v1.2.3.4",
+        L"10.0.22621.3007",
+        L"1.2.3.4.5",
+        L"256.1.1.1",
+        L"12:34:56",
+        L"aa:bb:cc:dd:ee:ff",
+        L"std::string",
+        L"s12.serv00.com",
+        L"https://example.org/@test/123456",
+    };
+    for (int ci = 0; ci < (int)COUNTOF(neg_cases); ++ci) {
+        WCHAR buf[128], cbuf[128];
+        int clen = lstrlenW(neg_cases[ci]), cw = 8;
+        lstrcpyW(buf, neg_cases[ci]);
+        for (int i = 0; i < clen; ++i) cbuf[i] = (WCHAR)((2 * i + 1) * 65535 / (2 * clen));
+        lines[0] = (OcrLine){.rc = {10, 30, 10 + clen * cw, 46}, .len = clen};
+        ocr = (OcrOut){.line = lines, .n = 1, .chars = {.p = buf, .n = clen}, .centers = {.p = cbuf, .n = clen}};
+        if (privacy_detect(&im, &ocr, false, &masks) != 0) return 14;
+    }
     return 0;
 }

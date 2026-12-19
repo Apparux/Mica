@@ -66,6 +66,10 @@ HWND pref_flow_widget(Flow *f, int id, int kind, const WCHAR *text, int x, int y
         case ROW_BEAUTIFY_PREVIEW:
             cls = L"Mica.beautifypreview";
             break;
+        case ROW_BEAUTIFY_SWATCH:
+            cls = L"Mica.beautifyswatch";
+            flags |= WS_TABSTOP;
+            break;
         case ROW_TOOL_TABS:
             cls = L"Mica.tooltabs";
             flags |= WS_TABSTOP;

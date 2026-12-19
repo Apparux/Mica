@@ -194,6 +194,34 @@ static void run_render_mode(HINSTANCE inst)
             wsprintfW(file, L"%s-%s.bmp", names[page], theme == THEME_LIGHT ? L"light" : L"dark");
             pt_render_window(window, file);
         }
+        pref_select_page(PG_CAPTURE);
+        HWND cp = g_pref.page[PG_CAPTURE];
+        HWND bpv = GetDlgItem(cp, PREF_BEAUTIFY_PREVIEW);
+        if (bpv) {
+            g_pref.cfg.beautify.enabled = true;
+            g_pref.cfg.beautify.frame = BEAUTIFY_FRAME_MBP_BLACK;
+            SendDlgItemMessageW(cp, PREF_BEAUTIFY_FRAME, CB_SETCURSEL, BEAUTIFY_FRAME_MBP_BLACK, 0);
+            CheckDlgButton(cp, PREF_BEAUTIFY_ENABLE, BST_CHECKED);
+            SCROLLINFO si;
+            if (pref_scroll_info(SB_VERT, &si)) {
+                RECT pr;
+                GetWindowRect(bpv, &pr);
+                MapWindowPoints(NULL, cp, (POINT *)&pr, 2);
+                pref_scroll_to(SB_VERT, &si, MAXI(0, pr.top - pref_dip(cp, 48)));
+            }
+            InvalidateRect(bpv, NULL, FALSE);
+            HWND bsw = GetDlgItem(cp, PREF_BEAUTIFY_SWATCH);
+            if (bsw)
+                InvalidateRect(bsw, NULL, FALSE);
+            pt_pump();
+            WCHAR bf[64];
+            wsprintfW(bf, L"capture-beautify-%s.bmp", theme == THEME_LIGHT ? L"light" : L"dark");
+            pt_render_window(window, bf);
+            g_pref.cfg.beautify.enabled = false;
+            g_pref.cfg.beautify.frame = BEAUTIFY_FRAME_NONE;
+            SendDlgItemMessageW(cp, PREF_BEAUTIFY_FRAME, CB_SETCURSEL, BEAUTIFY_FRAME_NONE, 0);
+            CheckDlgButton(cp, PREF_BEAUTIFY_ENABLE, BST_UNCHECKED);
+        }
         const WCHAR *mode = theme == THEME_LIGHT ? L"light" : L"dark";
         WCHAR file[64];
         pref_select_page(PG_GENERAL);

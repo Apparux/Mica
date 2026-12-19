@@ -209,25 +209,26 @@ static void headless_delay_done(bool cancelled, void *ctx)
 static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str *out)
 {
     static const WCHAR *flags[] = {L"--json", L"--full", L"--clip", L"--pin", L"--wait", L"--once", L"--temp", NULL};
-    static const WCHAR *opts[] = {L"--rect", L"--out", L"--window", L"--monitor", L"--max-width", L"--timeout", L"--delay", L"--beautify", L"--beautify-pad", NULL};
+    static const WCHAR *opts[] = {L"--rect", L"--out", L"--window", L"--monitor", L"--max-width", L"--timeout", L"--delay", L"--beautify", L"--beautify-pad", L"--beautify-frame", NULL};
     if (!args_valid(argc, argv, flags, opts, 0, out))
         return EXIT_USAGE;
     const WCHAR *rect = opt_val(argc, argv, L"--rect"), *file = opt_val(argc, argv, L"--out");
     const WCHAR *win_spec = opt_val(argc, argv, L"--window"), *mon_spec = opt_val(argc, argv, L"--monitor");
     const WCHAR *maxw_spec = opt_val(argc, argv, L"--max-width"), *to_spec = opt_val(argc, argv, L"--timeout");
     const WCHAR *delay_spec = opt_val(argc, argv, L"--delay");
-    const WCHAR *bt_spec = opt_val(argc, argv, L"--beautify"), *bpad_spec = opt_val(argc, argv, L"--beautify-pad");
+    const WCHAR *bt_spec = opt_val(argc, argv, L"--beautify"), *bpad_spec = opt_val(argc, argv, L"--beautify-pad"),
+                *bframe_spec = opt_val(argc, argv, L"--beautify-frame");
     bool full = opt_has(argc, argv, L"--full"), clip = opt_has(argc, argv, L"--clip"),
          pin = opt_has(argc, argv, L"--pin"), temp = opt_has(argc, argv, L"--temp"),
          wait = opt_has(argc, argv, L"--wait");
 
     if ((full ? 1 : 0) + (rect != NULL) + (win_spec != NULL) > 1 || (mon_spec && !full) || (temp && file) ||
-        (to_spec && !wait) || (bpad_spec && !bt_spec)) {
+        (to_spec && !wait) || ((bpad_spec || bframe_spec) && !bt_spec)) {
         str_add(out, T(ERR_OPT_CONFLICT));
         return EXIT_USAGE;
     }
     BeautifyPrefs bp = D.cfg.beautify;
-    bool has_bt = bt_spec != NULL, has_bpad = bpad_spec != NULL;
+    bool has_bt = bt_spec != NULL, has_bpad = bpad_spec != NULL, has_bframe = bframe_spec != NULL;
     if (has_bt) {
         if (!beautify_parse_preset(bt_spec, &bp.preset)) {
             str_add(out, T(ERR_BEAUTIFY));
@@ -236,6 +237,10 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         bp.enabled = true;
     }
     if (has_bpad && !beautify_parse_padding(bpad_spec, &bp.padding)) {
+        str_add(out, T(ERR_BEAUTIFY));
+        return EXIT_USAGE;
+    }
+    if (has_bframe && !beautify_parse_frame(bframe_spec, &bp.frame)) {
         str_add(out, T(ERR_BEAUTIFY));
         return EXIT_USAGE;
     }
@@ -280,6 +285,7 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         K.clip = clip, K.pin = pin, K.folder = folder, K.json = json, K.max_width = max_w;
         K.has_beautify = has_bt;
         K.has_beautify_pad = has_bpad;
+        K.has_beautify_frame = has_bframe;
         K.beautify = bp;
         if (has_out)
             lstrcpyW(K.out, path);
@@ -352,6 +358,7 @@ static int cmd_capture(int argc, WCHAR **argv, const WCHAR *cwd, bool json, Str 
         HD.max_width = max_w;
         HD.has_beautify = has_bt;
         HD.has_beautify_pad = has_bpad;
+        HD.has_beautify_frame = has_bframe;
         HD.beautify = bp;
         if (win_spec)
             lstrcpynW(HD.win_spec, win_spec, COUNTOF(HD.win_spec));

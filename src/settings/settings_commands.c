@@ -75,14 +75,19 @@ void pref_populate_page(int i)
         SendDlgItemMessageW(p, PREF_PRIVACY_MODE, CB_ADDSTRING, 0, (LPARAM)T(PRIVACY_KEYWORDS));
         SendDlgItemMessageW(p, PREF_PRIVACY_MODE, CB_ADDSTRING, 0, (LPARAM)T(PRIVACY_LINE));
         SendDlgItemMessageW(p, PREF_PRIVACY_MODE, CB_SETCURSEL, g_pref.cfg.privacy_whole_line, 0);
-        _Static_assert(S_C_BEAUTIFY_BG_VIOLET - S_C_BEAUTIFY_BG_TRANSPARENT == BEAUTIFY_BG_COUNT - 1,
+        _Static_assert(S_C_BEAUTIFY_BG_MIST - S_C_BEAUTIFY_BG_TRANSPARENT == BEAUTIFY_BG_COUNT - 1,
                        "beautify preset strings stay in enum order");
+        _Static_assert(S_C_BEAUTIFY_FRAME_MBP_SILVER - S_C_BEAUTIFY_FRAME_NONE == BEAUTIFY_FRAME_COUNT - 1,
+                       "beautify frame strings stay in enum order");
         _Static_assert(S_C_BEAUTIFY_PAD_WIDE - S_C_BEAUTIFY_PAD_COMPACT == BEAUTIFY_PAD_COUNT - 1,
                        "beautify padding strings stay in enum order");
-        for (int k = 0; k < BEAUTIFY_BG_COUNT; k++)
-            SendDlgItemMessageW(p, PREF_BEAUTIFY_PRESET, CB_ADDSTRING, 0, (LPARAM)g_tr[S_C_BEAUTIFY_BG_TRANSPARENT + k]);
-        SendDlgItemMessageW(p, PREF_BEAUTIFY_PRESET, CB_SETCURSEL,
-                            CLAMPI(g_pref.cfg.beautify.preset, 0, BEAUTIFY_BG_COUNT - 1), 0);
+        for (int k = 0; k < BEAUTIFY_FRAME_COUNT; k++)
+            SendDlgItemMessageW(p, PREF_BEAUTIFY_FRAME, CB_ADDSTRING, 0, (LPARAM)g_tr[S_C_BEAUTIFY_FRAME_NONE + k]);
+        SendDlgItemMessageW(p, PREF_BEAUTIFY_FRAME, CB_SETCURSEL,
+                            CLAMPI(g_pref.cfg.beautify.frame, 0, BEAUTIFY_FRAME_COUNT - 1), 0);
+        SetDlgItemTextW(p, P_BEAUTIFY_PRESET_VAL,
+                        g_tr[S_C_BEAUTIFY_BG_TRANSPARENT +
+                             CLAMPI(g_pref.cfg.beautify.preset, 0, BEAUTIFY_BG_COUNT - 1)]);
         for (int k = 0; k < BEAUTIFY_PAD_COUNT; k++)
             SendDlgItemMessageW(p, PREF_BEAUTIFY_PAD, CB_ADDSTRING, 0, (LPARAM)g_tr[S_C_BEAUTIFY_PAD_COMPACT + k]);
         SendDlgItemMessageW(p, PREF_BEAUTIFY_PAD, CB_SETCURSEL,
@@ -242,7 +247,7 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
         return;
     int *choice = id == IDC_THEME ? &g_pref.cfg.theme : id == IDC_DETECT ? &g_pref.cfg.detect : id == IDC_NAME ? &g_pref.cfg.name
                  : id == IDC_APP_TITLE ? &g_pref.cfg.app_title : id == PREF_PRIVACY_MODE ? &g_pref.cfg.privacy_whole_line
-                 : id == PREF_BEAUTIFY_PRESET ? &g_pref.cfg.beautify.preset
+                 : id == PREF_BEAUTIFY_FRAME ? &g_pref.cfg.beautify.frame
                  : id == PREF_BEAUTIFY_PAD ? &g_pref.cfg.beautify.padding
                  : id == PREF_ANNO_REEDIT ? &g_pref.cfg.anno_prefs.reedit
                  : id == PREF_ANNO_QUICK_MARK ? &g_pref.cfg.anno_prefs.quick_mark
@@ -252,7 +257,7 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
         if (code == CBN_SELCHANGE && i >= 0) {
             *choice = i;
             pref_apply();
-            if (id == PREF_BEAUTIFY_PRESET || id == PREF_BEAUTIFY_PAD) {
+            if (id == PREF_BEAUTIFY_FRAME || id == PREF_BEAUTIFY_PAD) {
                 HWND pv = GetDlgItem(page, PREF_BEAUTIFY_PREVIEW);
                 if (pv)
                     InvalidateRect(pv, NULL, FALSE);
@@ -569,10 +574,15 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
             CheckDlgButton(page, IDC_ALSO_SAVE, d.also_save ? BST_CHECKED : BST_UNCHECKED);
             g_pref.cfg.beautify = d.beautify;
             CheckDlgButton(page, PREF_BEAUTIFY_ENABLE, d.beautify.enabled ? BST_CHECKED : BST_UNCHECKED);
-            SendDlgItemMessageW(page, PREF_BEAUTIFY_PRESET, CB_SETCURSEL, (WPARAM)d.beautify.preset, 0);
+            SendDlgItemMessageW(page, PREF_BEAUTIFY_FRAME, CB_SETCURSEL, (WPARAM)d.beautify.frame, 0);
+            SetDlgItemTextW(page, P_BEAUTIFY_PRESET_VAL,
+                            g_tr[S_C_BEAUTIFY_BG_TRANSPARENT + d.beautify.preset]);
             SendDlgItemMessageW(page, PREF_BEAUTIFY_PAD, CB_SETCURSEL, (WPARAM)d.beautify.padding, 0);
             CheckDlgButton(page, PREF_BEAUTIFY_SHADOW, d.beautify.shadow ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(page, PREF_BEAUTIFY_ROUND, d.beautify.round ? BST_CHECKED : BST_UNCHECKED);
+            HWND sw = GetDlgItem(page, PREF_BEAUTIFY_SWATCH);
+            if (sw)
+                InvalidateRect(sw, NULL, FALSE);
             HWND pv = GetDlgItem(page, PREF_BEAUTIFY_PREVIEW);
             if (pv)
                 InvalidateRect(pv, NULL, FALSE);

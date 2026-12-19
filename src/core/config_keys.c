@@ -378,6 +378,19 @@ static const WCHAR *const kBeautifyPresets[BEAUTIFY_BG_COUNT] = {
     [BEAUTIFY_BG_EMERALD]     = L"emerald",
     [BEAUTIFY_BG_SUNSET]      = L"sunset",
     [BEAUTIFY_BG_VIOLET]      = L"violet",
+    [BEAUTIFY_BG_DAWN]        = L"dawn",
+    [BEAUTIFY_BG_AURORA]      = L"aurora",
+    [BEAUTIFY_BG_MIST]        = L"mist",
+};
+
+static const WCHAR *const kBeautifyFrames[BEAUTIFY_FRAME_COUNT] = {
+    [BEAUTIFY_FRAME_NONE]       = L"none",
+    [BEAUTIFY_FRAME_GLASS]      = L"glass",
+    [BEAUTIFY_FRAME_MACOS]      = L"macos",
+    [BEAUTIFY_FRAME_BROWSER]    = L"browser",
+    [BEAUTIFY_FRAME_STACK]      = L"stack",
+    [BEAUTIFY_FRAME_MBP_BLACK]  = L"mbp_black",
+    [BEAUTIFY_FRAME_MBP_SILVER] = L"mbp_silver",
 };
 
 static const WCHAR *const kBeautifyPads[BEAUTIFY_PAD_COUNT] = {
@@ -391,6 +404,7 @@ void config_beautify_defaults(BeautifyPrefs *b)
     b->enabled = false;
     b->preset = BEAUTIFY_BG_OCEAN;
     b->padding = BEAUTIFY_PAD_STANDARD;
+    b->frame = BEAUTIFY_FRAME_NONE;
     b->shadow = true;
     b->round = true;
 }
@@ -404,6 +418,8 @@ void config_load_beautify(BeautifyPrefs *b, const WCHAR *path)
     beautify_parse_preset(v, &b->preset);
     GetPrivateProfileStringW(L"Mica", L"beautify_padding", L"", v, COUNTOF(v), path);
     beautify_parse_padding(v, &b->padding);
+    GetPrivateProfileStringW(L"Mica", L"beautify_frame", L"", v, COUNTOF(v), path);
+    beautify_parse_frame(v, &b->frame);
     b->shadow = GetPrivateProfileIntW(L"Mica", L"beautify_shadow", 1, path) != 0;
     b->round = GetPrivateProfileIntW(L"Mica", L"beautify_round", 1, path) != 0;
 }
@@ -412,8 +428,12 @@ void config_save_beautify(Str *s, const BeautifyPrefs *b)
 {
     int p = CLAMPI(b->preset, 0, BEAUTIFY_BG_COUNT - 1);
     int pad = CLAMPI(b->padding, 0, BEAUTIFY_PAD_COUNT - 1);
-    str_addf(s, L"beautify_enabled=%d\r\nbeautify_preset=%s\r\nbeautify_padding=%s\r\nbeautify_shadow=%d\r\nbeautify_round=%d\r\n",
-             b->enabled ? 1 : 0, kBeautifyPresets[p], kBeautifyPads[pad], b->shadow ? 1 : 0, b->round ? 1 : 0);
+    int fr = CLAMPI(b->frame, 0, BEAUTIFY_FRAME_COUNT - 1);
+    str_addf(s,
+             L"beautify_enabled=%d\r\nbeautify_preset=%s\r\nbeautify_padding=%s\r\n"
+             L"beautify_frame=%s\r\nbeautify_shadow=%d\r\nbeautify_round=%d\r\n",
+             b->enabled ? 1 : 0, kBeautifyPresets[p], kBeautifyPads[pad], kBeautifyFrames[fr],
+             b->shadow ? 1 : 0, b->round ? 1 : 0);
 }
 
 void config_save_toolbar_layout(Str *s, const ToolbarLayout *layout)

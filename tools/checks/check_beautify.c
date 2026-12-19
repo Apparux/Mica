@@ -49,8 +49,22 @@ static void check_parsers_and_config(void)
     check(beautify_parse_preset(L"transparent", &v) && v == BEAUTIFY_BG_TRANSPARENT, "parse transparent preset");
     check(beautify_parse_preset(L"Ocean", &v) && v == BEAUTIFY_BG_OCEAN, "parse Ocean case-insensitively");
     check(beautify_parse_preset(L"violet", &v) && v == BEAUTIFY_BG_VIOLET, "parse violet preset");
+    check(beautify_parse_preset(L"dawn", &v) && v == BEAUTIFY_BG_DAWN, "parse dawn preset");
+    check(beautify_parse_preset(L"Aurora", &v) && v == BEAUTIFY_BG_AURORA, "parse Aurora preset");
+    check(beautify_parse_preset(L"mist", &v) && v == BEAUTIFY_BG_MIST, "parse mist preset");
     check(!beautify_parse_preset(L"neon", &v) && !beautify_parse_preset(L"", &v) && !beautify_parse_preset(NULL, &v),
           "reject invalid beautify preset");
+    check(beautify_parse_frame(L"none", &v) && v == BEAUTIFY_FRAME_NONE, "parse none frame");
+    check(beautify_parse_frame(L"glass", &v) && v == BEAUTIFY_FRAME_GLASS, "parse glass frame");
+    check(beautify_parse_frame(L"macOS", &v) && v == BEAUTIFY_FRAME_MACOS, "parse macOS frame");
+    check(beautify_parse_frame(L"browser", &v) && v == BEAUTIFY_FRAME_BROWSER, "parse browser frame");
+    check(beautify_parse_frame(L"stack", &v) && v == BEAUTIFY_FRAME_STACK, "parse stack frame");
+    check(beautify_parse_frame(L"mbp_black", &v) && v == BEAUTIFY_FRAME_MBP_BLACK, "parse mbp_black frame");
+    check(beautify_parse_frame(L"mbp-black", &v) && v == BEAUTIFY_FRAME_MBP_BLACK, "parse mbp-black alias");
+    check(beautify_parse_frame(L"mbp_silver", &v) && v == BEAUTIFY_FRAME_MBP_SILVER, "parse mbp_silver frame");
+    check(beautify_parse_frame(L"mbp-silver", &v) && v == BEAUTIFY_FRAME_MBP_SILVER, "parse mbp-silver alias");
+    check(!beautify_parse_frame(L"iphone", &v) && !beautify_parse_frame(L"", &v) && !beautify_parse_frame(NULL, &v),
+          "reject invalid frame");
     check(beautify_parse_padding(L"compact", &v) && v == BEAUTIFY_PAD_COMPACT, "parse compact pad");
     check(beautify_parse_padding(L"STANDARD", &v) && v == BEAUTIFY_PAD_STANDARD, "parse standard pad");
     check(beautify_parse_padding(L"wide", &v) && v == BEAUTIFY_PAD_WIDE, "parse wide pad");
@@ -63,7 +77,8 @@ static void check_parsers_and_config(void)
     Config c;
     config_defaults(&c);
     check(!c.beautify.enabled && c.beautify.preset == BEAUTIFY_BG_OCEAN &&
-          c.beautify.padding == BEAUTIFY_PAD_STANDARD && c.beautify.shadow && c.beautify.round,
+          c.beautify.padding == BEAUTIFY_PAD_STANDARD && c.beautify.frame == BEAUTIFY_FRAME_NONE &&
+          c.beautify.shadow && c.beautify.round,
           "beautify defaults mismatch");
     check((c.toolbar.action_folded & (1u << TB_ACT_BEAUTIFY)) != 0,
           "beautify should default to folded inside More menu");
@@ -74,6 +89,7 @@ static void check_parsers_and_config(void)
     c.beautify.enabled = true;
     c.beautify.preset = BEAUTIFY_BG_TRANSPARENT;
     c.beautify.padding = BEAUTIFY_PAD_WIDE;
+    c.beautify.frame = BEAUTIFY_FRAME_MBP_BLACK;
     c.beautify.shadow = false;
     c.beautify.round = false;
     c.toolbar.action_folded &= ~(1u << TB_ACT_BEAUTIFY);
@@ -82,7 +98,8 @@ static void check_parsers_and_config(void)
     Config loaded;
     check(config_load(&loaded), "config_load beautify round-trip failed");
     check(loaded.beautify.enabled && loaded.beautify.preset == BEAUTIFY_BG_TRANSPARENT &&
-          loaded.beautify.padding == BEAUTIFY_PAD_WIDE && !loaded.beautify.shadow && !loaded.beautify.round &&
+          loaded.beautify.padding == BEAUTIFY_PAD_WIDE && loaded.beautify.frame == BEAUTIFY_FRAME_MBP_BLACK &&
+          !loaded.beautify.shadow && !loaded.beautify.round &&
           !(loaded.toolbar.action_folded & (1u << TB_ACT_BEAUTIFY)),
           "config round-trip lost beautify or unfolded action state");
 
@@ -189,12 +206,38 @@ static void check_render_and_export(void)
     check(beautify_apply(tiny, 12, 12, 12, &tr, &tiny_out, &has_alpha) && tiny_out.w > 12, "tiny image beautify failed");
     img_destroy(&tiny_out);
 
-    static uint32_t pv[240 * 120];
-    beautify_render_preview(pv, 240, 240, 120, &tr, true);
-    check((pv[0] >> 24) == 255u && (pv[240 * 60 + 120] >> 24) == 255u, "preview dark transparent failed");
-    BeautifyPrefs su = {.enabled = true, .preset = BEAUTIFY_BG_SUNSET, .padding = BEAUTIFY_PAD_WIDE, .shadow = true, .round = true};
-    beautify_render_preview(pv, 240, 240, 120, &su, false);
-    check((pv[0] >> 24) == 255u && (pv[240 * 60 + 120] >> 24) == 255u, "preview light sunset failed");
+    for (int fr = 0; fr < BEAUTIFY_FRAME_COUNT; fr++) {
+        BeautifyPrefs bp = {.enabled = true, .preset = BEAUTIFY_BG_AURORA, .padding = BEAUTIFY_PAD_STANDARD,
+                            .frame = fr, .shadow = true, .round = true};
+        Img fout = {0};
+        bool fa = true;
+        check(beautify_apply(src, SW, SW, SH, &bp, &fout, &fa) && !fa && fout.px && fout.w > SW && fout.h > SH,
+              "frame beautify_apply failed");
+        if (fr == BEAUTIFY_FRAME_NONE)
+            check((fout.w - SW) == (fout.h - SH), "none frame padding mismatch");
+        img_destroy(&fout);
+    }
+
+    BeautifyPrefs tr_mbp = {.enabled = true, .preset = BEAUTIFY_BG_TRANSPARENT, .padding = BEAUTIFY_PAD_STANDARD,
+                            .frame = BEAUTIFY_FRAME_MBP_SILVER, .shadow = true, .round = true};
+    Img tm = {0};
+    bool tma = false;
+    check(beautify_apply(src, SW, SW, SH, &tr_mbp, &tm, &tma) && tma && tm.px[0] == 0u,
+          "transparent MBP frame failed");
+    img_destroy(&tm);
+
+    static uint32_t pv[280 * 160];
+    for (int fr = 0; fr < BEAUTIFY_FRAME_COUNT; fr++) {
+        BeautifyPrefs pbp = {.enabled = true, .preset = BEAUTIFY_BG_OCEAN, .padding = BEAUTIFY_PAD_STANDARD,
+                             .frame = fr, .shadow = true, .round = true};
+        beautify_render_preview(pv, 280, 280, 160, &pbp, fr == BEAUTIFY_FRAME_MBP_BLACK);
+        check((pv[0] >> 24) == 255u && (pv[280 * 80 + 140] >> 24) == 255u, "preview frame failed");
+    }
+    static uint32_t swbuf[40 * 40];
+    for (int bg = 0; bg < BEAUTIFY_BG_COUNT; bg++) {
+        beautify_render_swatch(swbuf, 40, 40, 40, bg, false);
+        check((swbuf[0] >> 24) == 255u && (swbuf[20 * 40 + 20] >> 24) == 255u, "swatch render failed");
+    }
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
