@@ -32,14 +32,15 @@ git diff --check
 | 改动领域 | 必跑检查脚本 | 覆盖内容与说明 |
 | --- | --- | --- |
 | 首选项 / 配置 / 主题 / 字体 | `tools/checks/preferences/check_preferences.ps1`、`tools/checks/check_font_list.ps1` | 模块化首选项套件（`check_preferences.c` + `pref_{annotation,daemon,pages,toolbar,translate}.c`）覆盖八语言、明暗主题、安装/便携模式、多页宽、工具栏/标注/翻译页与保存失败回滚，`check_font_list.ps1` 单独校验字体目录；隔离 INI，不碰真实配置 |
-| 托盘菜单 / 覆盖层 / 录屏控制 / IPC | `tools/checks/check_tray.ps1` | 组合 `check_tray.c` 与 `check_tray_overlay.c`，覆盖真实原生菜单、热键文案、覆盖层交互、录屏暂停/恢复幂等性、`IPC_PIN` 像素校验与隔离桌面上的贴图连续滚轮缩放重绘、双击选词和双击关窗，不采集桌面 |
+| 托盘菜单 / 覆盖层 / 录屏控制 / IPC / 二维码交互 | `tools/checks/check_tray.ps1` | 组合 `check_tray.c`、`check_tray_overlay.c`、`check_tray_live_text.c` 与 `check_tray_qr.c`，覆盖真实原生菜单、热键文案、鼠标穿透安全网托盘、覆盖层交互、选区原位选字、选区二维码胶囊、贴图二维码交接/翻转重扫/动态菜单、录屏暂停/恢复幂等性、`IPC_PIN` 像素校验与隔离桌面上的贴图连续滚轮缩放重绘，不采集桌面 |
 | 自动更新调度 | `tools/checks/check_tray.ps1` | `check_tray_update.c` 模拟更新辅助进程消息，验证常驻检查、忙时延后、失败重试与安装前开关和版本校验；不联网、不执行安装、不接触真实常驻进程 |
 | 剪贴板图片编码 / `image.S` | `tools/checks/check_clipboard.ps1` | PNG/DIB 兼容与失败路径；在独立窗口站运行，不操作用户剪贴板 |
 | 截图美化与 32bpp PNG | `tools/checks/check_beautify.ps1` | 预设/留白解析、配置兼容、梯度渐变/透明/阴影/圆角渲染、32bpp RGBA PNG 与非 PNG 叠白底及预览绘制 |
 | 翻译协议 / 并发 / 译图排版 | `tools/checks/check_translation.ps1` | 本地协议、并发顺序与译图布局样例 |
 | 窗口与 UIA 元素探测 | `tools/checks/check_snap_point.ps1` | 点优先查询、回退、超时/取消与多屏负坐标 |
 | 滚动长截图拼接 / 裁剪 / CLI | `tools/checks/check_scroll_stitch.ps1`、`check_scroll_crop.ps1`、`check_scroll_cli.ps1` | 对齐、去重底栏、裁剪边界与无全局输入滚轮协议 |
-| 贴图缩放与原位选字 | `tools/checks/check_pin_text.ps1` | 缩放细笔画、局部重绘一致性、字符边界、选区、多栏排序与 IPC 数据校验，无需 OCR 模型 |
+| 贴图缩放、变换与原位选字 | `tools/checks/check_pin_text.ps1` | 缩放细笔画、局部重绘一致性、90° 旋转/翻转与工作区限位、字符边界、选区、多栏排序与 IPC 数据校验，无需 OCR 模型 |
+| 二维码与条形码核心解码 | `tools/checks/check_qr.ps1` | 合成码矩阵回归（QR ASCII / UTF-8 ECI / URL / 裸域名白名单正反例 / Wi-Fi / 反色 / 旋转 / 镜像 / 残缺纠错 / 多码 / 透视缩放 / 取消中断 / 超大与畸形边界，及 Code 128 A/B/C、EAN-13 / UPC-A / EAN-8、Code 39、竖排 90°/180°/反色/缩放/混合多码与表格/文字条纹零误检），零 CRT 独立编译 |
 | 隐私遮挡 / OCR 模式 / 分段模型 | `tools/checks/check_privacy.ps1`、`check_ocr_modes.ps1`、`check_line2para.ps1` | 隐私规则、OCR 模式探测；`check_line2para.ps1` 需 `build/ocr/` 中的本地模型 |
 | GIF 编码 | `tools/checks/check_rec_gif.ps1` | 用合成画面编码并解码，核对差分矩形、透明像素、调色板切换、重复帧合并和长延时拆分，不采集桌面 |
 | 录屏捕获 / GDI 回退 | `tools/checks/check_rec_fallback.ps1` | DXGI/D3D11 缺失回退与资源释放（链接 `render/draw.S` 与 `render/draw_aa.S`）；会在 `build/` 录制短桌面片段 |
@@ -67,7 +68,8 @@ git diff --check
 当前无覆盖全部桌面交互的统一 UI 自动化入口，改动以下区域时须结合人工验证，并在交付说明中明确列出未覆盖项：
 
 - **截图与绘图**：框选、标注编辑、撤销/重做、复制/保存/贴图、DXGI 与 GDI 回退、多显示器负坐标与混合 DPI 缩放切换。
-- **贴图连续缩放**：用带边缘标记的测试图快速往返滚动（如 91% ↔ 100%）并拖动边缘，检查桌面合成后的画面是否有蓝色宽边、旧帧或锚点跳动。仅检查窗口 DC 或更新区域不能验证 DWM 呈现时序。检查高精度滚轮、反向输入、动画中关闭贴图和禁用系统动画；停止后确认边框、阴影、透明度及选字正常。
+- **贴图连续缩放、变换与穿透**：用带边缘标记的测试图快速往返滚动（如 91% ↔ 100%）并拖动边缘，检查桌面合成后的画面是否有蓝色宽边、旧帧或锚点跳动；验证 90° 旋转/水平垂直翻转、鼠标穿透琥珀色边框与全局热键/托盘恢复。仅检查窗口 DC 或更新区域不能验证 DWM 呈现时序。检查高精度滚轮、反向输入、动画中关闭贴图和禁用系统动画；停止后确认边框、阴影、透明度及选字正常。
+- **无感二维码与条形码识别**：截屏框选含普通/反色/多二维码与一维条形码页面核验动作胶囊防遮挡避让、一键复制（严格复制原文并留在选区）与一键打开（含无协议头裸域名自动补全 `https://` 打开并关闭选区），以及贴图右键动态菜单（按二维码/条形码/混合多码区分文案）和镜像翻转重扫。
 - **文案与界面**：八种界面语言切换、明暗/跟随系统主题切换、控件截断与不同显示器间拖动时的 DPI 重排。
 - **录屏**：MP4/GIF 格式切换、倒计时、暂停/继续、停止保存及剪贴板复制、系统音/麦克风/光标与点击波纹开关。
 - **辅助进程与热键**：真实托盘右键交互、无托盘后台热键监听、全屏避让与程序排除规则。

@@ -1,17 +1,25 @@
 /* Real capture toolbar and HMENU construction with synthetic module/pin/ruler/recorder state. */
 #include "core/common.h"
+#include "pin/pin.h"
 #include "pin/pin_text.h"
 static HWND fixture_recorder;
 static HWND fixture_find(const WCHAR *cls, const WCHAR *title) { return fixture_recorder; }
+int fixture_pin_count(void);
+bool fixture_pin_visible(void);
+bool fixture_pin_through(void);
+bool fixture_edge_visible(void);
+bool fixture_cross_visible(void);
 #define FindWindowW fixture_find
 #define pin_count fixture_pin_count
 #define pin_any_visible fixture_pin_visible
+#define pin_any_through fixture_pin_through
 #define edge_ruler_visible fixture_edge_visible
 #define edge_ruler_cross_visible fixture_cross_visible
 #include "app/daemon_tray.c"
 #undef FindWindowW
 #undef pin_count
 #undef pin_any_visible
+#undef pin_any_through
 #undef edge_ruler_visible
 #undef edge_ruler_cross_visible
 #define wWinMain production_main
@@ -19,9 +27,10 @@ static HWND fixture_find(const WCHAR *cls, const WCHAR *title) { return fixture_
 #undef wWinMain
 
 static int fixture_pins, fixture_record_state;
-static bool fixture_visible, fixture_edge, fixture_cross;
+static bool fixture_visible, fixture_through, fixture_edge, fixture_cross;
 int fixture_pin_count(void) { return fixture_pins; }
 bool fixture_pin_visible(void) { return fixture_visible; }
+bool fixture_pin_through(void) { return fixture_through; }
 bool fixture_edge_visible(void) { return fixture_edge; }
 bool fixture_cross_visible(void) { return fixture_cross; }
 
@@ -45,6 +54,7 @@ void check_record_controls(void);
 void check_phase2_overlay(void);
 void check_phase3_quick_mark(HWND fixture_hwnd);
 void check_overlay_live_text(HWND fixture_hwnd);
+void check_overlay_and_pin_qr(HWND fixture_hwnd);
 void check_scheme_a_reedit(void);
 void check_handles_and_chrome(void);
 void check_auto_update(HWND window);
@@ -245,6 +255,121 @@ static bool check_zoom_layer(HWND h)
     return !(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED);
 }
 
+static bool check_pin_xform_and_through(void)
+{
+    pin_set_live_text(true);
+    Img img;
+    if (!img_create(&img, 160, 100)) return false;
+    for (int i = 0; i < img.w * img.h; i++) img.px[i] = 0xFFFFFFFFu;
+    int id = pin_add_id(&img, 160, 140, false, NULL);
+    if (!id) return false;
+    HWND h = FindWindowW(L"Mica.pin", NULL);
+    if (!h || GetWindowThreadProcessId(h, NULL) != GetCurrentThreadId()) return false;
+
+    BYTE ks[256] = {0};
+    ks[VK_CONTROL] = 0x80;
+    SetKeyboardState(ks);
+    SendMessageW(h, WM_KEYDOWN, 'R', 0);
+    RECT wr = {0};
+    GetWindowRect(h, &wr);
+    bool ok = (wr.right - wr.left) == 100 && (wr.bottom - wr.top) == 160 && wr.left == 190 && wr.top == 110;
+
+    /* Stale OCR payload keyed by pre-transform id must be rejected. */
+    OcrLine line = {.rc = {10, 10, 80, 30}, .len = 2};
+    ocr_horizontal_quad(&line);
+    OcrOut out = {.line = &line, .n = 1, .chars = {.p = L"ok", .n = 2}, .centers = {.p = L"\x4000\xC000", .n = 2}};
+    DWORD size = 0;
+    PinOcrWire *wire = pin_text_pack(id, &out, &size);
+    if (ok && (!wire || pin_text_apply(id, wire, size))) ok = false;
+    mem_free(wire);
+
+    ks[VK_SHIFT] = 0x80;
+    SetKeyboardState(ks);
+    SendMessageW(h, WM_KEYDOWN, 'R', 0);
+    GetWindowRect(h, &wr);
+    if (ok && ((wr.right - wr.left) != 160 || (wr.bottom - wr.top) != 100 || wr.left != 160 || wr.top != 140))
+        ok = false;
+
+    /* Opaque click-through: must add WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE with alpha=255. */
+    ks[VK_SHIFT] = 0;
+    SetKeyboardState(ks);
+    SendMessageW(h, WM_KEYDOWN, 'T', 0);
+    LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
+    BYTE alpha = 0;
+    DWORD flags = 0;
+    if (ok && (!pin_any_through() ||
+               (ex & (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) !=
+                   (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) ||
+               !GetLayeredWindowAttributes(h, NULL, &alpha, &flags) || !(flags & LWA_ALPHA) || alpha != 255 ||
+               SendMessageW(h, WM_NCHITTEST, 0, MAKELPARAM(200, 180)) != HTTRANSPARENT))
+        ok = false;
+
+    /* Escape must not close a click-through pin. */
+    ks[VK_CONTROL] = 0;
+    SetKeyboardState(ks);
+    SendMessageW(h, WM_KEYDOWN, VK_ESCAPE, 0);
+    SendMessageW(h, WM_KEYUP, VK_ESCAPE, 0);
+    if (ok && !IsWindow(h)) ok = false;
+
+    /* Fullscreen bypass (D.aside=2) must NOT unregister HK_PIN_THROUGH while a pin is click-through,
+     * and must step aside again once all pins unlock. */
+    if (ok) {
+        HWND dh = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+        HWND probe = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+        if (dh && probe) {
+            HWND saved_hw = D.hwnd;
+            int saved_aside = D.aside;
+            bool saved_dis = D.hk_disabled;
+            Hotkey saved_hk = D.hk[HK_PIN_THROUGH];
+            UINT mod = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
+            D.hwnd = dh;
+            D.aside = 2;
+            D.hk_disabled = false;
+            hotkey_apply(HK_PIN_THROUGH, mod, VK_F23);
+            if (!D.hk[HK_PIN_THROUGH].ok || RegisterHotKey(probe, 99, mod | MOD_NOREPEAT, VK_F23))
+                ok = false;
+            pin_unthrough_all();
+            hotkey_apply(HK_PIN_THROUGH, mod, VK_F23);
+            if (!RegisterHotKey(probe, 99, mod | MOD_NOREPEAT, VK_F23))
+                ok = false;
+            else
+                UnregisterHotKey(probe, 99);
+            UnregisterHotKey(dh, HK_PIN_THROUGH);
+            D.hwnd = saved_hw;
+            D.aside = saved_aside;
+            D.hk_disabled = saved_dis;
+            D.hk[HK_PIN_THROUGH] = saved_hk;
+        } else {
+            ok = false;
+        }
+        if (dh) DestroyWindow(dh);
+        if (probe) DestroyWindow(probe);
+    } else {
+        pin_unthrough_all();
+    }
+    ex = GetWindowLongW(h, GWL_EXSTYLE);
+    if (ok && (pin_any_through() || (ex & (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) != 0 ||
+               SendMessageW(h, WM_NCHITTEST, 0, MAKELPARAM(200, 180)) != HTCLIENT))
+        ok = false;
+
+    /* Translucent pin preserves WS_EX_LAYERED and its 90% alpha after click-through unlock. */
+    SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(MK_CONTROL, -WHEEL_DELTA), MAKELPARAM(200, 180));
+    ks[VK_CONTROL] = 0x80;
+    SetKeyboardState(ks);
+    SendMessageW(h, WM_KEYDOWN, 'T', 0);
+    ks[VK_CONTROL] = 0;
+    SetKeyboardState(ks);
+    pin_unthrough_all();
+    ex = GetWindowLongW(h, GWL_EXSTYLE);
+    if (ok && (!(ex & WS_EX_LAYERED) || (ex & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) != 0 ||
+               !GetLayeredWindowAttributes(h, NULL, &alpha, &flags) || !(flags & LWA_ALPHA) ||
+               alpha != 90 * 255 / 100))
+        ok = false;
+
+    DestroyWindow(h);
+    return ok;
+}
+
 /* The private desktop keeps the real pin off the user's desktop and focus. */
 static DWORD WINAPI check_pin_zoom(void *arg)
 {
@@ -295,6 +420,7 @@ static DWORD WINAPI check_pin_zoom(void *arg)
         SendMessageW(h, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(70, 70));
         if (IsWindow(h)) result = 6;
     }
+    if (!result && !check_pin_xform_and_through()) result = 8;
     pin_close_all();
     ocr_there = saved_ocr;
     return result;
@@ -316,6 +442,7 @@ static void check_pin_resize(void)
     tray_check(code == 0, code == 5 ? "Double click must select words and close on blank space" :
                           code == 6 ? "Double click must close a pin without OCR or with selection disabled" :
                           code == 7 ? "Pin zoom must restore the original opacity and release its bitmap layer" :
+                          code == 8 ? "Pin rotation, stale OCR rejection, or click-through style/unlock failed" :
                           "Wheel zoom must interpolate, preserve the cursor anchor and reach the requested size");
 }
 
@@ -335,10 +462,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     D.hk[HK_DELAY].mod = MOD_ALT;
     D.hk[HK_DELAY].vk = VK_F1;
     lstrcpyW(D.hk[HK_DELAY].text, L"Alt+F1");
+    D.hk[HK_PIN_THROUGH].mod = MOD_CONTROL | MOD_ALT;
+    D.hk[HK_PIN_THROUGH].vk = VK_F3;
+    D.hk[HK_PIN_THROUGH].ok = true;
+    lstrcpyW(D.hk[HK_PIN_THROUGH].text, L"Ctrl+Alt+F3");
     D.cfg.capture_delay = 3;
     for (int pins = 0; pins < 3; pins++) {
         fixture_pins = pins != 0;
         fixture_visible = pins == 1;
+        fixture_through = pins == 2;
         for (int state = REC_IDLE; state <= REC_ON_PAUSE; state++) {
             fixture_record_state = state;
             g_rec_busy = state != REC_IDLE;
@@ -386,11 +518,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
                 tray_check(!lstrcmpW(text, fixture_visible ? T(M_HIDE_PINS) : T(M_SHOW_PINS)),
                            "Pin show/hide caption is incorrect");
             }
+            tray_check((GetMenuState(menu, TM_UNTHROUGH_PINS, MF_BYCOMMAND) != (UINT)-1) == fixture_through,
+                       "Click-through unlock entry must appear only when a pin is click-through");
             tray_check((GetMenuState(menu, TM_DISABLE_HK, MF_BYCOMMAND) & MF_CHECKED) == (D.hk_disabled ? MF_CHECKED : 0),
                        "Disable-hotkeys checkmark is incorrect");
             DestroyMenu(menu);
         }
     }
+    fixture_through = false;
+    D.hk_disabled = false;
     D.cfg.shelf_enabled = true;
     {
         HWND recorder = NULL;
@@ -458,6 +594,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     }
     check_phase3_quick_mark(fixture_recorder);
     check_overlay_live_text(fixture_recorder);
+    check_overlay_and_pin_qr(fixture_recorder);
     DestroyWindow(fixture_recorder);
     fixture_recorder = NULL;
     tray_check(tray_rec_state(NULL) == REC_IDLE, "Missing recorder must be idle");
@@ -486,7 +623,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
         D.once = true;
         tc.tray = true;
         tc.open_capture_hotkeys = false;
+        fixture_through = false;
         tray_check(!tray_wanted(&tc), "Tray icon must be hidden in single-capture mode");
+        fixture_through = true;
+        tray_check(tray_wanted(&tc), "Single-capture mode must summon safety-net tray icon while click-through is active");
+        D.once = false;
+        tc.tray = false;
+        D.hk_disabled = false;
+        D.hk[HK_PIN_THROUGH].vk = VK_F3;
+        D.hk[HK_PIN_THROUGH].ok = true;
+        tray_check(!tray_wanted(&tc), "No-tray mode with live unlock hotkey should stay trayless");
+        D.hk[HK_PIN_THROUGH].ok = false;
+        tray_check(tray_wanted(&tc), "No-tray mode with conflicted unlock hotkey must summon safety-net tray");
+        D.hk[HK_PIN_THROUGH].ok = true;
+        D.hk_disabled = true;
+        tray_check(tray_wanted(&tc), "No-tray mode with disabled hotkeys must summon safety-net tray");
+        D.hk_disabled = false;
+        D.hk[HK_PIN_THROUGH].vk = 0;
+        tray_check(tray_wanted(&tc), "No-tray mode with cleared unlock hotkey must summon safety-net tray");
+        fixture_through = false;
         D.once = saved_once;
     }
     char result[96]; DWORD n;

@@ -30,7 +30,6 @@ bool settings_set_switch(Config *cfg, int id, bool on)
     case PREF_CURSOR: cfg->rec_cursor = on; break;
     case PREF_CLICK_FX: cfg->rec_click_fx = on; break;
     case PREF_ANNO_SAME_COLOR: cfg->anno_prefs.same_color = on; break;
-    case PREF_ANNO_PIN_REMEMBER: cfg->anno_prefs.pin_remember_tool = on; break;
     case PREF_ANNO_CAP_REMEMBER: cfg->anno_prefs.capture_remember_tool = on; break;
     case PREF_ANNO_CLIP_SEL: cfg->anno_prefs.clip_selection = on; break;
     case PREF_BEAUTIFY_ENABLE: cfg->beautify.enabled = on; break;
@@ -117,7 +116,6 @@ void pref_populate_page(int i)
         for (int k = 0; k < ANNO_CUR_COUNT; k++)
             SendDlgItemMessageW(p, PREF_ANNO_PEN_CURSOR, CB_ADDSTRING, 0, (LPARAM)g_tr[S_P_ANNO_CUR_CROSS_DOT + k]);
         SendDlgItemMessageW(p, PREF_ANNO_PEN_CURSOR, CB_SETCURSEL, (WPARAM)g_pref.cfg.anno_prefs.pen_cursor, 0);
-        CheckDlgButton(p, PREF_ANNO_PIN_REMEMBER, g_pref.cfg.anno_prefs.pin_remember_tool ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(p, PREF_ANNO_CAP_REMEMBER, g_pref.cfg.anno_prefs.capture_remember_tool ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(p, PREF_ANNO_CLIP_SEL, g_pref.cfg.anno_prefs.clip_selection ? BST_CHECKED : BST_UNCHECKED);
         break;
@@ -584,7 +582,6 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
             SendDlgItemMessageW(page, PREF_ANNO_REEDIT, CB_SETCURSEL, (WPARAM)d.anno_prefs.reedit, 0);
             SendDlgItemMessageW(page, PREF_ANNO_QUICK_MARK, CB_SETCURSEL, (WPARAM)d.anno_prefs.quick_mark, 0);
             SendDlgItemMessageW(page, PREF_ANNO_PEN_CURSOR, CB_SETCURSEL, (WPARAM)d.anno_prefs.pen_cursor, 0);
-            CheckDlgButton(page, PREF_ANNO_PIN_REMEMBER, d.anno_prefs.pin_remember_tool ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(page, PREF_ANNO_CAP_REMEMBER, d.anno_prefs.capture_remember_tool ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(page, PREF_ANNO_CLIP_SEL, d.anno_prefs.clip_selection ? BST_CHECKED : BST_UNCHECKED);
         } else if (page == g_pref.page[PG_TOOLBAR]) {

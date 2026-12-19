@@ -60,8 +60,10 @@ void ov_more_hide(void)
     M.hover = M.down = -1;
     if (GetCapture() == M.hwnd)
         ReleaseCapture();
-    if (IsWindowVisible(M.hwnd))
+    if (IsWindowVisible(M.hwnd)) {
         ShowWindow(M.hwnd, SW_HIDE);
+        ov_qr_on_popup_change();
+    }
 }
 
 static void split_tip(const WCHAR *txt, const WCHAR **name, int *name_len, const WCHAR **sc)
@@ -388,4 +390,5 @@ void ov_more_toggle(void)
     POINT pos = {x, y};
     render_menu(&pos);
     SetWindowPos(M.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    ov_qr_on_popup_change();
 }

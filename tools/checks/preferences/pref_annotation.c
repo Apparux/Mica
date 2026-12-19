@@ -69,12 +69,12 @@ void pt_check_annotation(void)
     HWND cb_cur = GetDlgItem(p, PREF_ANNO_PEN_CURSOR);
     pt_check(GetDlgItem(p, PREF_ANNO_SAME_COLOR) != NULL && GetDlgItem(p, PREF_ANNO_PALETTE_BTN) != NULL &&
              cb_reedit != NULL && cb_quick != NULL && cb_cur != NULL &&
-             GetDlgItem(p, PREF_ANNO_PIN_REMEMBER) != NULL && GetDlgItem(p, PREF_ANNO_CAP_REMEMBER) != NULL &&
+             GetDlgItem(p, PREF_ANNO_CAP_REMEMBER) != NULL &&
              GetDlgItem(p, PREF_ANNO_CLIP_SEL) != NULL,
              "Annotation page missing one or more required controls");
-    static const int kAnnoTips[7] = {
+    static const int kAnnoTips[6] = {
         S_P_ANNO_SAME_COLOR_TIP, S_P_ANNO_REEDIT_TIP, S_P_ANNO_QUICK_MARK_TIP,
-        S_P_ANNO_PEN_CURSOR_TIP, S_P_ANNO_PIN_REMEMBER_TIP, S_P_ANNO_CAP_REMEMBER_TIP,
+        S_P_ANNO_PEN_CURSOR_TIP, S_P_ANNO_CAP_REMEMBER_TIP,
         S_P_ANNO_CLIP_SEL_TIP,
     };
     for (int i = 0; i < COUNTOF(kAnnoTips); i++) {
@@ -109,26 +109,24 @@ void pt_check_annotation(void)
              SendMessageW(cb_quick, CB_GETCURSEL, 0, 0) == ANNO_QUICK_ON &&
              SendMessageW(cb_cur, CB_GETCOUNT, 0, 0) == ANNO_CUR_COUNT &&
              SendMessageW(cb_cur, CB_GETCURSEL, 0, 0) == ANNO_CUR_CROSS_DOT &&
-             IsDlgButtonChecked(p, PREF_ANNO_PIN_REMEMBER) == BST_UNCHECKED &&
              IsDlgButtonChecked(p, PREF_ANNO_CAP_REMEMBER) == BST_UNCHECKED &&
              IsDlgButtonChecked(p, PREF_ANNO_CLIP_SEL) == BST_CHECKED &&
              g_pref.cfg.anno_prefs.palette_count == ANNO_PALETTE_DEF &&
              g_pref.cfg.anno_prefs.marker_palette_count == ANNO_PALETTE_MARKER_DEF,
              "Annotation page defaults mismatch");
 
-    /* Toggle all 4 switches + 3 combos and verify INI persistence. */
+    /* Toggle all 3 switches + 3 combos and verify INI persistence. */
     pt_click(PG_ANNOTATION, PREF_ANNO_SAME_COLOR);
     pt_choose(PG_ANNOTATION, PREF_ANNO_REEDIT, ANNO_REEDIT_TEXT_ONLY);
     pt_choose(PG_ANNOTATION, PREF_ANNO_QUICK_MARK, ANNO_QUICK_OFF);
     pt_choose(PG_ANNOTATION, PREF_ANNO_PEN_CURSOR, ANNO_CUR_DOT);
-    pt_click(PG_ANNOTATION, PREF_ANNO_PIN_REMEMBER);
     pt_click(PG_ANNOTATION, PREF_ANNO_CAP_REMEMBER);
     pt_click(PG_ANNOTATION, PREF_ANNO_CLIP_SEL);
     Config disk;
     config_load(&disk);
     pt_check(!disk.anno_prefs.same_color && disk.anno_prefs.reedit == ANNO_REEDIT_TEXT_ONLY &&
              disk.anno_prefs.quick_mark == ANNO_QUICK_OFF && disk.anno_prefs.pen_cursor == ANNO_CUR_DOT &&
-             disk.anno_prefs.pin_remember_tool && disk.anno_prefs.capture_remember_tool &&
+             disk.anno_prefs.capture_remember_tool &&
              !disk.anno_prefs.clip_selection,
              "Annotation switches or dropdowns did not persist to INI");
 
@@ -204,14 +202,14 @@ void pt_check_annotation(void)
     WritePrivateProfileStringW(L"Mica", L"anno_reedit", NULL, path);
     WritePrivateProfileStringW(L"Mica", L"anno_quick_mark", NULL, path);
     WritePrivateProfileStringW(L"Mica", L"anno_pen_cursor", NULL, path);
-    WritePrivateProfileStringW(L"Mica", L"anno_pin_remember_tool", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_pin_remember_tool", L"1", path);
     WritePrivateProfileStringW(L"Mica", L"anno_capture_remember_tool", NULL, path);
     WritePrivateProfileStringW(L"Mica", L"anno_clip_selection", NULL, path);
     WritePrivateProfileStringW(L"Mica", L"anno_color_idx", L"8", path);
     config_load(&disk);
     pt_check(disk.anno_prefs.same_color && disk.anno_prefs.reedit == ANNO_REEDIT_ON &&
              disk.anno_prefs.quick_mark == ANNO_QUICK_ON && disk.anno_prefs.pen_cursor == ANNO_CUR_CROSS_DOT &&
-             !disk.anno_prefs.pin_remember_tool && !disk.anno_prefs.capture_remember_tool &&
+             !disk.anno_prefs.capture_remember_tool &&
              disk.anno_prefs.clip_selection && disk.anno_prefs.palette_count == ANNO_PALETTE_DEF &&
              disk.anno.color_idx == -1,
              "Legacy INI without anno_palette did not preserve defaults or upgrade anno_color_idx=8 to -1");
@@ -233,17 +231,17 @@ void pt_check_annotation(void)
     /* Restore clean INI state and verify PG_ANNOTATION Defaults isolation. */
     pt_choose(PG_GENERAL, IDC_THEME, THEME_DARK);
     pt_choose(PG_ANNOTATION, PREF_ANNO_REEDIT, ANNO_REEDIT_NEVER);
-    pt_click(PG_ANNOTATION, PREF_ANNO_PIN_REMEMBER);
+    pt_click(PG_ANNOTATION, PREF_ANNO_CAP_REMEMBER);
     pt_click(PG_ANNOTATION, IDC_DEFAULTS);
     config_load(&disk);
     pt_check(disk.anno_prefs.same_color && disk.anno_prefs.reedit == ANNO_REEDIT_ON &&
              disk.anno_prefs.quick_mark == ANNO_QUICK_ON && disk.anno_prefs.pen_cursor == ANNO_CUR_CROSS_DOT &&
-             !disk.anno_prefs.pin_remember_tool && !disk.anno_prefs.capture_remember_tool &&
+             !disk.anno_prefs.capture_remember_tool &&
              disk.anno_prefs.clip_selection && disk.anno_prefs.palette_count == ANNO_PALETTE_DEF &&
              disk.anno_prefs.marker_palette_count == ANNO_PALETTE_MARKER_DEF &&
              disk.theme == THEME_DARK &&
              SendMessageW(cb_reedit, CB_GETCURSEL, 0, 0) == ANNO_REEDIT_ON &&
-             IsDlgButtonChecked(p, PREF_ANNO_PIN_REMEMBER) == BST_UNCHECKED,
+             IsDlgButtonChecked(p, PREF_ANNO_CAP_REMEMBER) == BST_UNCHECKED,
              "Annotation defaults reset missed fields or modified another page");
     pt_choose(PG_GENERAL, IDC_THEME, THEME_AUTO);
 }

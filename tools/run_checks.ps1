@@ -17,6 +17,7 @@ try {
         [pscustomobject]@{ Name = 'install_pkg';   Suite = 'fast';    Path = 'tools/checks/check_install_pkg.ps1' }
         [pscustomobject]@{ Name = 'pin_text';      Suite = 'fast';    Path = 'tools/checks/check_pin_text.ps1' }
         [pscustomobject]@{ Name = 'privacy';       Suite = 'fast';    Path = 'tools/checks/check_privacy.ps1' }
+        [pscustomobject]@{ Name = 'qr';            Suite = 'fast';    Path = 'tools/checks/check_qr.ps1' }
         [pscustomobject]@{ Name = 'rec_gif';       Suite = 'fast';    Path = 'tools/checks/check_rec_gif.ps1' }
         [pscustomobject]@{ Name = 'snap_point';    Suite = 'fast';    Path = 'tools/checks/check_snap_point.ps1' }
         [pscustomobject]@{ Name = 'scroll_crop';   Suite = 'fast';    Path = 'tools/checks/check_scroll_crop.ps1' }

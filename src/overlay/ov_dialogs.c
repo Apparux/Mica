@@ -1,6 +1,7 @@
 /* Capture overlay modal dialogs: themed leave-confirmation card (leave_ok/ov_leave)
  * and exact selection position/size dialog (size_ask). */
 #include "overlay/overlay.h"
+#include "overlay/ov_internal.h"
 #include "core/lang.h"
 #include "capture/shot.h"
 #include "render/draw.h"
@@ -11,8 +12,6 @@
 #include <dwmapi.h>
 #include <math.h>
 #include <windowsx.h>
-
-extern uint8_t O[]; /* the capture's state, laid out as ov_layout.inc says */
 
 static bool g_ov_asking; /* the leave or size modal dialog is on the screen */
 
@@ -508,8 +507,11 @@ bool leave_ok(HWND owner)
     if (g_ov_asking)
         return false; /* it is being asked: that answer decides */
     g_ov_asking = true;
+    ov_qr_hide();
     bool go = leave_popup(owner) == IDOK;
     g_ov_asking = false;
+    if (!go && ov_active())
+        ov_qr_on_state_change();
     return go;
 }
 
@@ -880,10 +882,14 @@ bool size_ask(RECT *r)
     g_size[0] = sh->vx + r->left, g_size[1] = sh->vy + r->top;
     g_size[2] = r->right - r->left, g_size[3] = r->bottom - r->top;
     g_ov_asking = true; /* the hotkeys wait for it, as for the question before leaving */
+    ov_qr_hide();
     bool ok = lang_dialog_box(GetModuleHandleW(NULL), IDD_SIZE, *(HWND *)(O + OV_HWND), size_proc) == IDOK;
     g_ov_asking = false;
-    if (!ok || !ov_active())
+    if (!ok || !ov_active()) {
+        if (ov_active())
+            ov_qr_on_state_change();
         return false;
+    }
     *r = size_clamp(g_size, sh->vx, sh->vy, sh->vw, sh->vh);
     return true;
 }

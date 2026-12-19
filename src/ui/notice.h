@@ -10,6 +10,7 @@ void notice_hide(void);
 bool notice_visible(void);
 
 void notice_corner(const WCHAR *line, const WCHAR *path, POINT on_monitor, int stay_ms);
+void notice_corner_text(const WCHAR *line, const WCHAR *more, POINT on_monitor, int stay_ms);
 void notice_record_saved(const WCHAR *path, int duration_ms, POINT on_monitor, bool copied);
 void notice_update(const WCHAR *tag, HWND daemon);
 void notice_update_hide(void);

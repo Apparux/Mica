@@ -386,6 +386,7 @@ void ocr_hide(void)
     H.then = 0;
     H.paused = false;
     job_send(OP_HIDE, NULL, NULL, NULL);
+    ov_qr_on_panel_closed();
 }
 
 /* the selection: its pixels as they were on the screen (no annotations), and where */

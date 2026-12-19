@@ -70,8 +70,10 @@ void ov_style_popup_hide(void)
         return;
     if (GetCapture() == P.hwnd)
         ReleaseCapture();
-    if (IsWindowVisible(P.hwnd))
+    if (IsWindowVisible(P.hwnd)) {
         ShowWindow(P.hwnd, SW_HIDE);
+        ov_qr_on_popup_change();
+    }
 }
 
 void ov_popup_hide_all(void)
@@ -883,4 +885,5 @@ void ov_style_popup_toggle(int kind)
     P.dragging = P.drag_undo = P.font_sb_drag = false;
     ov_pop_render(&pos);
     SetWindowPos(P.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    ov_qr_on_popup_change();
 }

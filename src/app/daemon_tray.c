@@ -39,7 +39,7 @@ static void tray_tip(WCHAR *tip, int cap)
 
 bool tray_wanted(const Config *c)
 {
-    return !D.once && c->tray;
+    return (!D.once && c->tray) || (pin_any_through() && !pin_through_hotkey_active());
 }
 
 void tray_add(void)
@@ -179,6 +179,8 @@ static HMENU tray_build_menu(HWND *recorder_out, int *state_out)
                 DestroyMenu(pins);
         }
     }
+    if (pin_any_through())
+        menu_item(m, TM_UNTHROUGH_PINS, T(M_UNTHROUGH_PINS), HK_PIN_THROUGH, true);
     if (D.cfg.shelf_enabled) {
         HMENU shelf = CreatePopupMenu();
         if (shelf) {
@@ -294,6 +296,9 @@ static void tray_menu(POINT at)
     case TM_CLOSE_PINS:
         pin_close_all();
         break;
+    case TM_UNTHROUGH_PINS:
+        pin_unthrough_all();
+        break;
     case TM_SHELF_TOGGLE:
         shelf_toggle(D.cfg.shelf_enabled, D.cfg.shelf_max_items, D.cfg.theme);
         break;
@@ -314,6 +319,10 @@ static void tray_menu(POINT at)
             hotkey_apply(id, D.hk[id].mod, D.hk[id].vk);
         tray_refresh_tip();
         watch_apply();
+        if (tray_wanted(&D.cfg))
+            tray_add();
+        else
+            tray_remove();
         break;
     case TM_TRANSLATE:
         translate_launch(false);

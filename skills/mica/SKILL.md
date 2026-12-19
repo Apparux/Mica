@@ -120,7 +120,7 @@ Mica.com pin --list --json
 Mica.com pin --close <id|all> --json
 ```
 
-Note: pinning starts/uses the Mica background window (`--once` keeps the process alive until all pinned windows are closed).
+Note: pinning starts/uses the Mica background window (`--once` keeps the process alive until all pinned windows are closed). `--list --json` includes `"click_through": true|false` per pin.
 
 ### Pick a Screen Color
 

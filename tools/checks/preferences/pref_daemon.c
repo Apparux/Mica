@@ -3,7 +3,7 @@
 
 static HANDLE daemon_ready, allow_reload;
 static bool daemon_open_capture, daemon_open_capture_hotkeys_off, daemon_exit_ask_off, daemon_debug_log;
-static bool daemon_anno_same_off, daemon_anno_pin_rem_on, daemon_anno_cap_rem_on, daemon_anno_clip_off;
+static bool daemon_anno_same_off, daemon_anno_cap_rem_on, daemon_anno_clip_off;
 static ToolbarLayout daemon_toolbar;
 
 static LRESULT CALLBACK test_daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
@@ -39,11 +39,6 @@ static LRESULT CALLBACK test_daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     if (m == WM_APP_PREFERENCES && wp == PREF_ANNO_SAME_COLOR) {
         Config cfg;
         daemon_anno_same_off = !lp && config_load(&cfg) && !cfg.anno_prefs.same_color;
-        return 1;
-    }
-    if (m == WM_APP_PREFERENCES && wp == PREF_ANNO_PIN_REMEMBER) {
-        Config cfg;
-        daemon_anno_pin_rem_on = lp && config_load(&cfg) && cfg.anno_prefs.pin_remember_tool;
         return 1;
     }
     if (m == WM_APP_PREFERENCES && wp == PREF_ANNO_CAP_REMEMBER) {
@@ -112,7 +107,6 @@ void pt_check_switch_latency(void)
         pt_click(PG_CAPTURE, IDC_EXIT_ASK);
         double anno_start = now_ms();
         pt_click(PG_ANNOTATION, PREF_ANNO_SAME_COLOR);
-        pt_click(PG_ANNOTATION, PREF_ANNO_PIN_REMEMBER);
         pt_click(PG_ANNOTATION, PREF_ANNO_CAP_REMEMBER);
         pt_click(PG_ANNOTATION, PREF_ANNO_CLIP_SEL);
         pt_check(now_ms() - anno_start < 1000, "Annotation switches waited for the busy daemon");
@@ -168,7 +162,7 @@ void pt_check_switch_latency(void)
     pt_check(daemon_open_capture_hotkeys_off, "Daemon did not receive open_capture_hotkeys switch off");
     pt_check(daemon_debug_log, "Daemon did not receive debug_log switch on");
     pt_check(daemon_exit_ask_off, "Daemon did not receive exit_ask switch off");
-    pt_check(daemon_anno_same_off && daemon_anno_pin_rem_on && daemon_anno_cap_rem_on && daemon_anno_clip_off,
+    pt_check(daemon_anno_same_off && daemon_anno_cap_rem_on && daemon_anno_clip_off,
              "Daemon did not receive annotation switch notifications");
     g_test_daemon = NULL;
     pt_click(PG_GENERAL, IDC_OPEN_CAPTURE_HOTKEYS);

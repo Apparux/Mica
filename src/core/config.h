@@ -4,7 +4,7 @@
 #include "core/annotation_tools.h"
 
 /* OCR hotkeys require the optional module; translation window/clipboard keys do not. */
-enum { HK_CAPTURE = 1, HK_COPY, HK_QUICK, HK_DELAY, HK_PIN, HK_TOGGLE, HK_PICK, HK_RECORD, HK_OCR, HK_OCRCOPY, HK_TRANSLATE, HK_TRANSLATE_CLIP, HK_TRANSLATE_CAPTURE, HK_SHELF_TOGGLE, HK_SHELF_ADD, HK_COUNT };
+enum { HK_CAPTURE = 1, HK_COPY, HK_QUICK, HK_DELAY, HK_PIN, HK_TOGGLE, HK_PIN_THROUGH, HK_PICK, HK_RECORD, HK_OCR, HK_OCRCOPY, HK_TRANSLATE, HK_TRANSLATE_CLIP, HK_TRANSLATE_CAPTURE, HK_SHELF_TOGGLE, HK_SHELF_ADD, HK_COUNT };
 enum { THEME_AUTO, THEME_LIGHT, THEME_DARK }; /* the capture's bars: as Windows is set, or always one */
 enum { REC_FMT_MP4 = 0, REC_FMT_GIF = 1 };
 enum { REC_AUD_OFF = 0, REC_AUD_SYS = 1, REC_AUD_MIC = 2, REC_AUD_BOTH = 3 };
@@ -88,7 +88,6 @@ typedef struct {
     int reedit;                                 /* ANNO_REEDIT_* */
     int quick_mark;                             /* ANNO_QUICK_* */
     int pen_cursor;                             /* ANNO_CUR_* */
-    bool pin_remember_tool;                     /* restore last tool when opening pin annotation */
     bool capture_remember_tool;                 /* restore last tool when entering capture edit */
     bool clip_selection;                        /* restrict annotations inside selection bounds */
     int palette_count;                          /* ANNO_PALETTE_MIN..ANNO_PALETTE_MAX */
@@ -112,7 +111,7 @@ typedef struct {
     uint32_t tool_color[T_COUNT]; /* per-tool 0xRRGGBB memory when !same_color */
     unsigned tool_color_set;      /* bit 1 << tool ID: tool_color[tool] explicitly set */
     uint32_t marker_color;        /* independent color for T_MARKER / T_HIGHLIGHT, 0xRRGGBB */
-    int last_tool;                /* shared capture & pin remembered tool (T_NONE or T_RECT..T_LAST) */
+    int last_tool;                /* capture remembered tool (T_NONE or T_RECT..T_LAST) */
 } AnnoStyle;
 
 typedef struct {
@@ -131,6 +130,7 @@ typedef struct {
     WCHAR skip_update[32];            /* release tag dismissed by the user */
     bool exit_ask;                    /* ask before a capture with a selection is left (Esc, the close button) */
     bool capture_live_text;           /* select recognized text directly in capture selection */
+    bool qr_detect;                   /* silent QR code detection in capture selection and pins (Mica.ini) */
     bool cli_capture;                 /* allow headless CLI capture (--full/--window/--rect) */
     bool also_save;                   /* a capture that is copied or pinned goes into a file as well */
     bool color_hex;                    /* a picked color is copied as #RRGGBB (else R, G, B) */

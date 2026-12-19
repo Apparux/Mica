@@ -185,8 +185,9 @@ Mica.com pin --close <ID|all> [--json]
 ```
 
 - 创建贴图返回 `{"ok":true,"id":1,"x":100,"y":100,"width":400,"height":300}`。
-- `--list` 列出当前全部贴图及坐标、尺寸、缩放比例和可见状态。
+- `--list` 列出当前全部贴图及坐标、尺寸、缩放比例、可见状态和鼠标穿透状态（JSON 含 `"click_through":true|false`，纯文本附加 `[click-through]`）。
 - `--close <ID|all>` 关闭指定编号或全部贴图。
+- 启动参数 `Mica.com start` 支持 `--through-hotkey <KEY>` 覆盖贴图鼠标穿透全局热键（默认 `Ctrl+Alt+F3`）。
 
 ### `pick` — 取色器
 

@@ -206,17 +206,24 @@ static bool compose(Pin *p, Img *out, const RECT *rc, RECT part, bool frame, boo
 void pin_apply_alpha(Pin *p)
 {
     LONG ex = GetWindowLongW(p->hwnd, GWL_EXSTYLE);
+    bool was_layered = (ex & WS_EX_LAYERED) != 0;
     if (p->zoom_layer) {
         p->zoom_layer = false;
         ex &= ~WS_EX_LAYERED;
         SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex);
+        was_layered = false;
     }
-    if (p->alpha < 100) {
-        if (!(ex & WS_EX_LAYERED))
-            SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+    LONG want_through = p->click_through ? (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) : 0;
+    bool need_layered = p->alpha < 100 || p->click_through;
+    LONG next = (ex & ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED)) |
+                (need_layered ? WS_EX_LAYERED : 0) | want_through;
+    if (next != ex)
+        SetWindowLongW(p->hwnd, GWL_EXSTYLE, next);
+    if (need_layered) {
         SetLayeredWindowAttributes(p->hwnd, 0, (BYTE)(p->alpha * 255 / 100), LWA_ALPHA);
-    } else if (ex & WS_EX_LAYERED) {
-        SetWindowLongW(p->hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+        if (!was_layered)
+            InvalidateRect(p->hwnd, NULL, FALSE);
+    } else if (was_layered) {
         RedrawWindow(p->hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME);
     }
 }
@@ -261,6 +268,19 @@ void pin_resize(Pin *p, int x, int y, int w, int h, bool frame)
         RedrawWindow(p->hwnd, NULL, NULL, RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW);
         p->resize_frame = NULL;
     }
+    img_destroy(&next);
+}
+
+void pin_apply_resize_now(Pin *p, int x, int y, int w, int h, bool frame)
+{
+    RECT rc = {0, 0, w, h};
+    Img next = {0};
+    bool filtered = pin_scale_filtered(&p->img, w, h);
+    if (compose(p, &next, &rc, rc, frame, filtered))
+        p->resize_frame = &next;
+    SetWindowPos(p->hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+    RedrawWindow(p->hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | RDW_NOERASE | RDW_UPDATENOW);
+    p->resize_frame = NULL;
     img_destroy(&next);
 }
 

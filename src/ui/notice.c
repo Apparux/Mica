@@ -20,7 +20,8 @@ static struct {
     POINT at;       /* its centre */
     WCHAR line[96];  /* what happened */
     WCHAR more[400]; /* the start of the text, why it failed, or a path */
-    bool corner;     /* in the lower right corner of its monitor, and more is a path */
+    bool corner;        /* in the lower right corner of its monitor */
+    bool path_ellipsis; /* more is a file path (DT_PATH_ELLIPSIS) rather than plain text */
     int alpha;
 } N;
 
@@ -65,7 +66,7 @@ static void notice_paint(HWND h)
         r.top += sz.cy + (int)lroundf(4.f * s);
         SelectObject(dc, f2);
         SetTextColor(dc, RGB(148, 163, 184));
-        DrawTextW(dc, N.more, -1, &r, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX | (N.corner ? DT_PATH_ELLIPSIS : DT_END_ELLIPSIS));
+        DrawTextW(dc, N.more, -1, &r, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX | (N.path_ellipsis ? DT_PATH_ELLIPSIS : DT_END_ELLIPSIS));
     }
     SelectObject(dc, old);
     DeleteObject(f);
@@ -106,6 +107,7 @@ void notice_set_center(POINT at)
 {
     N.at = at;
     N.corner = false;
+    N.path_ellipsis = false;
 }
 
 void notice_hide(void)
@@ -181,15 +183,27 @@ void notice_show(const WCHAR *line, const WCHAR *more, int stay_ms)
     SetTimer(N.hwnd, TIMER_STAY, (UINT)stay_ms, NULL);
 }
 
-/* For the helper of a quick capture, and for "also save" when none started (main.c): saved or not, and where. */
-void notice_corner(const WCHAR *line, const WCHAR *path, POINT on_monitor, int stay_ms)
+/* Corner notice: path_ellipsis for file paths, else plain text with end ellipsis. */
+static void notice_corner_ex(const WCHAR *line, const WCHAR *more, POINT on_monitor, int stay_ms, bool path_ellipsis)
 {
     for (HWND w = NULL; (w = FindWindowExW(NULL, w, NOTICE_CLASS, NULL));)
         if (w != N.hwnd)
             PostMessageW(w, WM_CLOSE, 0, 0); /* one at a time: the one before, of another helper, goes */
     N.at = on_monitor;
     N.corner = true;
-    notice_show(line, path, stay_ms);
+    N.path_ellipsis = path_ellipsis;
+    notice_show(line, more, stay_ms);
+}
+
+/* For the helper of a quick capture, and for "also save" when none started (main.c): saved or not, and where. */
+void notice_corner(const WCHAR *line, const WCHAR *path, POINT on_monitor, int stay_ms)
+{
+    notice_corner_ex(line, path, on_monitor, stay_ms, true);
+}
+
+void notice_corner_text(const WCHAR *line, const WCHAR *more, POINT on_monitor, int stay_ms)
+{
+    notice_corner_ex(line, more, on_monitor, stay_ms, false);
 }
 
 /* ---- interactive post-recording corner card ------------------------------------- */

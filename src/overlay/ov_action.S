@@ -146,7 +146,7 @@ FUNC enter_edit
         mov ecx, eax
         call ov_style_on_tool_change
 .Lee_ref:
-        call ov_live_text_on_state_change
+        call ov_assist_on_state_change
         add rsp, 40
         jmp refresh
 .Lee_record:
@@ -181,7 +181,7 @@ FUNC back_to_select
         call ov_popup_hide_all
         call ov_preview_hide
         call ov_quick_mark_cancel
-        call ov_live_text_reset
+        call ov_assist_reset
         mov byte ptr [rip + ov_esc_down], 0
         xor ecx, ecx
         call text_end
@@ -293,7 +293,7 @@ HFUNC sel_changed, 16
         inc ebx
         jmp .Lsc_loop
 .Lsc_done:
-        call ov_live_text_on_sel_changed
+        call ov_assist_on_sel_changed
         add rsp, 56
         pop rsi
         pop rbx
@@ -324,7 +324,7 @@ FUNC set_tool
         call ov_style_set_last_tool
 1:      mov ecx, ebx
         call ov_style_on_tool_change
-        call ov_live_text_on_tool_change
+        call ov_assist_on_tool_change
         add rsp, 32
         pop rbx
         ret
@@ -1757,19 +1757,19 @@ FUNC on_button
 6:
         cmp ebx, B_OCR
         jne 7f
-        call ov_live_text_cancel_pending
+        call ov_assist_cancel_pending
         call ocr_panel                  /* the text panel beside the selection (ocr_ui.c) */
         jmp .Lob_refresh
 7:
         cmp ebx, B_TRANSLATE
         jne 8f
-        call ov_live_text_cancel_pending
+        call ov_assist_cancel_pending
         call ocr_translate              /* translated in place, a card beside it (ocr_ui.c) */
         jmp .Lob_refresh
 8:
         cmp ebx, B_PRIVACY
         jne 9f
-        call ov_live_text_cancel_pending
+        call ov_assist_cancel_pending
         call ocr_privacy                /* privacy masks on the current selection (ocr_ui.c) */
         jmp .Lob_refresh
 9:

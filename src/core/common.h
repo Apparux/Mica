@@ -21,7 +21,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#define MICA_VERSION L"2.2.6"
+#define MICA_VERSION L"2.2.7"
 
 #ifndef DAEMON_CLASS
 #define DAEMON_CLASS L"Mica.daemon"
@@ -61,6 +61,10 @@ enum {
 /* wParam 0: a capture of `capture` closed (capture_closing); 1: something a once process waits for ended (main.c) */
 #define WM_APP_CAPTURE_END (WM_APP + 8)
 #define WM_APP_UPDATE_ACTION (WM_APP + 10) /* wParam: UPD_ACT_INSTALL (1) or UPD_ACT_SKIP (2) */
+#define WM_APP_PIN_THROUGH (WM_APP + 11)   /* wParam: 1 enter (lParam=WCHAR[40] hotkey out), 0 leave; returns PIN_UNLOCK_* */
+enum { PIN_UNLOCK_HOTKEY = 1, PIN_UNLOCK_TRAY = 2 };
+#define WM_APP_QR_READY (WM_APP + 12)      /* wParam: QR_DRAIN_OV, QR_DRAIN_PIN, or QR_DRAIN_OV_LAYOUT */
+enum { QR_DRAIN_OV = 0, QR_DRAIN_PIN = 1, QR_DRAIN_OV_LAYOUT = 2 };
 
 #define MINI(a, b) ((a) < (b) ? (a) : (b))
 #define MAXI(a, b) ((a) > (b) ? (a) : (b))

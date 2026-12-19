@@ -280,6 +280,20 @@ ICONS = [
      '<path d="M3 9h18" />'),
     ("IC_PLUS", "plus",
      '<path d="M5 12h14" /><path d="M12 5v14" />'),
+    ("IC_QR", "qr-code",
+     '<rect width="5" height="5" x="3" y="3" rx="1" />'
+     '<rect width="5" height="5" x="16" y="3" rx="1" />'
+     '<rect width="5" height="5" x="3" y="16" rx="1" />'
+     '<path d="M21 16h-3a2 2 0 0 0-2 2v3" />'
+     '<path d="M20.8 21h.4" />'
+     '<path d="M12 7v3a2 2 0 0 1-2 2H7" />'
+     '<path d="M3 12h.4" /><path d="M11.8 3h.4" />'
+     '<path d="M11.8 16h.4" /><path d="M16 12h1.2" />'
+     '<path d="M20.8 12h.4" /><path d="M12 21v-1.2" />'),
+    ("IC_EXTERNAL", "external-link",
+     '<path d="M15 3h6v6" />'
+     '<path d="M10 14 21 3" />'
+     '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />'),
 ]
 
 

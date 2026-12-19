@@ -4,6 +4,10 @@
 extern bool pin_scale_preview(const Img *src, int w, int h);
 extern bool pin_scale_filtered(const Img *src, int w, int h);
 extern bool pin_resample(const Img *src, int w, int h, Img *dst, int left, int top);
+extern bool pin_img_rotate_90(const Img *src, Img *dst, bool cw);
+extern void pin_img_flip_h(Img *img);
+extern void pin_img_flip_v(Img *img);
+extern RECT pin_rotate_rect(RECT cur, int nw, int nh, RECT work, bool single_mon);
 
 static int checks, failures;
 static void check(bool ok, const char *what)
@@ -279,9 +283,92 @@ static void scaled_strokes(void)
           slice[COUNTOF(slice) - 1] == 0xFF123456u && pixels[0] == 0x00123456u, "Clamp edge samples without changing the source");
 }
 
+static uint32_t xform_px(int x, int y) { return 0xFF000000u | ((uint32_t)(y & 0xFF) << 12) | (uint32_t)(x & 0xFFF); }
+
+static void xform_pixels(void)
+{
+    static const int dims[][2] = {{65, 33}, {64, 34}, {1, 17}, {1, 1}, {4, 3}};
+    for (int k = 0; k < COUNTOF(dims); k++) {
+        int w = dims[k][0], h = dims[k][1];
+        Img orig = {0}, cw = {0}, ccw = {0}, cur = {0}, next = {0};
+        if (!img_create(&orig, w, h)) { check(false, "xform img_create failed"); continue; }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                orig.px[(size_t)y * (size_t)w + (size_t)x] = xform_px(x, y);
+        bool ok_cw = pin_img_rotate_90(&orig, &cw, true) && cw.w == h && cw.h == w;
+        bool ok_ccw = pin_img_rotate_90(&orig, &ccw, false) && ccw.w == h && ccw.h == w;
+        for (int y = 0; y < h && ok_cw && ok_ccw; y++) {
+            for (int x = 0; x < w; x++) {
+                uint32_t p = orig.px[(size_t)y * (size_t)w + (size_t)x];
+                if (cw.px[(size_t)x * (size_t)h + (size_t)(h - 1 - y)] != p) ok_cw = false;
+                if (ccw.px[(size_t)(w - 1 - x) * (size_t)h + (size_t)y] != p) ok_ccw = false;
+            }
+        }
+        check(ok_cw && ok_ccw, "90-degree CW/CCW pixel mapping mismatch");
+        Img back = {0};
+        bool inv = ok_cw && pin_img_rotate_90(&cw, &back, false) && back.w == w && back.h == h &&
+                   !memcmp(back.px, orig.px, (size_t)w * (size_t)h * 4);
+        check(inv, "CW followed by CCW must restore exact pixels");
+        img_destroy(&back);
+
+        /* 4x CW90 == identity, and 2x CW90 == flip_h + flip_v */
+        if (ok_cw && img_create(&cur, w, h)) {
+            memcpy(cur.px, orig.px, (size_t)w * (size_t)h * 4);
+            Img rot180 = {0};
+            bool ok4 = true;
+            for (int step = 0; step < 4 && ok4; step++) {
+                ok4 = pin_img_rotate_90(&cur, &next, true);
+                img_destroy(&cur);
+                cur = next;
+                memset(&next, 0, sizeof next);
+                if (step == 1 && ok4 && img_create(&rot180, cur.w, cur.h))
+                    memcpy(rot180.px, cur.px, (size_t)cur.w * (size_t)cur.h * 4);
+            }
+            check(ok4 && cur.w == w && cur.h == h && !memcmp(cur.px, orig.px, (size_t)w * (size_t)h * 4),
+                  "Four 90-degree rotations must be lossless identity");
+            pin_img_flip_h(&cur);
+            pin_img_flip_v(&cur);
+            check(rot180.px && !memcmp(cur.px, rot180.px, (size_t)w * (size_t)h * 4),
+                  "Flip H + Flip V must equal 180-degree rotation");
+            pin_img_flip_h(&cur);
+            pin_img_flip_v(&cur);
+            check(!memcmp(cur.px, orig.px, (size_t)w * (size_t)h * 4),
+                  "Double H/V flip must restore original pixels");
+            img_destroy(&rot180);
+            img_destroy(&cur);
+        }
+        img_destroy(&cw);
+        img_destroy(&ccw);
+        img_destroy(&orig);
+    }
+}
+
+static void xform_rect(void)
+{
+    RECT work = {0, 0, 1920, 1040};
+    RECT r = pin_rotate_rect((RECT){100, 200, 500, 400}, 200, 400, work, true);
+    check(r.left == 200 && r.top == 100 && r.right == 400 && r.bottom == 500,
+          "90-degree rotation must keep window centered");
+    r = pin_rotate_rect((RECT){1700, 900, 1920, 1040}, 140, 220, work, true);
+    check(r.left >= work.left && r.right <= work.right && r.top >= work.top && r.bottom <= work.bottom,
+          "Single-monitor rotation near edge must clamp into work area");
+    r = pin_rotate_rect((RECT){100, 100, 2100, 400}, 2200, 1400, work, true);
+    check(r.left <= work.left && r.right >= work.right && r.top <= work.top && r.bottom >= work.bottom,
+          "Oversized pin rotation must span work area without CLAMPI inversion");
+    RECT neg = {-1920, 0, 0, 1040};
+    r = pin_rotate_rect((RECT){-300, 100, -20, 200}, 100, 280, neg, true);
+    check(r.left >= neg.left && r.right <= neg.right && r.top >= neg.top && r.bottom <= neg.bottom,
+          "Negative-coordinate secondary monitor clamp failed");
+    r = pin_rotate_rect((RECT){-100, 200, 300, 300}, 100, 400, work, false);
+    check(r.left == 50 && r.top == 50 && r.right == 150 && r.bottom == 450,
+          "Multi-monitor spanning rotation must preserve center without snapping inward");
+}
+
 int wmain(int argc, WCHAR **argv)
 {
     scaled_strokes();
+    xform_pixels();
+    xform_rect();
     gaps();
     unicode_text();
     rows();

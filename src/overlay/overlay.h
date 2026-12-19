@@ -34,6 +34,10 @@ void enter_copy(const RECT *r);
 void ov_live_text_set_enabled(bool on);
 void ov_live_text_ocr_available(void);
 bool ov_live_text_apply(int serial, const void *wire, size_t size);
+void ov_qr_set_enabled(bool on);
+void ov_qr_drain(void);
+void ov_qr_layout_flush(void);
+void ov_qr_on_panel_closed(void);
 bool ov_last_timing(OvTiming *t); /* false before the first capture */
 /* ov_toolbar.c: per-capture toolbar snapshot, tips, and shortcuts. */
 extern int tb_order[], tb_count;

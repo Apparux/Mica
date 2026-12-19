@@ -113,7 +113,6 @@ int pref_compose_page(int which, int width, bool create)
                                       S_P_ANNO_PEN_CURSOR_TIP);
         pref_flow_card_close(f);
         pref_flow_card_open(f);
-        pref_flow_line_switch(f, PREF_ANNO_PIN_REMEMBER, T(P_ANNO_PIN_REMEMBER), S_P_ANNO_PIN_REMEMBER_TIP);
         pref_flow_line_switch(f, PREF_ANNO_CAP_REMEMBER, T(P_ANNO_CAP_REMEMBER), S_P_ANNO_CAP_REMEMBER_TIP);
         pref_flow_line_switch(f, PREF_ANNO_CLIP_SEL, T(P_ANNO_CLIP_SEL), S_P_ANNO_CLIP_SEL_TIP);
         pref_flow_card_close(f);

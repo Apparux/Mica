@@ -115,6 +115,7 @@ enum {
     TM_EDGE_CROSS,
     TM_TOGGLE,
     TM_CLOSE_PINS,
+    TM_UNTHROUGH_PINS,
     TM_DISABLE_HK,
     TM_UPDATE,
     TM_SETTINGS,
@@ -147,6 +148,7 @@ bool run_helper(const WCHAR *args, bool quiet);
 void reload(void);
 void release_hotkeys(void);
 int hotkey_state(int id);
+bool pin_through_hotkey_active(void);
 
 /* daemon_tray.c */
 bool tray_wanted(const Config *c);

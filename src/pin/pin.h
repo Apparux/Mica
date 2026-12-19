@@ -3,6 +3,7 @@
 #include "core/common.h"
 
 struct PinText;
+struct QrResult;
 
 bool pin_init(HINSTANCE inst, HWND daemon);
 /* Takes ownership of img. at_cursor: center on the cursor and shrink to fit the monitor;
@@ -22,7 +23,13 @@ void pin_set_live_text(bool on);
 void pin_ocr_available(void);
 bool pin_text_apply(int pin_id, const void *wire, size_t size);
 void pin_seed_next_text(struct PinText *text, int w, int h);
+void pin_qr_set_enabled(bool on);
+void pin_qr_drain(void);
+void pin_seed_next_qr(struct QrResult *res, bool scanned, int w, int h);
 void pin_set_shelf(bool enabled, int max_items, int theme);
 bool pin_any_visible(void);
+bool pin_any_through(void);
+void pin_unthrough_all(void);
+void pin_through_hotkey(void);
 void pin_close_all(void);
 int pin_count(void);

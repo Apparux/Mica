@@ -663,7 +663,7 @@ FUNC on_lbutton_down
         mov dword ptr [rip + O + OV_DRAG], DR_RESIZE
         mov dword ptr [rip + O + OV_EDGES], eax
         mov byte ptr [rip + O + OV_EXPANDING], 0
-        call ov_live_text_clear_sel
+        call ov_assist_clear_sel
         jmp .Lld_drag0
 .Lld_label:                             /* the size label above the selection: its dialog (where there is no
                                            room above, it is drawn inside, and the click is the picture's) */
@@ -754,7 +754,7 @@ FUNC on_lbutton_down
 .Lld_pick:
         mov ecx, eax
         call pick_set
-        call ov_live_text_clear_sel
+        call ov_assist_clear_sel
         mov ecx, dword ptr [rip + O + OV_PICK]
         mov rdx, rbx
         call ov_number_grab_code_for
@@ -793,7 +793,7 @@ FUNC on_lbutton_down
         API SetCursor
         jmp .Lld_refresh
 .Lld_move_go:
-        call ov_live_text_clear_sel
+        call ov_assist_clear_sel
         mov dword ptr [rip + O + OV_DRAG], DR_MOVE
 .Lld_drag0:
         movups xmm0, xmmword ptr [rip + O + OV_SEL]
@@ -955,7 +955,7 @@ FUNC on_lbutton_up
         je .Llu_ltext
         mov dword ptr [rip + O + OV_DRAG], DR_NONE
         call end_expand
-        call ov_live_text_on_state_change
+        call ov_assist_on_state_change
         mov rcx, qword ptr [rip + O + OV_CUR]
         call cursor_for
         mov rcx, rax
@@ -1741,15 +1741,15 @@ FUNC on_key
         call ov_preview_hide
         jmp .Lky_ret
 .Lky_ocr:
-        call ov_live_text_cancel_pending
+        call ov_assist_cancel_pending
         call ocr_panel                  /* the text panel, shown or hidden */
         jmp .Lky_refresh
 .Lky_translate:
-        call ov_live_text_cancel_pending
+        call ov_assist_cancel_pending
         call ocr_translate
         jmp .Lky_refresh
 .Lky_privacy:
-        call ov_live_text_cancel_pending
+        call ov_assist_cancel_pending
         call ocr_privacy
         jmp .Lky_refresh
 .Lky_beautify:
@@ -2317,7 +2317,7 @@ HFUNC ov_proc, 16
         call end_expand
         mov dword ptr [rip + O + OV_DRAG], DR_NONE
         mov word ptr [rip + O + OV_LDOWN], 0    /* O.ldown = O.rubber = false */
-        call ov_live_text_on_state_change
+        call ov_assist_on_state_change
         call refresh
         jmp .Lp_zero
 .Lp_cancel:                             /* WM_CLOSE, WM_DISPLAYCHANGE */

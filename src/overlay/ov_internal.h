@@ -79,6 +79,28 @@ void ov_live_text_draw(const Surf *s);
 void ov_live_text_handoff_pin(void);
 bool ov_live_text_has_data(void);
 
+/* Capture selection silent QR recognition (ov_qr.c) and combined assist hooks (ov_live_text.c). */
+void ov_qr_reset(void);
+void ov_qr_cancel_pending(void);
+void ov_qr_hide(void);
+void ov_qr_schedule_layout(void);
+void ov_qr_on_state_change(void);
+void ov_qr_on_sel_changed(void);
+void ov_qr_on_tool_change(void);
+void ov_qr_on_popup_change(void);
+void ov_qr_on_timer(void);
+void ov_qr_handoff_pin(void);
+bool ov_qr_visible(void);
+int ov_qr_item_count(void);
+
+void ov_assist_reset(void);
+void ov_assist_cancel_pending(void);
+void ov_assist_on_state_change(void);
+void ov_assist_on_sel_changed(void);
+void ov_assist_on_tool_change(void);
+void ov_assist_clear_sel(void);
+void ov_assist_handoff_pin(void);
+
 /* Assembly overlay routines (ov_base.S, ov_edit.S, ov_paint.S, ov_show.S). */
 extern void release_capture(void);
 extern bool anno_copy(OvAnno *dst, const OvAnno *src);

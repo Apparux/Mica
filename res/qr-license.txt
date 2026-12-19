@@ -1,0 +1,31 @@
+QR code detection and decoding core in Mica
+
+The pure-C QR code detector and decoder in src/image/qr_detect.c,
+src/image/qr_decode.c, src/image/qr_scan.c, and src/image/qr_internal.h
+are derived from and adapted from Daniel Beer's quirc library
+(https://github.com/dlbeer/quirc).
+
+Mica adaptations include:
+- Zero-CRT C11 port using Mica's Win32 heap and MultiByteToWideChar APIs.
+- Heap-backed iterative scanline flood-fill replacing recursive flood-fill.
+- Automatic quiet-zone padding, multi-scale downsampling, inverted (light-on-dark)
+  QR fallback, 2D local adaptive thresholding fallback, atomic cancellation,
+  and strict memory/region/capstone/grid budgets.
+- Strict http/https URL opening allowlist.
+
+Upstream ISC License:
+
+quirc -- QR-code recognition library
+Copyright (C) 2010-2012 Daniel Beer <dlbeer@gmail.com>
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

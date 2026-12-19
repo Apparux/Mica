@@ -65,7 +65,6 @@ static void sanitize_anno_prefs(AnnoPrefs *p)
     p->reedit = CLAMPI(p->reedit, 0, ANNO_REEDIT_COUNT - 1);
     p->quick_mark = CLAMPI(p->quick_mark, 0, ANNO_QUICK_COUNT - 1);
     p->pen_cursor = CLAMPI(p->pen_cursor, 0, ANNO_CUR_COUNT - 1);
-    p->pin_remember_tool = !!p->pin_remember_tool;
     p->capture_remember_tool = !!p->capture_remember_tool;
     p->clip_selection = !!p->clip_selection;
     if (p->palette_count < ANNO_PALETTE_MIN || p->palette_count > ANNO_PALETTE_MAX) {
@@ -161,6 +160,7 @@ void config_defaults(Config *c)
     hotkey_parse(L"Alt+F1", &c->mod[HK_DELAY], &c->vk[HK_DELAY]);
     hotkey_parse(L"F3", &c->mod[HK_PIN], &c->vk[HK_PIN]);
     hotkey_parse(L"Shift+F3", &c->mod[HK_TOGGLE], &c->vk[HK_TOGGLE]);
+    hotkey_parse(L"Ctrl+Alt+F3", &c->mod[HK_PIN_THROUGH], &c->vk[HK_PIN_THROUGH]);
     hotkey_parse(L"F4", &c->mod[HK_OCR], &c->vk[HK_OCR]);
     hotkey_parse(L"Shift+F4", &c->mod[HK_OCRCOPY], &c->vk[HK_OCRCOPY]);
     hotkey_parse(L"Alt+F3", &c->mod[HK_SHELF_TOGGLE], &c->vk[HK_SHELF_TOGGLE]);
@@ -183,7 +183,6 @@ void config_defaults(Config *c)
     c->anno_prefs.reedit = ANNO_REEDIT_ON;
     c->anno_prefs.quick_mark = ANNO_QUICK_ON;
     c->anno_prefs.pen_cursor = ANNO_CUR_CROSS_DOT;
-    c->anno_prefs.pin_remember_tool = false;
     c->anno_prefs.capture_remember_tool = false;
     c->anno_prefs.clip_selection = true;
     config_anno_palette_defaults(&c->anno_prefs);
@@ -216,6 +215,7 @@ void config_defaults(Config *c)
     c->skip_update[0] = 0;
     c->exit_ask = true;
     c->capture_live_text = true;
+    c->qr_detect = true;
     c->cli_capture = true;
     c->open_capture_hotkeys = true;
     c->color_hex = true;
@@ -283,6 +283,7 @@ static const WCHAR *kHkKeys[HK_COUNT] = {
     [HK_DELAY] = L"delay_hotkey",
     [HK_PIN] = L"pin_hotkey",
     [HK_TOGGLE] = L"toggle_hotkey",
+    [HK_PIN_THROUGH] = L"through_hotkey",
     [HK_PICK] = L"pick_hotkey",
     [HK_RECORD] = L"record_hotkey",
     [HK_OCR] = L"ocr_hotkey",
@@ -585,6 +586,7 @@ bool config_load(Config *c)
     sanitize_tag(c->skip_update, COUNTOF(c->skip_update), v);
     c->exit_ask = GetPrivateProfileIntW(L"Mica", L"exit_ask", 1, path) != 0;
     c->capture_live_text = GetPrivateProfileIntW(L"Mica", L"capture_live_text", 1, path) != 0;
+    c->qr_detect = GetPrivateProfileIntW(L"Mica", L"qr_detect", 1, path) != 0;
     c->cli_capture = GetPrivateProfileIntW(L"Mica", L"cli_capture", 1, path) != 0;
     c->also_save = GetPrivateProfileIntW(L"Mica", L"also_save", 0, path) != 0;
     c->color_hex = GetPrivateProfileIntW(L"Mica", L"color_hex", 1, path) != 0;
@@ -614,7 +616,6 @@ bool config_load(Config *c)
     c->anno_prefs.reedit = ini_pick(path, L"anno_reedit", kAnnoReedits, COUNTOF(kAnnoReedits), ANNO_REEDIT_ON);
     c->anno_prefs.quick_mark = ini_pick(path, L"anno_quick_mark", kAnnoQuicks, COUNTOF(kAnnoQuicks), ANNO_QUICK_ON);
     c->anno_prefs.pen_cursor = ini_pick(path, L"anno_pen_cursor", kAnnoCursors, COUNTOF(kAnnoCursors), ANNO_CUR_CROSS_DOT);
-    c->anno_prefs.pin_remember_tool = GetPrivateProfileIntW(L"Mica", L"anno_pin_remember_tool", 0, path) != 0;
     c->anno_prefs.capture_remember_tool = GetPrivateProfileIntW(L"Mica", L"anno_capture_remember_tool", 0, path) != 0;
     c->anno_prefs.clip_selection = GetPrivateProfileIntW(L"Mica", L"anno_clip_selection", 1, path) != 0;
     bool has_palette = load_anno_palette(L"anno_palette", c->anno_prefs.palette, &c->anno_prefs.palette_count, path);
@@ -695,9 +696,9 @@ bool config_save(const Config *c)
     WCHAR cross[16];
     wsprintfW(cross, L"%06X", (unsigned)c->cross_color);
     str_addf(&s,
-             L"exit_ask=%d\r\ncapture_live_text=%d\r\ncli_capture=%d\r\ntheme=%s\r\ndetect=%s\r\ncapture_delay=%d\r\nalso_save=%d\r\ncolor_hex=%d\r\ncross_color=%s\r\n"
+             L"exit_ask=%d\r\ncapture_live_text=%d\r\nqr_detect=%d\r\ncli_capture=%d\r\ntheme=%s\r\ndetect=%s\r\ncapture_delay=%d\r\nalso_save=%d\r\ncolor_hex=%d\r\ncross_color=%s\r\n"
              L"file_name=%s\r\napp_name=%d\r\napp_title=%d\r\nopen_capture=%d\r\nopen_capture_hotkeys=%d\r\ndebug_log=%d\r\nsave_dir=",
-             c->exit_ask ? 1 : 0, c->capture_live_text ? 1 : 0, c->cli_capture ? 1 : 0, kThemes[c->theme], kDetects[c->detect],
+             c->exit_ask ? 1 : 0, c->capture_live_text ? 1 : 0, c->qr_detect ? 1 : 0, c->cli_capture ? 1 : 0, kThemes[c->theme], kDetects[c->detect],
              CLAMPI(c->capture_delay, 1, 60), c->also_save ? 1 : 0, c->color_hex ? 1 : 0,
              cross, kNames[c->name], c->app_name ? 1 : 0, c->app_title ? 1 : 0, c->open_capture ? 1 : 0,
              c->open_capture_hotkeys ? 1 : 0, c->debug_log ? 1 : 0);
@@ -713,10 +714,9 @@ bool config_save(const Config *c)
     sanitize_anno_prefs(&ap);
     str_addf(&s,
              L"\r\nanno_same_color=%d\r\nanno_reedit=%s\r\nanno_quick_mark=%s\r\nanno_pen_cursor=%s\r\n"
-             L"anno_pin_remember_tool=%d\r\nanno_capture_remember_tool=%d\r\nanno_clip_selection=%d",
+             L"anno_capture_remember_tool=%d\r\nanno_clip_selection=%d",
              ap.same_color ? 1 : 0, kAnnoReedits[ap.reedit], kAnnoQuicks[ap.quick_mark],
-             kAnnoCursors[ap.pen_cursor], ap.pin_remember_tool ? 1 : 0,
-             ap.capture_remember_tool ? 1 : 0, ap.clip_selection ? 1 : 0);
+             kAnnoCursors[ap.pen_cursor], ap.capture_remember_tool ? 1 : 0, ap.clip_selection ? 1 : 0);
     save_anno_palette(&s, L"\r\nanno_palette=", ap.palette, ap.palette_count);
     save_anno_palette(&s, L"\r\nanno_marker_palette=", ap.marker_palette, ap.marker_palette_count);
     AnnoStyle anno = c->anno;

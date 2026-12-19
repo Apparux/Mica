@@ -73,7 +73,13 @@ void hotkey_apply(int id, UINT mod, UINT vk)
      * None while they step aside for the program in front: its own keys reach it. */
     bool wanted = vk && (!(id == HK_OCR || id == HK_OCRCOPY || id == HK_TRANSLATE_CAPTURE) || ocr_there) &&
                   (!(id == HK_SHELF_TOGGLE || id == HK_SHELF_ADD) || D.cfg.shelf_enabled);
-    k->ok = !wanted || D.aside || D.hk_disabled || RegisterHotKey(D.hwnd, id, mod | MOD_NOREPEAT, vk);
+    bool keep_aside = id == HK_PIN_THROUGH && pin_any_through();
+    k->ok = !wanted || (D.aside && !keep_aside) || D.hk_disabled || RegisterHotKey(D.hwnd, id, mod | MOD_NOREPEAT, vk);
+}
+
+bool pin_through_hotkey_active(void)
+{
+    return !D.once && !D.hk_disabled && D.hk[HK_PIN_THROUGH].vk && D.hk[HK_PIN_THROUGH].ok;
 }
 
 bool hotkeys_ok(void)
@@ -150,8 +156,13 @@ static void front_look(HWND w)
     D.aside = aside;
     for (int id = 1; flip && id < HK_COUNT; id++)
         hotkey_apply(id, D.hk[id].mod, D.hk[id].vk);
-    if (flip)
+    if (flip) {
+        if (tray_wanted(&D.cfg))
+            tray_add();
+        else
+            tray_remove();
         tray_refresh_tip();
+    }
 }
 
 /* With the switch for full-screen programs, one more look a second later, then each second for as
@@ -272,6 +283,8 @@ static void apply_config(const Config *in, bool force_keys)
     pin_set_frame(c->pin_frame);
     pin_set_live_text(c->pin_live_text);
     ov_live_text_set_enabled(c->capture_live_text);
+    ov_qr_set_enabled(c->qr_detect);
+    pin_qr_set_enabled(c->qr_detect);
     pin_set_shelf(c->shelf_enabled, c->shelf_max_items, c->theme);
     shelf_sync_config(c->shelf_enabled, c->shelf_max_items, c->theme, D.once);
     if (c->gdi && gpu_enabled())
@@ -553,7 +566,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             }
             if (id == IDC_HK_FULLSCREEN)
                 watch_apply();
-            if (id == PREF_ANNO_SAME_COLOR || id == PREF_ANNO_PIN_REMEMBER ||
+            if (id == PREF_ANNO_SAME_COLOR ||
                 id == PREF_ANNO_CAP_REMEMBER || id == PREF_ANNO_CLIP_SEL)
                 ov_style_apply_prefs(&D.cfg.anno_prefs);
         }
@@ -615,6 +628,9 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 pin_clipboard();
         } else if (wp == HK_TOGGLE) {
             pin_toggle_all();
+        } else if (wp == HK_PIN_THROUGH) {
+            if (!ov_active())
+                pin_through_hotkey();
         } else if (wp == HK_PICK) {
             if (delay_is_ui())
                 delay_cancel();
@@ -697,6 +713,32 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     /* not a case of the switch: more cases there change the order of its tests, and put some before the capture key */
     if (m == WM_APP_REC_DONE) {
         rec_message(wp, lp);
+        return 0;
+    }
+    if (m == WM_APP_PIN_THROUGH) {
+        if (wp) {
+            if (!D.once && !D.hk_disabled && D.hk[HK_PIN_THROUGH].vk && (D.aside || !D.hk[HK_PIN_THROUGH].ok))
+                hotkey_apply(HK_PIN_THROUGH, D.hk[HK_PIN_THROUGH].mod, D.hk[HK_PIN_THROUGH].vk);
+            bool hk = pin_through_hotkey_active();
+            if (!hk && !D.tray_on)
+                tray_add();
+            if (hk && lp)
+                lstrcpynW((WCHAR *)lp, D.hk[HK_PIN_THROUGH].text, 40);
+            return (hk ? PIN_UNLOCK_HOTKEY : 0) | (D.tray_on ? PIN_UNLOCK_TRAY : 0);
+        }
+        if (D.aside && !D.once && D.hk[HK_PIN_THROUGH].vk)
+            hotkey_apply(HK_PIN_THROUGH, D.hk[HK_PIN_THROUGH].mod, D.hk[HK_PIN_THROUGH].vk);
+        if (!tray_wanted(&D.cfg))
+            tray_remove();
+        return 0;
+    }
+    if (m == WM_APP_QR_READY) {
+        if (wp == QR_DRAIN_OV)
+            ov_qr_drain();
+        else if (wp == QR_DRAIN_PIN)
+            pin_qr_drain();
+        else if (wp == QR_DRAIN_OV_LAYOUT)
+            ov_qr_layout_flush();
         return 0;
     }
     return DefWindowProcW(h, m, wp, lp);

@@ -135,6 +135,7 @@ const WCHAR *kHkOpts[HK_COUNT + 1] = {
     [HK_DELAY] = L"--delay-hotkey",
     [HK_PIN] = L"--pin-hotkey",
     [HK_TOGGLE] = L"--toggle-hotkey",
+    [HK_PIN_THROUGH] = L"--through-hotkey",
     [HK_PICK] = L"--pick-hotkey",
     [HK_RECORD] = L"--record-hotkey",
     [HK_OCR] = L"--ocr-hotkey",
@@ -215,6 +216,7 @@ void status_text(Str *out)
     static const int labels[HK_COUNT] = {
         [HK_CAPTURE] = S_ST_HK_CAPTURE, [HK_COPY] = S_ST_HK_COPY, [HK_QUICK] = S_ST_HK_QUICK,
         [HK_DELAY] = S_ST_HK_DELAY, [HK_PIN] = S_ST_HK_PIN, [HK_TOGGLE] = S_ST_HK_TOGGLE,
+        [HK_PIN_THROUGH] = S_ST_HK_PIN_THROUGH,
         [HK_PICK] = S_ST_HK_PICK, [HK_RECORD] = S_ST_HK_RECORD, [HK_OCR] = S_ST_HK_OCR,
         [HK_OCRCOPY] = S_ST_HK_OCRCOPY, [HK_TRANSLATE] = S_TR_TRANSLATE,
         [HK_TRANSLATE_CLIP] = S_TR_CLIPBOARD, [HK_TRANSLATE_CAPTURE] = S_TR_CAPTURE,
@@ -269,6 +271,7 @@ void status_json(Str *out)
         [HK_DELAY] = L"delay",
         [HK_PIN] = L"pin",
         [HK_TOGGLE] = L"toggle_pins",
+        [HK_PIN_THROUGH] = L"pin_through",
         [HK_PICK] = L"picker",
         [HK_RECORD] = L"record",
         [HK_OCR] = L"ocr",

@@ -655,6 +655,9 @@ X(ST_HK_PIN,
 X(ST_HK_TOGGLE,
   "显示/隐藏贴图", "隱藏/顯示貼圖", "Show/hide pins", "ピン表示切替", "고정 표시/숨김", "Voir/masquer",
   "Pins ein/aus", "Ver/ocultar")
+X(ST_HK_PIN_THROUGH,
+  "贴图鼠标穿透", "貼圖滑鼠穿透", "Pin through", "ピン透過切替", "고정 클릭 통과", "Clic traversant",
+  "Pin-Durchlass", "Clic pasante")
 X(ST_HK_OCR, "识别文字热键", "辨識文字快速鍵", "Read text key", "文字認識キー", "인식 단축키", "Touche texte", "Texttaste", "Atajo texto")
 X(ST_HK_OCRCOPY, "复制文字热键", "複製文字快速鍵", "Copy text key", "文字コピーキー", "복사 단축키", "Touche copie", "Kopiertaste",
   "Atajo copiar")
@@ -835,6 +838,10 @@ X(M_HIDE_PINS,
 X(M_CLOSE_PINS,
   "关闭所有贴图", "關閉所有貼圖", "Close all pins", "すべてのピンを閉じる", "고정 이미지 모두 닫기",
   "Fermer les épingles", "Alle Pins schließen", "Cerrar las fijadas")
+X(M_UNTHROUGH_PINS,
+  "取消所有贴图穿透", "取消所有貼圖穿透", "Disable pin click-through", "ピンのクリック透過を解除",
+  "모든 고정 클릭 통과 해제", "Désactiver le clic traversant", "Pin-Klick-Durchlass aus",
+  "Desactivar clic pasante")
 X(M_SHELF_TOGGLE,
   "显隐贴图架", "顯示/隱藏貼圖架", "Toggle pin shelf", "ピンシェルフ切替", "핀 선반 토글",
   "Afficher la tablette", "Pin-Ablage ein/aus", "Mostrar/ocultar estante")
@@ -1116,6 +1123,9 @@ X(H_PIN, "贴图:", "貼圖:", "Pin:", "ピン留め:", "고정:", "Épingler :"
 X(H_TOGGLE,
   "隐藏/显示所有贴图:", "隱藏/顯示所有貼圖:", "Hide/show pins:", "ピン表示切替:", "고정 표시/숨김:",
   "Masquer/afficher :", "Pins ein/aus:", "Ocultar/mostrar:")
+X(H_PIN_THROUGH,
+  "贴图鼠标穿透:", "貼圖滑鼠穿透:", "Pin click-through:", "ピン透過切替:", "고정 클릭 통과:",
+  "Clic traversant :", "Pin-Durchlass:", "Clic pasante:")
 X(H_OCR, "识别文字:", "辨識文字:", "Read text:", "文字認識:", "텍스트 인식:", "Lire le texte :", "Text erkennen:", "Leer texto:")
 X(H_OCRCOPY, "复制文字:", "複製文字:", "Copy text:", "文字コピー:", "텍스트 복사:", "Copier le texte :", "Text kopieren:",
   "Copiar texto:")
@@ -1240,6 +1250,14 @@ X(SC_PIN_CLIP,
 X(SC_ZOOM, "放大缩小", "縮放", "Zoom", "拡大縮小", "확대/축소", "Zoom", "Zoomen", "Zoom")
 X(SC_OPACITY, "调透明度", "調整透明度", "Opacity", "不透明度", "불투명도", "Opacité", "Deckkraft", "Opacidad")
 X(SC_CLOSE, "关掉", "關閉", "Close", "閉じる", "닫기", "Fermer", "Schließen", "Cerrar")
+X(SC_PIN_ROTATE,
+  "旋转 90°", "旋轉 90°", "Rotate 90°", "90° 回転", "90° 회전", "Pivoter 90°", "Um 90° drehen", "Girar 90°")
+X(SC_PIN_FLIP,
+  "水平 / 垂直翻转", "水平 / 垂直翻轉", "Flip H / V", "左右 / 上下反転", "좌우 / 상하 반전",
+  "Retourner H / V", "Spiegeln H / V", "Voltear H / V")
+X(SC_PIN_THROUGH,
+  "鼠标穿透", "滑鼠穿透", "Click-through", "クリック透過", "클릭 통과", "Clic traversant",
+  "Klick-Durchlass", "Clic pasante")
 X(SC_GROW,
   "选大一点 / 小一点", "選大一點 / 小一點", "Bigger / smaller area", "範囲を広く / 狭く", "영역 넓게 / 좁게",
   "Zone plus grande / petite", "Bereich größer / kleiner", "Zona mayor / menor")
@@ -1576,6 +1594,28 @@ X(PIN_TEXT_COPIED, "已复制文字", "已複製文字", "Text copied", "テキ�
 X(PIN_SAVED, "已保存", "已儲存", "Saved", "保存しました", "저장됨", "Enregistré", "Gespeichert", "Guardado")
 X(PIN_SAVE_FAILED, "保存失败", "儲存失敗", "Save failed", "保存できません", "저장 실패", "Échec", "Fehlgeschlagen",
   "Error al guardar")
+X(PIN_ROT_CW, "顺时针 90°", "順時針 90°", "90° CW", "右に 90°", "시계 90°", "90° horaire", "90° rechts", "90° horario")
+X(PIN_ROT_CCW, "逆时针 90°", "逆時針 90°", "90° CCW", "左に 90°", "반시계 90°", "90° antihoraire", "90° links",
+  "90° antihorario")
+X(PIN_FLIP_H, "已水平翻转", "已水平翻轉", "Flipped H", "左右反転", "좌우 반전", "Retourné H", "Gespiegelt H", "Volteado H")
+X(PIN_FLIP_V, "已垂直翻转", "已垂直翻轉", "Flipped V", "上下反転", "상하 반전", "Retourné V", "Gespiegelt V", "Volteado V")
+X(PIN_THROUGH_ON, "鼠标穿透已开启", "滑鼠穿透已開啟", "Click-through on", "クリック透過オン", "클릭 통과 켜짐",
+  "Clic traversant activé", "Klick-Durchlass ein", "Clic pasante activado")
+X(PIN_THROUGH_OFF, "鼠标穿透已取消", "滑鼠穿透已取消", "Click-through off", "クリック透過オフ", "클릭 통과 꺼짐",
+  "Clic traversant désactivé", "Klick-Durchlass aus", "Clic pasante desactivado")
+X(PIN_THROUGH_HINT_BOTH,
+  "按 %s 或右键托盘图标取消穿透", "按 %s 或右鍵系統列圖示取消穿透", "Press %s or right-click tray to unlock",
+  "%s またはトレイ右クリックで解除", "%s 또는 트레이 우클릭으로 해제",
+  "%s ou clic droit icône pour déverrouiller", "%s oder Tray-Rechtsklick zum Entsperren",
+  "Pulsa %s o clic derecho en bandeja para salir")
+X(PIN_THROUGH_HINT_KEY,
+  "按 %s 取消穿透", "按 %s 取消穿透", "Press %s to unlock", "%s で透過を解除", "%s 키로 해제",
+  "Appuyez sur %s pour déverrouiller", "%s zum Entsperren drücken", "Pulsa %s para desactivar")
+X(PIN_THROUGH_HINT_TRAY,
+  "右键系统托盘 Mica 图标取消穿透", "右鍵系統列 Mica 圖示取消穿透", "Right-click the Mica tray icon to unlock",
+  "トレイの Mica アイコン右クリックで解除", "트레이 Mica 아이콘 우클릭으로 해제",
+  "Clic droit sur l'icône Mica pour déverrouiller", "Rechtsklick auf das Mica-Symbol zum Entsperren",
+  "Clic derecho en el icono de Mica para salir")
 X(PM_COPY, "复制\tCtrl+C", "複製\tCtrl+C", "Copy\tCtrl+C", "コピー\tCtrl+C", "복사\tCtrl+C", "Copier\tCtrl+C",
   "Kopieren\tCtrl+C", "Copiar\tCtrl+C")
 X(PM_COPY_TEXT, "复制选中文字\tCtrl+C", "複製選取的文字\tCtrl+C", "Copy selected text\tCtrl+C",
@@ -1587,8 +1627,24 @@ X(PM_SAVE,
   "另存为...\tCtrl+S", "另存新檔...\tCtrl+S", "Save as...\tCtrl+S", "名前を付けて保存...\tCtrl+S",
   "다른 이름으로 저장...\tCtrl+S", "Enregistrer sous...\tCtrl+S", "Speichern unter...\tCtrl+S",
   "Guardar como...\tCtrl+S")
-X(PM_RESET, "恢复原始大小", "原始大小", "Original size", "元のサイズに戻す", "원래 크기로", "Taille d'origine",
-  "Originalgröße", "Tamaño original")
+X(PM_RESET, "恢复原始大小\tCtrl+0", "原始大小\tCtrl+0", "Original size\tCtrl+0", "元のサイズに戻す\tCtrl+0",
+  "원래 크기로\tCtrl+0", "Taille d'origine\tCtrl+0", "Originalgröße\tCtrl+0", "Tamaño original\tCtrl+0")
+X(PM_TRANSFORM, "旋转与翻转", "旋轉與翻轉", "Rotate & flip", "回転と反転", "회전 및 뒤집기",
+  "Rotation et retournement", "Drehen & Spiegeln", "Girar y voltear")
+X(PM_ROT_CW, "顺时针旋转 90°\tCtrl+R", "順時針旋轉 90°\tCtrl+R", "Rotate 90° CW\tCtrl+R", "右に 90° 回転\tCtrl+R",
+  "시계 방향 90° 회전\tCtrl+R", "Pivoter 90° horaire\tCtrl+R", "90° im Uhrzeigersinn\tCtrl+R",
+  "Girar 90° horario\tCtrl+R")
+X(PM_ROT_CCW, "逆时针旋转 90°\tCtrl+Shift+R", "逆時針旋轉 90°\tCtrl+Shift+R", "Rotate 90° CCW\tCtrl+Shift+R",
+  "左に 90° 回転\tCtrl+Shift+R", "반시계 방향 90° 회전\tCtrl+Shift+R", "Pivoter 90° antihoraire\tCtrl+Shift+R",
+  "90° gegen Uhrzeigersinn\tCtrl+Shift+R", "Girar 90° antihorario\tCtrl+Shift+R")
+X(PM_FLIP_H, "水平翻转\tCtrl+Shift+H", "水平翻轉\tCtrl+Shift+H", "Flip horizontal\tCtrl+Shift+H",
+  "左右反転\tCtrl+Shift+H", "좌우 반전\tCtrl+Shift+H", "Retourner horizontalement\tCtrl+Shift+H",
+  "Horizontal spiegeln\tCtrl+Shift+H", "Voltear horizontalmente\tCtrl+Shift+H")
+X(PM_FLIP_V, "垂直翻转\tCtrl+Shift+V", "垂直翻轉\tCtrl+Shift+V", "Flip vertical\tCtrl+Shift+V",
+  "上下反転\tCtrl+Shift+V", "상하 반전\tCtrl+Shift+V", "Retourner verticalement\tCtrl+Shift+V",
+  "Vertikal spiegeln\tCtrl+Shift+V", "Voltear verticalmente\tCtrl+Shift+V")
+X(PM_THROUGH, "鼠标穿透\tCtrl+T", "滑鼠穿透\tCtrl+T", "Click-through\tCtrl+T", "クリック透過\tCtrl+T",
+  "클릭 통과\tCtrl+T", "Clic traversant\tCtrl+T", "Klick-Durchlass\tCtrl+T", "Clic pasante\tCtrl+T")
 X(PM_CLOSE, "关闭\tEsc", "關閉\tEsc", "Close\tEsc", "閉じる\tEsc", "닫기\tEsc", "Fermer\tEsc", "Schließen\tEsc",
   "Cerrar\tEsc")
 X(PM_OCR, "复制文字", "複製文字", "Copy text", "テキストをコピー", "텍스트 복사", "Copier le texte", "Text kopieren",
@@ -1600,6 +1656,22 @@ X(PM_TOP, "置顶这个贴图", "置頂這張貼圖", "This pin on top", "この
 X(PM_TO_SHELF,
   "收到贴图架", "收到貼圖架", "Send to pin shelf", "シェルフへしまう", "선반에 보관",
   "Envoyer vers la tablette", "In Pin-Ablage legen", "Enviar al estante")
+X(QR_COPY, "复制", "複製", "Copy", "コピー", "복사", "Copier", "Kopieren", "Copiar")
+X(QR_OPEN, "打开", "開啟", "Open", "開く", "열기", "Ouvrir", "Öffnen", "Abrir")
+X(QR_COPIED, "已复制二维码", "已複製 QR 碼", "QR copied", "QRをコピー", "QR 복사됨",
+  "QR copié", "QR kopiert", "QR copiado")
+X(PM_QR_COPY, "复制二维码内容", "複製 QR 碼內容", "Copy QR content", "QRの内容をコピー", "QR 내용 복사",
+  "Copier le contenu QR", "QR-Inhalt kopieren", "Copiar contenido QR")
+X(PM_QR_OPEN, "打开二维码链接", "開啟 QR 碼連結", "Open QR link", "QRリンクを開く", "QR 링크 열기",
+  "Ouvrir le lien QR", "QR-Link öffnen", "Abrir enlace QR")
+X(PM_QR_MENU, "二维码 (%d)", "QR 碼 (%d)", "QR codes (%d)", "QRコード (%d)", "QR 코드 (%d)",
+  "Codes QR (%d)", "QR-Codes (%d)", "Códigos QR (%d)")
+X(PM_BAR_COPY, "复制条形码内容", "複製條碼內容", "Copy barcode content", "バーコードの内容をコピー", "바코드 내용 복사",
+  "Copier le contenu du code-barres", "Barcode-Inhalt kopieren", "Copiar contenido del código de barras")
+X(PM_BAR_OPEN, "打开条形码链接", "開啟條碼連結", "Open barcode link", "バーコードのリンクを開く", "바코드 링크 열기",
+  "Ouvrir le lien du code-barres", "Barcode-Link öffnen", "Abrir enlace del código de barras")
+X(PM_CODE_MENU, "条码 (%d)", "條碼 (%d)", "Codes (%d)", "コード (%d)", "코드 (%d)",
+  "Codes (%d)", "Codes (%d)", "Códigos (%d)")
 
 /* ---- pin shelf (shelf/) ---- */
 X(SH_EMPTY,
@@ -2072,11 +2144,6 @@ X(P_ANNO_CUR_CROSS_DOT,
   "Croix et point", "Fadenkreuz und Punkt", "Cruz y punto")
 X(P_ANNO_CUR_CROSS, "十字", "十字", "Crosshair", "十字", "십자", "Croix", "Fadenkreuz", "Cruz")
 X(P_ANNO_CUR_DOT, "圆点", "圓點", "Dot", "ドット", "점", "Point", "Punkt", "Punto")
-X(P_ANNO_PIN_REMEMBER,
-  "贴图标注记住上次使用的工具", "貼圖標註記住上次使用的工具", "Remember last tool for pin annotation",
-  "ピン留め注釈で前回のツールを記憶", "고정 이미지 주석에서 마지막 도구 기억",
-  "Mémoriser le dernier outil pour les épingles", "Letztes Werkzeug für angeheftete Bilder merken",
-  "Recordar última herramienta al anotar fijados")
 X(P_ANNO_CAP_REMEMBER,
   "截图标注记住上次使用的工具", "截圖標註記住上次使用的工具", "Remember last tool for screenshot annotation",
   "スクリーンショット注釈で前回のツールを記憶", "스크린샷 주석에서 마지막 도구 기억",
@@ -2137,15 +2204,6 @@ X(P_ANNO_PEN_CURSOR_TIP,
   "Définit le curseur du crayon dans la sélection : Croix et point — affiche la croix de visée et le cercle d’épaisseur ; Croix — affiche uniquement la croix ; Point — affiche uniquement le cercle. Le cercle s’adapte en direct à la molette.",
   "Legt den Stiftcursor beim Zeichnen in der Auswahl fest: Fadenkreuz und Punkt — zeigt Zielkreuz und aktuellen Strichstärkenkreis; Fadenkreuz — nur Kreuz; Punkt — nur Kreis. Beim Ändern der Stärke per Mausrad passt sich der Kreis sofort an.",
   "Define el cursor del lápiz al dibujar dentro de la selección: Cruz y punto — muestra la cruz de precisión y el círculo del grosor actual; Cruz — solo la cruz; Punto — solo el círculo. El círculo cambia en tiempo real al ajustar el grosor con la rueda.")
-X(P_ANNO_PIN_REMEMBER_TIP,
-  "开启后，进入贴图标注时自动选中上次使用的工具（与截图标注共用最后工具记录）。此配置已提前保存，待贴图标注功能上线后自动生效。",
-  "開啟後，進入貼圖標註時自動選取上次使用的工具（與截圖標註共用最後工具記錄）。此設定已提前儲存，待貼圖標註功能上線後自動生效。",
-  "When enabled, entering pin annotation automatically selects the last used tool (sharing the last-tool record with screenshot annotation). This preference is saved now and will take effect automatically once pin annotation is available.",
-  "有効にすると、ピン留め注釈を開始したときに前回使用したツールを自動選択します（スクリーンショット注釈と履歴を共有）。この設定は先行保存され、ピン留め注釈機能の実装後に自動で有効になります。",
-  "켜면 고정 이미지 주석에 진입할 때 마지막으로 사용한 도구를 자동으로 선택합니다(스크린샷 주석과 마지막 도구 기록 공유). 이 설정은 미리 저장되며 고정 이미지 주석 기능이 추가되면 자동 적용됩니다.",
-  "Activé, l’annotation d’épingle sélectionne automatiquement le dernier outil utilisé (partagé avec la capture). Ce réglage est déjà enregistré et prendra effet dès que l’annotation d’épingle sera disponible.",
-  "Aktiviert wird beim Start der Anmerkung auf angehefteten Bildern automatisch das zuletzt genutzte Werkzeug gewählt (gemeinsam mit Screenshot-Anmerkungen gespeichert). Diese Einstellung wird bereits gesichert und greift automatisch, sobald Pin-Anmerkungen verfügbar sind.",
-  "Activado, al anotar imágenes fijadas se selecciona automáticamente la última herramienta usada (compartida con la anotación de capturas). Esta preferencia ya se guarda y se aplicará automáticamente cuando esté disponible la anotación en fijados.")
 X(P_ANNO_CAP_REMEMBER_TIP,
   "开启后，截图框选完成进入编辑态时自动激活上次使用的标注工具，无需每次重新选择；若该工具已在「工具栏」页停用，则回退为未选中工具。",
   "開啟後，截圖框選完成進入編輯態時自動啟用上次使用的標註工具，無需每次重新選擇；若該工具已在「工具列」頁停用，則退回為未選取工具。",

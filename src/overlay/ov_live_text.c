@@ -415,3 +415,46 @@ bool ov_live_text_has_data(void)
 {
     return lt.text != NULL && capture_eligible();
 }
+
+void ov_assist_reset(void)
+{
+    ov_live_text_reset();
+    ov_qr_reset();
+}
+
+void ov_assist_cancel_pending(void)
+{
+    ov_live_text_cancel_pending();
+    ov_qr_cancel_pending();
+}
+
+void ov_assist_on_state_change(void)
+{
+    ov_live_text_on_state_change();
+    ov_qr_on_state_change();
+}
+
+void ov_assist_on_sel_changed(void)
+{
+    ov_live_text_on_sel_changed();
+    ov_qr_on_sel_changed();
+}
+
+void ov_assist_on_tool_change(void)
+{
+    ov_live_text_on_tool_change();
+    ov_qr_on_tool_change();
+}
+
+void ov_assist_clear_sel(void)
+{
+    ov_live_text_clear_sel();
+    ov_qr_hide();
+    ov_qr_schedule_layout();
+}
+
+void ov_assist_handoff_pin(void)
+{
+    ov_live_text_handoff_pin();
+    ov_qr_handoff_pin();
+}
