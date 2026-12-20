@@ -249,9 +249,149 @@ static void overlay_coordinates(void)
     snap_session = NULL;
 }
 
+/* Two neighbouring dark panes and a nested, outlined card. Vary alpha and
+ * use a padded pitch so neither can accidentally become a screen boundary. */
+enum { WIDTH = 800, HEIGHT = 480, STRIDE = WIDTH + 7 };
+static uint32_t frame[HEIGHT][STRIDE];
+
+static void paint_panel(RECT r, uint32_t rgb, int corner)
+{
+    for (int y = r.top; y < r.bottom; ++y) {
+        int skip = MAXI(0, corner - MINI(y - r.top, r.bottom - 1 - y));
+        for (int x = r.left + skip; x < r.right - skip; ++x)
+            frame[y][x] = rgb | ((uint32_t)(x + y) << 24);
+    }
+}
+
+static const SnapPanelList *wait_panels(int index)
+{
+    DWORD start = GetTickCount();
+    const SnapPanelList *list = NULL;
+    while (session.panels && !(list = snap_panels_get(session.panels, index)) && GetTickCount() - start < 3000)
+        Sleep(1);
+    return list;
+}
+
+static void panel_cancel(Shot *shot, HWND hwnd)
+{
+    /* Revoke access immediately, as DXGI may on Unmap. */
+    shot->ntile = 1;
+    Tile *tile = &shot->tile[0];
+    tile->rc = (RECT){0, 0, 3840, 2160};
+    tile->pitch = 3840 * 4;
+    for (int i = 0; i < 8; i++) {
+        void *pixels = VirtualAlloc(NULL, 2160 * tile->pitch, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        tile->bits = pixels;
+        SnapPanels *panels = snap_panels_start(shot, (POINT){200, 100}, hwnd);
+        check(panels && pixels, "create cancellable panel scan");
+        if (i % 2)
+            Sleep(1);
+        if (panels)
+            snap_panels_stop(panels);
+        if (pixels)
+            VirtualFree(pixels, 0, MEM_RELEASE);
+    }
+}
+
+static void panel_selection(HINSTANCE inst)
+{
+    reset();
+    memset(O, 0, sizeof O);
+    Shot *shot = (Shot *)(O + OV_SHOT);
+    shot->vx = -1400;
+    shot->vy = -200;
+    shot->vw = 2000;
+    shot->vh = 600;
+    shot->ntile = 2;
+    shot->tile[0].rc = (RECT){0, 0, 900, 600}; /* no mapped pixels */
+    shot->tile[0].scale = 1.25f;
+    Tile *tile = &shot->tile[1];
+    tile->rc = (RECT){900, 70, 900 + WIDTH, 70 + HEIGHT};
+    tile->scale = 2.f;
+    tile->pitch = sizeof frame[0];
+    tile->bits = (const uint8_t *)frame;
+    RECT left = {40, 40, 270, 420}, right = {282, 40, 760, 420}, card = {340, 110, 700, 350};
+    paint_panel((RECT){0, 0, WIDTH, HEIGHT}, 0x242424, 0);
+    uint32_t random = 1;
+    for (int y = 0; y < HEIGHT; ++y)
+        for (int x = 0; x < 30; ++x)
+            frame[y][x] = random = random * 1664525u + 1013904223u;
+    paint_panel(left, 0x212121, 12);
+    paint_panel(right, 0x212121, 12);
+    paint_panel(card, 0x3b3b3b, 8);
+    paint_panel(rect_inflate(card, -1), 0x1e1e1e, 7);
+    paint_panel((RECT){341, 220, 699, 222}, 0x3b3b3b, 0);
+    HWND hwnd = CreateWindowW(L"STATIC", NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
+    check(hwnd != NULL, "isolated target for panel checks");
+    if (!hwnd)
+        return;
+    Win target = {hwnd, {-490, -110, 280, 330}};
+    STATE(Win *, OV_WIN) = &target;
+    STATE(int, OV_NWIN) = 1;
+    STATE(int, OV_PHASE) = PH_SELECT;
+    STATE(uint8_t, OV_DETECT) = DETECT_ELEMENTS;
+    STATE(POINT, OV_CUR) = (POINT){1300, 240};
+    session.overlay = hwnd;
+    snap_session = &session;
+    STATE(bool, OV_RECORD) = true;
+    snap_pixels_ready();
+    check(!session.panels, "recording selection skips pixel analysis");
+    STATE(bool, OV_RECORD) = false;
+    snap_update();
+    snap_remember();
+    snap_pixels_ready();
+    const SnapPanelList *list = wait_panels(1), *empty = wait_panels(0);
+    check(empty && !empty->count, "missing pixels leave native detection intact");
+    check(list && list->count == 3, "low contrast, rounded panes, one-pixel outline and row divider");
+    RECT *chain = (RECT *)(O + OV_CHAIN);
+    RECT window = moved(target.rc, -shot->vx, -shot->vy);
+    STATE(bool, OV_LDOWN) = true;
+    snap_update();
+    check(STATE(int, OV_NCHAIN) == 2, "completed panel detection leaves a drag untouched");
+    STATE(bool, OV_LDOWN) = false;
+    snap_update();
+    check(STATE(int, OV_LEVEL) == 2 && rect_eq(&STATE(RECT, OV_HL), &window),
+          "late panels preserve the manually chosen window");
+    session.manual = false;
+    snap_update();
+    RECT outer = moved(right, 900, 70), inner = moved(card, 900, 70);
+    check(STATE(int, OV_NCHAIN) == 4 && rect_eq(&chain[0], &inner) && rect_eq(&chain[1], &outer) &&
+          rect_eq(&chain[2], &window) && rect_eq(&chain[3], &tile->rc),
+          "card, pane, window and monitor are in physical pixels in wheel order");
+    session.ready = true;
+    session.nresult = 1;
+    session.result[0] = (RECT){-120, 20, -70, 60};
+    snap_update();
+    check(STATE(int, OV_NCHAIN) == 5 && rect_eq(&chain[1], &inner),
+          "native leaf remains selectable inside a custom card");
+    STATE(POINT, OV_CUR) = (POINT){1080, 240};
+    snap_update();
+    RECT sibling = moved(left, 900, 70);
+    check(rect_eq(&STATE(RECT, OV_HL), &sibling), "adjacent panel does not include the gutter");
+    target.rc.left = -440;
+    snap_update();
+    check(STATE(int, OV_NCHAIN) == 2, "a panel crossing the target window is discarded, never clipped");
+    if (session.panels)
+        snap_panels_stop(session.panels);
+
+    paint_panel((RECT){0, 0, WIDTH, HEIGHT}, 0xffffff, 0);
+    paint_panel(left, 0xf6f6f6, 0);
+    paint_panel((RECT){380, 150, 690, 151}, 0x3b3b3b, 0);
+    paint_panel((RECT){380, 150, 381, 310}, 0x3b3b3b, 0);
+    paint_panel((RECT){689, 150, 690, 310}, 0x3b3b3b, 0);
+    session.panels = snap_panels_start(shot, STATE(POINT, OV_CUR), hwnd);
+    list = wait_panels(1);
+    check(list && list->count == 1 && list->boxes[0].left == -460, "light panel found, open frame rejected");
+    if (session.panels)
+        snap_panels_stop(session.panels);
+    snap_session = NULL;
+    panel_cancel(shot, hwnd);
+    DestroyWindow(hwnd);
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR command, int show)
 {
-    (void)inst; (void)prev; (void)command; (void)show;
+    (void)prev; (void)command; (void)show;
     reset();
     search_elements(&query);
     check(query.n == 4 && rect_eq(&session.found[0], &elements[0].bounds),
@@ -337,6 +477,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR command, int show)
     references_balanced();
 
     overlay_coordinates();
+    panel_selection(inst);
 
     char summary[128];
     DWORD written;

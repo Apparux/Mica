@@ -1,6 +1,7 @@
 /* The elements under the mouse while an area is chosen, when the setting is
  * DETECT_ELEMENTS: the window and its child windows at once, and what UI Automation
- * knows inside them once a thread has asked. Asking takes as long as the program asked
+ * knows inside them once a thread has asked. A separate pass over the frozen pixels
+ * fills gaps in that hierarchy for custom-drawn panels. Asking takes as long as the program asked
  * likes, so neither a mouse move, the capture nor its end ever waits for it.
  *
  * A session lasts as long as the choosing. Its thread follows the mouse: one search at
@@ -9,8 +10,8 @@
  * it. When the session ends the thread finishes the call it is in, lets go of UI
  * Automation and ends; the session's memory goes with whichever of the two is last. */
 #include "overlay/snap.h"
+#include "overlay/snap_internal.h"
 #include "overlay/ov_internal.h"
-#include "capture/shot.h"
 #include <uiautomationclient.h>
 #include <dwmapi.h>
 
@@ -53,6 +54,8 @@ typedef struct {
     RECT cached[SNAP_CACHE], incoming[SNAP_CACHE];
     int ncached, next_cache;
     bool manual, have_leaf;
+    SnapPanels *panels;
+    const SnapPanelList *seen;
     /* the session's thread only */
     RECT found[SNAP_CACHE];
 } Session;
@@ -131,6 +134,35 @@ static int merge_rects(RECT *out, RECT *rects, int n, RECT client, RECT window, 
             out[used++] = *r;
     }
     return used;
+}
+
+/* Insert visual levels only where they fit the existing chain. Never cut an
+ * edge from another window to fit, evict a native level or replace an almost
+ * identical control with its painted border. */
+static int merge_panels(RECT *chain, int count, const SnapPanelList *list, RECT window, POINT point)
+{
+    for (int i = 0; i < list->count && count < MAX_CHAIN; i++) {
+        const RECT *r = &list->boxes[i];
+        if (!rect_has(r, point.x, point.y) || !contains(&window, r))
+            continue;
+        int at = 0;
+        while (at < count && contains(r, &chain[at]))
+            at++;
+        if (at == count || !contains(&chain[at], r))
+            continue;
+        RECT margin = rect_inflate(*r, 4);
+        if (contains(&margin, &chain[at]))
+            continue;
+        if (at) {
+            margin = rect_inflate(chain[at - 1], 4);
+            if (contains(&margin, r))
+                continue;
+        }
+        memmove(&chain[at + 1], &chain[at], (size_t)(count - at) * sizeof(RECT));
+        chain[at] = *r;
+        count++;
+    }
+    return count;
 }
 
 /* as collect_windows (ov_base.S) measures a window */
@@ -380,7 +412,7 @@ static DWORD WINAPI snap_worker(void *arg)
     Provider p = {0};
     Request r;
     DWORD start = GetTickCount() - SNAP_INTERVAL; /* the first search need not wait */
-    if (provider_open(&p)) /* else: windows and child windows are all there is */
+    if (provider_open(&p)) /* window and pixel detection work independently */
         while (next_request(s, start, &r)) {
             start = GetTickCount();
             Search q = {s, &r, &p, start, 0, 0};
@@ -437,11 +469,22 @@ void snap_end(void)
 {
     Session *s = snap_session;
     snap_session = NULL;
+    if (s->panels)
+        snap_panels_stop(s->panels);
     AcquireSRWLockExclusive(&s->lock);
     s->active = false;
     ReleaseSRWLockExclusive(&s->lock);
     SetEvent(s->wake);
     session_release(s);
+}
+
+/* Called once when mapped pixels and an active session are both available.
+ * GDI already has pixels at snap_begin. DXGI may finish mapping afterwards. */
+void snap_pixels_ready(void)
+{
+    Session *s = snap_session;
+    if (s && !s->panels && !STATE(bool, OV_RECORD))
+        s->panels = snap_panels_start((const Shot *)(O + OV_SHOT), STATE(POINT, OV_CUR), s->overlay);
 }
 
 void snap_begin(void)
@@ -452,7 +495,8 @@ void snap_begin(void)
         const POINT cur = STATE(POINT, OV_CUR), point = {cur.x + shot->vx, cur.y + shot->vy};
         RECT bounds = {0};
         s->manual = s->have_leaf = false;
-        snap_request(s, window_at(point, &bounds), &bounds, point);
+        if (snap_request(s, window_at(point, &bounds), &bounds, point))
+            s->ncached = s->next_cache = 0;
         return;
     }
     Session *s = mem_alloc(sizeof *s);
@@ -477,6 +521,8 @@ void snap_begin(void)
     s->leaf = moved(STATE(RECT, OV_CHAIN), shot->vx, shot->vy); /* update_chain's innermost: the wheel's choice holds on it */
     s->have_leaf = true;
     snap_session = s;
+    if (STATE(bool, OV_PIXELS))
+        snap_pixels_ready();
 }
 
 /* A result not yet seen, into s->incoming: how many, or -1 when there is none. */
@@ -567,7 +613,8 @@ void snap_update(void)
     const Shot *shot = (const Shot *)(O + OV_SHOT);
     const POINT cur = STATE(POINT, OV_CUR), point = {cur.x + shot->vx, cur.y + shot->vy};
     RECT desktop = {shot->vx, shot->vy, shot->vx + shot->vw, shot->vy + shot->vh};
-    RECT monitor = moved(shot->tile[shot_tile_at(shot, cur.x, cur.y)].rc, shot->vx, shot->vy);
+    int tile = shot_tile_at(shot, cur.x, cur.y);
+    RECT monitor = moved(shot->tile[tile].rc, shot->vx, shot->vy);
     RECT bounds = {0}, client = {0}, r;
     HWND target = window_at(point, &bounds);
     RECT window = rect_isect(bounds, desktop), clip = target ? window : desktop;
@@ -595,6 +642,15 @@ void snap_update(void)
 
     RECT *chain = (RECT *)(O + OV_CHAIN);
     int count = merge_rects(chain, rects, n, rect_isect(client, clip), window, monitor, point);
+    if (s && s->panels && target) {
+        const SnapPanelList *list = snap_panels_get(s->panels, tile);
+        if (list && list->count) {
+            count = merge_panels(chain, count, list, window, point);
+            if (s->seen != list)
+                received = 0; /* arriving pixels preserve an explicit wheel choice too */
+            s->seen = list;
+        }
+    }
     int level = s ? session_level(s, chain, count, received) : CLAMPI(STATE(int, OV_LEVEL), 0, count - 1);
     for (int i = 0; i < count; i++)
         chain[i] = moved(chain[i], -shot->vx, -shot->vy);

@@ -1006,6 +1006,7 @@ FUNC ov_begin_ex
         lea rcx, OV(OV_SHOT)
         call shot_map
         mov byte ptr OV(OV_PIXELS), 1
+        call snap_pixels_ready
         cmp byte ptr OV(OV_RULER), 0
         je 8f
         INV_VIS VIS_MAG

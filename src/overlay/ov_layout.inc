@@ -12,13 +12,13 @@
 #define TIMER_CARET                  2
 #define TIMER_PREVIEW                3
 #define TIMER_LIVE_OCR               4
-#define WM_APP_SNAP_READY            (WM_APP + 5) /* from snap.c's thread: elements were found */
+#define WM_APP_SNAP_READY            (WM_APP + 5) /* UI Automation or frozen-image panels ready */
 #define ACCENT                       0x2563EB
 #define MAX_WINS                     1024
 #define MAX_CHAIN                    16
 #define DETECT_CONTROLS              0 /* what is offered under the mouse: windows and their child windows, */
 #define DETECT_WINDOWS               1 /* whole windows only, */
-#define DETECT_ELEMENTS              2 /* or the elements UI Automation knows too (snap.c) */
+#define DETECT_ELEMENTS              2 /* UI Automation and visible panels too (snap.c) */
 #define TEXT_MAX                     20000
 #define TEXT_BOLD                    1
 #define TEXT_ITALIC                  2

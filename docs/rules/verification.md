@@ -37,7 +37,7 @@ git diff --check
 | 剪贴板图片编码 / `image.S` | `tools/checks/check_clipboard.ps1` | PNG/DIB 兼容与失败路径；在独立窗口站运行，不操作用户剪贴板 |
 | 截图美化与 32bpp PNG | `tools/checks/check_beautify.ps1` | 预设/留白解析、配置兼容、梯度渐变/透明/阴影/圆角渲染、32bpp RGBA PNG 与非 PNG 叠白底及预览绘制 |
 | 翻译协议 / 并发 / 译图排版 | `tools/checks/check_translation.ps1` | 本地协议、并发顺序与译图布局样例 |
-| 窗口与 UIA 元素探测 | `tools/checks/check_snap_point.ps1` | 点优先查询、回退、超时/取消与多屏负坐标 |
+| 窗口、UIA 元素与截图面板探测 | `tools/checks/check_snap_point.ps1` | 点查询与回退、超时和取消、多屏负坐标、深浅色相邻及嵌套面板、跨窗过滤、滚轮与拖动选择、释放截图前停止读图 |
 | 滚动长截图拼接 / 裁剪 / CLI | `tools/checks/check_scroll_stitch.ps1`、`check_scroll_crop.ps1`、`check_scroll_cli.ps1` | 对齐、去重底栏、裁剪边界与无全局输入滚轮协议 |
 | 贴图缩放、变换与原位选字 | `tools/checks/check_pin_text.ps1` | 缩放细笔画、局部重绘一致性、90° 旋转/翻转与工作区限位、字符边界、选区、多栏排序与 IPC 数据校验，无需 OCR 模型 |
 | 二维码与条形码核心解码 | `tools/checks/check_qr.ps1` | 合成码矩阵回归（QR ASCII / UTF-8 ECI / URL / 裸域名白名单正反例 / Wi-Fi / 反色 / 旋转 / 镜像 / 残缺纠错 / 多码 / 透视缩放 / 取消中断 / 超大与畸形边界，及 Code 128 A/B/C、EAN-13 / UPC-A / EAN-8、Code 39、竖排 90°/180°/反色/缩放/混合多码与表格/文字条纹零误检），零 CRT 独立编译 |

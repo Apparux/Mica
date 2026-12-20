@@ -21,7 +21,7 @@
 | L1 基础能力 | `src/image/` | `image.h`/`image.S`（编解码、剪贴板、保存对话框）、`image_clip.c`（剪贴板 PNG 编码）、`beautify.h`/`.c`（截图美化背景/圆角/阴影）、`qr.h`/`qr_internal.h`/`qr_detect.c`/`qr_decode.c`/`qr_scan.c`/`barcode.c`（纯 C 零 CRT 本地二维码与一维条形码检测与解码） |
 | L1 基础能力 | `src/ui/` | `ui_chrome.h`/`.c`（统一圆角浮窗与主题色表）、`ui_dropdown.h`/`.c`（圆角下拉浮层）、`notice.h`/`.c`（更新/保存等通用通知卡片）、`font_list.h`/`.c`（系统字体目录与标注字体表）、`ripple.h`/`.c` |
 | L1 基础能力 | `src/capture/` | `shot.h`/`shot.S`（DXGI/GDI 多屏捕获）、`shot_layout.inc`（捕获共享偏移）、`delay.h`/`.c`（延时倒计时） |
-| L2 业务域 | `src/overlay/` | `ov_base.S`/`ov_edit.S`/`ov_text_edit.S`/`ov_input.S`/`ov_paint.S`/`ov_paint_layout.S`/`ov_paint_widgets.S`/`ov_show.S`/`ov_action.S`/`present.S`、`ov_layout.inc`/`ov_paint_internal.inc`、`overlay.h`/`ov_internal.h`/`ov_popup_internal.h`/`ov_number_internal.h`、`ov_style.h`/`.c`/`ov_style_popup.c`/`ov_font_popup.c`、`ov_toolbar.c`/`ov_dialogs.c`/`ov_shapes.c`/`ov_preview.c`/`ov_quickmark.c`、`ov_number.c`/`ov_number_edit.c`、`ov_arrow.c`、`ov_text.h`/`.c`、`ov_cursor.h`/`.c`、`ov_more.h`/`.c`、`ov_beautify.c`、`ov_live_text.c`、`ov_qr.c`、`snap.h`/`.c`、`annotate.h`/`.c` |
+| L2 业务域 | `src/overlay/` | `ov_base.S`/`ov_edit.S`/`ov_text_edit.S`/`ov_input.S`/`ov_paint.S`/`ov_paint_layout.S`/`ov_paint_widgets.S`/`ov_show.S`/`ov_action.S`/`present.S`、`ov_layout.inc`/`ov_paint_internal.inc`、`overlay.h`/`ov_internal.h`/`ov_popup_internal.h`/`ov_number_internal.h`、`ov_style.h`/`.c`/`ov_style_popup.c`/`ov_font_popup.c`、`ov_toolbar.c`/`ov_dialogs.c`/`ov_shapes.c`/`ov_preview.c`/`ov_quickmark.c`、`ov_number.c`/`ov_number_edit.c`、`ov_arrow.c`、`ov_text.h`/`.c`、`ov_cursor.h`/`.c`、`ov_more.h`/`.c`、`ov_beautify.c`、`ov_live_text.c`、`ov_qr.c`、`snap.h`/`.c`/`snap_internal.h`/`snap_panels.c`、`annotate.h`/`.c` |
 | L2 业务域 | `src/scroll/` | `scroll.h`、`scroll_internal.h`、`scroll_stitch.c`（拼接引擎）、`scroll_render.c`、`scroll_ui.c`、`scroll_cli.c`、`scroll_edit.c`/`scroll_edit_render.c`/`scroll_edit_internal.h`（长图编辑器） |
 | L2 业务域 | `src/record/` | `rec.h`、`rec_internal.h`、`rec.c`/`rec_ui.c`/`rec_cli.c`（准备、控制条与 CLI）、`rec_av.c`/`rec_av_internal.h`/`rec_capture.c`/`rec_audio.c`/`rec_encode.c`（DXGI/GDI 捕获、WASAPI 音频与 MP4/GIF 编码） |
 | L2 业务域 | `src/ruler/` | `ruler.h`/`.c`、`ruler_win.h`/`.c`（屏幕标尺、边缘刻度尺与十字线） |
@@ -93,6 +93,7 @@
   - 资源 ID 统一维护于 `res/resource.h` 并与 `res/Mica.rc`、`res/setup.rc` 一致（注意 `res/Mica.rc` 相对嵌入 `../skills/mica/SKILL.md`）。
   - SVG 矢量图标由 `tools/gen/gen_icons.py` 生成 `src/render/icons_data.h`，枚举定义见 `src/render/draw.h`；修改图标应更新生成源并重新生成，保持枚举顺序与许可证说明，不只手改生成结果。
   - 应用 Logo 源为 `pics/logo.svg`，运行 `python tools/gen/gen_app_icon.py` 生成 `pics/icon.png` 与 `res/Mica.ico`（开发期需 Pillow 与 resvg-py）；README 引用 SVG，窗口、托盘与安装程序共用 ICO，修改时同步保留源文件与生成结果。
+- **自动选区**在「窗口和界面元素」模式下由 `snap.c` 合并 UI Automation 控件、子窗口和 `snap_panels.c` 检出的面板。候选范围按包含关系排列，保留窗口和显示器层级。面板检测仅用于截图选区，优先扫描光标所在屏，按屏缓存物理坐标。GDI 像素就绪或 DXGI 完成 `shot_map` 后，后台线程才能分段读取冻结帧。`snap_end` 在 `shot_free` 前停止后台读图。
 - **隐私截图边界**：隐私截图由 OCR 辅助进程返回当前选区矩形，覆盖层将其作为可撤销马赛克标注写入历史。
 - **翻译、凭据、IPC 与 HTTP 安全不变量**：
   - 翻译服务保存在独立 `translate.ini`，密钥使用当前 Windows 用户 DPAPI 加密，绝不写入命令行或日志。

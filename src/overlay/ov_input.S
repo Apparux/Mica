@@ -2195,7 +2195,9 @@ HFUNC ov_proc, 16
         add rsp, 120
 .Lp_inactive:
         jmp qword ptr [rip + __imp_DefWindowProcW]
-.Lp_snap:                               /* snap.c's thread found elements */
+.Lp_snap:                               /* UI Automation or panel results */
+        cmp qword ptr [rip + snap_session], 0
+        je .Lp_zero
         cmp byte ptr [rip + O + OV_DETECT], DETECT_ELEMENTS
         jne .Lp_zero
         cmp dword ptr [rip + O + OV_PHASE], PH_EDIT
