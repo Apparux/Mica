@@ -93,7 +93,7 @@
   - 资源 ID 统一维护于 `res/resource.h` 并与 `res/Mica.rc`、`res/setup.rc` 一致（注意 `res/Mica.rc` 相对嵌入 `../skills/mica/SKILL.md`）。
   - SVG 矢量图标由 `tools/gen/gen_icons.py` 生成 `src/render/icons_data.h`，枚举定义见 `src/render/draw.h`；修改图标应更新生成源并重新生成，保持枚举顺序与许可证说明，不只手改生成结果。
   - 应用 Logo 源为 `pics/logo.svg`，运行 `python tools/gen/gen_app_icon.py` 生成 `pics/icon.png` 与 `res/Mica.ico`（开发期需 Pillow 与 resvg-py）；README 引用 SVG，窗口、托盘与安装程序共用 ICO，修改时同步保留源文件与生成结果。
-- **自动选区**在「窗口和界面元素」模式下由 `snap.c` 合并 UI Automation 控件、子窗口和 `snap_panels.c` 检出的面板。候选范围按包含关系排列，保留窗口和显示器层级。面板检测仅用于截图选区，优先扫描光标所在屏，按屏缓存物理坐标。GDI 像素就绪或 DXGI 完成 `shot_map` 后，后台线程才能分段读取冻结帧。`snap_end` 在 `shot_free` 前停止后台读图。
+- **自动选区**在「窗口和界面元素」模式下由 `snap.c` 合并 UI Automation 控件、子窗口和 `snap_panels.c` 检出的区域。先检测面板和小控件，再根据同一容器内的对齐关系推断控件组，结合贯穿面板的分隔线识别表单行。控件组与所在行共用一个滚轮层级，保留面板、窗口和显示器层级。检测仅用于截图选区，优先扫描光标所在屏，按屏缓存物理坐标。GDI 像素就绪或 DXGI 完成 `shot_map` 后，后台线程才能分段读取冻结帧。`snap_end` 在 `shot_free` 前停止后台读图。
 - **隐私截图边界**：隐私截图由 OCR 辅助进程返回当前选区矩形，覆盖层将其作为可撤销马赛克标注写入历史。
 - **翻译、凭据、IPC 与 HTTP 安全不变量**：
   - 翻译服务保存在独立 `translate.ini`，密钥使用当前 Windows 用户 DPAPI 加密，绝不写入命令行或日志。

@@ -25,7 +25,9 @@ static int walker_refs, array_refs, point_calls, root_calls, parent_calls, child
 static int order, point_order, root_order, checks, failures;
 static bool fail_point, fail_walker, fail_parent, expire_point, cancel_parent;
 
-static void check(bool ok, const char *message)
+extern void check_snap_controls(HINSTANCE inst);
+
+void check(bool ok, const char *message)
 {
     ++checks;
     if (!ok) {
@@ -478,6 +480,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR command, int show)
 
     overlay_coordinates();
     panel_selection(inst);
+    check_snap_controls(inst);
 
     char summary[128];
     DWORD written;

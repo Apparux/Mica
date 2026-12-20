@@ -6,7 +6,8 @@ try {
     $flags = Get-MicaCFlags
     $src = Get-BuildSources
     $sources = @((Get-SourceGroups -Groups @('SRC_ENTRY', 'SRC_BASE') -Exclude @('lang.c') -Sources $src)) +
-        @('tools/checks/check_snap_point.c', 'src/overlay/snap_panels.c', 'src/capture/shot.S')
+        @('tools/checks/check_snap_point.c', 'tools/checks/check_snap_controls.c',
+          'src/overlay/snap_panels.c', 'src/capture/shot.S')
     & gcc @flags '-Wl,--subsystem,console' -o build/snap-point-check/check.exe @sources `
         -nostdlib -nostartfiles -e start '-Wl,--gc-sections' -lkernel32 -luser32 -lgdi32 -ldwmapi -luuid -lgcc
     if ($LASTEXITCODE -ne 0) { throw 'Element-at-point check compilation failed.' }

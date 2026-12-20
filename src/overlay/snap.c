@@ -62,12 +62,6 @@ typedef struct {
 
 Session *snap_session; /* while an area is chosen with elements; ov_show.S asks whether there is one */
 
-static bool contains(const RECT *outer, const RECT *inner)
-{
-    return outer->left <= inner->left && outer->top <= inner->top && outer->right >= inner->right &&
-           outer->bottom >= inner->bottom;
-}
-
 static uint64_t area(const RECT *r)
 {
     return (uint64_t)((int64_t)r->right - r->left) * (uint64_t)((int64_t)r->bottom - r->top);
@@ -141,7 +135,12 @@ static int merge_rects(RECT *out, RECT *rects, int n, RECT client, RECT window, 
  * identical control with its painted border. */
 static int merge_panels(RECT *chain, int count, const SnapPanelList *list, RECT window, POINT point)
 {
+    bool grouped = false;
     for (int i = 0; i < list->count && count < MAX_CHAIN; i++) {
+        /* A group and its labelled row are alternatives at the same level.
+         * From the group, the next wheel step should reach the whole card. */
+        if (grouped && i >= list->row_start)
+            break;
         const RECT *r = &list->boxes[i];
         if (!rect_has(r, point.x, point.y) || !contains(&window, r))
             continue;
@@ -161,6 +160,8 @@ static int merge_panels(RECT *chain, int count, const SnapPanelList *list, RECT 
         memmove(&chain[at + 1], &chain[at], (size_t)(count - at) * sizeof(RECT));
         chain[at] = *r;
         count++;
+        if (i >= list->group_start && i < list->row_start)
+            grouped = true;
     }
     return count;
 }
