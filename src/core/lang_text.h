@@ -1084,6 +1084,26 @@ X(C_BEAUTIFY_BG_AURORA,
   "极光午夜", "極光午夜", "Midnight aurora", "ミッドナイトオーロラ", "미드나잇 오로라", "Aurore polaire", "Mitternachtsaurora", "Aurora boreal")
 X(C_BEAUTIFY_BG_MIST,
   "云雾银灰", "雲霧銀灰", "Studio mist", "スタジオミスト", "스튜디오 미스트", "Brume studio", "Studiomist", "Niebla estudio")
+X(C_BEAUTIFY_SHORT_TRANSPARENT,
+  "透明", "透明", "Clear", "透明", "투명", "Vide", "Klar", "Vacío")
+X(C_BEAUTIFY_SHORT_WHITE,
+  "纯白", "純白", "White", "白", "흰색", "Blanc", "Weiß", "Nieve")
+X(C_BEAUTIFY_SHORT_SLATE,
+  "深灰", "深灰", "Slate", "墨", "먹색", "Gris", "Grau", "Gris")
+X(C_BEAUTIFY_SHORT_OCEAN,
+  "海洋", "海洋", "Sea", "海", "바다", "Mer", "Meer", "Mar")
+X(C_BEAUTIFY_SHORT_EMERALD,
+  "森林", "森林", "Mint", "森", "민트", "Vert", "Minze", "Menta")
+X(C_BEAUTIFY_SHORT_SUNSET,
+  "日落", "日落", "Dusk", "夕日", "노을", "Soir", "Abend", "Ocaso")
+X(C_BEAUTIFY_SHORT_VIOLET,
+  "紫霞", "紫霞", "Violet", "紫", "보라", "Violet", "Lila", "Lila")
+X(C_BEAUTIFY_SHORT_DAWN,
+  "晨曦", "晨曦", "Dawn", "朝焼け", "새벽", "Aube", "Rosa", "Alba")
+X(C_BEAUTIFY_SHORT_AURORA,
+  "极光", "極光", "Polar", "極光", "극광", "Pôle", "Polar", "Polar")
+X(C_BEAUTIFY_SHORT_MIST,
+  "银灰", "銀灰", "Mist", "霧", "안개", "Brume", "Dunst", "Bruma")
 X(C_BEAUTIFY_FRAME,
   "边框样式:", "邊框樣式:", "Frame style:", "フレーム:",
   "프레임 스타일:", "Style de cadre :", "Rahmenstil:", "Estilo de marco:")

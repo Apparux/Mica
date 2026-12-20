@@ -241,7 +241,7 @@ static void px_line(float ax, float ay, float bx, float by, float w, COLORREF c)
     }
 }
 
-static void px_check(RECT box, float w, COLORREF c) /* a check mark filling box */
+void pref_px_check(RECT box, float w, COLORREF c) /* a check mark filling box */
 {
     float l = (float)box.left, t = (float)box.top, s = (float)(box.right - box.left);
     px_line(l + s * .14f, t + s * .54f, l + s * .40f, t + s * .78f, w, c);
@@ -405,7 +405,7 @@ static void box_mark(HWND h, RECT box, bool checked, bool enabled, COLORREF bg)
         pref_px_round(l, t, r, b, rad, enabled ? g_pref_style.accent : g_pref_style.muted);
         RECT in = box;
         InflateRect(&in, -pref_dip(h, 3), -pref_dip(h, 3));
-        px_check(in, MAXI(1.4f, pref_dip(h, 17) / 10.f), g_pref_style.on_accent);
+        pref_px_check(in, MAXI(1.4f, pref_dip(h, 17) / 10.f), g_pref_style.on_accent);
         return;
     }
     pref_px_round(l, t, r, b, rad,
@@ -567,7 +567,7 @@ void pref_draw_button(HWND h, HDC dc)
                 pref_px_shape((float)chip.left, (float)chip.top, (float)chip.right, (float)chip.bottom, rad, 1.f,
                               g_pref_style.high ? g_pref_style.ink : pref_tone(cbg, cfg, 60));
             int cs = pref_dip(h, 10), cx = chip.left + pref_dip(h, 8), cy = (chip.top + chip.bottom - cs) / 2;
-            px_check((RECT){cx, cy, cx + cs, cy + cs}, MAXI(1.4f, pref_dip(h, 15) / 10.f), cfg);
+            pref_px_check((RECT){cx, cy, cx + cs, cy + cs}, MAXI(1.4f, pref_dip(h, 15) / 10.f), cfg);
             RECT cl = {cx + cs + pref_dip(h, 4), chip.top, chip.right - pref_dip(h, 8), chip.bottom};
             SelectObject(dc, cf);
             SetTextColor(dc, cfg);
@@ -633,7 +633,7 @@ void pref_draw_button(HWND h, HDC dc)
         text_in(dc, text, label, fg, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
         if (checked) {
             RECT mark = {r.right - side, (r.bottom - side) / 2, r.right, (r.bottom - side) / 2 + side};
-            px_check(mark, MAXI(1.4f, pref_dip(h, 20) / 10.f), enabled ? g_pref_style.accent : g_pref_style.muted);
+            pref_px_check(mark, MAXI(1.4f, pref_dip(h, 20) / 10.f), enabled ? g_pref_style.accent : g_pref_style.muted);
         }
     } else if (look == LOOK_LINK || look == LOOK_DISCLOSE) {
         if (pushed)

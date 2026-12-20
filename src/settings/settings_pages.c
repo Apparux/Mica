@@ -106,7 +106,7 @@ int pref_compose_page(int which, int width, bool create)
             pref_look(pval, LOOK_MUTED);
         }
         int sw_y = sy + pref_dip(p, 14) + lbl_h + pref_dip(p, 4);
-        int sw_h = pref_dip(p, 64);
+        int sw_h = pref_swatch_rows(p, f->w) * pref_dip(p, 64);
         pref_flow_widget(f, PREF_BEAUTIFY_SWATCH, ROW_BEAUTIFY_SWATCH, NULL, f->x, sw_y, f->w, sw_h);
         f->y = sw_y + sw_h + pref_dip(p, 6);
         pref_flow_line_pair_text(f, P_BEAUTIFY_PAD_LABEL, T(C_BEAUTIFY_PAD), PREF_BEAUTIFY_PAD, ROW_COMBO);

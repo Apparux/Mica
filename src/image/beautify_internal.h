@@ -13,6 +13,7 @@ typedef struct {
     int bar_h;          /* top bar / safe notch zone height */
     int rim;            /* outer aluminum rim thickness (MBP) */
     int gasket;         /* recessed black rubber gasket thickness (MBP) */
+    int inset_x, inset_y; /* desktop visible around a non-widescreen capture */
     int bez_x;          /* glass bezel side/top thickness (MBP) */
     int hinge_h;        /* recessed dark hinge slot height (MBP) */
     int base_x, base_y, base_w, base_h;
@@ -146,11 +147,11 @@ void bt_shadow_dual(uint32_t *canvas, int stride, int cw, int ch,
                     int bx, int by, int bw, int bh, float rad,
                     int pad, int preset);
 
+void bt_draw_card(uint32_t *canvas, int stride, const BtLayout *lay, const uint32_t *src, int sstride,
+                  float rad_top, float rad_bot, bool native_window);
+
 /* beautify_frame.c */
 bool bt_frame_layout(int sw, int sh, const BeautifyPrefs *prefs, int pad_override, BtLayout *lay);
 void bt_frame_draw_shadow(uint32_t *canvas, int stride, const BtLayout *lay, const BeautifyPrefs *prefs);
 void bt_frame_draw(uint32_t *canvas, int cstride, const BtLayout *lay,
                    const uint32_t *src, int sstride, const BeautifyPrefs *prefs);
-void bt_draw_card(uint32_t *canvas, int cstride, int cw, int ch,
-                  const uint32_t *src, int sstride, int sw, int sh,
-                  int ox, int oy, float rad_top, float rad_bot, bool border);

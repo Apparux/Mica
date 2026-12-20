@@ -5,7 +5,7 @@ try {
     New-Item -ItemType Directory -Path build/beautify-check -Force | Out-Null
     $flags = Get-MicaCFlags
     $src = Get-BuildSources
-    $groups = Get-SourceGroups -Groups @('SRC_ENTRY', 'SRC_BASE', 'SRC_CONFIG') -Sources $src
+    $groups = Get-SourceGroups -Groups @('SRC_ENTRY', 'SRC_BASE', 'SRC_CONFIG', 'SRC_RENDER') -Sources $src
     $sources = @($groups) + @(
         'src/image/image.S',
         'src/image/image_clip.c',

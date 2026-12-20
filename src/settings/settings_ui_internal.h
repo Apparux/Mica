@@ -76,6 +76,7 @@ static inline COLORREF pref_tone(COLORREF a, COLORREF b, int alpha)
                (GetBValue(a) * (255 - alpha) + GetBValue(b) * alpha) / 255);
 }
 static inline DWORD pref_dib_color(COLORREF c) { return (DWORD)GetRValue(c) << 16 | (DWORD)GetGValue(c) << 8 | GetBValue(c); }
+static inline int pref_swatch_rows(HWND h, int width) { return width < pref_dip(h, 400) ? 2 : 1; }
 static inline bool pref_is_action_list(HWND h) { return GetDlgCtrlID(h) == PREF_ACTION_LIST; }
 static inline int pref_list_count(HWND h) { return pref_is_action_list(h) ? TB_ACT_COUNT : T_LAST; }
 static inline int pref_toollist_row_height(HWND h) { return MAXI(1, pref_dip(h, 40)); }
@@ -89,6 +90,7 @@ void pref_shape(HDC dc, RECT r, int radius, COLORREF color);
 void pref_px_shape(float l, float t, float r, float b, float radius, float ring, COLORREF c);
 void pref_px_round(float l, float t, float r, float b, float radius, COLORREF c);
 void pref_focus_ring(HWND h, HDC dc, RECT box, int radius, COLORREF c);
+void pref_px_check(RECT box, float w, COLORREF c);
 void pref_px_chevrons(HWND h, int cx, int cy, COLORREF c, bool up);
 void pref_ink_wave(HWND h, HDC dc, RECT box, COLORREF bg);
 void pref_icon(RECT box, int icon, COLORREF fg);

@@ -1,6 +1,58 @@
 /* General, Capture, Pin, Record, Picker, Agent, Hotkeys, About, and INI rollback checks. */
 #include "pref_test.h"
 
+static void check_swatch_control(HWND sw)
+{
+    RECT original, box;
+    GetClientRect(sw, &original);
+    int flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+    SetWindowPos(sw, NULL, 0, 0, pref_dip(sw, 420), pref_dip(sw, 64), flags);
+    GetClientRect(sw, &box);
+    pt_check((SendMessageW(sw, WM_GETDLGCODE, VK_RIGHT, 0) & DLGC_WANTARROWS) != 0,
+             "Swatches should receive arrow keys in a dialog");
+    Img pixels = {0};
+    if (img_create(&pixels, box.right, box.bottom)) {
+        int x = box.right * 7 / 20, y = pref_dip(sw, 20);
+        SendMessageW(sw, WM_PRINTCLIENT, (WPARAM)pixels.dc, PRF_CLIENT);
+        GdiFlush();
+        uint32_t center = pixels.px[y * pixels.w + x] & 0xFFFFFF;
+        /* Compare the top outline with all four diagonal strokes. The old
+         * square fill erased the stroke precisely where it turned a corner. */
+        int top = pref_dip(sw, 5) - pref_dip(sw, 4);
+        uint32_t edge = pixels.px[top * pixels.w + x] & 0xFFFFFF;
+        int corners = 0;
+        for (int dx = -1; dx <= 1; dx += 2) {
+            for (int dy = -1; dy <= 1; dy += 2) {
+                for (int d = pref_dip(sw, 12); d < pref_dip(sw, 18); d++) {
+                    const uint32_t *p = pixels.px + (y + d * dy) * pixels.w + x + d * dx;
+                    if ((p[-1] & 0xFFFFFF) == edge || (p[0] & 0xFFFFFF) == edge || (p[1] & 0xFFFFFF) == edge) {
+                        corners++;
+                        break;
+                    }
+                }
+            }
+        }
+        pt_check(corners == 4 && edge != pref_dib_color(g_pref_style.card), "Selection outline lost a corner");
+        SendMessageW(sw, WM_KEYDOWN, VK_RIGHT, 0);
+        SendMessageW(sw, WM_PRINTCLIENT, (WPARAM)pixels.dc, PRF_CLIENT);
+        GdiFlush();
+        pt_check((pixels.px[y * pixels.w + x] & 0xFFFFFF) == center, "Selection obscured the center of the gradient");
+        img_destroy(&pixels);
+    } else {
+        pt_check(false, "Swatch control test surface allocation failed");
+    }
+
+    SetWindowPos(sw, NULL, 0, 0, pref_dip(sw, 300), pref_dip(sw, 128), flags);
+    GetClientRect(sw, &box);
+    SendMessageW(sw, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(box.right * 7 / 10, box.bottom - pref_dip(sw, 10)));
+    pt_check(g_pref.cfg.beautify.preset == BEAUTIFY_BG_AURORA &&
+             (SendMessageW(sw, WM_GETDLGCODE, VK_UP, 0) & DLGC_WANTARROWS),
+             "Narrow swatch layout did not hit the second row caption");
+    SendMessageW(sw, WM_KEYDOWN, VK_UP, 0);
+    pt_check(g_pref.cfg.beautify.preset == BEAUTIFY_BG_OCEAN, "Swatch row navigation changed columns");
+    SetWindowPos(sw, NULL, 0, 0, original.right, original.bottom, flags);
+}
+
 void pt_check_pages(HWND window, const WCHAR *ini)
 {
     Config disk;
@@ -61,6 +113,7 @@ void pt_check_pages(HWND window, const WCHAR *ini)
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_SHADOW) == BST_CHECKED &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ROUND) == BST_CHECKED,
              "Beautify controls defaults mismatch");
+    check_swatch_control(bt_swatch);
     pt_click(PG_CAPTURE, PREF_BEAUTIFY_ENABLE);
     pt_choose(PG_CAPTURE, PREF_BEAUTIFY_FRAME, BEAUTIFY_FRAME_MBP_BLACK);
     SendMessageW(bt_swatch, WM_KEYDOWN, VK_LEFT, 0);

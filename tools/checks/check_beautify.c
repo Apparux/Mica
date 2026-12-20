@@ -3,6 +3,7 @@
 #include "core/lang.h"
 #include "image/beautify.h"
 #include "image/image.h"
+#include "render/draw.h"
 
 static int checks, failures;
 
@@ -240,6 +241,139 @@ static void check_render_and_export(void)
     }
 }
 
+static void check_window_edges(void)
+{
+    enum { W = 320, H = 200, STRIDE = W + 3 };
+    static uint32_t src[STRIDE * H];
+    BeautifyPrefs bp = {.preset = BEAUTIFY_BG_TRANSPARENT, .frame = BEAUTIFY_FRAME_BROWSER, .round = true};
+
+    /* A light captured window with a dark 2px desktop rim, then a square
+     * dark graphic with an intentional white border. Only the former blends. */
+    for (int square = 0; square < 2; square++) {
+        uint32_t fill = square ? 0x151515 : 0xFFFFFF;
+        uint32_t edge = square ? 0xFFFFFF : 0x303030;
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                int dx = MINI(x, W - x - 1), dy = MINI(y, H - y - 1);
+                int rx = MAXI(0, 16 - dx), ry = MAXI(0, 16 - dy);
+                bool rim = dx < 2 || dy < 2 || (!square && rx * rx + ry * ry > 14 * 14);
+                src[y * STRIDE + x] = rim ? edge : fill;
+            }
+        }
+        Img out = {0};
+        check(beautify_apply(src, STRIDE, W, H, &bp, &out, NULL), "browser compositing failed");
+        if (!out.px)
+            continue;
+        int pad = (out.w - W) / 2, start = out.h - pad - H;
+        uint32_t *content = out.px + start * out.w + pad;
+        uint32_t want = 0xFF000000u | (square ? edge : fill);
+        check(content[0] == want && content[W - 1] == want && content[H / 2 * out.w] == want &&
+              content[(H - 1) * out.w + W / 2] == want, "native rim cleanup or square border preservation failed");
+        uint32_t address = out.px[((pad + start) / 2) * out.w + out.w / 2];
+        check(((address & 255) > 128) == !square, "browser theme followed the rim instead of the content");
+        bool opaque = true;
+        int bar_h = start - pad;
+        for (int y = pad; y < start; y++)
+            for (int x = pad + bar_h; x < pad + W - bar_h; x++)
+                opaque &= (out.px[y * out.w + x] >> 24) == 255;
+        check(out.px[pad * out.w + pad] == 0 && out.px[(pad + bar_h - 1) * out.w + pad] >> 24 == 255,
+              "browser corner should join the card without a gap");
+        check(opaque, "browser glyphs punched holes in transparent PNG");
+        img_destroy(&out);
+
+        BeautifyPrefs stack = bp;
+        stack.frame = BEAUTIFY_FRAME_STACK;
+        check(beautify_apply(src, STRIDE, W, H, &stack, &out, NULL), "stack compositing failed");
+        if (out.px) {
+            pad = (out.w - W) / 2;
+            start = out.h - pad - H;
+            content = out.px + start * out.w + pad;
+            check(content[W / 2] == want && content[H / 2 * out.w] == want &&
+                  content[H / 2 * out.w + W - 1] == want && content[(H - 1) * out.w + W / 2] == want,
+                  "stack must clean a native window rim and preserve a square image border");
+            uint32_t sheet = out.px[(start - 2) * out.w + out.w / 2];
+            check(((sheet & 255) > 128) == !square, "stack tone should follow the capture inside its border");
+            img_destroy(&out);
+        }
+    }
+
+    bp.round = false;
+    for (int i = 0; i < STRIDE * H; i++)
+        src[i] = 0x123456;
+    for (int x = 0; x < W; x++)
+        src[x] = (x & 1) ? 0x1268FA : 0xF02892;
+    const int widths[] = {H, W};
+    for (int fr = BEAUTIFY_FRAME_MBP_BLACK; fr <= BEAUTIFY_FRAME_MBP_SILVER; fr++) {
+        bp.frame = fr;
+        for (int i = 0; i < COUNTOF(widths); i++) {
+            int width = widths[i];
+            Img out = {0};
+            check(beautify_apply(src, STRIDE, width, H, &bp, &out, NULL), "laptop compositing failed");
+            if (!out.px)
+                continue;
+            int first = 0;
+            while (first < out.w * out.h && out.px[first] != 0xFFF02892u)
+                first++;
+            bool fits = first >= out.w && first % out.w + width <= out.w && first / out.w + H <= out.h;
+            bool same = fits;
+            for (int y = 0; y < H && same; y++)
+                for (int x = 0; x < width; x++)
+                    same &= out.px[first + y * out.w + x] == (0xFF000000u | src[y * STRIDE + x]);
+            check(same, "laptop notch obscured or rescaled capture content");
+            if (width == W)
+                check(fits && out.px[first - out.w + 32] == 0xFF123456u && out.px[first - out.w + 33] == 0xFF123456u,
+                      "camera safe area duplicated the first scanline");
+            else
+                check(fits && first % out.w > (out.w - width) / 2 - 2 && first % out.w <= (out.w - width) / 2 &&
+                      out.w * 10 > out.h * 13, "square capture should be centered in a landscape laptop");
+            img_destroy(&out);
+        }
+    }
+    bp.frame = BEAUTIFY_FRAME_BROWSER;
+    Img tiny = {0};
+    check(beautify_apply(src, STRIDE, 12, 12, &bp, &tiny, NULL), "tiny browser export failed");
+    if (tiny.px) {
+        int pad = (tiny.w - 12) / 2;
+        bool clear = true;
+        for (int y = 0; y < tiny.h; y++)
+            for (int x = 0; x < tiny.w; x++)
+                if (x < pad || x >= pad + 12)
+                    clear &= tiny.px[y * tiny.w + x] == 0;
+        check(clear, "browser controls overflowed the frame");
+        img_destroy(&tiny);
+    }
+}
+
+static void check_stack_layers(void)
+{
+    enum { W = 321, H = 240 };
+    static uint32_t src[W * H];
+    BeautifyPrefs bp = {.preset = BEAUTIFY_BG_TRANSPARENT, .frame = BEAUTIFY_FRAME_STACK};
+    for (int round = 0; round <= 1; round++) {
+        bp.round = round;
+        Img out = {0};
+        check(beautify_apply(src, W, W, H, &bp, &out, NULL), "transparent stack failed");
+        if (!out.px)
+            continue;
+        int pad = (out.w - W) / 2, front = out.h - pad - H, mid = out.w / 2;
+        uint32_t *back = out.px + (pad + 2) * out.w;
+        uint32_t *next = out.px + (front - 2) * out.w;
+        check((back[mid] >> 24) > 0 && (back[mid] >> 24) < (next[mid] >> 24) && (next[mid] >> 24) < 255,
+              "stack layers should become more opaque toward the front");
+        int shoulder = pad + W / 16;
+        check(!back[shoulder] && next[shoulder] == next[mid], "back sheet showed through the wider sheet");
+        bool symmetric = true;
+        for (int y = pad; y < front; y++)
+            for (int x = 0; x < mid; x++)
+                symmetric &= out.px[y * out.w + x] == out.px[y * out.w + out.w - 1 - x];
+        check(symmetric, "odd-width stack should be centered");
+        check(!out.px[(pad - 1) * out.w + mid] && !out.px[(front + H) * out.w + mid],
+              "stack leaked outside the frame with shadows disabled");
+        check(out.px[front * out.w + pad] == (round ? 0u : 0xFF000000u), "stack corner setting ignored");
+        img_destroy(&out);
+    }
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
 {
     (void)inst;
@@ -249,6 +383,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     lang_init(NULL);
     check_parsers_and_config();
     check_render_and_export();
+    check_window_edges();
+    check_stack_layers();
+    draw_release();
 
     char summary[64];
     wsprintfA(summary, "beautify checks: %d/%d passed\r\n", checks - failures, checks);

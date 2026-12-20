@@ -157,11 +157,12 @@ void bt_render_bg(uint32_t *px, int stride, int w, int h, int preset)
                 g += (sg[2] - g) * t2 * 0.72f;
                 b += (sb[2] - b) * t2 * 0.72f;
             }
-            int d = bayer[x & 3] >> 3;
+            /* Apply all 16 thresholds before quantization, without tinting flat colors. */
+            float d = (bayer[x & 3] + 8.5f) / 16.f;
             row[x] = 0xFF000000u |
-                     ((uint32_t)bt_clamp_u8((int)(r + 0.5f) + d) << 16) |
-                     ((uint32_t)bt_clamp_u8((int)(g + 0.5f) + d) << 8) |
-                     bt_clamp_u8((int)(b + 0.5f) + d);
+                     ((uint32_t)bt_clamp_u8((int)(r + d)) << 16) |
+                     ((uint32_t)bt_clamp_u8((int)(g + d)) << 8) |
+                     bt_clamp_u8((int)(b + d));
         }
     }
 }
@@ -373,19 +374,95 @@ void bt_shadow_dual(uint32_t *canvas, int stride, int cw, int ch,
     uint32_t rgb = 0x0A101Eu;
     int r_amb = CLAMPI(pad / 3, 4, 32);
     int dy_amb = CLAMPI(pad / 4, 3, 22);
-    int a_amb = light_bg ? 58 : preset == BEAUTIFY_BG_SLATE || preset == BEAUTIFY_BG_AURORA ? 128 : 96;
+    int a_amb = light_bg ? 46 : preset == BEAUTIFY_BG_SLATE || preset == BEAUTIFY_BG_AURORA ? 112 : 72;
     bt_shadow_box(canvas, stride, cw, ch, bx, by + dy_amb, bw, bh, rad, r_amb, a_amb, rgb, alpha_bg);
 
     int r_cnt = CLAMPI(pad / 14, 2, 6);
-    int dy_cnt = CLAMPI(pad / 14, 1, 5);
-    int a_cnt = light_bg ? 48 : 82;
+    int dy_cnt = CLAMPI(pad / 20, 1, 4);
+    int a_cnt = light_bg ? 30 : 46;
     bt_shadow_box(canvas, stride, cw, ch, bx, by + dy_cnt, bw, bh, rad, r_cnt, a_cnt, rgb, alpha_bg);
+}
+
+static int color_distance(uint32_t a, uint32_t b)
+{
+    int r = (int)((a >> 16) & 255) - (int)((b >> 16) & 255);
+    int g = (int)((a >> 8) & 255) - (int)((b >> 8) & 255);
+    int bl = (int)(a & 255) - (int)(b & 255);
+    return r * r + g * g + bl * bl;
+}
+
+/* Require a thin step on all four edges and a curved return at both top
+ * corners. A separator, a square border or a single bright row is content. */
+static int window_rim(const uint32_t *src, int stride, int w, int h)
+{
+    if (MINI(w, h) < 96)
+        return 0;
+    for (int n = 1; n <= 3; n++) {
+        int edges[4] = {0};
+        for (int i = 1; i <= 16; i++) {
+            int x = w * i / 17, y = h * i / 17;
+            const uint32_t *p[] = {src + x, src + (size_t)(h - 1) * stride + x,
+                                   src + (size_t)y * stride, src + (size_t)y * stride + w - 1};
+            int step[] = {stride, -stride, 1, -1};
+            for (int k = 0; k < 4; k++) {
+                const uint32_t *in = p[k] + n * step[k];
+                if (color_distance(in[-step[k]], in[0]) >= 3 * 16 * 16 &&
+                    color_distance(in[0], in[step[k]]) < 3 * 8 * 8)
+                    edges[k]++;
+            }
+        }
+        if (edges[0] < 12 || edges[1] < 12 || edges[2] < 12 || edges[3] < 12)
+            continue;
+        int x = 4 * n;
+        const uint32_t *a = src + (size_t)n * stride;
+        const uint32_t *b = src + (size_t)(3 * n) * stride;
+        if (color_distance(a[x], b[x]) >= 3 * 16 * 16 && color_distance(a[w - 1 - x], b[w - 1 - x]) >= 3 * 16 * 16)
+            return n;
+    }
+    return 0;
+}
+
+void bt_draw_card(uint32_t *canvas, int stride, const BtLayout *lay, const uint32_t *src, int sstride,
+                  float rad_top, float rad_bot, bool native_window)
+{
+    int w = lay->sw, h = lay->sh, ox = lay->sx, oy = lay->sy;
+    int rim = native_window ? window_rim(src, sstride, w, h) : 0;
+    int x0 = MAXI(0, -ox), x1 = MINI(w, lay->ow - ox);
+    for (int y = MAXI(0, -oy); y < MINI(h, lay->oh - oy); y++) {
+        /* Extend only the detected window rim, keeping the content at 1:1. */
+        int sy = CLAMPI(y, rim, h - rim - 1);
+        const uint32_t *s = src + (size_t)sy * sstride;
+        uint32_t *row = canvas + (size_t)(oy + y) * stride;
+        int inset = rim;
+        int dy = MINI(sy, h - 1 - sy);
+        if (dy < 8 * rim) {
+            float r = 7.f * rim, d = 8.f * rim - dy;
+            inset = 8 * rim - (int)bt_sqrtf(r * r - d * d);
+        }
+        float radius = MINI(y * 2 < h ? rad_top : rad_bot, MINI(w, h) * .5f);
+        float ry = radius - (MINI(y, h - 1 - y) + .5f);
+        int edge = MAXI(inset, ry > 0.f ? (int)(radius + 1.f) : 0);
+        int left = MAXI(x0, edge), right = MINI(x1, w - edge);
+        for (int x = left; x < right; x++)
+            row[ox + x] = 0xFF000000u | s[x];
+        for (int x = x0; x < x1; x++) {
+            if (x == left && x < right) {
+                x = right - 1;
+                continue;
+            }
+            uint32_t c = s[CLAMPI(x, inset, w - 1 - inset)];
+            float rx = radius - (MINI(x, w - 1 - x) + .5f);
+            float cov = rx > 0.f && ry > 0.f ? bt_clampf(radius + .5f - bt_sqrtf(rx * rx + ry * ry), 0.f, 1.f) : 1.f;
+            row[ox + x] = bt_over_pixel(row[ox + x], (c >> 16) & 255, (c >> 8) & 255, c & 255,
+                                         (uint32_t)(cov * 255.f + .5f));
+        }
+    }
 }
 
 bool beautify_apply(const uint32_t *px, int stride, int w, int h, const BeautifyPrefs *prefs_in,
                     Img *out, bool *has_alpha)
 {
-    if (!px || !out || w <= 0 || h <= 0 || stride < w)
+    if (!px || !out || w <= 0 || h <= 0 || w > 16384 || h > 16384 || stride < w)
         return false;
     BeautifyPrefs prefs;
     bt_sanitize_prefs(prefs_in, &prefs);
@@ -427,35 +504,35 @@ static void build_mock_shot(uint32_t *buf, int mw, int mh, bool dark)
             row[sb] = 0xFF000000u | sep;
     }
 
-    int pad_x = MAXI(6, sb / 6);
-    int bar_h = MAXI(5, mh / 16);
-    bt_fill_rrect(buf, mw, mw, mh, pad_x, mh * 14 / 100, sb - pad_x * 2, bar_h + 4, 3.f, pill, 255);
-    bt_fill_rrect(buf, mw, mw, mh, pad_x + 4, mh * 14 / 100 + 3, (sb - pad_x * 2) * 65 / 100, bar_h - 2, 2.f, c_txt, 220);
-    bt_fill_rrect(buf, mw, mw, mh, pad_x, mh * 33 / 100, (sb - pad_x * 2) * 78 / 100, bar_h - 1, 2.f, c_dim, 160);
-    bt_fill_rrect(buf, mw, mw, mh, pad_x, mh * 46 / 100, (sb - pad_x * 2) * 60 / 100, bar_h - 1, 2.f, c_dim, 130);
-    bt_fill_rrect(buf, mw, mw, mh, pad_x, mh * 59 / 100, (sb - pad_x * 2) * 70 / 100, bar_h - 1, 2.f, c_dim, 110);
+    int pad = MAXI(2, sb / 8);
+    int bar = MAXI(2, mh / 28);
+    int y0 = mh / 7, step = MAXI(4, mh / 8);
+    int label = sb - 2 * pad;
+    bt_fill_rrect(buf, mw, mw, mh, pad, y0, label * 3 / 4, bar + 1, bar * .35f, c_txt, 224);
+    bt_fill_rrect(buf, mw, mw, mh, pad / 2, y0 + step - bar, sb - pad, bar * 3, bar * .65f, pill, 255);
+    for (int i = 1; i <= 4; i++) {
+        int y = y0 + i * step;
+        uint32_t color = i == 1 ? c_kw : c_dim;
+        bt_fill_circle(buf, mw, mw, mh, pad + bar * .5f, y + bar * .5f, bar * .48f, color, 230);
+        bt_fill_rrect(buf, mw, mw, mh, pad + bar * 2, y, label * (i % 2 ? 58 : 45) / 100,
+                      bar, bar * .4f, i == 1 ? c_txt : c_dim, 170);
+    }
 
-    int cx = sb + MAXI(8, mw / 18);
-    int cw = mw - cx - MAXI(8, mw / 18);
-    int lh = MAXI(4, mh / 17);
-    int ry = mh * 16 / 100;
-    int gap = MAXI(6, mh / 9);
-    bt_fill_rrect(buf, mw, mw, mh, cx, ry, cw * 22 / 100, lh, lh * 0.5f, c_kw, 240);
-    bt_fill_rrect(buf, mw, mw, mh, cx + cw * 26 / 100, ry, cw * 34 / 100, lh, lh * 0.5f, c_fn, 235);
-    ry += gap;
-    bt_fill_rrect(buf, mw, mw, mh, cx + cw * 8 / 100, ry, cw * 30 / 100, lh, lh * 0.5f, c_txt, 210);
-    bt_fill_rrect(buf, mw, mw, mh, cx + cw * 42 / 100, ry, cw * 34 / 100, lh, lh * 0.5f, c_str, 230);
-    ry += gap;
-    bt_fill_rrect(buf, mw, mw, mh, cx + cw * 8 / 100, ry, cw * 52 / 100, lh, lh * 0.5f, c_dim, 190);
-    ry += gap;
-    bt_fill_rrect(buf, mw, mw, mh, cx + cw * 8 / 100, ry, cw * 24 / 100, lh, lh * 0.5f, c_fn, 220);
-    bt_fill_rrect(buf, mw, mw, mh, cx + cw * 36 / 100, ry, cw * 40 / 100, lh, lh * 0.5f, c_str, 210);
-    ry += gap;
-    bt_fill_rrect(buf, mw, mw, mh, cx, ry, cw * 16 / 100, lh, lh * 0.5f, c_kw, 215);
+    int x = sb + MAXI(3, mw / 18), width = mw - x - (x - sb);
+    int gap = MAXI(3, mh / 10);
+    bt_fill_rrect(buf, mw, mw, mh, x, y0, width * 24 / 100, bar, bar * .5f, c_kw, 240);
+    bt_fill_rrect(buf, mw, mw, mh, x + width * 28 / 100, y0, width * 30 / 100, bar, bar * .5f, c_fn, 225);
+    bt_fill_rrect(buf, mw, mw, mh, x + width * 8 / 100, y0 + gap, width * 28 / 100, bar, bar * .5f, c_txt, 200);
+    bt_fill_rrect(buf, mw, mw, mh, x + width * 40 / 100, y0 + gap, width * 43 / 100, bar, bar * .5f, c_str, 214);
+    bt_fill_rrect(buf, mw, mw, mh, x + width * 8 / 100, y0 + gap * 2, width * 62 / 100, bar, bar * .5f, c_dim, 180);
+    bt_fill_rrect(buf, mw, mw, mh, x + width * 8 / 100, y0 + gap * 3, width * 24 / 100, bar, bar * .5f, c_fn, 205);
+    bt_fill_rrect(buf, mw, mw, mh, x + width * 36 / 100, y0 + gap * 3, width * 40 / 100, bar, bar * .5f, c_str, 206);
+    bt_fill_rrect(buf, mw, mw, mh, x, y0 + gap * 4, width * 16 / 100, bar, bar * .5f, c_kw, 215);
 
-    int st_y = mh - MAXI(10, mh / 10);
-    bt_fill_circle(buf, mw, mw, mh, (float)cx + 3.f, (float)st_y, 2.6f, c_kw, 255);
-    bt_fill_rrect(buf, mw, mw, mh, cx + 10, st_y - lh / 2, cw * 28 / 100, MAXI(3, lh - 1), 1.5f, c_dim, 190);
+    int status = mh * 84 / 100;
+    bt_fill_rrect(buf, mw, mw, mh, sb, status - bar * 2, mw - sb, 1, 0.f, sep, 255);
+    bt_fill_circle(buf, mw, mw, mh, x + bar * .5f, status + bar * .5f, bar * .48f, c_kw, 255);
+    bt_fill_rrect(buf, mw, mw, mh, x + bar * 2, status, width * 28 / 100, bar, bar * .5f, c_dim, 170);
 }
 
 void beautify_render_preview(uint32_t *px, int stride, int w, int h, const BeautifyPrefs *prefs_in, bool dark)
@@ -469,40 +546,37 @@ void beautify_render_preview(uint32_t *px, int stride, int w, int h, const Beaut
     else
         bt_render_bg(px, stride, w, h, prefs.preset);
 
-    int pad_y = prefs.padding == BEAUTIFY_PAD_COMPACT ? MAXI(6, h * 7 / 100)
-              : prefs.padding == BEAUTIFY_PAD_WIDE    ? MAXI(14, h * 20 / 100)
-                                                      : MAXI(10, h * 13 / 100);
-    int avail_h = MAXI(20, h - pad_y * 2);
-    int avail_w = MAXI(32, w - pad_y * 2);
-    bool is_mbp = prefs.frame == BEAUTIFY_FRAME_MBP_BLACK || prefs.frame == BEAUTIFY_FRAME_MBP_SILVER;
-    bool has_bar = prefs.frame == BEAUTIFY_FRAME_MACOS || prefs.frame == BEAUTIFY_FRAME_BROWSER;
-    int mh = avail_h - (is_mbp ? MAXI(18, avail_h * 26 / 100) : has_bar ? MAXI(12, avail_h * 18 / 100) : 0);
-    if (prefs.frame == BEAUTIFY_FRAME_GLASS)
-        mh -= MAXI(8, avail_h * 12 / 100);
-    else if (prefs.frame == BEAUTIFY_FRAME_STACK)
-        mh -= MAXI(8, avail_h * 12 / 100);
-    mh = CLAMPI(mh, 20, h - 8);
-    int mw = CLAMPI(mh * 175 / 100, 32, is_mbp ? avail_w * 78 / 100 : avail_w * 88 / 100);
-    if (mw * 100 / 175 < mh)
-        mh = MAXI(20, mw * 100 / 175);
-
-    uint32_t *mock = mem_alloc((size_t)mw * (size_t)mh * 4u);
+    /* Fit the complete frame, including the base or extra cards, before
+     * allocating the sample. The same layout drives preview and export. */
+    bool laptop = prefs.frame == BEAUTIFY_FRAME_MBP_BLACK || prefs.frame == BEAUTIFY_FRAME_MBP_SILVER;
+    int aspect = laptop ? 165 : 185;
+    int percent = prefs.padding == BEAUTIFY_PAD_COMPACT ? 7 : prefs.padding == BEAUTIFY_PAD_WIDE ? 19 : 12;
+    int pad = MAXI(4, h * percent / 100);
+    int lo = 1, hi = h - pad * 2;
+    BtLayout lay;
+    while (lo < hi) {
+        int mid = (lo + hi + 1) / 2;
+        bt_frame_layout(mid * aspect / 100, mid, &prefs, pad, &lay);
+        if (lay.ow <= w && lay.oh <= h)
+            lo = mid;
+        else
+            hi = mid - 1;
+    }
+    bt_frame_layout(lo * aspect / 100, lo, &prefs, pad, &lay);
+    if (lay.ow > w || lay.oh > h)
+        return;
+    uint32_t *mock = mem_alloc((size_t)lay.sw * lay.sh * 4u);
     if (!mock)
         return;
-    bool mock_dark = is_mbp ? true : dark;
-    build_mock_shot(mock, mw, mh, mock_dark);
-
-    BtLayout lay;
-    if (bt_frame_layout(mw, mh, &prefs, pad_y, &lay)) {
-        int ox = (w - lay.ow) / 2;
-        int oy = MAXI(2, (h - lay.oh) / 2 - MAXI(4, h / 20));
-        lay.sx += ox; lay.sy += oy;
-        lay.fx += ox; lay.fy += oy;
-        lay.base_x += ox; lay.base_y += oy;
-        lay.ow = w; lay.oh = h;
-        if (prefs.shadow)
-            bt_frame_draw_shadow(px, stride, &lay, &prefs);
-        bt_frame_draw(px, stride, &lay, mock, mw, &prefs);
-    }
+    build_mock_shot(mock, lay.sw, lay.sh, dark);
+    int ox = (w - lay.ow) / 2;
+    int oy = (h - lay.oh) / 2 - pad / 10;
+    lay.sx += ox; lay.sy += oy;
+    lay.fx += ox; lay.fy += oy;
+    lay.base_x += ox; lay.base_y += oy;
+    lay.ow = w; lay.oh = h;
+    if (prefs.shadow)
+        bt_frame_draw_shadow(px, stride, &lay, &prefs);
+    bt_frame_draw(px, stride, &lay, mock, lay.sw, &prefs);
     mem_free(mock);
 }

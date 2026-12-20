@@ -1,30 +1,31 @@
 /* Frame geometry and renderers for screenshot beautification (glass, macOS, browser, stack, MacBook Pro). */
 #include "image/beautify_internal.h"
+#include "render/draw.h"
 
-static bool top_is_dark(const uint32_t *src, int stride, int sw, int sh, uint32_t *avg_top)
+/* Sample the title area inside any thin desktop border. */
+static uint32_t sample_top(const uint32_t *src, int stride, int w, int h)
 {
-    int rows = MINI(3, sh);
-    int step = MAXI(1, sw / 32);
-    uint64_t sr = 0, sg = 0, sb = 0, cnt = 0;
-    for (int y = 0; y < rows; y++) {
+    int y0 = MINI(4, h / 3);
+    int y1 = MINI(h, y0 + 4);
+    int start = w / 10, step = MAXI(1, w / 48);
+    uint32_t r = 0, g = 0, b = 0, n = 0;
+    for (int y = y0; y < y1; y++) {
         const uint32_t *row = src + (size_t)y * stride;
-        for (int x = 0; x < sw; x += step) {
-            uint32_t p = row[x];
-            sr += (p >> 16) & 255u;
-            sg += (p >> 8) & 255u;
-            sb += p & 255u;
-            cnt++;
+        for (int x = start; x < w - start; x += step) {
+            uint32_t c = row[x];
+            r += (c >> 16) & 255;
+            g += (c >> 8) & 255;
+            b += c & 255;
+            n++;
         }
     }
-    if (!cnt) {
-        if (avg_top)
-            *avg_top = 0x1E222Au;
-        return true;
-    }
-    uint32_t r = (uint32_t)(sr / cnt), g = (uint32_t)(sg / cnt), b = (uint32_t)(sb / cnt);
-    if (avg_top)
-        *avg_top = (r << 16) | (g << 8) | b;
-    return (r * 299u + g * 587u + b * 114u) < 128000u;
+    return ((r / n) << 16) | ((g / n) << 8) | (b / n);
+}
+
+static bool dark_title(const uint32_t *src, int stride, int w, int h)
+{
+    uint32_t bg = sample_top(src, stride, w, h);
+    return (bg >> 16) * 299 + ((bg >> 8) & 255) * 587 + (bg & 255) * 114 < 128000;
 }
 
 static inline float rbox_top_bot(float px, float py, float cx, float cy, float hx, float hy,
@@ -34,63 +35,56 @@ static inline float rbox_top_bot(float px, float py, float cx, float cy, float h
     return bt_sdf_rbox(px, py, cx, cy, hx, hy, rad);
 }
 
-void bt_draw_card(uint32_t *canvas, int cstride, int cw, int ch,
-                  const uint32_t *src, int sstride, int sw, int sh,
-                  int ox, int oy, float rad_top, float rad_bot, bool border)
+static void layout_laptop(BtLayout *lay, const BeautifyPrefs *prefs, int pad, int pad_override,
+                          float base_rad, int ix, int iy)
 {
-    float max_r = (float)MINI(sw, sh) * 0.5f;
-    if (rad_top > max_r) rad_top = max_r;
-    if (rad_bot > max_r) rad_bot = max_r;
-    int irad = (int)(MAXI(rad_top, rad_bot) + 2.f);
-    float cx = (float)ox + (float)sw * 0.5f;
-    float cy = (float)oy + (float)sh * 0.5f;
-    float hx = (float)sw * 0.5f, hy = (float)sh * 0.5f;
-    int y0 = MAXI(0, oy - 1), y1 = MINI(ch, oy + sh + 1);
-    int x0 = MAXI(0, ox - 1), x1 = MINI(cw, ox + sw + 1);
-    for (int y = y0; y < y1; y++) {
-        uint32_t *drow = canvas + (size_t)y * cstride;
-        int sy = CLAMPI(y - oy, 0, sh - 1);
-        const uint32_t *srow = src + (size_t)sy * sstride;
-        bool mid_y = y >= oy + irad && y < oy + sh - irad;
-        if (mid_y && !border && ox >= 0 && ox + sw <= cw) {
-            for (int x = ox; x < ox + sw; x++)
-                drow[x] = 0xFF000000u | (srow[x - ox] & 0xFFFFFFu);
-            continue;
-        }
-        if (mid_y && border && ox >= 0 && ox + sw <= cw) {
-            uint32_t sl = srow[0], sr_p = srow[sw - 1];
-            drow[ox] = bt_over_pixel(drow[ox],
-                                     (((sl >> 16) & 255u) * 230u + 255u * 25u) / 255u,
-                                     (((sl >> 8) & 255u) * 230u + 255u * 25u) / 255u,
-                                     ((sl & 255u) * 230u + 255u * 25u) / 255u, 255u);
-            for (int x = ox + 1; x < ox + sw - 1; x++)
-                drow[x] = 0xFF000000u | (srow[x - ox] & 0xFFFFFFu);
-            if (sw > 1)
-                drow[ox + sw - 1] = bt_over_pixel(drow[ox + sw - 1],
-                                                  (((sr_p >> 16) & 255u) * 230u + 255u * 25u) / 255u,
-                                                  (((sr_p >> 8) & 255u) * 230u + 255u * 25u) / 255u,
-                                                  ((sr_p & 255u) * 230u + 255u * 25u) / 255u, 255u);
-            continue;
-        }
-        for (int x = x0; x < x1; x++) {
-            int sx = CLAMPI(x - ox, 0, sw - 1);
-            float d = rbox_top_bot((float)x + 0.5f, (float)y + 0.5f, cx, cy, hx, hy, rad_top, rad_bot);
-            float covf = bt_clampf(0.5f - d, 0.f, 1.f);
-            if (covf <= 0.f)
-                continue;
-            uint32_t cov = (uint32_t)(covf * 255.f + 0.5f);
-            uint32_t p = srow[sx];
-            uint32_t sr = (p >> 16) & 255u, sg = (p >> 8) & 255u, sb = p & 255u;
-            if (border && d >= -1.25f) {
-                float rim = (float)(y - oy) < (float)sh * 0.25f ? 0.20f : 0.10f;
-                uint32_t wa = (uint32_t)(rim * 255.f);
-                sr = (sr * (255u - wa) + 255u * wa) / 255u;
-                sg = (sg * (255u - wa) + 255u * wa) / 255u;
-                sb = (sb * (255u - wa) + 255u * wa) / 255u;
-            }
-            drow[x] = bt_over_pixel(drow[x], sr, sg, sb, cov);
-        }
-    }
+    int sw = lay->sw, sh = lay->sh;
+    int screen_w = sw + ix * 2;
+    int bez_x = CLAMPI(screen_w / 94, 3, 24);
+    int bez_bot = MAXI(bez_x + 2, bez_x * 16 / 10);
+    int safe_h = CLAMPI(screen_w / 60, 5, 38);
+    int rim = CLAMPI(screen_w / 420, 1, 7);
+    int gasket = CLAMPI(rim / 3, 1, 2);
+    int hinge_h = rim;
+    int lid_w = screen_w + (bez_x + gasket + rim) * 2;
+    int lid_h = sh + iy * 2 + safe_h + bez_x + bez_bot + (gasket + rim) * 2;
+    int base_w = (lid_w * 117) / 100;
+    int wing = (base_w - lid_w) / 2;
+    int base_h = CLAMPI(base_w / 42, 7, 52);
+    int deck_h = MAXI(4, base_h * 55 / 100);
+    int under_h = base_h - deck_h;
+    int foot_h = CLAMPI(under_h / 4, 1, 5);
+    int pad_x = pad_override >= 0 ? pad_override
+              : prefs->padding == BEAUTIFY_PAD_COMPACT ? MAXI(pad, base_w * 5 / 100)
+              : prefs->padding == BEAUTIFY_PAD_WIDE    ? MAXI(pad, base_w * 13 / 100)
+                                                       : MAXI(pad, base_w * 8 / 100);
+    int pad_t = pad_override >= 0 ? pad_override : MAXI(pad, pad_x * 86 / 100);
+    int pad_b = pad_override >= 0 ? pad_override : MAXI(pad, pad_x * 108 / 100);
+    lay->pad = pad_x;
+    lay->rim = rim;
+    lay->gasket = gasket;
+    lay->bez_x = bez_x;
+    lay->hinge_h = hinge_h;
+    lay->bar_h = safe_h;
+    lay->fw = lid_w;
+    lay->fh = lid_h;
+    lay->base_w = base_w;
+    lay->base_h = base_h;
+    lay->deck_h = deck_h;
+    lay->under_h = under_h;
+    lay->foot_h = foot_h;
+    lay->inset_x = ix;
+    lay->inset_y = iy;
+    lay->rad = (float)CLAMPI(bez_x + gasket + rim + bez_x / 2, 6, 40);
+    lay->inner_rad = ix ? base_rad : (prefs->round ? (float)CLAMPI(bez_x / 4, 1, 4) : 0.f);
+    lay->ow = base_w + pad_x * 2;
+    lay->oh = lid_h + hinge_h + base_h + foot_h + pad_t + pad_b;
+    lay->fx = pad_x + wing;
+    lay->fy = pad_t;
+    lay->sx = lay->fx + rim + gasket + bez_x + ix;
+    lay->sy = lay->fy + rim + gasket + bez_x + safe_h + iy;
+    lay->base_x = pad_x;
+    lay->base_y = lay->fy + lid_h + hinge_h;
 }
 
 bool bt_frame_layout(int sw, int sh, const BeautifyPrefs *prefs, int pad_override, BtLayout *lay)
@@ -116,7 +110,7 @@ bool bt_frame_layout(int sw, int sh, const BeautifyPrefs *prefs, int pad_overrid
         int g = CLAMPI(short_side / 36, 4, 22);
         lay->fw = sw + g * 2;
         lay->fh = sh + g * 2;
-        lay->rad = prefs->round ? base_rad + (float)g * 0.45f : 0.f;
+        lay->rad = prefs->round ? base_rad + (float)g : 0.f;
         lay->inner_rad = prefs->round ? base_rad : 0.f;
         lay->ow = lay->fw + pad * 2;
         lay->oh = lay->fh + pad * 2;
@@ -125,8 +119,8 @@ bool bt_frame_layout(int sw, int sh, const BeautifyPrefs *prefs, int pad_overrid
         lay->sx = pad + g;
         lay->sy = pad + g;
     } else if (fr == BEAUTIFY_FRAME_MACOS || fr == BEAUTIFY_FRAME_BROWSER) {
-        int tb = fr == BEAUTIFY_FRAME_BROWSER ? CLAMPI(short_side / 12, 16, 52)
-                                              : CLAMPI(short_side / 15, 13, 42);
+        int tb = fr == BEAUTIFY_FRAME_BROWSER ? CLAMPI(short_side / 12, 16, 50)
+                                              : CLAMPI(short_side / 15, 13, 40);
         lay->bar_h = tb;
         lay->fw = sw;
         lay->fh = sh + tb;
@@ -152,50 +146,18 @@ bool bt_frame_layout(int sw, int sh, const BeautifyPrefs *prefs, int pad_overrid
         lay->sx = pad;
         lay->sy = pad + step * 2;
     } else if (fr == BEAUTIFY_FRAME_MBP_BLACK || fr == BEAUTIFY_FRAME_MBP_SILVER) {
-        /* Proportions matched 1:1 to Stitch MacBook Pro Frame Studio Study (lid 83.3% / base 100%). */
-        int bez_x = CLAMPI(sw / 72, 4, 24);
-        int bez_bot = MAXI(bez_x + 3, bez_x * 19 / 10);
-        int safe_h = CLAMPI(bez_x * 12 / 10, 5, 32);
-        int rim = CLAMPI(sw / 280, 2, 10);
-        int gasket = CLAMPI(rim / 3, 1, 3);
-        int hinge_h = CLAMPI(sw / 320, 2, 9);
-        int lid_w = sw + (bez_x + gasket + rim) * 2;
-        int lid_h = sh + safe_h + bez_x + bez_bot + (gasket + rim) * 2;
-        int base_w = (lid_w * 120) / 100;
-        int wing = (base_w - lid_w) / 2;
-        int base_h = CLAMPI(base_w / 32, 7, 56);
-        int deck_h = MAXI(4, (base_h * 56) / 100);
-        int under_h = MAXI(3, base_h - deck_h);
-        int foot_h = CLAMPI(under_h / 3, 1, 7);
-        int pad_x = pad_override >= 0 ? pad_override
-                  : prefs->padding == BEAUTIFY_PAD_COMPACT ? MAXI(pad, base_w * 6 / 100)
-                  : prefs->padding == BEAUTIFY_PAD_WIDE    ? MAXI(pad, base_w * 15 / 100)
-                                                           : MAXI(pad, base_w * 10 / 100);
-        int pad_t = pad_override >= 0 ? pad_override : MAXI(pad, pad_x * 86 / 100);
-        int pad_b = pad_override >= 0 ? pad_override : MAXI(pad, pad_x * 108 / 100);
-        lay->pad = pad_x;
-        lay->rim = rim;
-        lay->gasket = gasket;
-        lay->bez_x = bez_x;
-        lay->hinge_h = hinge_h;
-        lay->bar_h = safe_h;
-        lay->fw = lid_w;
-        lay->fh = lid_h;
-        lay->base_w = base_w;
-        lay->base_h = base_h;
-        lay->deck_h = deck_h;
-        lay->under_h = under_h;
-        lay->foot_h = foot_h;
-        lay->rad = (float)CLAMPI(bez_x + gasket + rim, 7, 36);
-        lay->inner_rad = (float)CLAMPI(bez_x / 2, 2, 12);
-        lay->ow = base_w + pad_x * 2;
-        lay->oh = lid_h + hinge_h + base_h + foot_h + pad_t + pad_b;
-        lay->fx = pad_x + wing;
-        lay->fy = pad_t;
-        lay->sx = lay->fx + rim + gasket + bez_x;
-        lay->sy = lay->fy + rim + gasket + bez_x + safe_h;
-        lay->base_x = pad_x;
-        lay->base_y = lay->fy + lid_h + hinge_h;
+        /* Fit non-widescreen windows on a desktop instead of stretching the
+         * lid. Limit the extra canvas for panoramas and scrolling shots. */
+        int ix = 0, iy = 0;
+        if (short_side >= 96 && (sw * 10 < sh * 14 || sw * 10 > sh * 19)) {
+            int gap = CLAMPI(short_side / 28, 5, 56);
+            ix = CLAMPI(((sh + gap * 2) * 8 / 5 - sw) / 2, gap, sw / 4);
+            iy = CLAMPI(((sw + gap * 2) * 5 / 8 - sh) / 2, gap, sh / 4);
+        }
+        layout_laptop(lay, prefs, pad, pad_override, base_rad, ix, iy);
+        /* Keep large captures exportable if only the optional desktop overflows. */
+        if (ix && pad_override < 0 && (lay->ow > 16384 || lay->oh > 16384))
+            layout_laptop(lay, prefs, pad, pad_override, base_rad, 0, 0);
     } else {
         lay->fw = sw;
         lay->fh = sh;
@@ -221,23 +183,22 @@ void bt_frame_draw_shadow(uint32_t *canvas, int stride, const BtLayout *lay, con
         bool alpha_bg = bt_preset_is_alpha(prefs->preset);
         bool light_bg = prefs->preset == BEAUTIFY_BG_WHITE || prefs->preset == BEAUTIFY_BG_MIST;
         uint32_t rgb = 0x050810u;
-        /* Tier 1: Soft wide ambient shadow behind the lid. */
+        /* Ambient shadow behind the lid. */
         int r_amb = CLAMPI(lay->pad / 2, 5, 42);
         int dy_amb = CLAMPI(lay->pad / 4, 2, 26);
         bt_shadow_box(canvas, stride, cw, ch, lay->fx, lay->fy + dy_amb,
-                      lay->fw, lay->fh, lay->rad, r_amb, light_bg ? 52 : 104, rgb, alpha_bg);
-        /* Tier 3: Wide silky horizontal elliptical tabletop floor shadow. */
+                      lay->fw, lay->fh, lay->rad, r_amb, light_bg ? 34 : 54, rgb, alpha_bg);
+        /* Floor shadow and contact shadow under the base. */
         float fcx = (float)lay->base_x + (float)lay->base_w * 0.5f;
         float foot_bot = (float)(lay->base_y + lay->base_h + lay->foot_h);
         float floor_ry = bt_clampf((float)lay->base_h * 0.65f, 8.f, 44.f);
         bt_shadow_ellipse(canvas, stride, cw, ch, fcx, foot_bot + floor_ry * 0.16f,
                           (float)lay->base_w * 0.55f, floor_ry,
-                          light_bg ? 68 : 118, rgb, alpha_bg);
-        /* Tier 2: Tight crisp contact occlusion seam directly beneath base & rubber feet. */
+                          light_bg ? 54 : 88, rgb, alpha_bg);
         float cnt_ry = bt_clampf((float)lay->foot_h * 1.4f, 2.5f, 8.f);
         bt_shadow_ellipse(canvas, stride, cw, ch, fcx, foot_bot - 0.5f,
                           (float)lay->base_w * 0.46f, cnt_ry,
-                          light_bg ? 120 : 178, 0x000000u, alpha_bg);
+                          light_bg ? 88 : 126, 0x000000u, alpha_bg);
         return;
     }
     bt_shadow_dual(canvas, stride, cw, ch, lay->fx, lay->fy, lay->fw, lay->fh, lay->rad, lay->pad, prefs->preset);
@@ -255,14 +216,61 @@ static void draw_traffic_lights(uint32_t *canvas, int stride, int cw, int ch, in
     }
 }
 
+static void browser_controls(uint32_t *canvas, int stride, const BtLayout *lay, int lights_end, bool dark)
+{
+    int h = lay->bar_h, w = lay->fw;
+    int field_w = MINI(w * 48 / 100, 12 * h);
+    field_w = MINI(field_w, w - 2 * (lights_end - lay->fx + h / 3));
+    if (field_w < 2 * h)
+        return;
+    int field_h = MAXI(10, h * 3 / 5);
+    int left = lay->fx + (w - field_w) / 2, top = lay->fy + (h - field_h) / 2;
+    int right = left + field_w;
+    float rad = field_h * .32f;
+    bt_fill_rrect(canvas, stride, lay->ow, lay->oh, left - 1, top - 1, field_w + 2, field_h + 2,
+                  rad + 1.f, dark ? 0x48505Du : 0xCFD5DFu, 190);
+    bt_fill_rrect(canvas, stride, lay->ow, lay->oh, left, top, field_w, field_h,
+                  rad, dark ? 0x20232Au : 0xFFFFFFu, 255);
+
+    /* Use the same stroke icons as the application. Restrict BGRX drawing
+     * and alpha restoration to the fully opaque part of the title bar. */
+    RECT clip = {MAXI(0, lights_end), MAXI(0, top), MINI(lay->ow, right), MINI(lay->oh, top + field_h)};
+    if (rect_empty(&clip))
+        return;
+    Surf surf = {canvas, stride, 0, 0, clip};
+    float mid = top + field_h * .5f;
+    uint32_t ink = dark ? 0xBDC5D1u : 0x656D7Bu;
+    if (left - lights_end >= h * 2) {
+        float arm = h * .12f, pen = MAXI(1.f, h * .04f);
+        for (int i = 0; i < 2; i++) {
+            float x = lights_end + h * (.60f + .65f * i);
+            float dx = i ? -arm * .5f : arm * .5f;
+            uint32_t col = i ? (dark ? 0x818893u : 0xA0A7B2u) : ink;
+            d_line(&surf, x + dx, mid - arm, x - dx, mid, pen, col, 255);
+            d_line(&surf, x - dx, mid, x + dx, mid + arm, pen, col, 255);
+        }
+    }
+    float size = MAXI(8.f, field_h * .56f), pad = field_h * .29f;
+    d_icon(&surf, IC_LENS, left + pad, mid - size * .5f, size, ink);
+    d_icon(&surf, IC_REFRESH, right - pad - size, mid - size * .5f, size, ink);
+    for (int y = clip.top; y < clip.bottom; y++) {
+        uint32_t *row = canvas + (size_t)y * stride;
+        for (int x = clip.left; x < clip.right; x++)
+            row[x] |= 0xFF000000u;
+    }
+    float dot = MAXI(.85f, h * .04f);
+    for (int i = -1; i <= 1; i++)
+        bt_fill_circle(canvas, stride, lay->ow, lay->oh, lay->fx + w - h * .70f + i * dot * 3.6f,
+                       mid, dot, ink, 235);
+}
+
 static void draw_window_bar(uint32_t *canvas, int stride, const BtLayout *lay,
                             const uint32_t *src, int sstride, bool browser)
 {
-    uint32_t avg_top = 0;
-    bool dark = top_is_dark(src, sstride, lay->sw, lay->sh, &avg_top);
-    uint32_t c_top = dark ? 0x2B303Au : 0xF9FAFCu;
-    uint32_t c_bot = dark ? 0x1F242Du : 0xECEFF4u;
-    uint32_t sep_c = dark ? 0x0F1218u : 0xD6DBE3u;
+    bool dark = dark_title(src, sstride, lay->sw, lay->sh);
+    uint32_t c_top = dark ? 0x383C44u : 0xFAFBFCu;
+    uint32_t c_bot = dark ? 0x30333Bu : 0xF0F2F5u;
+    uint32_t sep_c = dark ? 0x202228u : 0xDDE1E7u;
     float cx = (float)lay->fx + (float)lay->fw * 0.5f;
     float cy = (float)lay->fy + (float)lay->fh * 0.5f;
     float hx = (float)lay->fw * 0.5f, hy = (float)lay->fh * 0.5f;
@@ -290,34 +298,19 @@ static void draw_window_bar(uint32_t *canvas, int stride, const BtLayout *lay,
         }
     }
 
-    float dot_r = bt_clampf((float)lay->bar_h * (browser ? 0.145f : 0.175f), 2.1f, 6.2f);
-    int dot_x = lay->fx + MAXI(7, lay->bar_h * 42 / 100);
-    int y_mid = lay->fy + lay->bar_h / 2;
-    draw_traffic_lights(canvas, stride, lay->ow, lay->oh, dot_x, y_mid, dot_r);
-
-    if (browser) {
-        int pill_w = CLAMPI(lay->fw * 46 / 100, 40, 420);
-        int pill_h = MAXI(7, lay->bar_h * 56 / 100);
-        int px = lay->fx + (lay->fw - pill_w) / 2;
-        int py = lay->fy + (lay->bar_h - pill_h) / 2;
-        uint32_t well_bg = dark ? 0x161A22u : 0xFFFFFFu;
-        uint32_t well_bd = dark ? 0x353C49u : 0xD3DAE4u;
-        bt_fill_rrect(canvas, stride, lay->ow, lay->oh, px - 1, py - 1, pill_w + 2, pill_h + 2,
-                      (float)(pill_h + 2) * 0.5f, well_bd, 210);
-        bt_fill_rrect(canvas, stride, lay->ow, lay->oh, px, py, pill_w, pill_h,
-                      (float)pill_h * 0.5f, well_bg, 255);
-        int bar_w = CLAMPI(pill_w * 42 / 100, 14, 150);
-        int bar_h = MAXI(2, pill_h / 5);
-        bt_fill_rrect(canvas, stride, lay->ow, lay->oh,
-                      px + (pill_w - bar_w) / 2, py + (pill_h - bar_h) / 2, bar_w, bar_h,
-                      (float)bar_h * 0.5f, dark ? 0x64748Bu : 0x94A3B8u, 165);
-    }
-    bt_draw_card(canvas, stride, lay->ow, lay->oh, src, sstride, lay->sw, lay->sh,
-                 lay->sx, lay->sy, 0.f, lay->inner_rad, false);
+    float dot_r = bt_clampf(lay->bar_h * (browser ? .13f : .16f), 1.8f, 6.f);
+    int inset = MAXI(5, lay->bar_h * 36 / 100);
+    int dot_x = lay->fx + inset;
+    int lights_end = dot_x + (int)(dot_r * 8.3f + 1.f);
+    if (lights_end + inset > lay->fx + lay->fw)
+        return;
+    draw_traffic_lights(canvas, stride, lay->ow, lay->oh, dot_x, lay->fy + lay->bar_h / 2, dot_r);
+    if (browser)
+        browser_controls(canvas, stride, lay, lights_end, dark);
 }
 
 static void draw_glass_frame(uint32_t *canvas, int stride, const BtLayout *lay,
-                             const uint32_t *src, int sstride, const BeautifyPrefs *prefs)
+                             const BeautifyPrefs *prefs)
 {
     bool alpha_bg = bt_preset_is_alpha(prefs->preset);
     bool dark_bg = prefs->preset == BEAUTIFY_BG_SLATE || prefs->preset == BEAUTIFY_BG_AURORA;
@@ -335,52 +328,74 @@ static void draw_glass_frame(uint32_t *canvas, int stride, const BtLayout *lay,
     uint32_t tr = (tint >> 16) & 255u, tg = (tint >> 8) & 255u, tb = tint & 255u;
     for (int y = y0; y < y1; y++) {
         uint32_t *drow = canvas + (size_t)y * stride;
-        bool top_half = (float)(y - lay->fy) < (float)lay->fh * 0.35f;
+        float shine = 0.76f - 0.36f * (float)(y - lay->fy) / lay->fh;
         for (int x = x0; x < x1; x++) {
-            float d_out = bt_sdf_rbox((float)x + 0.5f, (float)y + 0.5f, cx, cy, hx, hy, lay->rad);
-            float c_out = bt_clampf(0.5f - d_out, 0.f, 1.f);
+            if (x == lay->sx + (int)lay->inner_rad + 1 && y > lay->sy && y < lay->sy + lay->sh - 1 &&
+                lay->sw > 2 * ((int)lay->inner_rad + 1)) {
+                x = lay->sx + lay->sw - (int)lay->inner_rad - 2;
+                continue;
+            }
+            float d_out = bt_sdf_rbox(x + .5f, y + .5f, cx, cy, hx, hy, lay->rad);
+            float c_out = bt_clampf(.5f - d_out, 0.f, 1.f);
             if (c_out <= 0.f)
                 continue;
-            float d_in = bt_sdf_rbox((float)x + 0.5f, (float)y + 0.5f, icx, icy, ihx, ihy, lay->inner_rad);
+            float d_in = bt_sdf_rbox(x + .5f, y + .5f, icx, icy, ihx, ihy, lay->inner_rad);
             if (d_in < -1.f)
                 continue;
-            uint32_t a = (uint32_t)(c_out * (float)fill_a + 0.5f);
-            if (d_out >= -1.6f)
-                a = (uint32_t)(c_out * (top_half ? 195.f : 120.f) + 0.5f);
-            else if (d_in >= -0.8f && d_in <= 0.8f)
-                a = (uint32_t)(c_out * 145.f + 0.5f);
+            float edge = bt_clampf(1.5f + d_out, 0.f, 1.f);
+            float light = fill_a + (255.f * shine - fill_a) * edge;
+            light += (145.f - light) * bt_clampf(1.5f - d_in, 0.f, 1.f);
+            uint32_t a = (uint32_t)(c_out * light + .5f);
             drow[x] = bt_over_pixel(drow[x], tr, tg, tb, a);
         }
     }
-    bt_draw_card(canvas, stride, lay->ow, lay->oh, src, sstride, lay->sw, lay->sh,
-                 lay->sx, lay->sy, lay->inner_rad, lay->inner_rad, true);
 }
 
 static void draw_stack_frame(uint32_t *canvas, int stride, const BtLayout *lay,
-                             const uint32_t *src, int sstride, const BeautifyPrefs *prefs)
+                             const BeautifyPrefs *prefs, bool dark)
 {
-    bool dark_bg = prefs->preset == BEAUTIFY_BG_SLATE || prefs->preset == BEAUTIFY_BG_AURORA;
     int step = lay->stack_step;
-    int w2 = lay->sw * 86 / 100;
-    int x2 = lay->fx + (lay->sw - w2) / 2;
-    int y2 = lay->fy - step * 2;
-    int h2 = MAXI(12, step * 2 + (int)lay->rad + 8);
-    bt_fill_rrect(canvas, stride, lay->ow, lay->oh, x2 - 1, y2 - 1, w2 + 2, h2 + 2, lay->rad + 1.f,
-                  dark_bg ? 0x64748Bu : 0xFFFFFFu, dark_bg ? 60 : 125);
-    bt_fill_rrect(canvas, stride, lay->ow, lay->oh, x2, y2, w2, h2, lay->rad,
-                  dark_bg ? 0x334155u : 0xFFFFFFu, dark_bg ? 115 : 105);
+    int middle = lay->fy - step - step / 6;
+    int inset = CLAMPI((lay->sw + 12) / 24, step * 3 / 2, step * 5 / 2);
+    inset = MINI(inset, (lay->sw - 1) / 4);
+    float cx = lay->fx + lay->sw * .5f;
+    int blur = prefs->shadow ? MINI(step, lay->pad) : 0;
+    uint32_t ink = bt_preset_is_alpha(prefs->preset) ? 0 : 0x102042u;
 
-    int w1 = lay->sw * 93 / 100;
-    int x1 = lay->fx + (lay->sw - w1) / 2;
-    int y1 = lay->fy - step;
-    int h1 = MAXI(12, step + (int)lay->rad + 8);
-    bt_fill_rrect(canvas, stride, lay->ow, lay->oh, x1 - 1, y1 - 1, w1 + 2, h1 + 2, lay->rad + 1.f,
-                  dark_bg ? 0x94A3B8u : 0xFFFFFFu, dark_bg ? 82 : 170);
-    bt_fill_rrect(canvas, stride, lay->ow, lay->oh, x1, y1, w1, h1, lay->rad,
-                  dark_bg ? 0x263042u : 0xFFFFFFu, dark_bg ? 175 : 165);
-
-    bt_draw_card(canvas, stride, lay->ow, lay->oh, src, sstride, lay->sw, lay->sh,
-                 lay->sx, lay->sy, lay->inner_rad, lay->inner_rad, true);
+    /* Paint only the exposed ledge of each sheet. Overlapping translucent
+     * fills would leave the narrower sheet visible through the wider one. */
+    for (int layer = 2; layer >= 1; layer--) {
+        bool back = layer == 2;
+        int top = back ? lay->fy - 2 * step : middle;
+        int end = back ? middle : lay->fy;
+        int left = lay->fx + layer * inset, right = lay->fx + lay->sw - layer * inset;
+        float hx = cx - left;
+        float hy = (float)(end - top);
+        float rad = MINI(hx, MINI(lay->rad, hy) * (back ? .80f : .92f));
+        uint32_t face = dark ? (back ? 0x465670u : 0x303D53u) : (back ? 0xDBE9FFu : 0xF4F9FFu);
+        int opacity = back ? 108 : 176;
+        for (int y = MAXI(0, top - blur); y < end; y++) {
+            uint32_t *row = canvas + (size_t)y * stride;
+            float t = (y - top + .5f) / hy;
+            uint32_t col = bt_blend_rgb(face, ink, (uint32_t)(t * t * (prefs->shadow ? 28.f : 10.f)));
+            for (int x = MAXI(0, left - blur); x < MINI(lay->ow, right + blur); x++) {
+                float d = bt_sdf_rbox(x + .5f, y + .5f, cx, end, hx, hy, rad);
+                float cov = bt_clampf(.5f - d, 0.f, 1.f);
+                if (blur && cov < 1.f && d < blur) {
+                    float fall = 1.f - d / blur;
+                    row[x] = bt_over_pixel(row[x], ink >> 16, (ink >> 8) & 255, ink & 255,
+                                           (uint32_t)(fall * fall * (1.f - cov) * (back ? 13.f : 21.f)));
+                }
+                if (cov <= 0.f)
+                    continue;
+                float edge = bt_clampf(1.5f + d, 0.f, 1.f);
+                uint32_t rgb = bt_blend_rgb(col, 0xFFFFFFu, (uint32_t)(edge * (dark ? 54.f : 180.f)));
+                float a = opacity + edge * (dark ? 18.f : 58.f);
+                row[x] = bt_over_pixel(row[x], (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255,
+                                       (uint32_t)(a * cov + .5f));
+            }
+        }
+    }
 }
 
 typedef struct {
@@ -403,10 +418,54 @@ static uint32_t sample_stops(const ColorStop *st, int n, float t)
     return 0xFF000000u | st[n - 1].rgb;
 }
 
-static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
-                           const uint32_t *src, int sstride, bool silver)
+/* The camera sits above the source. A single tone keeps text or stray
+ * desktop pixels in the first scanline from streaking up into the bezel. */
+static void draw_display(uint32_t *canvas, int stride, const BtLayout *lay,
+                         const uint32_t *src, int sstride, const BeautifyPrefs *prefs)
 {
-    /* Exact color stops ported 1:1 from Stitch MacBook Pro Frame Studio Study. */
+    int x0 = lay->sx - lay->inset_x, y0 = lay->sy - lay->inset_y - lay->bar_h;
+    int w = lay->sw + 2 * lay->inset_x, h = lay->sh + 2 * lay->inset_y + lay->bar_h;
+    float hx = w * .5f, hy = h * .5f;
+    float rad = MINI(lay->bez_x * .55f, MINI(hx, hy));
+    bool desktop = lay->inset_x > 0;
+    uint32_t top = desktop ? 0 : sample_top(src, sstride, lay->sw, lay->sh);
+    int tint = bt_preset_is_alpha(prefs->preset) ? 0 : 116;
+    int end = desktop ? y0 + h : lay->sy;
+    float rx = lay->sw * .5f, ry = lay->sh * .5f;
+    float blur = (float)CLAMPI(MINI(lay->inset_x, lay->inset_y), 4, 36);
+    for (int y = MAXI(0, y0); y < MINI(lay->oh, end); y++) {
+        uint32_t *row = canvas + (size_t)y * stride;
+        uint32_t left = top, right = top;
+        if (desktop) {
+            /* Tint the display with the selected backdrop, leaving transparent
+             * exports with a self-contained graphite screen. */
+            int v = (y - y0) * 255 / h;
+            left = bt_blend_rgb(bt_blend_rgb(0x3D506Du, 0x172131u, v), row[0], tint);
+            right = bt_blend_rgb(bt_blend_rgb(0x1E2B43u, 0x39415Cu, v), row[lay->ow - 1], tint);
+        }
+        for (int x = MAXI(0, x0); x < MINI(lay->ow, x0 + w); x++) {
+            if (y >= lay->sy && y < lay->sy + lay->sh && x == lay->sx + (int)lay->inner_rad + 1) {
+                x = lay->sx + lay->sw - (int)lay->inner_rad - 2;
+                continue;
+            }
+            float px = x + .5f, py = y + .5f;
+            float d = rbox_top_bot(px, py, x0 + hx, y0 + hy, hx, hy, rad, MINI(rad, 3.f));
+            uint32_t col = desktop ? bt_blend_rgb(left, right, (x - x0) * 255 / w) : top;
+            if (desktop && prefs->shadow) {
+                float edge = bt_sdf_rbox(px, py, lay->sx + rx, lay->sy + ry + blur * .2f, rx, ry, lay->inner_rad);
+                float fall = bt_clampf(1.f - edge / blur, 0.f, 1.f);
+                col = bt_blend_rgb(col, 0x040919u, (uint32_t)(fall * fall * 78.f));
+            }
+            row[x] = bt_over_pixel(row[x], (col >> 16) & 255, (col >> 8) & 255, col & 255,
+                                   (uint32_t)(bt_clampf(.5f - d, 0.f, 1.f) * 255.f + .5f));
+        }
+    }
+}
+
+static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
+                           const uint32_t *src, int sstride, const BeautifyPrefs *prefs)
+{
+    bool silver = prefs->frame == BEAUTIFY_FRAME_MBP_SILVER;
     static const ColorStop kLidSilver[] = {
         {0.00f, 0x9EA5B0u}, {0.10f, 0xDCE1E8u}, {0.32f, 0xF4F6F9u}, {0.50f, 0xFFFFFFu},
         {0.68f, 0xF4F6F9u}, {0.90f, 0xDCE1E8u}, {1.00f, 0x9EA5B0u},
@@ -444,7 +503,12 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
     float hx = (float)fw * 0.5f, hy = (float)fh * 0.5f;
     float lid_bot_r = bt_clampf(lrad * 0.2f, 2.f, 6.f);
 
-    /* Layer 1: Outer CNC anodized aluminum rim with centered top specular highlight. */
+    /* Skip the opaque center of the display in all three layers. */
+    int margin = rim + gasket + lay->bez_x * 2;
+    int skip_left = fx + margin, skip_right = fx + fw - margin;
+    int skip_top = fy + margin, skip_bottom = fy + fh - margin;
+
+    /* Anodized aluminum rim with a centered highlight. */
     const ColorStop *lid_st = silver ? kLidSilver : kLidBlack;
     uint32_t top_hi_rgb = silver ? 0xFFFFFFu : 0xA4AEBEu;
     float top_hi_a = silver ? 0.94f : 0.58f;
@@ -454,6 +518,10 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
         float vy = fh > 1 ? (float)(y - fy) / (float)(fh - 1) : 0.f;
         float top_fade = bt_clampf(1.f - (float)(y - fy) / (float)MAXI(4, rim + 4), 0.f, 1.f);
         for (int x = MAXI(0, fx - 1); x < MINI(cw, fx + fw + 1); x++) {
+            if (x == skip_left && skip_right > x && y >= skip_top && y < skip_bottom) {
+                x = skip_right - 1;
+                continue;
+            }
             float d = rbox_top_bot((float)x + 0.5f, (float)y + 0.5f, cx, cy, hx, hy, lrad, lid_bot_r);
             float cov = bt_clampf(0.5f - d, 0.f, 1.f);
             if (cov <= 0.f)
@@ -475,12 +543,16 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
         }
     }
 
-    /* Layer 2: Ultra-thin recessed black rubber gasket seam. */
+    /* Recessed black rubber gasket. */
     int gx = fx + rim, gy = fy + rim, gw = fw - rim * 2, gh = fh - rim * 2;
     float gcx = (float)gx + (float)gw * 0.5f, gcy = (float)gy + (float)gh * 0.5f;
     for (int y = MAXI(0, gy - 1); y < MINI(ch, gy + gh + 1); y++) {
         uint32_t *row = canvas + (size_t)y * stride;
         for (int x = MAXI(0, gx - 1); x < MINI(cw, gx + gw + 1); x++) {
+            if (x == skip_left && skip_right > x && y >= skip_top && y < skip_bottom) {
+                x = skip_right - 1;
+                continue;
+            }
             float d = rbox_top_bot((float)x + 0.5f, (float)y + 0.5f, gcx, gcy,
                                    (float)gw * 0.5f, (float)gh * 0.5f, grad, 2.f);
             float cov = bt_clampf(0.5f - d, 0.f, 1.f);
@@ -492,13 +564,17 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
         }
     }
 
-    /* Layer 3: Glossy deep black glass display bezel (#06070A) + 1.9x bottom chin + faint sheen. */
+    /* Glass bezel with a subtle diagonal sheen. */
     int bx = gx + gasket, by = gy + gasket, bw = gw - gasket * 2, bh = gh - gasket * 2;
     float bcx = (float)bx + (float)bw * 0.5f, bcy = (float)by + (float)bh * 0.5f;
     for (int y = MAXI(0, by); y < MINI(ch, by + bh); y++) {
         float vy = bh > 1 ? (float)(y - by) / (float)(bh - 1) : 0.f;
         uint32_t *row = canvas + (size_t)y * stride;
         for (int x = MAXI(0, bx); x < MINI(cw, bx + bw); x++) {
+            if (x == skip_left && skip_right > x && y >= skip_top && y < skip_bottom) {
+                x = skip_right - 1;
+                continue;
+            }
             float d = rbox_top_bot((float)x + 0.5f, (float)y + 0.5f, bcx, bcy,
                                    (float)bw * 0.5f, (float)bh * 0.5f, brad, 2.f);
             float cov = bt_clampf(0.5f - d, 0.f, 1.f);
@@ -518,30 +594,14 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
         }
     }
 
-    /* Safe top menu strip: seamlessly extend each top-row screenshot column upward. */
-    int safe_y = lay->sy - lay->bar_h;
-    float scx = (float)lay->sx + (float)lay->sw * 0.5f;
-    float scy = (float)safe_y + (float)(lay->sh + lay->bar_h) * 0.5f;
-    for (int y = MAXI(0, safe_y); y < MINI(ch, lay->sy); y++) {
-        uint32_t *row = canvas + (size_t)y * stride;
-        for (int x = MAXI(0, lay->sx); x < MINI(cw, lay->sx + lay->sw); x++) {
-            float d = rbox_top_bot((float)x + 0.5f, (float)y + 0.5f, scx, scy,
-                                   (float)lay->sw * 0.5f, (float)(lay->sh + lay->bar_h) * 0.5f,
-                                   lay->inner_rad, 0.f);
-            float cov = bt_clampf(0.5f - d, 0.f, 1.f);
-            if (cov > 0.f) {
-                uint32_t sp = src[CLAMPI(x - lay->sx, 0, lay->sw - 1)];
-                row[x] = bt_over_pixel(row[x], (sp >> 16) & 255u, (sp >> 8) & 255u, sp & 255u,
-                                       (uint32_t)(cov * 255.f + 0.5f));
-            }
-        }
-    }
-    bt_draw_card(canvas, stride, cw, ch, src, sstride, lay->sw, lay->sh, lay->sx, lay->sy, 0.f, 3.f, false);
+    draw_display(canvas, stride, lay, src, sstride, prefs);
 
-    /* Centered camera notch with concave upper fillets & 3-layer concentric coated optics. */
-    int nw = CLAMPI(lay->sw * 12 / 100, 18, 220);
-    int nh = lay->bar_h;
-    int nx = lay->sx + (lay->sw - nw) / 2;
+    /* Keep the camera and its fillets inside the reserved strip. */
+    int safe_y = lay->sy - lay->inset_y - lay->bar_h;
+    int screen_w = lay->sw + 2 * lay->inset_x;
+    int nw = MINI(screen_w, CLAMPI(screen_w / 10, 12, 220));
+    int nh = lay->bar_h - MAXI(1, lay->bar_h / 7);
+    int nx = lay->sx - lay->inset_x + (screen_w - nw) / 2;
     float nrad = bt_clampf((float)nh * 0.36f, 2.f, 9.f);
     float fillet = bt_clampf((float)nh * 0.28f, 1.5f, 6.f);
     float ncx = (float)nx + (float)nw * 0.5f, ncy = (float)safe_y + (float)nh * 0.5f;
@@ -567,16 +627,16 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
                 row[x] = bt_over_pixel(row[x], 6u, 7u, 10u, (uint32_t)(cov * 255.f + 0.5f));
         }
     }
-    float ring_r = bt_clampf((float)nh * 0.27f, 1.6f, 6.f);
+    float ring_r = bt_clampf((float)nh * .19f, 1.f, 5.f);
     float lens_r = bt_clampf(ring_r * 0.58f, 1.f, 3.6f);
     float opt_y = (float)safe_y + (float)nh * 0.49f;
     bt_fill_circle(canvas, stride, cw, ch, ncx, opt_y, ring_r + 0.5f, 0x242933u, 220);
     bt_fill_circle(canvas, stride, cw, ch, ncx, opt_y, ring_r, 0x101217u, 255);
     bt_fill_circle(canvas, stride, cw, ch, ncx, opt_y, lens_r, 0x13384Cu, 255);
-    bt_fill_circle(canvas, stride, cw, ch, ncx - lens_r * 0.2f, opt_y - lens_r * 0.2f, lens_r * 0.65f, 0x2E6F7Eu, 210);
+    bt_fill_circle(canvas, stride, cw, ch, ncx - lens_r * 0.2f, opt_y - lens_r * 0.2f, lens_r * 0.65f, 0x2E6F7Eu, 138);
     if (lens_r >= 1.5f)
         bt_fill_circle(canvas, stride, cw, ch, ncx - lens_r * 0.3f, opt_y - lens_r * 0.3f,
-                       bt_clampf(lens_r * 0.32f, 0.65f, 1.3f), 0xD2F0FFu, 220);
+                       bt_clampf(lens_r * 0.32f, 0.65f, 1.3f), 0xD2F0FFu, 160);
 
     /* Distinct recessed dark hinge slot separating lid and lower aluminum deck. */
     int hin_inset = (fw * 28) / 1000;
@@ -595,7 +655,7 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
         }
     }
 
-    /* Two-tier CNC aluminum base: Tier 1 flat brushed deck front face (56%). */
+    /* Brushed aluminum deck. */
     const ColorStop *deck_st = silver ? kDeckSilver : kDeckBlack;
     int bwx = lay->base_x, bwy = lay->base_y, bww = lay->base_w;
     int deck_h = lay->deck_h, under_h = lay->under_h;
@@ -620,7 +680,7 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
     }
 
     /* Sculpted center thumb scoop with shaded walls & 1px bottom specular lip. */
-    int sw_notch = CLAMPI((bww * 15) / 100, 18, 280);
+    int sw_notch = MINI(bww, CLAMPI((bww * 13) / 100, 14, 300));
     int sh_notch = CLAMPI((deck_h * 62) / 100, 3, 24);
     int snx = bwx + (bww - sw_notch) / 2;
     float snrad = bt_clampf((float)sh_notch * 0.72f, 2.f, 12.f);
@@ -655,20 +715,21 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
         }
     }
 
-    /* Tier 2: Smooth tapered curved underbody (M0,0 H960 C956,6 938,12 912,12 H48 ...). */
+    /* Round the underside tangentially into the flat base. */
     const ColorStop *under_st = silver ? kUnderSilver : kUnderBlack;
     int uy0 = bwy + deck_h;
-    float max_inset = (float)bww * 0.050f; /* 48 / 960 = 5% taper each end */
+    float max_inset = (float)bww * .038f;
     for (int y = MAXI(0, uy0); y < MINI(ch, uy0 + under_h); y++) {
-        float vy = under_h > 1 ? (float)(y - uy0) / (float)(under_h - 1) : 1.f;
-        /* Smooth S-curve matching cubic taper profile from Stitch SVG. */
-        float inset = max_inset * (vy * vy * (1.8f - 0.8f * vy));
-        float xl = (float)bwx + inset;
-        float xr = (float)(bwx + bww) - inset;
+        float vy = (y - uy0 + .5f) / under_h;
         uint32_t *row = canvas + (size_t)y * stride;
         for (int x = MAXI(0, bwx); x < MINI(cw, bwx + bww); x++) {
-            float px = (float)x + 0.5f;
-            float cov = bt_clampf(MINI(px - xl, xr - px) + 0.5f, 0.f, 1.f);
+            float side = MINI(x - bwx, bwx + bww - 1 - x) + .5f;
+            float cov = 1.f;
+            if (side < max_inset) {
+                float u = 1.f - side / max_inset;
+                float bottom = under_h * bt_sqrtf(1.f - u * u);
+                cov = bt_clampf(bottom - (y - uy0), 0.f, 1.f);
+            }
             if (cov <= 0.f)
                 continue;
             float ux = bww > 1 ? (float)(x - bwx) / (float)(bww - 1) : 0.5f;
@@ -686,7 +747,7 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
     }
 
     /* Subtle rounded rubber feet nestled cleanly beneath the tapered underbody. */
-    int foot_w = CLAMPI((bww * 36) / 1000, 10, 88);
+    int foot_w = CLAMPI((bww * 36) / 1000, 4, 88);
     int foot_off = (bww * 90) / 1000;
     int fy_pos = uy0 + under_h - 1;
     bt_fill_rrect(canvas, stride, cw, ch, bwx + foot_off, fy_pos, foot_w, lay->foot_h + 1,
@@ -698,28 +759,28 @@ static void draw_mbp_frame(uint32_t *canvas, int stride, const BtLayout *lay,
 void bt_frame_draw(uint32_t *canvas, int cstride, const BtLayout *lay,
                    const uint32_t *src, int sstride, const BeautifyPrefs *prefs)
 {
+    float top = lay->inner_rad, bottom = lay->inner_rad;
+    bool native_window = false;
     switch (prefs->frame) {
     case BEAUTIFY_FRAME_GLASS:
-        draw_glass_frame(canvas, cstride, lay, src, sstride, prefs);
+        draw_glass_frame(canvas, cstride, lay, prefs);
         break;
     case BEAUTIFY_FRAME_MACOS:
-        draw_window_bar(canvas, cstride, lay, src, sstride, false);
-        break;
     case BEAUTIFY_FRAME_BROWSER:
-        draw_window_bar(canvas, cstride, lay, src, sstride, true);
+        draw_window_bar(canvas, cstride, lay, src, sstride, prefs->frame == BEAUTIFY_FRAME_BROWSER);
+        top = 0.f;
+        native_window = true;
         break;
     case BEAUTIFY_FRAME_STACK:
-        draw_stack_frame(canvas, cstride, lay, src, sstride, prefs);
+        draw_stack_frame(canvas, cstride, lay, prefs, dark_title(src, sstride, lay->sw, lay->sh));
+        native_window = true;
         break;
     case BEAUTIFY_FRAME_MBP_BLACK:
-        draw_mbp_frame(canvas, cstride, lay, src, sstride, false);
-        break;
     case BEAUTIFY_FRAME_MBP_SILVER:
-        draw_mbp_frame(canvas, cstride, lay, src, sstride, true);
-        break;
-    default:
-        bt_draw_card(canvas, cstride, lay->ow, lay->oh, src, sstride, lay->sw, lay->sh,
-                     lay->sx, lay->sy, lay->rad, lay->rad, true);
+        draw_mbp_frame(canvas, cstride, lay, src, sstride, prefs);
+        top = lay->inset_x ? lay->inner_rad : 0.f;
+        native_window = true;
         break;
     }
+    bt_draw_card(canvas, cstride, lay, src, sstride, top, bottom, native_window);
 }
