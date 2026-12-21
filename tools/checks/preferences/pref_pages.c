@@ -108,7 +108,7 @@ void pt_check_pages(HWND window, const WCHAR *ini)
              SendMessageW(bt_frame, CB_GETCURSEL, 0, 0) == BEAUTIFY_FRAME_NONE &&
              g_pref.cfg.beautify.preset == BEAUTIFY_BG_OCEAN &&
              SendMessageW(bt_pad, CB_GETCOUNT, 0, 0) == BEAUTIFY_PAD_COUNT &&
-             SendMessageW(bt_pad, CB_GETCURSEL, 0, 0) == BEAUTIFY_PAD_STANDARD &&
+             SendMessageW(bt_pad, CB_GETCURSEL, 0, 0) == BEAUTIFY_PAD_COMPACT &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ENABLE) == BST_UNCHECKED &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_SHADOW) == BST_CHECKED &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ROUND) == BST_CHECKED,
@@ -134,9 +134,9 @@ void pt_check_pages(HWND window, const WCHAR *ini)
     config_load(&bt_cfg);
     pt_check(!bt_cfg.beautify.enabled && bt_cfg.beautify.frame == BEAUTIFY_FRAME_NONE &&
              bt_cfg.beautify.preset == BEAUTIFY_BG_OCEAN &&
-             bt_cfg.beautify.padding == BEAUTIFY_PAD_STANDARD && bt_cfg.beautify.shadow && bt_cfg.beautify.round &&
+             bt_cfg.beautify.padding == BEAUTIFY_PAD_COMPACT && bt_cfg.beautify.shadow && bt_cfg.beautify.round &&
              SendMessageW(bt_frame, CB_GETCURSEL, 0, 0) == BEAUTIFY_FRAME_NONE &&
-             SendMessageW(bt_pad, CB_GETCURSEL, 0, 0) == BEAUTIFY_PAD_STANDARD &&
+             SendMessageW(bt_pad, CB_GETCURSEL, 0, 0) == BEAUTIFY_PAD_COMPACT &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ENABLE) == BST_UNCHECKED &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_SHADOW) == BST_CHECKED &&
              IsDlgButtonChecked(g_pref.page[PG_CAPTURE], PREF_BEAUTIFY_ROUND) == BST_CHECKED,

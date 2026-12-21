@@ -78,7 +78,7 @@ static void check_parsers_and_config(void)
     Config c;
     config_defaults(&c);
     check(!c.beautify.enabled && c.beautify.preset == BEAUTIFY_BG_OCEAN &&
-          c.beautify.padding == BEAUTIFY_PAD_STANDARD && c.beautify.frame == BEAUTIFY_FRAME_NONE &&
+          c.beautify.padding == BEAUTIFY_PAD_COMPACT && c.beautify.frame == BEAUTIFY_FRAME_NONE &&
           c.beautify.shadow && c.beautify.round,
           "beautify defaults mismatch");
     check((c.toolbar.action_folded & (1u << TB_ACT_BEAUTIFY)) != 0,
@@ -106,7 +106,9 @@ static void check_parsers_and_config(void)
 
     WritePrivateProfileStringW(L"Mica", L"toolbar_actions", L"pin,save,translate,ocr,ocrcopy,long,rec,gif,privacy", ini);
     WritePrivateProfileStringW(L"Mica", L"toolbar_actions_more", L"translate,ocrcopy", ini);
+    WritePrivateProfileStringW(L"Mica", L"beautify_padding", NULL, ini);
     config_load(&loaded);
+    check(loaded.beautify.padding == BEAUTIFY_PAD_COMPACT, "missing padding should default to compact");
     check((loaded.toolbar.action_folded & (1u << TB_ACT_BEAUTIFY)) != 0 &&
           (loaded.toolbar.action_enabled & (1u << TB_ACT_BEAUTIFY)) != 0,
           "legacy INI missing beautify did not auto-fold beautify");

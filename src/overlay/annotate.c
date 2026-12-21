@@ -802,7 +802,7 @@ int annotate_cli_main(int argc, WCHAR **argv)
 {
     bool json = false, bad = argc < 5;
     bool cli_has_beautify = false, cli_has_pad = false, cli_has_frame = false, bad_beautify = false;
-    int cli_preset = BEAUTIFY_BG_OCEAN, cli_pad = BEAUTIFY_PAD_STANDARD, cli_frame = BEAUTIFY_FRAME_NONE;
+    int cli_preset = BEAUTIFY_BG_OCEAN, cli_pad = BEAUTIFY_PAD_COMPACT, cli_frame = BEAUTIFY_FRAME_NONE;
     for (int i = 5; i < argc; i++) {
         if (arg_eq(argv[i], L"--json") && !json) {
             json = true;

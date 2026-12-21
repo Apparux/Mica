@@ -403,7 +403,7 @@ void config_beautify_defaults(BeautifyPrefs *b)
 {
     b->enabled = false;
     b->preset = BEAUTIFY_BG_OCEAN;
-    b->padding = BEAUTIFY_PAD_STANDARD;
+    b->padding = BEAUTIFY_PAD_COMPACT;
     b->frame = BEAUTIFY_FRAME_NONE;
     b->shadow = true;
     b->round = true;

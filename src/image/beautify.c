@@ -73,7 +73,7 @@ void bt_sanitize_prefs(const BeautifyPrefs *in, BeautifyPrefs *out)
 {
     out->enabled = in ? in->enabled : false;
     out->preset = in ? CLAMPI(in->preset, 0, BEAUTIFY_BG_COUNT - 1) : BEAUTIFY_BG_OCEAN;
-    out->padding = in ? CLAMPI(in->padding, 0, BEAUTIFY_PAD_COUNT - 1) : BEAUTIFY_PAD_STANDARD;
+    out->padding = in ? CLAMPI(in->padding, 0, BEAUTIFY_PAD_COUNT - 1) : BEAUTIFY_PAD_COMPACT;
     out->frame = in ? CLAMPI(in->frame, 0, BEAUTIFY_FRAME_COUNT - 1) : BEAUTIFY_FRAME_NONE;
     out->shadow = in ? in->shadow : true;
     out->round = in ? in->round : true;
