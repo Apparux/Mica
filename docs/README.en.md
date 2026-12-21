@@ -1,45 +1,138 @@
 <div align="center">
 
-<img src="../pics/logo.svg" width="96" alt="Mica icon">
+<img src="../pics/logo.svg" width="84" alt="Mica icon">
 
-# Mica
+<h1>Mica</h1>
 
-**📸 A lightweight Windows tool for screenshots, pins and screen recording**
+<p><strong>A featherweight, zero-CRT native Windows tool for screenshots, pins, recording &amp; AI Agent vision</strong></p>
 
-[简体中文](../README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md)
+<p>
+  <a href="../README.md">简体中文</a> ·
+  <a href="README.zh-TW.md">繁體中文</a> ·
+  <strong>English</strong>
+</p>
 
-![Windows 10 / 11 x64](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1677e5?style=flat-square)
-[![MIT](https://img.shields.io/badge/License-MIT-22a06b?style=flat-square)](../LICENSE)
+<p>
+  <a href="https://github.com/dark-hxx/Mica/releases"><img src="https://img.shields.io/github/v/release/dark-hxx/Mica?style=flat-square&color=15AC70&label=Release" alt="Latest Release"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB?style=flat-square" alt="Windows 10 / 11 x64">
+  <img src="https://img.shields.io/badge/Stack-C11%20%2B%20x86--64%20ASM-0F172A?style=flat-square" alt="C11 + x86-64 ASM">
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-15AC70?style=flat-square" alt="MIT License"></a>
+  <a href="https://github.com/dark-hxx/Mica/stargazers"><img src="https://img.shields.io/github/stars/dark-hxx/Mica?style=flat-square&color=334155" alt="GitHub Stars"></a>
+</p>
 
-[🧰 Features (简体中文)](../FEATURES.md) · [📝 Changelog (简体中文)](../CHANGELOG.md) · [📦 Releases](https://github.com/dark-hxx/Mica/releases)
+<p>
+  <a href="#-highlights">Highlights</a> ·
+  <a href="#-showcase">Showcase</a> ·
+  <a href="#-get-started">Get Started</a> ·
+  <a href="#-ai-agent--cli">AI Agent &amp; CLI</a> ·
+  <a href="../FEATURES.md">Features</a> ·
+  <a href="../CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/dark-hxx/Mica/releases">Download</a>
+</p>
 
-<img src="../pics/demo-edit.png" alt="Select an area and draw circles, arrows, text and numbers right on it" width="66%">
 <br>
-<img src="../pics/demo-select.png" alt="Before a capture, the window or control under the mouse is found for you; the magnifier shows pixels and colors" width="32.5%"> <img src="../pics/demo-pin.png" alt="Pin a screenshot or text on top of the screen; the wheel zooms" width="32.5%">
-<br>
-<img src="../pics/demo-ocr.png" alt="Recognize text in the selected area with quick copy and translation actions" width="66%">
-<br>
-<img src="../pics/demo-long.png" alt="Scroll a page and it is stitched into one long screenshot" width="66%">
-<br>
-<img src="../pics/demo-record.png" alt="Record any screen region to MP4 or GIF with optional system audio and click ripples" width="32.5%"> <img src="../pics/demo-settings.png" alt="Customize toolbar buttons, appearance, and hotkeys in Mica Settings" width="32.5%">
+
+<img src="../pics/hero.png" width="100%" alt="Mica hero showcase: capture, annotations, color picker, QR detection, and recording">
 
 </div>
 
-## ✨ Features
+<br>
 
-- **Capture and annotate** areas, windows and controls with curved arrows, text, rectangular or brush-applied pixelation, and highlights, plus undo / redo.
-- **Pin and scroll**: keep images or text on top, select and copy text directly from pins, stitch scrolling captures, pick colors and measure with rulers or crosshairs.
-- **OCR and translation**: local recognition with Windows OCR or optional PP-OCR, table extraction, privacy masking, angled and vertical image translation, and online or offline translation.
-- **Record and customize**: MP4 / GIF with pause, audio and cursor settings, themes, hotkeys, a dedicated toolbar settings page with live preview, and a command-line interface.
-- **AI Agent & CLI integration**: `Mica.com` offers monitor/window listing, targeted window and temporary captures, auto-scroll long capture, automatic privacy redaction, batch image annotation & text overlays, MP4/GIF recording, headless local OCR with bounding boxes, clipboard read/export, pin lifecycle control, and a dedicated **AI Agent** settings page with one-click `PATH` setup and bundled Skill installation (`.agents`, Claude Code, Cursor, Antigravity, Codex, Grok), plus a standard [Agent Skill](../skills/mica/SKILL.md).
+## ✨ Highlights
 
-Built with C11, x86-64 assembly and native Windows APIs, without the C runtime. OCR and offline translation components are optional.
+| Area | What you get |
+| --- | --- |
+| **📸 Capture &amp; Annotate** | Smart region, window &amp; UI control snapping (including dark-mode panels and wheel nesting); curved arrows, 2× supersampled text, transparent numbered callouts, highlighters, brush mosaic, and full undo / redo |
+| **🎨 Screenshot Beautify** | **10 mesh backdrops**, **7 frame styles** (macOS window, browser, stacked cards, MacBook Pro Space Black / Silver) and 3 padding presets (compact by default), with true 32bpp alpha PNG output |
+| **📌 Pins, Scroll &amp; QR** | Always-on-top image &amp; text pins with smooth cursor-centered zoom, **90° rotation / flips / click-through**, a top-edge pin shelf, long-scroll stitching, and a built-in pure-C QR &amp; 1D barcode decoder |
+| **🔤 Local OCR, Privacy &amp; Translate** | **Live text selection** enabled by default; Windows OCR or optional PP-OCRv6 (tables, angled / vertical image translation, collapsible A/文 bubble); privacy auto-masking for avatars, IPs &amp; sensitive text; online, custom HTTP &amp; offline translation |
+| **🎬 Recording &amp; Measurement** | Region **MP4 (H.264)** &amp; delta-compressed **GIF** recording with system audio, mic, cursor &amp; click ripples; pixel magnifier color picker, screen ruler &amp; crosshairs |
+| **🤖 AI Agent &amp; CLI** | `Mica.com` exposes monitor/window listing, targeted capture, auto-scroll, privacy redaction, batch annotation, recording, headless local OCR with bounding boxes, and clipboard/pin control — plus one-click `PATH` &amp; Skill setup in **Settings → AI Agent** |
+
+> Built with **C11 + x86-64 assembly** and native Windows APIs (DXGI / D3D11 / GDI), **`-nostdlib` with zero C runtime**. OCR, models and offline translation are completely optional; the UI ships in **8 languages**.
+
+<br>
+
+## 🖼️ Showcase
+
+<div align="center">
+
+<img src="../pics/demo-edit.png" width="100%" alt="Capture and annotate showcase">
+<p><sub><b>Capture &amp; annotate</b> — Curved arrows, focus rings, highlighters, transparent numbered callouts, and mosaic redaction in a sleek dual-row toolbar</sub></p>
+
+<br>
+
+<img src="../pics/demo-beautify.png" width="100%" alt="Screenshot beautify showcase">
+<p><sub><b>Screenshot beautify</b> — 10 mesh backdrops, 7 frame styles &amp; 3 paddings; toggle with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> and export true-alpha PNGs</sub></p>
+
+<br>
+
+<p>
+  <img src="../pics/demo-select.png" width="49.2%" alt="Smart control snap and color picker">&nbsp;<img src="../pics/demo-pin.png" width="49.2%" alt="Desktop pins, live text and QR decoding">
+</p>
+<p><sub><b>Left: Smart control snap &amp; magnifier</b> (dark-UI aware; press <kbd>C</kbd> to copy color) &nbsp;·&nbsp; <b>Right: Pins &amp; live text</b> (drag-select copy, pure-C QR decoding &amp; click-through)</sub></p>
+
+<br>
+
+<img src="../pics/demo-ocr.png" width="100%" alt="OCR, privacy masking and collapsible translation showcase">
+<p><sub><b>OCR, privacy &amp; translation</b> — Local PP-OCRv6 / Windows OCR, automatic IP &amp; avatar masking, and a collapsible A/文 floating button</sub></p>
+
+<br>
+
+<img src="../pics/demo-long.png" width="100%" alt="Scrolling long capture showcase">
+<p><sub><b>Scrolling capture</b> — Live stitched minimap strip that strips duplicate floating buttons, sticky headers &amp; bottom bars</sub></p>
+
+<br>
+
+<p>
+  <img src="../pics/demo-record.png" width="49.2%" alt="Region recording MP4 and GIF showcase">&nbsp;<img src="../pics/demo-settings.png" width="49.2%" alt="Preferences and live-preview toolbar customization">
+</p>
+<p><sub><b>Left: Region recording</b> (MP4 / delta GIF, system audio &amp; click ripples) &nbsp;·&nbsp; <b>Right: Preferences &amp; toolbar editor</b> (12 native pages, emerald theme &amp; drag-and-drop live preview)</sub></p>
+
+</div>
+
+<br>
 
 ## 🚀 Get started
 
-Once published, installers and portable builds will be available on [Releases](https://github.com/dark-hxx/Mica/releases). The app runs in the system tray. Press **F1** to capture, **F3** to pin, or **F4** for OCR (requires Windows OCR or PP-OCR). Within a selection, **Enter** copies, **Ctrl+S** saves and **Ctrl+T** pins.
+Download the installer or portable archive from [Releases](https://github.com/dark-hxx/Mica/releases). Mica runs silently in the system tray.
 
-See the [feature list](../FEATURES.md), [translation guide](translation.md), and [Agent & CLI guide](agent-cli.md) (Simplified Chinese; install the skill with `npx skills add dark-hxx/Mica -g`). To build, put MinGW-w64 `gcc` and `windres` on PATH and run:
+### Default hotkeys
+
+| Shortcut | Action | Shortcut | Action |
+| --- | --- | --- | --- |
+| <kbd>F1</kbd> | Region / window capture | <kbd>Enter</kbd> / <kbd>Ctrl</kbd>+<kbd>C</kbd> | Copy capture |
+| <kbd>Shift</kbd>+<kbd>F1</kbd> / <kbd>Alt</kbd>+<kbd>F1</kbd> | Quick / delayed capture | <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>T</kbd> | Save / pin to screen |
+| <kbd>F3</kbd> / <kbd>Shift</kbd>+<kbd>F3</kbd> | Pin / toggle all pins | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> | Toggle beautify |
+| <kbd>F4</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd> | OCR capture / selection OCR | <kbd>Ctrl</kbd>+<kbd>L</kbd> | Scrolling capture |
+| <kbd>Alt</kbd>+<kbd>F3</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> | Pin shelf / click-through | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> / <kbd>G</kbd> | Record MP4 / GIF |
+
+> Full reference in [Features (Simplified Chinese)](../FEATURES.md) and the [translation guide](translation.md).
+
+<br>
+
+## 🤖 AI Agent &amp; CLI
+
+`Mica.com` gives scripts and AI coding agents (Claude Code, Cursor, Antigravity, Codex, Grok, etc.) a native JSON CLI with zero Node.js or Python runtime dependency. Open **Settings → AI Agent** for one-click `PATH` &amp; Skill setup, or run:
+
+```powershell
+# Install the standard Agent Skill
+npx skills add dark-hxx/Mica -g
+
+# Quick CLI examples
+Mica.com windows --json
+Mica.com capture --window active --beautify ocean --beautify-frame macos --temp --json
+Mica.com ocr --image shot.png --json
+```
+
+See the [Agent &amp; CLI guide (Simplified Chinese)](agent-cli.md) and [skills/mica/SKILL.md](../skills/mica/SKILL.md) for every command, exit code, and safety toggle.
+
+<details>
+<summary><b>🛠️ Build from source (MinGW-w64 · zero CRT)</b></summary>
+
+<br>
+
+Put MinGW-w64 `gcc` and `windres` on `PATH` and run:
 
 ```powershell
 .\build.bat
@@ -47,8 +140,12 @@ See the [feature list](../FEATURES.md), [translation guide](translation.md), and
 .\build\Mica.com version
 ```
 
-## 🙏 Credits and license
+</details>
+
+<br>
+
+## 🙏 Credits &amp; license
 
 Mica is based on [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite), migrated from [dark-hxx/sniplite](https://github.com/dark-hxx/sniplite). Thanks to the original author and contributors.
 
-The current source code is licensed under [MIT](../LICENSE), with original copyright notices retained. Third-party OCR, offline translation and models have their own licenses: see the [OCR](../res/ocr-notice.txt), [offline translation](../res/translate-notice.txt) and [paragraph model](../res/line2para-license.txt) notices.
+The current source code is licensed under [MIT](../LICENSE), retaining original copyright notices. Third-party OCR, offline translation and model components carry their own licenses: see the [OCR](../res/ocr-notice.txt), [offline translation](../res/translate-notice.txt) and [paragraph model](../res/line2para-license.txt) notices.
