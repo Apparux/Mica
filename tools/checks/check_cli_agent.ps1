@@ -92,9 +92,12 @@ try {
     if (Test-Path $isoOcr) { Remove-Item $isoOcr -Recurse -Force }
 
     # 1. Subcommand --help checks on real build/Mica.com
-    foreach ($sub in @('start', 'capture', 'ocr', 'monitors', 'windows', 'clipboard', 'pin', 'pick', 'ruler', 'status', 'settings', 'quit', 'update', 'translate')) {
+    foreach ($sub in @('start', 'capture', 'annotate', 'ocr', 'monitors', 'windows', 'clipboard', 'pin', 'pick', 'ruler', 'status', 'settings', 'quit', 'update', 'translate')) {
         $r = Invoke-Cli $realCom @($sub, '--help')
         Check ($r.Code -eq 0 -and $r.Out.Trim().Length -gt 0) "$sub --help returns exit 0 with usage"
+        if ($sub -in @('capture', 'annotate')) {
+            Check ($r.Out.Contains('--beautify-frame FRAME')) "$sub --help lists --beautify-frame FRAME"
+        }
         $r2 = Invoke-Cli $realCom @('help', $sub)
         Check ($r2.Code -eq 0 -and $r2.Out -eq $r.Out) "help $sub matches $sub --help"
     }

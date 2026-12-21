@@ -73,7 +73,7 @@ Mica.com capture --window active --privacy --temp --once --json
 Mica.com capture --wait --privacy --privacy-line --blur --temp --once --json
 
 # Beautify capture with rounded frame, soft shadow, and restrained backdrop (transparent writes 32bpp RGBA PNG)
-Mica.com capture --window active --beautify ocean --beautify-pad standard --temp --once --json
+Mica.com capture --window active --beautify ocean --beautify-pad standard --beautify-frame glass --temp --once --json
 ```
 
 Success JSON: `{"ok":true,"x":...,"y":...,"width":...,"height":...,"grab_ms":...,"file":"C:\\...\\cap_....png","saved":true,"clipboard":false,"pinned":false}`. Read `"file"` with your image/file inspection tool. Delete temp files when finished if appropriate.
@@ -150,10 +150,12 @@ Draw shapes, spotlights, blur/mosaic, step badges, or text callouts onto an imag
 Mica.com annotate --image shot.png --ops '[{"type":"rect","x":20,"y":30,"width":200,"height":80,"color":"#FF3B30","stroke":4},{"type":"arrow","x1":260,"y1":120,"x2":150,"y2":75,"color":"#FF3B30"},{"type":"number","x":265,"y":125,"value":1},{"type":"text","x":285,"y":115,"text":"Click here","color":"#FFFFFF","bg":"#111111","font_size":18}]' --out annotated.png --json
 Mica.com annotate --image shot.png --spec ops.json --temp --json
 Get-Content ops.json -Raw | Mica.com annotate --image shot.png --stdin --temp --json
-Mica.com annotate --image shot.png --beautify ocean --beautify-pad wide --out pretty.png --json
+Mica.com annotate --image shot.png --beautify ocean --beautify-pad wide --beautify-frame browser --out pretty.png --json
 ```
 
-Optional `--beautify <transparent|white|slate|ocean|emerald|sunset|violet>` and `--beautify-pad <compact|standard|wide>` (or JSON `"beautify"` field) frame the annotated image cleanly without needing `--ops`. Supported `type` values: `rect`, `ellipse`, `line`, `arrow`, `highlight` (`marker` / `pen`), `mosaic`, `blur`, `spot` (`holes`), `number` (supports optional `text`, `callout_color`, `bold`/`italic`/`underline`, `tx`/`ty`/`text_x`/`text_y`, `font_size`, `max_width`, `card`, `bg`/`background`, `bg_alpha` callout box), `text` (supports `font_size`, `color`, `bold`/`italic`/`underline`, `bg`/`bg_alpha`, `max_width`). Returns `{"ok":true,"path":"...","applied":<n>,"width":...,"height":...}`.
+Both `capture` and `annotate` support `--beautify <transparent|white|slate|ocean|emerald|sunset|violet|dawn|aurora|mist>` with optional `--beautify-pad <compact|standard|wide>` and `--beautify-frame <none|glass|macos|browser|stack|mbp_black|mbp_silver>`. For `annotate`, you can use `--beautify` without `--ops` or set `preset`, `padding` and `frame` in the JSON `beautify` object.
+
+Supported `type` values: `rect`, `ellipse`, `line`, `arrow`, `highlight` (`marker` / `pen`), `mosaic`, `blur`, `spot` (`holes`), `number` (supports optional `text`, `callout_color`, `bold`/`italic`/`underline`, `tx`/`ty`/`text_x`/`text_y`, `font_size`, `max_width`, `card`, `bg`/`background`, `bg_alpha` callout box), `text` (supports `font_size`, `color`, `bold`/`italic`/`underline`, `bg`/`bg_alpha`, `max_width`). Returns `{"ok":true,"path":"...","applied":<n>,"width":...,"height":...}`.
 
 ### Screen Recording & GIF (`record`)
 

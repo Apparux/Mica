@@ -20,7 +20,7 @@
 #define PAD 16.f
 
 enum {
-    K_NONE, K_SOURCE, K_SWAP, K_TARGET, K_CLOSE, K_SERVICE, K_ORIGINAL, K_RESULT,
+    K_NONE, K_SOURCE, K_SWAP, K_TARGET, K_FOLD, K_CLOSE, K_SERVICE, K_ORIGINAL, K_RESULT,
     K_COPY_IMAGE, K_PIN, K_SAVE, K_COPY_TEXT, K_SCROLL, K_RETRY, K_COUNT
 };
 
@@ -43,6 +43,8 @@ typedef struct {
     HWND hub, card, layer, edit, owner;
     WNDPROC edit_proc;
     RECT at; /* the selection on the screen */
+    POINT press;
+    bool collapsed, dragging, moved;
     float s;
     const TrCardTone *c;
     HBRUSH well_brush;

@@ -126,7 +126,8 @@ Mica.com windows [--filter <关键词>] [--json]
 ```powershell
 Mica.com capture [--full [--monitor <N>] | --window <hwnd|title|active> | --rect X,Y,W,H | --wait [--timeout <秒>]]
                   [--delay <1..60>] [--out <文件或文件夹\> | --temp] [--clip] [--pin] [--max-width <PX>]
-                  [--beautify <transparent|white|slate|ocean|emerald|sunset|violet> [--beautify-pad <compact|standard|wide>]]
+                  [--beautify <transparent|white|slate|ocean|emerald|sunset|violet|dawn|aurora|mist>
+                   [--beautify-pad <compact|standard|wide>] [--beautify-frame <FRAME>]]
                   [--privacy [--privacy-line] [--blur]] [--once] [--json]
 ```
 
@@ -215,10 +216,12 @@ Mica.com privacy (--image <FILE> | --full [--monitor <N>] | --window <TARGET> | 
 ### `annotate` — 批量自动标注与文字叠加（离线可用）
 
 ```powershell
-Mica.com annotate --image <FILE> [--spec <FILE> | --ops <JSON> | --stdin] [--beautify <PRESET> [--beautify-pad <PAD>]] [--out <FILE|DIR\> | --temp] [--json]
+Mica.com annotate --image <FILE> [--spec <FILE> | --ops <JSON> | --stdin]
+                   [--beautify <PRESET> [--beautify-pad <PAD>] [--beautify-frame <FRAME>]]
+                   [--out <FILE|DIR\> | --temp] [--json]
 ```
 
-`spec` 根结构支持操作数组 `[...]` 或 `{"ops": [...], "beautify": "<preset>" | {"preset": "...", "padding": "...", "shadow": true, "round": true}}`；仅美化已有图片时可直接传 `--beautify` 而省略 `--spec`/`--ops`/`--stdin`。支持 `type` 类型：
+`spec` 根结构支持操作数组 `[...]` 或 `{"ops": [...], "beautify": "<preset>" | {"preset": "...", "padding": "...", "frame": "...", "shadow": true, "round": true}}`；仅美化已有图片时可直接传 `--beautify` 而省略 `--spec`/`--ops`/`--stdin`。支持 `type` 类型：
 
 | `type` | 常用字段 | 说明 |
 | --- | --- | --- |

@@ -123,6 +123,21 @@ static int protocol(HANDLE cancel)
 {
     TrService *s = mem_alloc(sizeof *s);
     if (!s) return 1;
+    tr_defaults(s, TR_CHAT);
+    lstrcpyW(s->model, L"local-model");
+    lstrcpyW(s->url, L"http://192.168.1.2:8080/v1");
+    if (!tr_validate(s)) return 70;
+    Str endpoint = {0};
+    tr_endpoint(s, &endpoint);
+    bool chat_ok = endpoint.p && !lstrcmpW(endpoint.p, L"http://192.168.1.2:8080/v1/chat/completions");
+    str_free(&endpoint);
+    if (!chat_ok) return 71;
+    tr_defaults(s, TR_HTTP);
+    lstrcpyW(s->url, L"http://translate.example:8080/translate");
+    if (!tr_validate(s) || !http_url_allowed(L"http://[fd00::1]:11434/v1") ||
+        !http_url_allowed(L"http://localhost:8080") || !http_url_allowed(L"https://translate.example")) return 72;
+    if (http_url_allowed(L"ftp://example.org") || http_url_allowed(L"http://user:pass@host/path") ||
+        http_url_allowed(L"http://host/bad path") || http_url_allowed(L"http://host/#fragment")) return 73;
     const WCHAR *texts[] = {L"First",L"Second"};
     TrResult r[2] = {0};
     if (!tr_load(TR_MICROSOFT_ID,s) || s->type != TR_AZURE) return 2;

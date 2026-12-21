@@ -32,11 +32,11 @@ git diff --check
 | 改动领域 | 必跑检查脚本 | 覆盖内容与说明 |
 | --- | --- | --- |
 | 首选项 / 配置 / 主题 / 字体 | `tools/checks/preferences/check_preferences.ps1`、`tools/checks/check_font_list.ps1` | 模块化首选项套件（`check_preferences.c` + `pref_{annotation,daemon,pages,toolbar,translate}.c`）覆盖八语言、明暗主题、安装/便携模式、多页宽、工具栏/标注/翻译页与保存失败回滚，`check_font_list.ps1` 单独校验字体目录；隔离 INI，不碰真实配置 |
-| 托盘菜单 / 覆盖层 / 录屏控制 / IPC / 二维码交互 | `tools/checks/check_tray.ps1` | 组合 `check_tray.c`、`check_tray_overlay.c`、`check_tray_live_text.c` 与 `check_tray_qr.c`，覆盖真实原生菜单、热键文案、鼠标穿透安全网托盘、覆盖层交互、选区原位选字、选区二维码胶囊、贴图二维码交接/翻转重扫/动态菜单、录屏暂停/恢复幂等性、`IPC_PIN` 像素校验与隔离桌面上的贴图连续滚轮缩放重绘，不采集桌面 |
+| 托盘菜单 / 覆盖层 / 录屏控制 / IPC / 二维码交互 | `tools/checks/check_tray.ps1` | 组合 `check_tray.c`、`check_tray_overlay.c`、`check_tray_live_text.c` 与 `check_tray_qr.c`，覆盖隔离桌面上的译图按钮拖动、展开收起与状态更新，以及真实原生菜单、热键文案、鼠标穿透安全网托盘、覆盖层交互、选区原位选字、选区二维码胶囊、贴图二维码交接/翻转重扫/动态菜单、录屏暂停/恢复幂等性、`IPC_PIN` 像素校验与隔离桌面上的贴图连续滚轮缩放重绘，不采集桌面 |
 | 自动更新调度 | `tools/checks/check_tray.ps1` | `check_tray_update.c` 模拟更新辅助进程消息，验证常驻检查、忙时延后、失败重试与安装前开关和版本校验；不联网、不执行安装、不接触真实常驻进程 |
 | 剪贴板图片编码 / `image.S` | `tools/checks/check_clipboard.ps1` | PNG/DIB 兼容与失败路径；在独立窗口站运行，不操作用户剪贴板 |
 | 截图美化与 32bpp PNG | `tools/checks/check_beautify.ps1` | 预设/留白解析、配置兼容、梯度渐变/透明/阴影/圆角渲染、32bpp RGBA PNG 与非 PNG 叠白底及预览绘制 |
-| 翻译协议 / 并发 / 译图排版 | `tools/checks/check_translation.ps1` | 本地协议、并发顺序与译图布局样例 |
+| 翻译协议 / 并发 / 译图排版 | `tools/checks/check_translation.ps1` | 自定义 HTTP/HTTPS 地址校验、本地协议、并发顺序与译图布局样例 |
 | 窗口、UIA 元素与截图面板探测 | `tools/checks/check_snap_point.ps1` | `check_snap_point.c` 覆盖点查询与回退、超时和取消、多屏负坐标、嵌套面板、跨窗过滤、拖动与停止读图。`check_snap_controls.c` 用两种缩放的合成表单检查单个控件、相邻按钮组、对齐输入框、表单行及面板的滚轮顺序 |
 | 滚动长截图拼接 / 裁剪 / CLI | `tools/checks/check_scroll_stitch.ps1`、`check_scroll_crop.ps1`、`check_scroll_cli.ps1` | 对齐、去重底栏、裁剪边界与无全局输入滚轮协议 |
 | 贴图缩放、变换与原位选字 | `tools/checks/check_pin_text.ps1` | 缩放细笔画、局部重绘一致性、90° 旋转/翻转与工作区限位、字符边界、选区、多栏排序与 IPC 数据校验，无需 OCR 模型 |

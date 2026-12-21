@@ -303,28 +303,36 @@ X(HELP_START,
 X(HELP_CAPTURE,
   "用法：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                    [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                    [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                    [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                    [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "用法：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                    [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                    [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                    [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                    [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Usage: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                     [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                     [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                     [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                     [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "使い方：Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                      [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                      [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "사용법: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                      [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                      [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Usage : Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                      [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                      [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Aufruf: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                      [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                      [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
+  "                      [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                      [--privacy [--privacy-line] [--blur]] [--once] [--json]\n",
   "Uso: Mica capture [--full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S]]\n"
   "                   [--delay S] [--out FILE|DIR\\ | --temp] [--clip] [--pin] [--max-width PX]\n"
-  "                   [--beautify PRESET [--beautify-pad PAD]] [--privacy [--privacy-line] [--blur]] [--once] [--json]\n")
+  "                   [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                   [--privacy [--privacy-line] [--blur]] [--once] [--json]\n")
 X(HELP_OCR,
   "用法：Mica ocr [--copy]\n"
   "      Mica ocr (--image FILE | --full [--monitor N] | --window TARGET | --rect X,Y,W,H | --wait [--timeout S])\n"
@@ -506,14 +514,30 @@ X(HELP_RECORD,
   "                  [--cursor | --no-cursor] [--click-fx] [--out FILE|DIR\\ | --temp] [--json]\n"
   "     Mica record (--status | --stop) [--json]\n")
 X(HELP_ANNOTATE,
-  "用法：Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
-  "用法：Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Usage: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
-  "使い方：Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
-  "사용법: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Usage : Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Aufruf: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n",
-  "Uso: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET [--beautify-pad PAD]] [--out FILE|DIR\\ | --temp] [--json]\n")
+  "用法：Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin]\n"
+  "                    [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                    [--out FILE|DIR\\ | --temp] [--json]\n",
+  "用法：Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin]\n"
+  "                    [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                    [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Usage: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin]\n"
+  "                     [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                     [--out FILE|DIR\\ | --temp] [--json]\n",
+  "使い方：Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin]\n"
+  "                      [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                      [--out FILE|DIR\\ | --temp] [--json]\n",
+  "사용법: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin]\n"
+  "                      [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                      [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Usage : Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin]\n"
+  "                      [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                      [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Aufruf: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin]\n"
+  "                      [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                      [--out FILE|DIR\\ | --temp] [--json]\n",
+  "Uso: Mica annotate --image FILE [--spec FILE | --ops JSON | --stdin]\n"
+  "                   [--beautify PRESET [--beautify-pad PAD] [--beautify-frame FRAME]]\n"
+  "                   [--out FILE|DIR\\ | --temp] [--json]\n")
 X(HELP_SCROLL,
   "用法：Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                   [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
@@ -1894,6 +1918,8 @@ X(DELAY_TIP,
 #endif
 
 #if !defined(SETUP) && !defined(CONSOLE)
+X(TR_PIC_EXPAND, "展开翻译面板", "展開翻譯面板", "Expand translation panel", "翻訳パネルを開く", "번역 패널 펼치기", "Développer le panneau de traduction", "Übersetzungsfenster aufklappen", "Expandir el panel de traducción")
+X(TR_PIC_FOLD, "收起翻译面板", "收起翻譯面板", "Collapse translation panel", "翻訳パネルを折りたたむ", "번역 패널 접기", "Réduire le panneau de traduction", "Übersetzungsfenster einklappen", "Contraer el panel de traducción")
 /* Preferences UI selectively ported from upstream e28a57e. */
 X(P_AUDIO, "录制音频", "錄製音訊", "Record audio", "音声を録音", "오디오 녹음", "Enregistrer le son", "Audio aufnehmen", "Grabar audio")
 X(C_FILES_GROUP, "保存", "儲存", "Saving", "保存", "저장", "Enregistrement", "Speichern", "Guardado")
@@ -2352,7 +2378,15 @@ X(TR_NO_AUTH, "无认证", "無驗證", "None", "なし", "없음", "Aucune", "K
 X(TR_CLEAR_KEY, "清除已保存的密钥", "清除已儲存的金鑰", "Clear saved key", "保存したキーを削除", "저장된 키 지우기", "Effacer la clé", "Gespeicherten Schlüssel löschen", "Borrar clave guardada")
 X(TR_KEY_STORED, "已保存加密密钥；留空保留，换机后需重新输入。", "已儲存加密金鑰；留空保留，換機後需重新輸入。", "Encrypted key saved. Leave blank to keep it; enter again after moving to another PC.", "暗号化キーを保存済み。空欄で保持、別PCでは再入力が必要です。", "암호화된 키가 저장되었습니다. 비우면 유지되며 다른 PC에서는 다시 입력하세요.", "Clé chiffrée enregistrée. Laissez vide pour la garder ; ressaisissez-la sur un autre PC.", "Schlüssel verschlüsselt gespeichert. Leer lassen zum Behalten; auf anderem PC neu eingeben.", "Clave cifrada guardada. Déjala vacía para conservarla; reintrodúcela en otro equipo.")
 X(TR_OPTIONS_HINT, "高级 JSON：prompt、path；或 body、result、error、headers、languages。变量：${text}、${source}、${target}、${model}。", "進階 JSON：prompt、path；或 body、result、error、headers、languages。變數：${text}、${source}、${target}、${model}。", "Advanced JSON: prompt, path; or body, result, error, headers, languages. Variables: ${text}, ${source}, ${target}, ${model}.", "詳細 JSON: prompt, path / body, result, error, headers, languages。変数: ${text}, ${source}, ${target}, ${model}。", "고급 JSON: prompt, path / body, result, error, headers, languages. 변수: ${text}, ${source}, ${target}, ${model}.", "JSON avancé : prompt, path ; ou body, result, error, headers, languages. Variables : ${text}, ${source}, ${target}, ${model}.", "Erweitertes JSON: prompt, path; oder body, result, error, headers, languages. Variablen: ${text}, ${source}, ${target}, ${model}.", "JSON avanzado: prompt, path; o body, result, error, headers, languages. Variables: ${text}, ${source}, ${target}, ${model}.")
-X(TR_TEST_HINT, "测试仅发送 Hello, world!（英语 → 简体中文）。地址须为 HTTPS，本机 HTTP 也可用。保存后再设为默认。", "測試僅傳送 Hello, world!（英語 → 簡體中文）。位址須為 HTTPS，本機 HTTP 亦可。儲存後再設為預設。", "Test sends only Hello, world! (English → Simplified Chinese). Use HTTPS, or local HTTP. Save before setting as default.", "テストは Hello, world! のみ送信（英語→簡体字）。HTTPS またはローカル HTTP を使用。保存後に既定に設定。", "테스트는 Hello, world!만 전송합니다 (영어→중국어 간체). HTTPS 또는 로컬 HTTP를 사용하세요. 저장 후 기본값으로 설정하세요.", "Le test envoie Hello, world! (anglais → chinois simplifié). HTTPS ou HTTP local. Enregistrez avant de définir par défaut.", "Test sendet nur Hello, world! (Englisch → vereinfachtes Chinesisch). HTTPS oder lokales HTTP. Vor Standardauswahl speichern.", "La prueba envía Hello, world! (inglés → chino simplificado). HTTPS o HTTP local. Guarda antes de establecer como predeterminado.")
+X(TR_TEST_HINT,
+  "测试仅发送 Hello, world!（英语 → 简体中文）。支持 HTTPS 和 HTTP，HTTP 明文传输内容和密钥。保存后再设为默认。",
+  "測試僅傳送 Hello, world!（英語 → 簡體中文）。支援 HTTPS 和 HTTP，HTTP 以明文傳送內容和金鑰。儲存後再設為預設。",
+  "Test sends only Hello, world! (English → Simplified Chinese). HTTPS and HTTP supported. HTTP sends text and keys in plain text. Save before setting as default.",
+  "テストは Hello, world! のみ送信（英語→簡体字）。HTTPS と HTTP に対応。HTTP では本文とキーが平文で送信されます。保存後に既定に設定。",
+  "테스트는 Hello, world!만 전송합니다 (영어→중국어 간체). HTTPS와 HTTP를 지원합니다. HTTP는 내용과 키를 평문으로 전송합니다. 저장 후 기본값으로 설정하세요.",
+  "Test : Hello, world! (anglais → chinois simplifié). HTTPS et HTTP acceptés. HTTP transmet le texte et les clés en clair. Enregistrez avant de définir par défaut.",
+  "Test sendet nur Hello, world! (Englisch → vereinfachtes Chinesisch). HTTPS und HTTP möglich. HTTP sendet Text und Schlüssel im Klartext. Vor Standardauswahl speichern.",
+  "La prueba solo envía Hello, world! (inglés → chino simplificado). Se admiten HTTPS y HTTP. HTTP envía texto y claves sin cifrar. Guarda antes de establecer como predeterminado.")
 X(TR_SAVE, "保存服务", "儲存服務", "Save service", "保存", "서비스 저장", "Enregistrer", "Dienst speichern", "Guardar servicio")
 X(TR_DEFAULT, "设为默认", "設為預設", "Set default", "既定に設定", "기본값 설정", "Par défaut", "Als Standard", "Predeterminado")
 X(TR_CLOSE, "关闭", "關閉", "Close", "閉じる", "닫기", "Fermer", "Schließen", "Cerrar")

@@ -138,19 +138,20 @@ static bool http_wait(Async *a, HANDLE cancel, ULONGLONG until, DWORD *error)
     return n == WAIT_OBJECT_0 + 1 && !*error;
 }
 
-bool http_url_allowed(const WCHAR *url)
+static bool parse_url(const WCHAR *url, URL_COMPONENTS *u)
 {
     if (!url || !http_init()) return false;
     for (const WCHAR *p = url; *p; p++) if (*p <= 32 || *p == '#') return false;
+    u->dwHostNameLength = u->dwUrlPathLength = u->dwExtraInfoLength = (DWORD)-1;
+    u->dwUserNameLength = u->dwPasswordLength = (DWORD)-1;
+    return WH.crack(url, 0, 0, u) && u->dwHostNameLength && !u->dwUserNameLength && !u->dwPasswordLength &&
+           (u->nScheme == INTERNET_SCHEME_HTTPS || u->nScheme == INTERNET_SCHEME_HTTP);
+}
+
+bool http_url_allowed(const WCHAR *url)
+{
     URL_COMPONENTS u = {sizeof u};
-    u.dwHostNameLength = u.dwUserNameLength = u.dwPasswordLength = (DWORD)-1;
-    if (!WH.crack(url, 0, 0, &u) || !u.dwHostNameLength || u.dwUserNameLength || u.dwPasswordLength) return false;
-    if (u.nScheme == INTERNET_SCHEME_HTTPS) return true;
-    if (u.nScheme != INTERNET_SCHEME_HTTP) return false;
-    const WCHAR *local[] = {L"localhost", L"127.0.0.1", L"[::1]", L"::1"};
-    for (int i = 0; i < COUNTOF(local); i++)
-        if (CompareStringOrdinal(u.lpszHostName, u.dwHostNameLength, local[i], -1, TRUE) == CSTR_EQUAL) return true;
-    return false;
+    return parse_url(url, &u);
 }
 
 static bool http_response(const WCHAR *url, const WCHAR *method, const WCHAR *headers, const WCHAR *body,
@@ -159,10 +160,8 @@ static bool http_response(const WCHAR *url, const WCHAR *method, const WCHAR *he
 {
     *status = 0;
     *error = ERROR_INVALID_PARAMETER;
-    if (!http_url_allowed(url)) return false;
     URL_COMPONENTS u = {sizeof u};
-    u.dwHostNameLength = u.dwUrlPathLength = u.dwExtraInfoLength = u.dwUserNameLength = u.dwPasswordLength = (DWORD)-1;
-    if (!WH.crack(url, 0, 0, &u)) return false;
+    if (!parse_url(url, &u)) return false;
     WCHAR *host = wcs_dup(u.lpszHostName, u.dwHostNameLength);
     Str path = {0};
     str_addn(&path, u.lpszUrlPath, u.dwUrlPathLength);
@@ -170,7 +169,7 @@ static bool http_response(const WCHAR *url, const WCHAR *method, const WCHAR *he
     str_addn(&path, u.lpszExtraInfo, u.dwExtraInfoLength);
     bool secure = u.nScheme == INTERNET_SCHEME_HTTPS;
     bool local = host && (arg_eq(host, L"localhost") || arg_eq(host, L"127.0.0.1") || arg_eq(host, L"[::1]") || arg_eq(host, L"::1"));
-    if (!host || !path.p) {
+    if (!host || !path.p || (binary && !secure && !local)) {
         mem_free(host); str_free(&path); return false;
     }
     Http h = {0};

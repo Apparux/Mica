@@ -85,8 +85,11 @@ static void card_translate(void)
     tr_card_set_edit_text(L"");
     tr_card_layer_show();
     CardJob *j = mem_alloc(sizeof *j);
-    if (!j)
+    if (!j) {
+        spin(false);
+        status_set(T(NO_MEMORY), false, true);
         return;
+    }
     if (!tr_load(C.service_id, &j->service)) {
         mem_free(j);
         spin(false);
@@ -294,6 +297,13 @@ static void card_click(int k)
             retranslate();
         }
         break;
+    case K_FOLD:
+        C.collapsed = !C.collapsed;
+        C.hover = K_NONE;
+        if (C.collapsed && GetForegroundWindow() == C.card && IsWindow(C.owner))
+            SetForegroundWindow(C.owner);
+        tr_card_fit(!C.moved);
+        break;
     case K_CLOSE: card_close(true); break;
     case K_ORIGINAL:
     case K_RESULT:
@@ -378,6 +388,9 @@ static LRESULT CALLBACK card_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     switch (m) {
     case WM_PAINT: tr_card_paint(h); return 0;
     case WM_ERASEBKGND: return 1;
+    case WM_EXITSIZEMOVE:
+        C.moved = true;
+        return 0;
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORSTATIC:
         SetTextColor((HDC)wp, tr_card_cref(C.c->ink));
@@ -408,6 +421,21 @@ static LRESULT CALLBACK card_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         break;
     case WM_MOUSEMOVE: {
         POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        if (C.collapsed && C.down == K_FOLD) {
+            int dx = GetSystemMetrics(SM_CXDRAG), dy = GetSystemMetrics(SM_CYDRAG);
+            if (!C.dragging && p.x > C.press.x - dx && p.x < C.press.x + dx &&
+                p.y > C.press.y - dy && p.y < C.press.y + dy)
+                return 0;
+            C.dragging = C.moved = true;
+            ClientToScreen(h, &p);
+            MONITORINFO mi = {sizeof mi};
+            GetMonitorInfoW(MonitorFromRect(&C.at, MONITOR_DEFAULTTONEAREST), &mi);
+            int gap = tr_card_cp(10);
+            int x = CLAMPI(p.x - C.press.x, mi.rcWork.left + gap, mi.rcWork.right - gap - C.w);
+            int y = CLAMPI(p.y - C.press.y, mi.rcWork.top + gap, mi.rcWork.bottom - gap - C.w);
+            SetWindowPos(h, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            return 0;
+        }
         if (C.sb_drag && C.sb_on && C.edit) {
             int total = (int)SendMessageW(C.edit, EM_GETLINECOUNT, 0, 0);
             int first = (int)SendMessageW(C.edit, EM_GETFIRSTVISIBLELINE, 0, 0);
@@ -438,7 +466,7 @@ static LRESULT CALLBACK card_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_MOUSELEAVE:
-        if (!C.sb_drag) {
+        if (!C.sb_drag && !(C.collapsed && C.down == K_FOLD)) {
             C.hover = C.down = K_NONE;
             InvalidateRect(h, NULL, FALSE);
         }
@@ -446,6 +474,7 @@ static LRESULT CALLBACK card_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN: {
         POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         C.down = card_hit(p);
+        C.press = p;
         if (C.down == K_SCROLL && C.sb_on && C.edit) {
             if (PtInRect(&C.sb_thumb, p)) {
                 C.sb_drag = true;
@@ -470,19 +499,19 @@ static LRESULT CALLBACK card_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP: {
         POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         int at = card_hit(p), was = C.down;
-        bool was_sb = C.sb_drag || was == K_SCROLL;
+        bool dragged = C.dragging || C.sb_drag || was == K_SCROLL;
         C.down = K_NONE;
-        C.sb_drag = false;
+        C.dragging = C.sb_drag = false;
         if (GetCapture() == h)
             ReleaseCapture();
         InvalidateRect(h, NULL, FALSE);
-        if (!was_sb && at != K_NONE && at == was)
+        if (!dragged && at != K_NONE && at == was)
             card_click(at);
         return 0;
     }
     case WM_CAPTURECHANGED:
         if (C.sb_drag || C.down != K_NONE) {
-            C.sb_drag = false;
+            C.dragging = C.sb_drag = false;
             C.down = K_NONE;
             InvalidateRect(h, NULL, FALSE);
         }
@@ -578,7 +607,7 @@ static bool card_make(HWND owner, float s)
     DwmSetWindowAttribute(C.card, 20, &use_dark, sizeof use_dark);
     COLORREF bcol = C.high_contrast ? 0xFFFFFFFF : tr_card_cref(C.c->hair);
     DwmSetWindowAttribute(C.card, 34, &bcol, sizeof bcol);
-    C.edit = CreateWindowExW(0, L"EDIT", NULL, WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL |
+    C.edit = CreateWindowExW(0, L"EDIT", NULL, WS_CHILD | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL |
                              ES_NOHIDESEL, 0, 0, 0, 0, C.card, NULL, inst, NULL);
     C.edit_proc = C.edit ? (WNDPROC)SetWindowLongPtrW(C.edit, GWLP_WNDPROC, (LONG_PTR)edit_proc) : NULL;
     SendMessageW(C.edit, WM_SETFONT, (WPARAM)C.body, 0);
@@ -591,6 +620,8 @@ static bool card_make(HWND owner, float s)
 
 void tr_card_place(HWND owner, RECT at)
 {
+    if (C.card && GetCapture() == C.card)
+        ReleaseCapture();
     card_cancel();
     tr_picture_release(C.picture);
     C.picture = NULL;
@@ -605,6 +636,8 @@ void tr_card_place(HWND owner, RECT at)
     }
     C.owner = owner;
     C.at = at;
+    C.collapsed = true;
+    C.moved = C.dragging = false;
     C.paused = C.original = false;
     C.retry_id = -1;
     C.hover = C.down = K_NONE;

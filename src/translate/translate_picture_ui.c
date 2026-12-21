@@ -102,7 +102,7 @@ void tr_card_fonts_make(void)
 
 void tr_card_scroll_sync(void)
 {
-    if (!g_tr_card.edit || !g_tr_card.card) {
+    if (g_tr_card.collapsed || !g_tr_card.edit || !g_tr_card.card) {
         g_tr_card.sb_on = g_tr_card.sb_drag = false;
         g_tr_card.sb_track = g_tr_card.sb_thumb = g_tr_card.hit[K_SCROLL] = (RECT){0};
         return;
@@ -170,11 +170,13 @@ static void card_layout(int w, int h)
     int pad = tr_card_cp(PAD), chip = tr_card_cp(28), mid = tr_card_cp(HEAD_H) / 2;
     int close = tr_card_cp(26);
     k[K_CLOSE] = (RECT){w - tr_card_cp(12) - close, mid - close / 2, w - tr_card_cp(12), mid + close / 2};
+    k[K_FOLD] = k[K_CLOSE];
+    OffsetRect(&k[K_FOLD], -close - tr_card_cp(2), 0);
     int svc_sh = tr_card_cp(24);
     int svc_w = MINI(text_width(g_tr_card.small, g_tr_card.service) + tr_card_cp(24), (w - 2 * pad) * 40 / 100);
     svc_w = MAXI(tr_card_cp(54), svc_w);
-    k[K_SERVICE] = (RECT){k[K_CLOSE].left - tr_card_cp(6) - svc_w, mid - svc_sh / 2,
-                          k[K_CLOSE].left - tr_card_cp(6), mid + svc_sh / 2};
+    int svc_right = k[K_FOLD].left - tr_card_cp(6);
+    k[K_SERVICE] = (RECT){svc_right - svc_w, mid - svc_sh / 2, svc_right, mid + svc_sh / 2};
 
     int swap_w = tr_card_cp(26), gap = tr_card_cp(4);
     int lang_room = MAXI(tr_card_cp(48), k[K_SERVICE].left - tr_card_cp(8) - pad - swap_w - 2 * gap);
@@ -249,12 +251,10 @@ static void card_layout(int w, int h)
     k[K_RETRY] = retry_rc;
 }
 
-/* As wide as the footer and header need; as high as the text, between a few lines and BODY_MAX. beside:
- * placed by the selection again, else kept where it is (it may have been moved). */
-void tr_card_fit(bool beside)
+static SIZE card_size(int room, int height)
 {
-    if (!g_tr_card.card)
-        return;
+    if (g_tr_card.collapsed)
+        return (SIZE){tr_card_cp(36), tr_card_cp(36)};
     int pad = tr_card_cp(PAD);
     int seg = 2 * (MAXI(text_width(g_tr_card.label, T(TR_PIC_ORIGINAL)),
                         text_width(g_tr_card.label, T(TR_PIC_RESULT))) + tr_card_cp(24)) + tr_card_cp(6);
@@ -264,10 +264,6 @@ void tr_card_fit(bool beside)
                   + (text_width(g_tr_card.label, T(SC_SAVE)) + tr_card_cp(22)) + tr_card_cp(8)
                   + (text_width(g_tr_card.label, T(TR_COPY_RESULT)) + tr_card_cp(22));
     int need = MAXI(need_seg, need_foot);
-    MONITORINFO mi = {sizeof mi};
-    GetMonitorInfoW(MonitorFromRect(&g_tr_card.at, MONITOR_DEFAULTTONEAREST), &mi);
-    const RECT *mon = &mi.rcWork;
-    int gap = tr_card_cp(10), room = mon->right - mon->left - 2 * gap;
     int w = MINI(MAXI(tr_card_cp(CARD_W), MINI(need, tr_card_cp(CARD_MAX_W))), room);
     int body = tr_card_cp(BODY_MIN);
     if (g_tr_card.text.n) {
@@ -279,8 +275,21 @@ void tr_card_fit(bool beside)
         ReleaseDC(g_tr_card.card, dc);
         body = CLAMPI(r.bottom + tr_card_cp(22), tr_card_cp(BODY_MIN), tr_card_cp(BODY_MAX));
     }
-    int h = MINI(tr_card_cp(HEAD_H) + tr_card_cp(SEG_H) + body + tr_card_cp(STATUS_H) + tr_card_cp(FOOT_H),
-                 mon->bottom - mon->top - 2 * gap);
+    int h = tr_card_cp(HEAD_H) + tr_card_cp(SEG_H) + body + tr_card_cp(STATUS_H) + tr_card_cp(FOOT_H);
+    return (SIZE){w, MINI(h, height)};
+}
+
+/* Keep the same visible window while folded: the OCR host tracks it by class and visibility. */
+void tr_card_fit(bool beside)
+{
+    if (!g_tr_card.card)
+        return;
+    MONITORINFO mi = {sizeof mi};
+    GetMonitorInfoW(MonitorFromRect(&g_tr_card.at, MONITOR_DEFAULTTONEAREST), &mi);
+    const RECT *mon = &mi.rcWork;
+    int gap = tr_card_cp(10);
+    SIZE size = card_size(mon->right - mon->left - 2 * gap, mon->bottom - mon->top - 2 * gap);
+    int w = size.cx, h = size.cy;
     RECT now;
     GetWindowRect(g_tr_card.card, &now);
     int x = now.left, y = now.top;
@@ -300,8 +309,20 @@ void tr_card_fit(bool beside)
     x = CLAMPI(x, mon->left + gap, MAXI(mon->left + gap, mon->right - gap - w));
     y = CLAMPI(y, mon->top + gap, MAXI(mon->top + gap, mon->bottom - gap - h));
     g_tr_card.w = w;
-    card_layout(w, h);
+    if (g_tr_card.collapsed) {
+        ShowWindow(g_tr_card.edit, SW_HIDE);
+        memset(g_tr_card.hit, 0, sizeof g_tr_card.hit);
+        g_tr_card.hit[K_FOLD] = g_tr_card.status_rc = (RECT){0, 0, w, h};
+        tr_card_scroll_sync();
+    } else {
+        card_layout(w, h);
+    }
+    SetWindowTextW(g_tr_card.card, g_tr_card.collapsed ? T(TR_PIC_EXPAND) : T(TR_CAPTURE));
     SetWindowPos(g_tr_card.card, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (g_tr_card.collapsed) {
+        InvalidateRect(g_tr_card.card, NULL, FALSE);
+        return;
+    }
     int ex = g_tr_card.well_rc.left + tr_card_cp(12), er = g_tr_card.well_rc.right - tr_card_cp(12);
     int ey0 = g_tr_card.well_rc.top + tr_card_cp(10), eb0 = g_tr_card.well_rc.bottom - tr_card_cp(10);
     int avail = MAXI(1, eb0 - ey0);
@@ -309,7 +330,7 @@ void tr_card_fit(bool beside)
     int edit_h = avail >= lh ? (avail / lh) * lh : avail;
     int edit_y = ey0 + (avail - edit_h) / 2;
     int full_w = MAXI(1, er - ex);
-    SetWindowPos(g_tr_card.edit, NULL, ex, edit_y, full_w, edit_h, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(g_tr_card.edit, NULL, ex, edit_y, full_w, edit_h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     tr_card_scroll_sync();
     if (g_tr_card.sb_on) {
         SetWindowPos(g_tr_card.edit, NULL, ex, edit_y, MAXI(1, full_w - tr_card_cp(12)), edit_h,
@@ -413,6 +434,26 @@ static void paint_spinner(const Surf *s, float cx, float cy, float r)
     }
 }
 
+static void paint_folded(const Surf *s, RECT rc)
+{
+    const TrCardTone *c = g_tr_card.c;
+    bool hot = g_tr_card.hover == K_FOLD;
+    uint32_t bg = g_tr_card.down == K_FOLD ? c->accent_down : hot ? c->accent : c->badge_bg;
+    uint32_t fg = hot || g_tr_card.down == K_FOLD ? c->on_accent : c->badge_fg;
+    d_fill(s, rc, bg);
+    float size = (float)tr_card_cp(21), offset = (rc.right - size) * .5f;
+    d_icon(s, IC_TRANSLATE, offset, offset, size, fg);
+    if (g_tr_card.busy || !g_tr_card.ok) {
+        int d = tr_card_cp(13);
+        RECT badge = {rc.right - d, 0, rc.right, d};
+        round_fill(s, badge, d * .5f, c->bg);
+        if (g_tr_card.busy)
+            paint_spinner(s, rc.right - d * .5f, d * .5f, (float)tr_card_cp(5));
+        else
+            text_at(g_tr_card.strong, g_tr_card.error ? c->error : c->ink, L"!", badge, DT_CENTER);
+    }
+}
+
 void tr_card_paint(HWND h)
 {
     PAINTSTRUCT ps;
@@ -427,6 +468,12 @@ void tr_card_paint(HWND h)
         const TrCardTone *c = g_tr_card.c;
         Surf s = surf_img(&g_tr_card.canvas, 0, 0);
         int pad = tr_card_cp(PAD), w = rc.right, h_px = rc.bottom;
+        if (g_tr_card.collapsed) {
+            paint_folded(&s, rc);
+            BitBlt(win, 0, 0, w, h_px, g_tr_card.canvas.dc, 0, 0, SRCCOPY);
+            EndPaint(h, &ps);
+            return;
+        }
         d_fill(&s, rc, c->bg);
 
         /* Header: language pills, service badge pill, close button */
@@ -434,6 +481,11 @@ void tr_card_paint(HWND h)
         paint_swap(&s);
         paint_lang_pill(&s, K_TARGET, tr_code_name(tr_card_code_index(g_tr_card.target)));
         paint_service_pill(&s);
+        RECT fold = g_tr_card.hit[K_FOLD];
+        if (g_tr_card.hover == K_FOLD)
+            round_fill(&s, fold, (fold.right - fold.left) * .5f, g_tr_card.down == K_FOLD ? c->down : c->fill);
+        float cy = (fold.top + fold.bottom) * .5f;
+        d_line(&s, fold.left + tr_card_cp(7), cy, fold.right - tr_card_cp(7), cy, 1.6f * g_tr_card.s, c->muted, 255);
         RECT cl = g_tr_card.hit[K_CLOSE];
         if (g_tr_card.hover == K_CLOSE)
             round_fill(&s, cl, (float)(cl.right - cl.left) * 0.5f, g_tr_card.down == K_CLOSE ? c->down : c->fill);
@@ -461,6 +513,7 @@ void tr_card_paint(HWND h)
         /* Status row: spinner, green verified status, error, or button hover hint */
         RECT st = g_tr_card.status_rc;
         const WCHAR *hint = !tr_card_key_enabled(g_tr_card.hover) ? NULL
+                          : g_tr_card.hover == K_FOLD ? T(TR_PIC_FOLD)
                           : g_tr_card.hover == K_COPY_IMAGE ? T(TR_PIC_COPY)
                           : g_tr_card.hover == K_PIN ? T(TR_PIC_PIN)
                           : g_tr_card.hover == K_SAVE ? T(TR_PIC_SAVE)

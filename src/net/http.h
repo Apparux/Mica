@@ -10,7 +10,7 @@ void http_close(Http *h);
 BOOL http_read(HINTERNET h, void *buf, DWORD cap, DWORD *got);
 BOOL http_query(HINTERNET h, DWORD info, const WCHAR *name, void *buf, DWORD *size, DWORD *index);
 /* Bounded UTF-8 response; no redirects or ambient authentication. cancel is an event.
- * HTTPS, or HTTP to a literal loopback address only. error is a Win32 error code. */
+ * Translation endpoints accept HTTP and HTTPS. error is a Win32 error code. */
 bool http_text(const WCHAR *url, const WCHAR *method, const WCHAR *headers, const WCHAR *body,
                int timeout_ms, HANDLE cancel, Str *response, DWORD *status, DWORD *error);
 

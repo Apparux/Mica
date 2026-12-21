@@ -2,6 +2,7 @@
 #include "core/common.h"
 #include "pin/pin.h"
 #include "pin/pin_text.h"
+#include "translate/translate_picture.h"
 static HWND fixture_recorder;
 static HWND fixture_find(const WCHAR *cls, const WCHAR *title) { return fixture_recorder; }
 int fixture_pin_count(void);
@@ -370,7 +371,41 @@ static bool check_pin_xform_and_through(void)
     return ok;
 }
 
-/* The private desktop keeps the real pin off the user's desktop and focus. */
+static void check_translation_card(void)
+{
+    RECT at = {120, 100, 320, 240}, small = {0}, large = {0};
+    tr_card_place(NULL, at);
+    HWND card = FindWindowW(TR_CARD_CLASS, NULL);
+    HWND edit = FindWindowExW(card, NULL, L"EDIT", NULL);
+    UpdateWindow(card);
+    GetClientRect(card, &small);
+    tray_check(card && edit && IsWindowVisible(card) && !IsWindowVisible(edit) && small.right > 0 &&
+               small.right == small.bottom && tr_card_busy(), "Translation must start as a visible square button");
+    LPARAM center = MAKELPARAM(small.right / 2, small.bottom / 2);
+    SendMessageW(card, WM_LBUTTONDOWN, MK_LBUTTON, center);
+    SendMessageW(card, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(small.right + 30, small.bottom));
+    SendMessageW(card, WM_LBUTTONUP, 0, center);
+    tray_check(!IsWindowVisible(edit), "Dragging the translation button must not expand the panel");
+    tr_card_status(L"Fixture", L"Test details");
+    UpdateWindow(card);
+    tray_check(!IsWindowVisible(edit), "Async status updates must preserve the collapsed state");
+    SendMessageW(card, WM_LBUTTONDOWN, MK_LBUTTON, center);
+    SendMessageW(card, WM_LBUTTONUP, 0, center);
+    UpdateWindow(card);
+    GetClientRect(card, &large);
+    tray_check(IsWindowVisible(edit) && large.right > small.right && GetWindowTextLengthW(edit) == 12,
+               "Expanding must reveal the existing translation details");
+    LPARAM fold = MAKELPARAM(large.right - MulDiv(53, small.right, 36), MulDiv(26, small.bottom, 36));
+    SendMessageW(card, WM_LBUTTONDOWN, MK_LBUTTON, fold);
+    SendMessageW(card, WM_LBUTTONUP, 0, fold);
+    GetClientRect(card, &large);
+    tray_check(EqualRect(&small, &large) && !IsWindowVisible(edit) && tr_card_busy(),
+               "Folding must restore the button without closing the card");
+    tr_card_hide();
+    tray_check(!IsWindowVisible(card) && !tr_card_busy(), "Closing a folded card must end the session");
+}
+
+/* The private desktop keeps the real pin and translation card off the user's desktop. */
 static DWORD WINAPI check_pin_zoom(void *arg)
 {
     if (!SetThreadDesktop((HDESK)arg) || !pin_init(GetModuleHandleW(NULL), NULL)) return 1;
@@ -423,6 +458,7 @@ static DWORD WINAPI check_pin_zoom(void *arg)
     if (!result && !check_pin_xform_and_through()) result = 8;
     pin_close_all();
     ocr_there = saved_ocr;
+    check_translation_card();
     return result;
 }
 

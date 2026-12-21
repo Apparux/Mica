@@ -131,6 +131,10 @@ void pt_check_translate(HWND window)
     TrService disk = {0};
     pt_check(tr_load(saved_id, &disk) && !lstrcmpW(disk.name, L"Test OpenAI"),
              "Saved AI service could not be loaded from translate.ini");
+    SetDlgItemTextW(p, TR_URL, L"http://192.168.1.2:8080/v1");
+    pt_click(PG_TRANSLATE, TR_SAVE);
+    pt_check(tr_load(saved_id, &disk) && !lstrcmpW(disk.url, L"http://192.168.1.2:8080/v1"),
+             "Saving a LAN HTTP endpoint must preserve its address");
 
     pt_click(PG_TRANSLATE, TR_DEFAULT);
     int def_id = -1;
