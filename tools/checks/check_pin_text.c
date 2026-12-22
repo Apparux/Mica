@@ -1,13 +1,5 @@
 /* No GUI, engine, live clipboard, or runtime dependencies. */
-#include "pin/pin_text.h"
-
-extern bool pin_scale_preview(const Img *src, int w, int h);
-extern bool pin_scale_filtered(const Img *src, int w, int h);
-extern bool pin_resample(const Img *src, int w, int h, Img *dst, int left, int top);
-extern bool pin_img_rotate_90(const Img *src, Img *dst, bool cw);
-extern void pin_img_flip_h(Img *img);
-extern void pin_img_flip_v(Img *img);
-extern RECT pin_rotate_rect(RECT cur, int nw, int nh, RECT work, bool single_mon);
+#include "pin/pin_internal.h"
 
 static int checks, failures;
 static void check(bool ok, const char *what)
@@ -281,6 +273,29 @@ static void scaled_strokes(void)
     pixels[0] = 0x00123456;
     check(pin_resample(&src, 13, 11, &part, 0, 0) && slice[0] == 0xFF123456u &&
           slice[COUNTOF(slice) - 1] == 0xFF123456u && pixels[0] == 0x00123456u, "Clamp edge samples without changing the source");
+
+    /* Fast SSE2 bilinear + lazy mipmap path: stride > slice_w, slice consistency, and 2x/4x reduction. */
+    Pin fake = {0};
+    for (int y = 0; y < 100; y++)
+        for (int x = 0; x < 100; x++)
+            pixels[y * 100 + x] = (x == 49 || y == 49) ? 0xFF000000u : 0xFFFFFFFFu;
+    fake.img = (Img){.px = pixels, .w = 100, .h = 100};
+    static uint32_t strided[160 * 121];
+    check(pin_resample_fast(&fake, 121, 121, strided, 160, 0, 0, 121, 121), "Fast upscale succeeds with wider stride");
+    check(strided[0] == 0xFFFFFFFFu && strided[120 * 160 + 120] == 0xFFFFFFFFu, "Fast upscale preserves flat corners");
+    bool fast_slice_ok = pin_resample_fast(&fake, 121, 121, slice, 13, 54, 55, 13, 11);
+    for (int y = 0; y < 11 && fast_slice_ok; y++)
+        for (int x = 0; x < 13; x++)
+            if (slice[y * 13 + x] != strided[(55 + y) * 160 + 54 + x]) fast_slice_ok = false;
+    check(fast_slice_ok, "Fast bilinear dirty slice matches full frame");
+    check(pin_resample_fast(&fake, 24, 24, full, 24, 0, 0, 24, 24) && fake.mip[0].px != NULL && fake.mip[1].px != NULL,
+          "Strong reduction builds lazy 2x and 4x mipmaps");
+    bool mip_kept_cross = false;
+    for (int x = 0; x < 24; x++)
+        if ((full[x] & 0xFFu) < 250u) mip_kept_cross = true;
+    check(mip_kept_cross && full[0] == 0xFFFFFFFFu, "Mipmap reduction preserves thin line without dropping it");
+    pin_mip_free(&fake);
+    check(!fake.mip[0].px && !fake.mip[1].px && !fake.mip[2].px, "pin_mip_free clears all mip levels");
 }
 
 static uint32_t xform_px(int x, int y) { return 0xFF000000u | ((uint32_t)(y & 0xFF) << 12) | (uint32_t)(x & 0xFFF); }

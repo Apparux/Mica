@@ -7,8 +7,32 @@
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
 #endif
 
-#define FRAME_MS (1000.0 / 120.0)
-#define EASE_MS 116.0
+#define EASE_TAU_MS 38.0
+#define EASE_MAX_MS 180.0
+#define REST_MS 100
+
+static double monitor_frame_ms(HWND hwnd)
+{
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFOEXW mi = {{sizeof mi}};
+    DEVMODEW dm = {.dmSize = sizeof dm};
+    if (GetMonitorInfoW(mon, (MONITORINFO *)&mi) &&
+        EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) &&
+        dm.dmDisplayFrequency >= 30 && dm.dmDisplayFrequency <= 360) {
+        double ms = 1000.0 / (double)dm.dmDisplayFrequency;
+        return ms < 4.0 ? 4.0 : (ms > 16.7 ? 16.7 : ms);
+    }
+    return 1000.0 / 60.0;
+}
+
+/* exp(-u) for u in [0, 1.4] without CRT exp(): halve once and square 5th-order Taylor. */
+static double fast_exp_neg(double u)
+{
+    if (u <= 0.0) return 1.0;
+    double x = u * 0.5;
+    double e = 1.0 - x * (1.0 - x * (0.5 - x * ((1.0 / 6.0) - x * ((1.0 / 24.0) - x * (1.0 / 120.0)))));
+    return e > 0.0 ? e * e : 0.0;
+}
 
 static float limit_zoom(const Pin *p, float z)
 {
@@ -102,7 +126,7 @@ static void finish_motion(Pin *p)
     pin_wheel_cancel(p);
     apply_zoom(p, p->wheel.target);
     /* Leave the layer in place briefly across adjacent wheel gestures. */
-    if (!SetTimer(p->hwnd, PIN_TIMER_REST, 80, NULL))
+    if (!SetTimer(p->hwnd, PIN_TIMER_REST, REST_MS, NULL))
         SendMessageW(p->hwnd, WM_TIMER, PIN_TIMER_REST, 0);
 }
 
@@ -110,22 +134,28 @@ void pin_wheel_tick(Pin *p)
 {
     PinWheel *wheel = &p->wheel;
     double now = now_ms();
-    double left = wheel->end_ms - now;
-    if (left <= 0. || wheel->target == p->zoom) {
+    if (now >= wheel->end_ms || wheel->target == p->zoom) {
         finish_motion(p);
         return;
     }
 
-    /* Quadratic ease-out from the last displayed frame. Retargeting changes
-     * only the destination and deadline; it never queues another animation. */
-    double ratio = left / (wheel->end_ms - wheel->last_ms);
-    float z = wheel->target + (p->zoom - wheel->target) * (float)(ratio * ratio);
+    /* Frame-rate-independent exponential damping so render time variance never causes velocity jumps. */
+    double dt = now - wheel->last_ms;
+    if (dt < 0.5) dt = 0.5;
+    if (dt > 50.0) dt = 50.0;
+    double k = 1.0 - fast_exp_neg(dt / EASE_TAU_MS);
+    float z = (float)((double)p->zoom + ((double)wheel->target - (double)p->zoom) * k);
+    float rem = fabsf(wheel->target - z);
+    int max_dim = MAXI(p->img.w, p->img.h);
+    if (rem * (float)max_dim < 0.45f && rem < 0.002f) {
+        finish_motion(p);
+        return;
+    }
     wheel->last_ms = now;
     apply_zoom(p, z);
 
-    /* Charge rendering to this frame. Skip missed slots rather than posting
-     * work faster than large bitmaps can be shown. No process-wide tick change. */
-    double delay = FRAME_MS - (now_ms() - now);
+    /* Charge rendering to this frame and pace to the active monitor's refresh interval. */
+    double delay = wheel->frame_ms - (now_ms() - now);
     LARGE_INTEGER due = {.QuadPart = -(LONGLONG)((delay > 1. ? delay : 1.) * 10000.)};
     if (!SetWaitableTimer(wheel->clock, &due, 0, NULL, NULL, FALSE)) {
         finish_motion(p);
@@ -152,13 +182,14 @@ void pin_wheel_input(Pin *p, int delta, POINT anchor)
     }
     wheel->target = wheel_target(p, active ? wheel->target : p->zoom, delta);
     double now = now_ms();
-    wheel->end_ms = now + EASE_MS;
+    wheel->end_ms = now + EASE_MAX_MS;
     if (active) return;
     KillTimer(p->hwnd, PIN_TIMER_REST);
     if (!begin_motion(p)) {
         finish_motion(p);
         return;
     }
-    wheel->last_ms = now - FRAME_MS;
+    wheel->frame_ms = monitor_frame_ms(p->hwnd);
+    wheel->last_ms = now - wheel->frame_ms;
     pin_wheel_tick(p);
 }

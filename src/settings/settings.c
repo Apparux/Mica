@@ -424,6 +424,8 @@ void pref_select_page(int i)
 
 static void fit_settings(HWND window)
 {
+    if (IsZoomed(window) || IsIconic(window))
+        return;
     RECT rect;
     if (!GetWindowRect(window, &rect))
         return;
@@ -667,10 +669,11 @@ INT_PTR CALLBACK pref_main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return FALSE;
     case WM_APP_LAYOUT_PAGES:
         pref_hide_tip();
-        fit_settings(h);
         pref_fonts(h);
+        fit_settings(h);
         memset(g_pref.page_width, 0, sizeof g_pref.page_width);
         pref_layout_pages();
+        RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
         pref_reveal_control(GetFocus());
         return TRUE;
     case WM_APP + 30:

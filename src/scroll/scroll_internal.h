@@ -48,7 +48,8 @@ typedef struct {
     uint32_t *ty_bins; /* active SIG_BINS mask per tile row for place_fuzzy */
     int foot_est, head_est;
     bool healed_any;
-    int x0, sw;       /* the strips: first column, width */
+    int x0, sw, nstrips; /* the strips: first column, width, active count (1..STRIPS) */
+    int last_vel;        /* recent scroll delta for local search & continuity disambiguation */
     ScrollSlot *table;
     int tsize;
     int *vote;

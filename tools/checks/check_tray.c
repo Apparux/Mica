@@ -237,6 +237,16 @@ static bool zoom_settled(HWND h, int target)
     return false;
 }
 
+/* Stand in for the region UxTheme leaves at the size the pin had when it became layered. */
+static bool stale_region_goes(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    RECT box;
+    SetWindowRgn(h, CreateRectRgn(0, 0, 60, 60), FALSE);
+    if (GetWindowRgnBox(h, &box) == ERROR) return false;
+    SendMessageW(h, msg, wp, lp);
+    return GetWindowRgnBox(h, &box) == ERROR;
+}
+
 static bool check_zoom_layer(HWND h)
 {
     const LPARAM point = MAKELPARAM(310, 260);
@@ -249,6 +259,10 @@ static bool check_zoom_layer(HWND h)
     DWORD flags = 0;
     if (!(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED) ||
         GetLayeredWindowAttributes(h, NULL, &alpha, &flags)) return false;
+    if (!zoom_settled(h, 307)) return false;
+    if (!stale_region_goes(h, WM_DWMNCRENDERINGCHANGED, FALSE, 0) ||
+        !stale_region_goes(h, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), point)) return false;
+    SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), point);
     if (!zoom_settled(h, 307)) return false;
     if (!GetLayeredWindowAttributes(h, NULL, &alpha, &flags) || !(flags & LWA_ALPHA) ||
         alpha != 90 * 255 / 100) return false;
@@ -477,7 +491,7 @@ static void check_pin_resize(void)
     if (desk) CloseDesktop(desk);
     tray_check(code == 0, code == 5 ? "Double click must select words and close on blank space" :
                           code == 6 ? "Double click must close a pin without OCR or with selection disabled" :
-                          code == 7 ? "Pin zoom must restore the original opacity and release its bitmap layer" :
+                          code == 7 ? "Pin zoom must drop stale window regions, restore the opacity and release its bitmap layer" :
                           code == 8 ? "Pin rotation, stale OCR rejection, or click-through style/unlock failed" :
                           "Wheel zoom must interpolate, preserve the cursor anchor and reach the requested size");
 }

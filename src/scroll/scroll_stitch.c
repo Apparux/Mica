@@ -62,15 +62,17 @@ static void row_features(const uint32_t *row_px, uint32_t *hashes_out, uint8_t *
 {
     const uint32_t *base = row_px + L.x0;
     uint8_t tex = 0;
-    for (int s = 0; s < STRIPS; s++) {
+    for (int s = 0; s < L.nstrips; s++) {
         bool t = false;
         hashes_out[s] = strip_hash(base + s * L.sw, L.sw, &t);
         if (t)
             tex |= (uint8_t)(1u << s);
     }
+    for (int s = L.nstrips; s < STRIPS; s++)
+        hashes_out[s] = 0;
     *tex_out = tex;
 
-    int span = STRIPS * L.sw;
+    int span = L.nstrips * L.sw;
     for (int b = 0; b < SIG_BINS; b++) {
         int xa = b * span / SIG_BINS;
         int xb = (b + 1) * span / SIG_BINS;
@@ -119,54 +121,125 @@ static inline ScrollSlot *slot_of(uint32_t key)
     return &L.table[i];
 }
 
-/* Pixel-level verification of a candidate canvas offset; rejects pure-white false matches. */
+/* Compare one sampled row with the canvas and add it to the totals verify_offset judges by. */
+static void verify_sample_row(int y, int cy, int y0, int span, int xstep,
+                              int64_t *sum_d, int *total, int *feat_total, int *feat_good)
+{
+    int ty = y / TILE;
+    const uint32_t *cur_row = L.shot.px + (size_t)y * L.w;
+    const uint32_t *can_row = L.canvas + (size_t)cy * L.w;
+    const uint32_t *cur_prev = (y > y0) ? (L.shot.px + (size_t)(y - 1) * L.w) : cur_row;
+    const uint32_t *can_prev = (cy > 0) ? (L.canvas + (size_t)(cy - 1) * L.w) : can_row;
+    uint32_t cur_base = cur_row[L.x0];
+    uint32_t can_base = can_row[L.x0];
+    for (int off = 0; off < span; off += xstep) {
+        int x = L.x0 + off;
+        if (L.tile_mask[ty * L.gw + (x / TILE)])
+            continue;
+        uint32_t cp = cur_row[x], kp = can_row[x];
+        int d = px_diff(cp, kp);
+        *sum_d += MINI(d, 24);
+        (*total)++;
+        if (px_diff(cp, cur_base) >= 10 || px_diff(kp, can_base) >= 10 ||
+            px_diff(cp, cur_prev[x]) >= 10 || px_diff(kp, can_prev[x]) >= 10) {
+            (*feat_total)++;
+            if (d <= 14)
+                (*feat_good)++;
+        }
+    }
+}
+
+/* Pixel-level verification of a candidate canvas offset; rejects pure-white false matches,
+ * falls back to textured rows on sparse/narrow selections, and tolerates localized unmasked occlusions. */
 static bool verify_offset(int cand, int *mad16_out)
 {
     int y0 = MAXI(L.head_est, -cand);
     int y1 = MINI(L.h - L.foot_est, L.rows - cand);
     int ov = y1 - y0;
-    if (ov < MAXI(16, L.h / 12))
+    if (ov < MAXI(12, L.h / 16))
         return false;
-    int span = STRIPS * L.sw;
-    int ystep = MAXI(1, ov / 48);
+    int span = L.nstrips * L.sw;
     int xstep = MAXI(1, span / 64);
+    int xcnt = (span + xstep - 1) / xstep;
+    int target_rows = CLAMPI(3072 / MAXI(1, xcnt), 48, 128);
+    int ystep = MAXI(1, ov / target_rows);
+
     int64_t sum_d = 0;
     int total = 0, feat_total = 0, feat_good = 0;
-    for (int y = y0; y < y1; y += ystep) {
-        int cy = cand + y;
-        int ty = y / TILE;
-        const uint32_t *cur_row = L.shot.px + (size_t)y * L.w;
-        const uint32_t *can_row = L.canvas + (size_t)cy * L.w;
-        const uint32_t *cur_prev = (y > y0) ? (L.shot.px + (size_t)(y - 1) * L.w) : cur_row;
-        const uint32_t *can_prev = (cy > 0) ? (L.canvas + (size_t)(cy - 1) * L.w) : can_row;
-        uint32_t cur_base = cur_row[L.x0];
-        uint32_t can_base = can_row[L.x0];
-        for (int off = 0; off < span; off += xstep) {
-            int x = L.x0 + off;
-            if (L.tile_mask[ty * L.gw + (x / TILE)])
+    for (int y = y0; y < y1; y += ystep)
+        verify_sample_row(y, cand + y, y0, span, xstep, &sum_d, &total, &feat_total, &feat_good);
+
+    /* Sparse/narrow strips can have most features packed in a few short bands missed by uniform stride. */
+    if (feat_total < 32 && ystep > 1) {
+        int extra = 0;
+        for (int y = y0; y < y1 && extra < 64; y++) {
+            int cy = cand + y;
+            if (!L.ftex[y] && !L.ctex[cy])
                 continue;
-            uint32_t cp = cur_row[x], kp = can_row[x];
-            int d = px_diff(cp, kp);
-            sum_d += d;
-            total++;
-            if (px_diff(cp, cur_base) >= 10 || px_diff(kp, can_base) >= 10 ||
-                px_diff(cp, cur_prev[x]) >= 10 || px_diff(kp, can_prev[x]) >= 10) {
-                feat_total++;
-                if (d <= 14)
-                    feat_good++;
-            }
+            verify_sample_row(y, cy, y0, span, xstep, &sum_d, &total, &feat_total, &feat_good);
+            extra++;
         }
     }
-    if (total < 64 || feat_total < 16 || sum_d > (int64_t)total * 6)
+
+    int min_total = MINI(64, MAXI(24, span * 2));
+    int min_feat = (span < 64) ? 10 : 16;
+    if (total < min_total || feat_total < min_feat || sum_d > (int64_t)total * 6)
         return false;
-    if (feat_good * 100 < feat_total * 82)
+    if (feat_good * 100 < feat_total * 78)
         return false;
     if (mad16_out)
         *mad16_out = (int)((sum_d * 16) / total);
     return true;
 }
 
-static int fuzzy_score(int cand, int max_samples, int by0, int by1, int *nf_rows_out)
+/* Prefer a tightly verified continuous step over a far duplicate icon/card match. */
+static bool prefer_continuous_cand(int best_cand, int best_mad, int run_cand, int run_mad, int bh)
+{
+    if (best_mad > 24 || run_mad + 4 < best_mad)
+        return false;
+    int exp_pos = L.pos + CLAMPI(L.last_vel, -(bh / 2), bh / 2);
+    int db_pos = sc_absi(best_cand - L.pos), dr_pos = sc_absi(run_cand - L.pos);
+    int db_exp = sc_absi(best_cand - exp_pos), dr_exp = sc_absi(run_cand - exp_pos);
+    int near_lim = MINI(160, MAXI(48, bh / 3));
+    if (db_pos <= near_lim && dr_pos >= db_pos * 2 + 36)
+        return true;
+    if (L.last_vel != 0 && db_exp <= near_lim / 2 && dr_exp >= db_exp * 2 + 48)
+        return true;
+    return false;
+}
+
+static inline void fuzzy_accum_row(int y, int cy, int ov0, int64_t *err, int *wcnt, int *nf)
+{
+    uint32_t m = L.ty_bins[y / TILE];
+    if (!m)
+        return;
+    const uint8_t *fs = L.fsig + (size_t)y * SIG_BINS;
+    const uint8_t *cs = L.csig + (size_t)cy * SIG_BINS;
+    bool row_nf = (L.ftex[y] != 0 || L.ctex[cy] != 0);
+    if (!row_nf && y > ov0 && cy > 0) {
+        const uint8_t *fs0 = fs - SIG_BINS, *cs0 = cs - SIG_BINS;
+        for (int b = 0; b < SIG_BINS; b += 4) {
+            if (sc_absi((int)fs[b] - (int)fs0[b]) >= 6 || sc_absi((int)cs[b] - (int)cs0[b]) >= 6) {
+                row_nf = true;
+                break;
+            }
+        }
+    }
+    if (row_nf)
+        (*nf)++;
+    int wt = row_nf ? 4 : 1;
+    int row_err = 0, row_cnt = 0;
+    for (int b = 0; b < SIG_BINS; b++) {
+        if (!(m & (1u << b)))
+            continue;
+        row_err += sc_absi((int)fs[b] - (int)cs[b]);
+        row_cnt++;
+    }
+    *err += (int64_t)row_err * wt;
+    *wcnt += row_cnt * wt;
+}
+
+static int fuzzy_score(int cand, int max_samples, int by0, int by1, const int *ftex_rows, int nftex, int *nf_rows_out)
 {
     int ov0 = MAXI(by0, -cand);
     int ov1 = MINI(by1, L.rows - cand);
@@ -175,53 +248,162 @@ static int fuzzy_score(int cand, int max_samples, int by0, int by1, int *nf_rows
         return -1;
     int step = MAXI(1, ov / max_samples);
     int64_t err = 0;
-    int cnt = 0, nf = 0;
-    for (int y = ov0; y < ov1; y += step) {
-        int cy = cand + y;
-        uint32_t m = L.ty_bins[y / TILE];
-        if (!m)
-            continue;
-        const uint8_t *fs = L.fsig + (size_t)y * SIG_BINS;
-        const uint8_t *cs = L.csig + (size_t)cy * SIG_BINS;
-        bool row_nf = (L.ftex[y] != 0 || L.ctex[cy] != 0);
-        if (!row_nf && y > ov0 && cy > 0) {
-            const uint8_t *fs0 = fs - SIG_BINS, *cs0 = cs - SIG_BINS;
-            for (int b = 0; b < SIG_BINS; b += 4) {
-                if (sc_absi((int)fs[b] - (int)fs0[b]) >= 6 || sc_absi((int)cs[b] - (int)cs0[b]) >= 6) {
-                    row_nf = true;
-                    break;
-                }
-            }
-        }
-        if (row_nf)
-            nf++;
-        for (int b = 0; b < SIG_BINS; b++) {
-            if (!(m & (1u << b)))
+    int wcnt = 0, nf = 0;
+    for (int y = ov0; y < ov1; y += step)
+        fuzzy_accum_row(y, cand + y, ov0, &err, &wcnt, &nf);
+    if (nf < 6 && nftex > 0) {
+        int tstep = MAXI(1, nftex / max_samples);
+        for (int i = 0; i < nftex; i += tstep) {
+            int y = ftex_rows[i];
+            if (y < ov0 || y >= ov1)
                 continue;
-            err += sc_absi((int)fs[b] - (int)cs[b]);
-            cnt++;
+            fuzzy_accum_row(y, cand + y, ov0, &err, &wcnt, &nf);
         }
     }
     if (nf_rows_out)
         *nf_rows_out = nf;
-    if (cnt < 64)
+    if (wcnt < 64)
         return -1;
-    return (int)((err * 16) / cnt);
+    return (int)((err * 16) / wcnt);
 }
 
-/* Stage 2 fallback: handles subpixel DPI smoothing and small-overlap fast scrolls. */
+static bool fuzzy_search_window(int cand_lo, int cand_hi, int by0, int by1, int bh,
+                                const int *ftex_rows, int nftex, int *at_out)
+{
+    if (cand_lo > cand_hi)
+        return false;
+    enum { TOP_K = 6 };
+    int top_c[TOP_K], top_s[TOP_K], ntop = 0;
+    /* Every offset: a wider stride steps over the true one when neighbouring rows look unlike. */
+    for (int cand = cand_lo; cand <= cand_hi; cand++) {
+        int nf = 0;
+        int sc = fuzzy_score(cand, 24, by0, by1, ftex_rows, nftex, &nf);
+        if (sc >= 0 && nf >= 3) {
+            int near_idx = -1;
+            for (int k = 0; k < ntop; k++) {
+                if (sc_absi(cand - top_c[k]) < 10) {
+                    near_idx = k;
+                    break;
+                }
+            }
+            if (near_idx >= 0) {
+                if (sc < top_s[near_idx]) {
+                    top_c[near_idx] = cand;
+                    top_s[near_idx] = sc;
+                }
+            } else if (ntop < TOP_K) {
+                top_c[ntop] = cand;
+                top_s[ntop] = sc;
+                ntop++;
+            } else {
+                int worst = 0;
+                for (int k = 1; k < TOP_K; k++)
+                    if (top_s[k] > top_s[worst])
+                        worst = k;
+                if (sc < top_s[worst]) {
+                    top_c[worst] = cand;
+                    top_s[worst] = sc;
+                }
+            }
+        }
+    }
+    if (!ntop)
+        return false;
+
+    int ref_c[TOP_K * 9], ref_s[TOP_K * 9], nref = 0;
+    for (int k = 0; k < ntop; k++) {
+        int ca = MAXI(cand_lo, top_c[k] - 4), cb = MINI(cand_hi, top_c[k] + 4);
+        for (int c = ca; c <= cb; c++) {
+            bool seen = false;
+            for (int j = 0; j < nref; j++) {
+                if (ref_c[j] == c) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen)
+                continue;
+            int nf = 0;
+            int sc = fuzzy_score(c, 48, by0, by1, ftex_rows, nftex, &nf);
+            if (sc >= 0 && nf >= 3 && nref < TOP_K * 9) {
+                ref_c[nref] = c;
+                ref_s[nref] = sc;
+                nref++;
+            }
+        }
+    }
+    if (!nref)
+        return false;
+
+    /* Verify up to 3 distinct refined minima so a duplicate icon cannot hide the true alignment. */
+    int vc[3], vs[3], vm[3], nv = 0;
+    bool used[TOP_K * 9] = {0};
+    for (int pick = 0; pick < 3; pick++) {
+        int bi = -1;
+        for (int i = 0; i < nref; i++) {
+            if (used[i])
+                continue;
+            bool is_near = false;
+            for (int j = 0; j < nv; j++) {
+                if (sc_absi(ref_c[i] - vc[j]) < 8) {
+                    is_near = true;
+                    break;
+                }
+            }
+            if (is_near)
+                continue;
+            if (bi < 0 || ref_s[i] < ref_s[bi])
+                bi = i;
+        }
+        if (bi < 0)
+            break;
+        used[bi] = true;
+        int mad = 0;
+        if (verify_offset(ref_c[bi], &mad)) {
+            vc[nv] = ref_c[bi];
+            vs[nv] = ref_s[bi];
+            vm[nv] = mad;
+            nv++;
+        }
+    }
+    if (!nv)
+        return false;
+
+    int best_i = 0;
+    for (int i = 1; i < nv; i++) {
+        if (vm[i] < vm[best_i] || (vm[i] == vm[best_i] && vs[i] < vs[best_i]))
+            best_i = i;
+    }
+    for (int i = 0; i < nv; i++) {
+        if (i == best_i)
+            continue;
+        if (vs[i] < vs[best_i] * 2 + 24 && vm[i] < vm[best_i] * 2 + 32) {
+            if (prefer_continuous_cand(vc[best_i], vm[best_i], vc[i], vm[i], bh))
+                continue;
+            if (prefer_continuous_cand(vc[i], vm[i], vc[best_i], vm[best_i], bh)) {
+                best_i = i;
+                continue;
+            }
+            return false;
+        }
+    }
+    *at_out = vc[best_i];
+    return true;
+}
+
+/* Stage 2 fallback: handles subpixel DPI smoothing, narrow sparse strips, and small-overlap fast scrolls. */
 static bool place_fuzzy(int *at)
 {
     int by0 = L.head_est, by1 = L.h - L.foot_est, bh = by1 - by0;
     if (bh < MAXI(16, L.h / 4) || L.rows < MAXI(16, L.h / 4))
         return false;
-    int min_ov = MAXI(16, bh / 8);
+    int min_ov = MAXI(12, bh / 10);
     int cand_lo = MAXI(L.pos - (L.h - min_ov), -(by1 - min_ov));
     int cand_hi = MINI(L.pos + (L.h - min_ov), L.rows - by0 - min_ov);
     if (cand_lo > cand_hi)
         return false;
 
-    int span = STRIPS * L.sw;
+    int span = L.nstrips * L.sw;
     for (int ty = 0; ty < L.gh; ty++) {
         if (!L.row_has_mask[ty]) {
             L.ty_bins[ty] = 0xFFFFFFFFu;
@@ -252,89 +434,24 @@ static bool place_fuzzy(int *at)
         L.ty_bins[ty] = m;
     }
 
-    enum { TOP_K = 6 };
-    int top_c[TOP_K], top_s[TOP_K], ntop = 0;
-    for (int cand = cand_lo; cand <= cand_hi; cand += 4) {
-        int nf = 0;
-        int sc = fuzzy_score(cand, 24, by0, by1, &nf);
-        if (sc < 0 || nf < 3)
-            continue;
-        int near_idx = -1;
-        for (int k = 0; k < ntop; k++) {
-            if (sc_absi(cand - top_c[k]) < 12) {
-                near_idx = k;
-                break;
-            }
-        }
-        if (near_idx >= 0) {
-            if (sc < top_s[near_idx]) {
-                top_c[near_idx] = cand;
-                top_s[near_idx] = sc;
-            }
-        } else if (ntop < TOP_K) {
-            top_c[ntop] = cand;
-            top_s[ntop] = sc;
-            ntop++;
-        } else {
-            int worst = 0;
-            for (int k = 1; k < TOP_K; k++)
-                if (top_s[k] > top_s[worst])
-                    worst = k;
-            if (sc < top_s[worst]) {
-                top_c[worst] = cand;
-                top_s[worst] = sc;
-            }
-        }
-    }
-    if (!ntop)
-        return false;
-
-    int ref_c[TOP_K * 9], ref_s[TOP_K * 9], nref = 0;
-    for (int k = 0; k < ntop; k++) {
-        int ca = MAXI(cand_lo, top_c[k] - 4), cb = MINI(cand_hi, top_c[k] + 4);
-        for (int c = ca; c <= cb; c++) {
-            bool seen = false;
-            for (int j = 0; j < nref; j++) {
-                if (ref_c[j] == c) {
-                    seen = true;
-                    break;
-                }
-            }
-            if (seen)
+    int ftex_total = 0;
+    for (int y = by0; y < by1; y++)
+        if (L.ftex[y])
+            ftex_total++;
+    int ftex_rows[64], nftex = 0;
+    if (ftex_total > 0) {
+        int stride = MAXI(1, ftex_total / 64);
+        int seen = 0;
+        for (int y = by0; y < by1 && nftex < 64; y++) {
+            if (!L.ftex[y])
                 continue;
-            int nf = 0;
-            int sc = fuzzy_score(c, 48, by0, by1, &nf);
-            if (sc >= 0 && nf >= 3 && nref < TOP_K * 9) {
-                ref_c[nref] = c;
-                ref_s[nref] = sc;
-                nref++;
-            }
+            if (seen == 0)
+                ftex_rows[nftex++] = y;
+            if (++seen >= stride)
+                seen = 0;
         }
     }
-    if (!nref)
-        return false;
-
-    int best_i = 0;
-    for (int i = 1; i < nref; i++)
-        if (ref_s[i] < ref_s[best_i])
-            best_i = i;
-    int best_cand = ref_c[best_i], best_score = ref_s[best_i];
-    int run_i = -1;
-    for (int i = 0; i < nref; i++) {
-        if (sc_absi(ref_c[i] - best_cand) >= 8 && (run_i < 0 || ref_s[i] < ref_s[run_i]))
-            run_i = i;
-    }
-
-    int best_mad = 0;
-    if (!verify_offset(best_cand, &best_mad))
-        return false;
-    if (run_i >= 0 && ref_s[run_i] < best_score * 2 + 24) {
-        int run_mad = 0;
-        if (verify_offset(ref_c[run_i], &run_mad) && run_mad < best_mad * 2 + 32)
-            return false;
-    }
-    *at = best_cand;
-    return true;
+    return fuzzy_search_window(cand_lo, cand_hi, by0, by1, bh, ftex_rows, nftex, at);
 }
 
 static bool place_stationary(void)
@@ -352,7 +469,7 @@ static bool place_stationary(void)
         uint8_t ft = L.ftex[y], ct = L.ctex[r];
         const uint32_t *fp = (y > y0) ? (f - STRIPS) : f;
         const uint32_t *cp = (r > 0) ? (c - STRIPS) : c;
-        for (int s = 0; s < STRIPS; s++) {
+        for (int s = 0; s < L.nstrips; s++) {
             bool eq = (f[s] == c[s]);
             same += eq;
             all++;
@@ -374,8 +491,9 @@ static bool place(int *at)
 {
     int h = L.h, base = L.pos - h, nbin = 2 * h + 1;
     int lo = MAXI(L.pos - h, 0), hi = MINI(L.pos + 2 * h, L.rows);
+    int probes = 0;
     memset(L.vote, 0, (size_t)nbin * sizeof(int));
-    for (int s = 0; s < STRIPS; s++) {
+    for (int s = 0; s < L.nstrips; s++) {
         memset(L.table, 0, (size_t)L.tsize * sizeof(ScrollSlot));
         for (int r = lo; r < hi; r++) {
             uint32_t key = L.chash[(size_t)r * STRIPS + s];
@@ -392,6 +510,7 @@ static bool place(int *at)
             const ScrollSlot *e = slot_of(key);
             if (!e->key || e->n > 3)
                 continue; /* not on the canvas here, or everywhere on it */
+            probes++;
             for (int j = 0; j < e->n; j++) {
                 unsigned bin = (unsigned)(e->row[j] - y - base);
                 if (bin < (unsigned)nbin)
@@ -400,24 +519,93 @@ static bool place(int *at)
         }
     }
     int best = -1, most = 0, next = 0, need = MAXI(16, h / 8);
+    int peak_b[4], peak_v[4], npeaks = 0;
     for (int i = 0; i < nbin; i++) {
-        if (L.vote[i] > most) {
+        int v = L.vote[i];
+        if (v > most) {
             next = most;
             best = i;
-            most = L.vote[i];
-        } else if (L.vote[i] > next) {
-            next = L.vote[i];
+            most = v;
+        } else if (v > next) {
+            next = v;
+        }
+        if (v < 4)
+            continue;
+        int near_idx = -1;
+        for (int k = 0; k < npeaks; k++) {
+            if (sc_absi(i - peak_b[k]) < 6) {
+                near_idx = k;
+                break;
+            }
+        }
+        if (near_idx >= 0) {
+            if (v > peak_v[near_idx]) {
+                peak_b[near_idx] = i;
+                peak_v[near_idx] = v;
+            }
+        } else if (npeaks < 4) {
+            peak_b[npeaks] = i;
+            peak_v[npeaks] = v;
+            npeaks++;
+        } else {
+            int low = 0;
+            for (int k = 1; k < 4; k++)
+                if (peak_v[k] < peak_v[low])
+                    low = k;
+            if (v > peak_v[low]) {
+                peak_b[low] = i;
+                peak_v[low] = v;
+            }
         }
     }
     if (most >= need && most >= 2 * next) {
         *at = base + best;
         return true;
     }
-    if (best >= 0 && most >= 12 && most >= 3 * MAXI(next, 1)) {
-        int cand = base + best, mad = 0;
-        if (verify_offset(cand, &mad)) {
-            *at = cand;
+    int min_peak = MAXI(6, MINI(need / 2, probes > 0 ? probes / 8 : 6));
+    if (best >= 0 && most >= min_peak && npeaks > 0) {
+        int bh = MAXI(16, L.h - L.head_est - L.foot_est);
+        int vc[4], vm[4], vv[4], nv = 0;
+        for (int k = 0; k < npeaks; k++) {
+            if (peak_v[k] < MAXI(4, most / 3))
+                continue;
+            int cand = base + peak_b[k], mad = 0;
+            if (verify_offset(cand, &mad)) {
+                vc[nv] = cand;
+                vm[nv] = mad;
+                vv[nv] = peak_v[k];
+                nv++;
+            }
+        }
+        if (nv == 1) {
+            *at = vc[0];
             return true;
+        }
+        if (nv > 1) {
+            int bi = 0;
+            for (int k = 1; k < nv; k++) {
+                if (vm[k] < vm[bi] || (vm[k] == vm[bi] && vv[k] > vv[bi]))
+                    bi = k;
+            }
+            bool ambig = false;
+            for (int k = 0; k < nv; k++) {
+                if (k == bi)
+                    continue;
+                if (vm[k] < vm[bi] * 2 + 24) {
+                    if (prefer_continuous_cand(vc[bi], vm[bi], vc[k], vm[k], bh))
+                        continue;
+                    if (prefer_continuous_cand(vc[k], vm[k], vc[bi], vm[bi], bh)) {
+                        bi = k;
+                        continue;
+                    }
+                    ambig = true;
+                    break;
+                }
+            }
+            if (!ambig) {
+                *at = vc[bi];
+                return true;
+            }
         }
     }
     if (place_fuzzy(at))
@@ -764,8 +952,10 @@ bool scroll_stitch_frame(void)
     } else {
         int at;
         L.lost = !place(&at);
-        if (L.lost)
+        if (L.lost) {
+            L.last_vel = 0;
             return true;
+        }
         if (at != L.pos) {
             int foot_exact = 0; /* rows at the bottom that stayed where they were while the rest moved */
             while (foot_exact < L.h / 2 &&
@@ -781,18 +971,19 @@ bool scroll_stitch_frame(void)
             int foot_wide = 0, head_wide = 0;
             static_update(at, &foot_wide, &head_wide);
 
-            int foot = MINI(L.h / 2, MAXI(foot_exact, foot_wide));
+            /* Only rows with internal vertical variation inside the unchanged span prove a fixed
+             * header/footer; vertically uniform margins or scrolling card side borders stay 0. */
             int foot_tex = 0;
-            for (int i = 0; i < foot_exact; i++) {
+            for (int i = 1; i < foot_exact; i++) {
                 int y = L.h - 1 - i;
-                if (L.ftex[y] || (i > 0 && memcmp(L.fhash + (size_t)y * STRIPS,
-                                                  L.fhash + (size_t)(y + 1) * STRIPS, STRIPS * sizeof(uint32_t))))
+                if (memcmp(L.fhash + (size_t)y * STRIPS,
+                           L.fhash + (size_t)(y + 1) * STRIPS, STRIPS * sizeof(uint32_t)))
                     foot_tex = i + 1;
             }
             int head_tex = 0;
-            for (int i = 0; i < head_exact; i++) {
-                if (L.ftex[i] || (i > 0 && memcmp(L.fhash + (size_t)i * STRIPS,
-                                                  L.fhash + (size_t)(i - 1) * STRIPS, STRIPS * sizeof(uint32_t))))
+            for (int i = 1; i < head_exact; i++) {
+                if (memcmp(L.fhash + (size_t)i * STRIPS,
+                           L.fhash + (size_t)(i - 1) * STRIPS, STRIPS * sizeof(uint32_t)))
                     head_tex = i + 1;
             }
             int foot_est = MINI(L.h / 2, MAXI(foot_tex, foot_wide));
@@ -802,7 +993,10 @@ bool scroll_stitch_frame(void)
             L.foot_est = foot_est;
             L.head_est = head_est;
 
-            /* Drop the previous footer on the way down, or the overshoot on the way back. */
+            /* Use filtered foot_est so plain blank margins never chop the canvas in half. */
+            int foot = foot_est;
+            int step = at - L.pos;
+            L.last_vel = (L.last_vel == 0) ? step : (L.last_vel + step * 2) / 3;
             int keep = MAXI(0, MINI(L.pos, at)) + L.h - foot;
             if (L.rows > keep) {
                 L.rows = keep;
@@ -864,7 +1058,7 @@ void scroll_stitch_free(void)
     L.table = NULL;
     L.vote = NULL;
     L.gw = L.gh = L.chealed_stride = 0;
-    L.ref_pos = L.foot_est = L.head_est = 0;
+    L.ref_pos = L.foot_est = L.head_est = L.last_vel = 0;
     L.healed_any = false;
 }
 
@@ -874,10 +1068,13 @@ bool scroll_stitch_start(int w, int h)
     L.w = w, L.h = h;
     L.first = true, L.lost = false;
     L.rows = L.pos = 0, L.committed = 0;
-    L.ref_pos = L.foot_est = L.head_est = 0;
+    L.ref_pos = L.foot_est = L.head_est = L.last_vel = 0;
     L.healed_any = false;
     L.max_rows = MAXI(MINI(MAX_ROWS, MAX_PIXELS / w), 2 * h);
-    L.x0 = w / 16, L.sw = MAXI((w - 2 * L.x0) / STRIPS, 1);
+    L.x0 = (w <= 96) ? MINI(w / 16, 2) : (w / 16);
+    int inner = MAXI(1, w - 2 * L.x0);
+    L.nstrips = (inner >= 128) ? STRIPS : CLAMPI(inner / 16, 1, STRIPS);
+    L.sw = MAXI(inner / L.nstrips, 1);
     L.gw = (w + TILE - 1) / TILE;
     L.gh = (h + TILE - 1) / TILE;
     L.chealed_stride = (L.gw + 7) / 8;

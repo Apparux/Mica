@@ -168,7 +168,7 @@ static void check_hotkey_alert(int theme, const WCHAR *file)
     g_alert_file = file;
     SetTimer(NULL, 0, 50, pt_render_alert);
     pt_check(settings_hotkey_alert(theme, keys) == (theme == THEME_LIGHT), "Hotkey alert keyboard action failed");
-    pt_check(!g_pref_alert.conflicts && !g_pref_style.body && !g_pref_style.title && !g_pref_style.nav_sel,
+    pt_check(!g_pref_alert.conflicts && !g_pref_alert.fonts.body && !g_pref_style.body,
              "Hotkey alert retained temporary state");
     g_alert_file = NULL;
 }

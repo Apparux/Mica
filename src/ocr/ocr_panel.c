@@ -533,11 +533,47 @@ void ocr_panel_copy(void)
     mem_free(t);
 }
 
+static void panel_make_fonts(float s)
+{
+    U.s = s;
+    if (U.font) DeleteObject(U.font);
+    if (U.font_bold) DeleteObject(U.font_bold);
+    if (U.font_small) DeleteObject(U.font_small);
+    if (U.mono_font) DeleteObject(U.mono_font);
+    U.font = ui_font_w(s, 13.5f, FW_NORMAL);
+    U.font_bold = ui_font_w(s, 13.f, FW_SEMIBOLD);
+    U.font_small = ui_font_w(s, 12.f, FW_NORMAL);
+    U.mono_font = CreateFontW(-px(12.5f), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                              FIXED_PITCH | FF_MODERN, mono_font_face());
+}
+
+static void panel_rescale(HWND h, UINT dpi, const RECT *sug)
+{
+    if (!dpi)
+        dpi = GetDpiForWindow(h);
+    float s = (dpi ? dpi : 96) / 96.f;
+    if (s != U.s) {
+        panel_make_fonts(s);
+        if (U.edit)
+            SendMessageW(U.edit, WM_SETFONT, (WPARAM)((U.as_table && U.as_md) ? U.mono_font : U.font), TRUE);
+    }
+    window_fit_work(h, sug, px(8));
+    panel_layout();
+    RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
+}
+
 static LRESULT CALLBACK panel_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
     case WM_PAINT: panel_paint(h); return 0;
     case WM_ERASEBKGND: return 1;
+    case WM_DPICHANGED:
+        panel_rescale(h, HIWORD(wp), (const RECT *)lp);
+        return 0;
+    case WM_DISPLAYCHANGE:
+        panel_rescale(h, 0, NULL);
+        return 0;
     case WM_DRAWITEM: {
         const DRAWITEMSTRUCT *item = (const DRAWITEMSTRUCT *)lp;
         if (item->CtlType == ODT_BUTTON) {
@@ -648,17 +684,7 @@ void ocr_panel_place(const Wire *w)
         wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
         wc.lpszClassName = PANEL_CLASS;
         RegisterClassW(&wc);
-        U.s = s;
-        if (U.font) DeleteObject(U.font);
-        if (U.font_bold) DeleteObject(U.font_bold);
-        if (U.font_small) DeleteObject(U.font_small);
-        if (U.mono_font) DeleteObject(U.mono_font);
-        U.font = ui_font_w(s, 13.5f, FW_NORMAL);
-        U.font_bold = ui_font_w(s, 13.f, FW_SEMIBOLD);
-        U.font_small = ui_font_w(s, 12.f, FW_NORMAL);
-        U.mono_font = CreateFontW(-px(12.5f), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                  FIXED_PITCH | FF_MODERN, mono_font_face());
+        panel_make_fonts(s);
         U.panel = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_CONTROLPARENT, PANEL_CLASS, L"Mica",
                                   WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, owner, NULL, wc.hInstance, NULL);
         if (!U.panel)

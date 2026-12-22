@@ -21,9 +21,13 @@ typedef struct {
     int hover_idx, nslots;
     struct { RECT rc; bool actions; uint8_t item; } slots[T_LAST + TB_ACT_COUNT];
 } ToolPreviewState;
+typedef struct { HFONT title, heading, body, strong, small; } PrefPopupFonts;
 typedef struct {
     bool ask, keys;
     int result, focus, hot, down;
+    HWND owner;
+    UINT dpi;
+    PrefPopupFonts fonts;
     RECT button[2], icon, body;
     const WCHAR *text;
     const WCHAR (*conflicts)[40];
@@ -32,6 +36,9 @@ typedef struct {
 } PrefAlertState;
 typedef struct {
     AnnoPrefs draft;
+    HWND owner;
+    UINT dpi;
+    PrefPopupFonts fonts;
     int result, sel_group, sel_idx, focus_area;
     bool keys;
     int hover_kind, hover_group, hover_idx, down_kind, down_group, down_idx;
@@ -68,7 +75,8 @@ extern const int kPrefGlobalLabels[HK_COUNT];
 extern const uint8_t kPrefActionBtns[TB_ACT_COUNT];
 
 /* Inline geometry & color helpers. */
-static inline int pref_dip(HWND h, int value) { return MulDiv(value, GetDpiForWindow(h), 96); }
+static inline int pref_dip_for(UINT dpi, int value) { return MulDiv(value, dpi ? dpi : 96, 96); }
+static inline int pref_dip(HWND h, int value) { return pref_dip_for(GetDpiForWindow(h), value); }
 static inline COLORREF pref_tone(COLORREF a, COLORREF b, int alpha)
 {
     return RGB((GetRValue(a) * (255 - alpha) + GetRValue(b) * alpha) / 255,
@@ -86,6 +94,8 @@ void pref_palette(void);
 void pref_colors(int theme);
 HFONT pref_font(HWND window, int size, int weight);
 void pref_fonts(HWND h);
+void pref_popup_fonts(PrefPopupFonts *f, UINT dpi);
+void pref_popup_fonts_free(PrefPopupFonts *f);
 void pref_shape(HDC dc, RECT r, int radius, COLORREF color);
 void pref_px_shape(float l, float t, float r, float b, float radius, float ring, COLORREF c);
 void pref_px_round(float l, float t, float r, float b, float radius, COLORREF c);

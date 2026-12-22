@@ -99,7 +99,7 @@ void pref_palette(void)
     DwmSetWindowAttribute(g_pref.dlg, 35, &caption, sizeof caption);
 }
 
-HFONT pref_font(HWND window, int size, int weight)
+static HFONT font_at(UINT dpi, int size, int weight)
 {
     LOGFONTW lf = {0};
     lf.lfCharSet = DEFAULT_CHARSET;
@@ -108,9 +108,34 @@ HFONT pref_font(HWND window, int size, int weight)
     lf.lfQuality = CLEARTYPE_QUALITY;
     lf.lfPitchAndFamily = DEFAULT_PITCH;
     lstrcpynW(lf.lfFaceName, ui_font_face(), LF_FACESIZE);
-    lf.lfHeight = -pref_dip(window, size);
+    lf.lfHeight = -pref_dip_for(dpi, size);
     lf.lfWeight = weight;
     return CreateFontIndirectW(&lf);
+}
+
+HFONT pref_font(HWND window, int size, int weight)
+{
+    return font_at(GetDpiForWindow(window), size, weight);
+}
+
+void pref_popup_fonts_free(PrefPopupFonts *f)
+{
+    HFONT all[] = {f->title, f->heading, f->body, f->strong, f->small};
+    for (int i = 0; i < (int)COUNTOF(all); i++)
+        if (all[i])
+            DeleteObject(all[i]);
+    memset(f, 0, sizeof *f);
+}
+
+/* A popup can be at another scale than the page, whose controls keep using the shared fonts. */
+void pref_popup_fonts(PrefPopupFonts *f, UINT dpi)
+{
+    pref_popup_fonts_free(f);
+    f->title = font_at(dpi, 18, FW_SEMIBOLD);
+    f->heading = font_at(dpi, 12, FW_SEMIBOLD);
+    f->body = font_at(dpi, 14, FW_NORMAL);
+    f->strong = font_at(dpi, 14, FW_SEMIBOLD);
+    f->small = font_at(dpi, 12, FW_NORMAL);
 }
 
 void pref_fonts(HWND h)

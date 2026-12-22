@@ -304,7 +304,8 @@ static void test_subpixel_jitter(void)
     check(scroll_stitch_start(W, H), "stitch_start", tag);
     make_sparse_doc(doc, DOC_H);
 
-    const int steps[] = {0, 100, 220, 360, 500, 640, 800, 920};
+    /* Moves with every remainder of 4, so no search stride can pass by luck. */
+    const int steps[] = {0, 100, 221, 363, 500, 640, 801, 920};
     for (int i = 0; i < COUNTOF(steps); i++) {
         for (int y = 0; y < H; y++) {
             int dy = steps[i] + y;
@@ -607,6 +608,107 @@ static void test_narrow_stitch_and_preview(void)
     L.tw = L.trows = L.tcap = 0;
 }
 
+/* Reproduces a 58px-wide WeChat-style strip: large solid gaps, two identical rounded blue icons,
+ * and small smooth-scroll steps with subpixel jitter (must never shrink canvas or misalign). */
+static void test_narrow_sparse_repeating_small_steps(void)
+{
+    const char *tag = "narrow_58_sparse_repeat";
+    enum { NW = 58, NH = 600, DOC_H = 1400 };
+    uint32_t *doc = mem_alloc((size_t)DOC_H * NW * 4);
+    fill_solid(doc, NW, DOC_H, 0xFFF3F4F6u);
+
+    /* Draw a sequence of 38x38 avatars every 110px, with two identical blue rounded squares
+     * and a >200px solid blank gap near the bottom of the initial viewport. */
+    const int ys[] = {24, 134, 244, 620, 730, 840, 960, 1090, 1220};
+    for (int k = 0; k < COUNTOF(ys); k++) {
+        int y0 = ys[k];
+        bool dup_blue = (k == 1 || k == 2);
+        for (int dy = 0; dy < 38; dy++) {
+            for (int dx = 0; dx < 38; dx++) {
+                int rx = dx < 6 ? 6 - dx : (dx >= 32 ? dx - 31 : 0);
+                int ry = dy < 6 ? 6 - dy : (dy >= 32 ? dy - 31 : 0);
+                if (rx * rx + ry * ry > 36)
+                    continue;
+                uint32_t col;
+                if (dup_blue) {
+                    col = ((dx >= 12 && dx <= 25 && dy >= 14 && dy <= 23) ? 0xFF93C5FDu : 0xFF1D4ED8u);
+                } else {
+                    uint32_t h = hash32((uint32_t)(k * 997 + dy * 37 + dx * 13));
+                    col = 0xFF000000u | (h & 0xFFFFFFu);
+                }
+                doc[(size_t)(y0 + dy) * NW + (10 + dx)] = col;
+            }
+        }
+    }
+
+    check(scroll_stitch_start(NW, NH), "narrow 58x600 stitch_start", tag);
+    const int steps[] = {0, 6, 14, 23, 36, 52, 74, 104, 144, 196, 260, 340, 440, 560, 680, 800};
+    for (int i = 0; i < COUNTOF(steps); i++) {
+        for (int y = 0; y < NH; y++) {
+            int sy = steps[i] + y;
+            for (int x = 0; x < NW; x++) {
+                uint32_t c = doc[(size_t)sy * NW + x];
+                if (i > 0 && (c & 0xFFFFFFu) != 0xF3F4F6u) {
+                    int jit = ((x + y + i) % 3) - 1;
+                    int r = CLAMPI((int)((c >> 16) & 0xFFu) + jit, 0, 255);
+                    int g = CLAMPI((int)((c >> 8) & 0xFFu) + jit, 0, 255);
+                    int b = CLAMPI((int)(c & 0xFFu) + jit, 0, 255);
+                    c = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+                }
+                L.shot.px[(size_t)y * NW + x] = c;
+            }
+        }
+        scroll_stitch_frame();
+        if (L.lost || L.pos != steps[i])
+            fprintf(stderr, "  diag narrow step %d (want %d): lost=%d pos=%d rows=%d foot=%d\n",
+                    i, steps[i], L.lost, L.pos, L.rows, L.foot_est);
+        check(!L.lost && L.pos == steps[i], "narrow sparse small-step aligns cleanly", tag);
+        check(L.rows >= NH + steps[i], "blank bottom never shrinks canvas mid-scroll", tag);
+    }
+    scroll_stitch_finish();
+    check(L.rows == DOC_H, "narrow sparse final height matches document", tag);
+    scroll_stitch_free();
+    mem_free(doc);
+}
+
+/* Complex page with an unmasked 15% fixed sidebar + hovered row from frame 1 (breaks cold-start deadlock). */
+static void test_unmasked_sidebar_and_hover(void)
+{
+    const char *tag = "unmasked_sidebar_hover";
+    enum { DOC_H = 1200 };
+    uint32_t *doc = mem_alloc((size_t)DOC_H * W * 4);
+    make_chat_doc(doc, DOC_H, false);
+    check(scroll_stitch_start(W, H), "stitch_start", tag);
+
+    const int steps[] = {0, 28, 64, 112, 180, 260, 360, 480, 600, 720};
+    for (int i = 0; i < COUNTOF(steps); i++) {
+        memcpy(L.shot.px, doc + (size_t)steps[i] * W, (size_t)W * H * 4);
+        /* 15% fixed right sidebar with textured items */
+        for (int y = 0; y < H; y++) {
+            for (int x = W - 96; x < W; x++) {
+                bool txt = ((y % 24) >= 8 && (y % 24) < 16 && x >= W - 80 && x < W - 20 && ((x + y) & 1));
+                L.shot.px[(size_t)y * W + x] = txt ? 0xFF334155u : 0xFFE2E8F0u;
+            }
+        }
+        /* Simulated mouse-hover tint band at fixed screen y=210..242 */
+        for (int y = 210; y < 242; y++) {
+            for (int x = 120; x < W - 110; x++) {
+                if ((L.shot.px[(size_t)y * W + x] & 0xFFFFFFu) == 0xFFFFFFu)
+                    L.shot.px[(size_t)y * W + x] = 0xFFEFF6FFu;
+            }
+        }
+        scroll_stitch_frame();
+        if (L.lost || L.pos != steps[i])
+            fprintf(stderr, "  diag sidebar step %d (want %d): lost=%d pos=%d rows=%d\n",
+                    i, steps[i], L.lost, L.pos, L.rows);
+        check(!L.lost && L.pos == steps[i], "tracks cleanly despite unmasked sidebar and hover", tag);
+    }
+    scroll_stitch_finish();
+    check(L.rows == DOC_H, "final height matches document", tag);
+    scroll_stitch_free();
+    mem_free(doc);
+}
+
 int main(void)
 {
     test_ai_chat(false, false, "ai_chat_light");
@@ -621,6 +723,8 @@ int main(void)
     test_narrow_preview_upscale();
     test_preview_layout_small_regions();
     test_narrow_stitch_and_preview();
+    test_narrow_sparse_repeating_small_steps();
+    test_unmasked_sidebar_and_hover();
     check(!L.canvas && !L.chash && !L.ctex && !L.csig && !L.ref_px &&
           !L.tile_stat && !L.tile_mask && !L.row_stat && !L.row_has_mask &&
           !L.csy && !L.chealed && !L.ty_bins && !L.shot.px,

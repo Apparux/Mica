@@ -144,8 +144,11 @@ void pt_check_translate(HWND window)
              "Setting custom AI service as default did not persist");
 
     g_alert_file = NULL;
+    HFONT page_font = g_pref_style.body;
     SetTimer(NULL, 0, 30, pt_render_alert);
     pt_click(PG_TRANSLATE, TR_DELETE);
+    pt_check(page_font && g_pref_style.body == page_font && !g_pref_alert.fonts.body,
+             "A confirmation must not replace the fonts the page controls use");
     pt_check(!tr_load(saved_id, &disk) && g_pref.tr_cur.id == TR_DEFAULT_ID, "Deleting custom service did not remove it cleanly");
     pref_tr_make_default(p, TR_DEFAULT_ID);
 

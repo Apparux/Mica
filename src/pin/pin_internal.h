@@ -20,16 +20,22 @@ typedef enum {
 typedef struct {
     HANDLE clock;
     PTP_WAIT wait;
-    double last_ms, end_ms;
+    double last_ms, end_ms, frame_ms;
     POINT anchor;
     float fx, fy, target;
 } PinWheel;
+
+typedef struct {
+    uint32_t *px;
+    int w, h;
+} PinMip;
 
 typedef struct Pin {
     int id;
     int ocr_token; /* monotonic scan token matching PinOcrWire.pin_id; 0 while stale/debouncing */
     HWND hwnd; /* NULL: the window is gone, a save still holds the picture */
     Img img;
+    PinMip mip[3]; /* lazily built 1/2, 1/4, 1/8 box-filtered mipmaps for fast smooth downscaling */
     PinText *text;
     QrResult qr;
     bool qr_scanned;
@@ -39,6 +45,7 @@ typedef struct Pin {
     bool rescan_pending;
     PinPos focus;
     Img scaled_cache;
+    Img zoom_buf; /* reused layered surface during interactive wheel/edge zoom */
     const Img *resize_frame; /* borrowed during synchronous resize only */
     bool zoom_layer; /* UpdateLayeredWindow owns presentation until zoom settles */
     bool cache_rough;
@@ -132,6 +139,9 @@ HFONT pin_label_font(float s, const WCHAR *text);
 bool pin_scale_preview(const Img *src, int w, int h);
 bool pin_scale_filtered(const Img *src, int w, int h);
 bool pin_resample(const Img *src, int w, int h, Img *dst, int left, int top);
+void pin_mip_free(Pin *p);
+bool pin_resample_fast(Pin *p, int w, int h, uint32_t *dst_px, int dst_stride, int left, int top, int slice_w,
+                       int slice_h);
 void pin_wheel_input(Pin *p, int delta, POINT anchor);
 void pin_wheel_tick(Pin *p);
 void pin_wheel_cancel(Pin *p);
@@ -141,4 +151,5 @@ void pin_resize(Pin *p, int x, int y, int w, int h, bool frame);
 void pin_apply_resize_now(Pin *p, int x, int y, int w, int h, bool frame);
 void pin_finish_resize(Pin *p, bool frame);
 void pin_apply_alpha(Pin *p);
+void pin_clear_stale_rgn(Pin *p);
 void pin_paint(Pin *p, bool frame);

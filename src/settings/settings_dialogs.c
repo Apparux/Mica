@@ -134,6 +134,21 @@ static INT_PTR CALLBACK apps_text_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+static void clamp_dialog_to_monitor(HWND h)
+{
+    RECT wr;
+    if (!GetWindowRect(h, &wr))
+        return;
+    MONITORINFO mi = {sizeof mi};
+    if (!GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mi))
+        return;
+    int w = wr.right - wr.left, ht = wr.bottom - wr.top;
+    int x = CLAMPI(wr.left, mi.rcWork.left, MAXI(mi.rcWork.left, mi.rcWork.right - w));
+    int y = CLAMPI(wr.top, mi.rcWork.top, MAXI(mi.rcWork.top, mi.rcWork.bottom - ht));
+    if (x != wr.left || y != wr.top)
+        SetWindowPos(h, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 INT_PTR CALLBACK pref_apps_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     static const struct {
@@ -157,6 +172,15 @@ INT_PTR CALLBACK pref_apps_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             apps_select(list, 0);
         return TRUE;
     }
+    case WM_SIZE:
+        if (list)
+            SendMessageW(list, LVM_SETCOLUMNWIDTH, 0, LVSCW_AUTOSIZE_USEHEADER);
+        return FALSE;
+    case WM_DISPLAYCHANGE:
+        clamp_dialog_to_monitor(h);
+        if (list)
+            SendMessageW(list, LVM_SETCOLUMNWIDTH, 0, LVSCW_AUTOSIZE_USEHEADER);
+        return FALSE;
     case WM_NOTIFY: {
         const NMHDR *n = (const NMHDR *)lp;
         if (n->idFrom != IDC_LIST)
@@ -297,7 +321,20 @@ static const Shortcut kShortcuts[] = {
     {2, S_SC_COLOR, NULL, S_K_C_CAP, 0, -1},
 };
 
-static void fill_shortcuts(HWND list)
+static void shortcuts_size_columns(HWND h, HWND list)
+{
+    if (!list)
+        return;
+    RECT rc;
+    GetClientRect(list, &rc);
+    int cw = rc.right - rc.left;
+    int w0 = cw * 11 / 20;
+    int sb = GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(h));
+    SendMessageW(list, LVM_SETCOLUMNWIDTH, 0, w0);
+    SendMessageW(list, LVM_SETCOLUMNWIDTH, 1, MAXI(1, cw - w0 - sb));
+}
+
+static void fill_shortcuts(HWND h, HWND list)
 {
     list_look(list, 0);
     LVCOLUMNW col = {0};
@@ -343,26 +380,32 @@ static void fill_shortcuts(HWND list)
         it.pszText = keys;
         SendMessageW(list, LVM_SETITEMTEXTW, (WPARAM)row, (LPARAM)&it);
     }
-    RECT rc;
-    GetClientRect(list, &rc);
-    int w0 = (rc.right - rc.left) * 11 / 20;
-    SendMessageW(list, LVM_SETCOLUMNWIDTH, 0, w0);
-    SendMessageW(list, LVM_SETCOLUMNWIDTH, 1, rc.right - rc.left - w0 - GetSystemMetrics(SM_CXVSCROLL));
+    shortcuts_size_columns(h, list);
 }
 
 INT_PTR CALLBACK pref_shortcuts_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     (void)lp;
     if (m == WM_INITDIALOG) {
-        HICON small = LoadImageW(g_pref.inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
-                                 GetSystemMetrics(SM_CYSMICON), 0);
+        UINT dpi = GetDpiForWindow(h);
+        int smx = GetSystemMetricsForDpi(SM_CXSMICON, dpi), smy = GetSystemMetricsForDpi(SM_CYSMICON, dpi);
+        HICON small = LoadImageW(g_pref.inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, smx, smy, 0);
         SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)small);
         SetPropW(h, SHORTCUTS_MARK, (HANDLE)1);
         SetWindowTextW(h, T(SHORTCUTS_TITLE));
         SetDlgItemTextW(h, IDOK, T(OK_BTN));
-        fill_shortcuts(GetDlgItem(h, IDC_LIST));
+        fill_shortcuts(h, GetDlgItem(h, IDC_LIST));
         SetForegroundWindow(h);
         return TRUE;
+    }
+    if (m == WM_SIZE) {
+        shortcuts_size_columns(h, GetDlgItem(h, IDC_LIST));
+        return FALSE;
+    }
+    if (m == WM_DISPLAYCHANGE) {
+        clamp_dialog_to_monitor(h);
+        shortcuts_size_columns(h, GetDlgItem(h, IDC_LIST));
+        return FALSE;
     }
     if (m == WM_DESTROY)
         RemovePropW(h, SHORTCUTS_MARK);
@@ -501,6 +544,11 @@ void pref_add_tip(HWND page, int field, const WCHAR *text)
  * when it asks. Modal to the preferences; returns IDOK or IDCANCEL. ---- */
 PrefAlertState g_pref_alert;
 
+static int alert_dip(HWND h, int value)
+{
+    return pref_dip_for(g_pref_alert.dpi ? g_pref_alert.dpi : GetDpiForWindow(h), value);
+}
+
 static const WCHAR *alert_label(int index)
 {
     if (g_pref_alert.conflicts)
@@ -508,23 +556,99 @@ static const WCHAR *alert_label(int index)
     return index ? T(TR_CANCEL) : T(OK_BTN);
 }
 
+static void alert_layout(HWND o, UINT dpi, const RECT *suggested)
+{
+    if (!dpi)
+        dpi = GetDpiForWindow(o);
+    if (!dpi)
+        dpi = 96;
+    if (g_pref_alert.dpi != dpi) {
+        g_pref_alert.dpi = dpi;
+        pref_popup_fonts(&g_pref_alert.fonts, dpi);
+    }
+
+    MONITORINFO mi = {sizeof mi};
+    HMONITOR mon = suggested            ? MonitorFromRect(suggested, MONITOR_DEFAULTTONEAREST)
+                 : g_pref_alert.owner   ? MonitorFromWindow(g_pref_alert.owner, MONITOR_DEFAULTTOPRIMARY)
+                                        : MonitorFromWindow(o, MONITOR_DEFAULTTOPRIMARY);
+    if (!GetMonitorInfoW(mon, &mi))
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mi.rcWork, 0);
+    RECT work = mi.rcWork, anchor = work;
+    if (suggested)
+        anchor = *suggested;
+    else if (g_pref_alert.owner)
+        GetWindowRect(g_pref_alert.owner, &anchor);
+
+    bool ask = g_pref_alert.ask;
+    bool conflicts = g_pref_alert.conflicts != NULL;
+    int pad = alert_dip(o, 24), side = alert_dip(o, 40), gap = alert_dip(o, 16);
+    int bh = alert_dip(o, 32), bgap = alert_dip(o, 10);
+    int work_w = MAXI(1, work.right - work.left), work_h = MAXI(1, work.bottom - work.top);
+    int width = MINI(alert_dip(o, conflicts ? 444 : 420), MAXI(alert_dip(o, 260), work_w - alert_dip(o, 32)));
+    HDC dc = GetDC(o);
+    HGDIOBJ old = SelectObject(dc, g_pref_alert.fonts.strong);
+    int button[2] = {0, 0}, need = 2 * pad + (ask ? bgap : 0);
+    for (int i = 0; i <= (int)ask; i++) {
+        RECT t = {0};
+        DrawTextW(dc, alert_label(i), -1, &t, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        button[i] = MAXI(alert_dip(o, 88), t.right + alert_dip(o, 32));
+        need += button[i];
+    }
+    if (need > width)
+        width = MINI(need, work_w);
+    RECT body = {0, 0, MAXI(1, width - 2 * pad - side - gap), 0};
+    SelectObject(dc, g_pref_alert.fonts.body);
+    DrawTextW(dc, g_pref_alert.text, -1, &body, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dc, old);
+    ReleaseDC(o, dc);
+
+    int heading = conflicts ? alert_dip(o, 28) : 0;
+    int text_h = MAXI(body.bottom, alert_dip(o, 18)), block = MAXI(side, heading + text_h);
+    int height = pad + block + alert_dip(o, 24) + bh + pad;
+    g_pref_alert.icon = (RECT){pad, pad, pad + side, pad + side};
+    int body_top = pad + (conflicts ? heading : (block - text_h) / 2);
+    g_pref_alert.body = (RECT){pad + side + gap, body_top, width - pad, body_top + text_h};
+    if (conflicts) {
+        int count = 0;
+        for (int id = 1; id < HK_COUNT; id++)
+            count += !!g_pref_alert.conflicts[id][0];
+        if (count > 0) {
+            int available = work_h - height - 2 * gap;
+            int row = CLAMPI(available / count, alert_dip(o, 20), alert_dip(o, 40));
+            int start = pad + block + gap;
+            g_pref_alert.row_height = row;
+            g_pref_alert.list = (RECT){pad, start, width - pad, start + row * count};
+            height += gap + row * count;
+        }
+    }
+    int top = height - pad - bh, right = width - pad;
+    for (int i = 0; i <= (int)ask; i++) {
+        g_pref_alert.button[i] = (RECT){right - button[i], top, right, top + bh};
+        right -= button[i] + bgap;
+    }
+    int x = CLAMPI((anchor.left + anchor.right - width) / 2, work.left, MAXI(work.left, work.right - width));
+    int y = CLAMPI((anchor.top + anchor.bottom - height) / 2, work.top, MAXI(work.top, work.bottom - height));
+    SetWindowPos(o, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+    InvalidateRect(o, NULL, FALSE);
+}
+
 static void alert_conflicts(HWND window, HDC dc)
 {
     RECT list = g_pref_alert.list;
-    int inset = pref_dip(window, 12), row_height = g_pref_alert.row_height;
-    pref_px_round(list.left, list.top, list.right, list.bottom, pref_dip(window, 8), g_pref_style.field);
+    int inset = alert_dip(window, 12), row_height = g_pref_alert.row_height;
+    pref_px_round(list.left, list.top, list.right, list.bottom, alert_dip(window, 8), g_pref_style.field);
     for (int id = 1; id < HK_COUNT; id++) {
         const WCHAR *key = g_pref_alert.conflicts[id];
         if (!*key)
             continue;
         RECT row = {list.left + inset, list.top, list.right - inset, list.top + row_height};
-        SelectObject(dc, g_pref_style.nav_sel);
+        SelectObject(dc, g_pref_alert.fonts.strong);
         SIZE size = {0};
         GetTextExtentPoint32W(dc, key, lstrlenW(key), &size);
         SetTextColor(dc, g_pref_style.ink);
         DrawTextW(dc, key, -1, &row, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         row.right -= size.cx + inset;
-        SelectObject(dc, g_pref_style.body);
+        SelectObject(dc, g_pref_alert.fonts.body);
         DrawTextW(dc, g_tr[kPrefGlobalLabels[id]], -1, &row, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         list.top += row_height;
     }
@@ -543,6 +667,8 @@ static void alert_paint(HWND h, HDC target)
 {
     RECT r;
     GetClientRect(h, &r);
+    if (r.right <= 0 || r.bottom <= 0)
+        return;
     BITMAPINFO bi = {.bmiHeader = {sizeof(BITMAPINFOHEADER), r.right, -r.bottom, 1, 32, BI_RGB}};
     DWORD *bits = NULL;
     HDC dc = CreateCompatibleDC(target);
@@ -552,7 +678,7 @@ static void alert_paint(HWND h, HDC target)
             DeleteDC(dc);
         return;
     }
-    HGDIOBJ old_bmp = SelectObject(dc, bmp), old_font = SelectObject(dc, g_pref_style.body);
+    HGDIOBJ old_bmp = SelectObject(dc, bmp), old_font = SelectObject(dc, g_pref_alert.fonts.body);
     Pix saved = g_pref_style.pix;
     g_pref_style.pix = (Pix){bits, r.right, r.bottom, 0, 0};
     COLORREF bg = g_pref_style.card;
@@ -569,9 +695,9 @@ static void alert_paint(HWND h, HDC target)
     RECT body = g_pref_alert.body;
     if (g_pref_alert.conflicts) {
         RECT title = {body.left, g_pref_alert.icon.top, body.right, body.top};
-        SelectObject(dc, g_pref_style.title);
+        SelectObject(dc, g_pref_alert.fonts.title);
         DrawTextW(dc, T(HK_WARN_TITLE), -1, &title, DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(dc, g_pref_style.body);
+        SelectObject(dc, g_pref_alert.fonts.body);
         SetTextColor(dc, g_pref_style.high ? g_pref_style.ink : g_pref_style.muted);
     }
     DrawTextW(dc, g_pref_alert.text, -1, &body, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
@@ -585,16 +711,16 @@ static void alert_paint(HWND h, HDC target)
             face = pref_tone(face, g_pref_style.ink, primary ? 60 : 30);
         else if (lit)
             face = primary ? pref_tone(face, RGB(255, 255, 255), 30) : pref_tone(face, g_pref_style.ink, 14);
-        float rad = (float)pref_dip(h, 7);
+        float rad = (float)alert_dip(h, 7);
         pref_px_round((float)b.left, (float)b.top, (float)b.right, (float)b.bottom, rad, face);
         if (g_pref_style.high && !primary)
             pref_px_shape((float)b.left, (float)b.top, (float)b.right, (float)b.bottom, rad, 1.f, g_pref_style.ink);
         if (g_pref_alert.keys && g_pref_alert.focus == i) {
-            float g = (float)pref_dip(h, 3);
-            pref_px_shape(b.left - g, b.top - g, b.right + g, b.bottom + g, rad + g, MAXI(1.5f, pref_dip(h, 15) / 10.f),
+            float g = (float)alert_dip(h, 3);
+            pref_px_shape(b.left - g, b.top - g, b.right + g, b.bottom + g, rad + g, MAXI(1.5f, alert_dip(h, 15) / 10.f),
                           g_pref_style.high ? g_pref_style.ink : pref_tone(bg, g_pref_style.accent, 150));
         }
-        SelectObject(dc, primary ? g_pref_style.nav_sel : g_pref_style.body);
+        SelectObject(dc, primary ? g_pref_alert.fonts.strong : g_pref_alert.fonts.body);
         SetTextColor(dc, primary ? g_pref_style.on_accent : g_pref_style.ink);
         DrawTextW(dc, alert_label(i), -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
@@ -612,6 +738,12 @@ static LRESULT CALLBACK alert_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     switch (m) {
     case WM_ERASEBKGND:
         return 1;
+    case WM_DPICHANGED:
+        alert_layout(h, HIWORD(w), (const RECT *)l);
+        return 0;
+    case WM_DISPLAYCHANGE:
+        alert_layout(h, 0, NULL);
+        return 0;
     case WM_PAINT:
     case WM_PRINTCLIENT: {
         PAINTSTRUCT ps;
@@ -684,6 +816,7 @@ static HWND alert_create(HWND owner, RECT anchor, const WCHAR *text, bool ask)
                     PREF_ALERT_CLASS};
     RegisterClassW(&wc);
     memset(&g_pref_alert, 0, sizeof g_pref_alert);
+    g_pref_alert.owner = owner;
     g_pref_alert.ask = ask;
     g_pref_alert.hot = g_pref_alert.down = -1;
     g_pref_alert.text = text;
@@ -691,52 +824,11 @@ static HWND alert_create(HWND owner, RECT anchor, const WCHAR *text, bool ask)
                            (anchor.top + anchor.bottom) / 2, 1, 1, owner, NULL, inst, NULL);
 }
 
-static int alert_run(HWND o, HWND owner, RECT anchor)
+static int alert_run(HWND o, HWND owner)
 {
     bool ask = g_pref_alert.ask;
     bool conflicts = g_pref_alert.conflicts != NULL;
-    int pad = pref_dip(o, 24), side = pref_dip(o, 40), gap = pref_dip(o, 16), width = pref_dip(o, conflicts ? 444 : 420);
-    int bh = pref_dip(o, 32), bgap = pref_dip(o, 10), body_w = width - 2 * pad - side - gap;
-    RECT body = {0, 0, body_w, 0};
-    int label[2] = {0, 0};
-    HDC dc = GetDC(o);
-    if (dc) {
-        HGDIOBJ old = SelectObject(dc, g_pref_style.body);
-        DrawTextW(dc, g_pref_alert.text, -1, &body, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-        SelectObject(dc, g_pref_style.nav_sel);
-        for (int i = 0; i <= (int)ask; i++) {
-            RECT t = {0};
-            DrawTextW(dc, alert_label(i), -1, &t, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-            label[i] = t.right;
-        }
-        SelectObject(dc, old);
-        ReleaseDC(o, dc);
-    }
-    int heading = conflicts ? pref_dip(o, 28) : 0;
-    int text_h = MAXI(body.bottom, pref_dip(o, 18)), block = MAXI(side, heading + text_h);
-    int height = pad + block + pref_dip(o, 24) + bh + pad;
-    g_pref_alert.icon = (RECT){pad, pad, pad + side, pad + side};
-    int body_top = pad + (conflicts ? heading : (block - text_h) / 2);
-    g_pref_alert.body = (RECT){pad + side + gap, body_top, width - pad, body_top + text_h};
-    if (conflicts) {
-        int count = 0;
-        for (int id = 1; id < HK_COUNT; id++)
-            count += !!g_pref_alert.conflicts[id][0];
-        int available = anchor.bottom - anchor.top - height - 2 * gap;
-        int row = CLAMPI(available / count, pref_dip(o, 20), pref_dip(o, 40));
-        int start = pad + block + gap;
-        g_pref_alert.row_height = row;
-        g_pref_alert.list = (RECT){pad, start, width - pad, start + row * count};
-        height += gap + row * count;
-    }
-    int top = height - pad - bh, right = width - pad;
-    for (int i = 0; i <= (int)ask; i++) {
-        int bw = MAXI(pref_dip(o, 88), label[i] + pref_dip(o, 32));
-        g_pref_alert.button[i] = (RECT){right - bw, top, right, top + bh};
-        right -= bw + bgap;
-    }
-    int left = (anchor.left + anchor.right - width) / 2, top_pos = (anchor.top + anchor.bottom - height) / 2;
-    SetWindowPos(o, NULL, left, top_pos, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+    alert_layout(o, 0, NULL);
     DWORD round = 2; /* DWMWCP_ROUND */
     DwmSetWindowAttribute(o, 33, &round, sizeof round);
     BOOL dark = g_pref_style.dark;
@@ -760,6 +852,7 @@ static int alert_run(HWND o, HWND owner, RECT anchor)
     if (owner)
         EnableWindow(owner, TRUE);
     DestroyWindow(o);
+    pref_popup_fonts_free(&g_pref_alert.fonts);
     return g_pref_alert.result;
 }
 
@@ -771,7 +864,7 @@ int pref_alert(const WCHAR *text, bool ask)
     HWND window = alert_create(g_pref.dlg, anchor, text, ask);
     if (!window)
         return MessageBoxW(g_pref.dlg, text, T(SETTINGS_TITLE), ask ? MB_OKCANCEL | MB_ICONQUESTION : MB_OK | MB_ICONWARNING);
-    return alert_run(window, g_pref.dlg, anchor);
+    return alert_run(window, g_pref.dlg);
 }
 
 bool settings_hotkey_alert(int theme, const WCHAR keys[HK_COUNT][40])
@@ -793,15 +886,9 @@ bool settings_hotkey_alert(int theme, const WCHAR keys[HK_COUNT][40])
         return false;
     }
     pref_colors(theme);
-    g_pref_style.body = pref_font(window, 14, FW_NORMAL);
-    g_pref_style.nav_sel = pref_font(window, 14, FW_SEMIBOLD);
-    g_pref_style.title = pref_font(window, 18, FW_SEMIBOLD);
     g_pref_alert.conflicts = keys;
-    int result = alert_run(window, NULL, monitor.rcWork);
+    int result = alert_run(window, NULL);
     g_pref_alert.conflicts = NULL;
-    DeleteObject(g_pref_style.title);
-    DeleteObject(g_pref_style.nav_sel);
-    DeleteObject(g_pref_style.body);
     memset(&g_pref_style, 0, sizeof g_pref_style);
     return result == IDOK;
 }

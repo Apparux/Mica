@@ -347,7 +347,9 @@ void pin_free(Pin *p)
 {
     pin_qr_free(p);
     pin_text_free(p->text);
+    img_destroy(&p->zoom_buf);
     img_destroy(&p->scaled_cache);
+    pin_mip_free(p);
     img_destroy(&p->img);
     mem_free(p);
 }
@@ -450,8 +452,27 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_DPICHANGED:
         return 0; /* keep physical pixel size across monitors */
+    case WM_DISPLAYCHANGE: {
+        MONITORINFO mi = {sizeof mi};
+        RECT r;
+        if (MonitorFromWindow(h, MONITOR_DEFAULTTONULL) ||
+            !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
+            return 0;
+        /* It would be off every monitor now: into the nearest one, at the same pixel size. */
+        pin_stop_wheel(p);
+        GetWindowRect(h, &r);
+        int x = CLAMPI(r.left, mi.rcWork.left, MAXI(mi.rcWork.left, mi.rcWork.right - (r.right - r.left)));
+        int y = CLAMPI(r.top, mi.rcWork.top, MAXI(mi.rcWork.top, mi.rcWork.bottom - (r.bottom - r.top)));
+        SetWindowPos(h, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
     case WM_ERASEBKGND:
         return 1;
+    case WM_DWMNCRENDERINGCHANGED: {
+        LRESULT res = DefWindowProcW(h, m, wp, lp);
+        pin_clear_stale_rgn(p); /* translucent and click-through pins are layered at rest too */
+        return res;
+    }
     case WM_SETTINGCHANGE:
         if (lp && !lstrcmpW((const WCHAR *)lp, L"ImmersiveColorSet"))
             pin_sync_chrome(p, true);

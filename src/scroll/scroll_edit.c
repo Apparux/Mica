@@ -611,11 +611,23 @@ static LRESULT CALLBACK se_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         mm->ptMinTrackSize.y = se_px(380);
         return 0;
     }
-    case WM_DPICHANGED: {
-        SE.s = (float)HIWORD(wp) / 96.0f;
-        const RECT *sug = (const RECT *)lp;
-        SetWindowPos(h, NULL, sug->left, sug->top, sug->right - sug->left, sug->bottom - sug->top,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
+    case WM_DPICHANGED:
+    case WM_DISPLAYCHANGE: {
+        UINT dpi = (m == WM_DPICHANGED) ? HIWORD(wp) : GetDpiForWindow(h);
+        if (dpi)
+            SE.s = (float)dpi / 96.0f;
+        if (!IsZoomed(h) && !IsIconic(h))
+            window_fit_work(h, m == WM_DPICHANGED ? (const RECT *)lp : NULL, 0);
+        RECT cr;
+        GetClientRect(h, &cr);
+        se_layout_header();
+        if (SE.view) {
+            SetWindowPos(SE.view, NULL, 0, SE.header_h, MAXI(1, cr.right), MAXI(1, cr.bottom - SE.header_h),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            sync_scrollbars();
+            InvalidateRect(SE.view, NULL, FALSE);
+        }
+        InvalidateRect(h, NULL, FALSE);
         return 0;
     }
     case WM_MOUSEMOVE: {

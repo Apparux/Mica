@@ -820,10 +820,20 @@ static LRESULT CALLBACK view_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SIZE: layout(v); return 0;
     case WM_DPICHANGED:
+    case WM_DISPLAYCHANGE: {
         ui_dropdown_close();
-        v->scale = HIWORD(wp) / 96.f; new_font(v);
-        RECT *r = (RECT *)lp; SetWindowPos(h, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
-        layout(v); return 0;
+        UINT dpi = (m == WM_DPICHANGED) ? HIWORD(wp) : GetDpiForWindow(h);
+        float ns = (dpi ? dpi : 96) / 96.f;
+        if (ns != v->scale) {
+            v->scale = ns;
+            new_font(v);
+        }
+        if (!IsZoomed(h) && !IsIconic(h))
+            window_fit_work(h, m == WM_DPICHANGED ? (const RECT *)lp : NULL, 0);
+        layout(v);
+        RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
+        return 0;
+    }
     case WM_GETMINMAXINFO:
         ((MINMAXINFO *)lp)->ptMinTrackSize.x = dp(v, 640);
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = dp(v, 440); return 0;

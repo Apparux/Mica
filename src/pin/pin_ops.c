@@ -114,6 +114,7 @@ void pin_apply_xform(Pin *p, PinXform op)
             return;
         }
         img_destroy(&p->scaled_cache);
+        pin_mip_free(p);
         img_destroy(&p->img);
         p->img = next;
     } else {
@@ -122,6 +123,7 @@ void pin_apply_xform(Pin *p, PinXform op)
         else
             pin_img_flip_v(&p->img);
         img_destroy(&p->scaled_cache);
+        pin_mip_free(p);
     }
 
     pin_schedule_rescan(p);

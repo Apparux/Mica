@@ -568,10 +568,21 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             shelf_position_window(true);
         }
         return 0;
+    case WM_DPICHANGED:
+        if (HIWORD(wp) == (UINT)lroundf(g_shelf.scale * 96.f))
+            return 0; /* it opened on a monitor of another scale: laid out for that already */
+        /* fallthrough */
     case WM_DISPLAYCHANGE:
+        if (g_shelf.preview_hwnd && IsWindowVisible(g_shelf.preview_hwnd))
+            ShowWindow(g_shelf.preview_hwnd, SW_HIDE);
         shelf_rebuild_edges();
-        if (IsWindowVisible(h) && g_shelf.target_expand > 0.f)
-            shelf_open_on(g_shelf.active_mon, false, g_shelf.pinned_open);
+        if (IsWindowVisible(h) && g_shelf.target_expand > 0.f) {
+            MONITORINFO mi = {sizeof mi};
+            HMONITOR mon = (g_shelf.active_mon && GetMonitorInfoW(g_shelf.active_mon, &mi))
+                               ? g_shelf.active_mon
+                               : MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY);
+            shelf_open_on(mon, g_shelf.peek_until != 0, g_shelf.pinned_open);
+        }
         return 0;
     case WM_SETCURSOR:
         if (LOWORD(lp) == HTCLIENT) {

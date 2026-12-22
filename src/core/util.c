@@ -423,6 +423,26 @@ float dpi_scale_at(POINT pt)
     return dpi_scale_of(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST));
 }
 
+void window_fit_work(HWND h, const RECT *suggested, int margin)
+{
+    RECT r;
+    if (suggested)
+        r = *suggested;
+    else if (!GetWindowRect(h, &r))
+        return;
+    int w = r.right - r.left, ht = r.bottom - r.top;
+    MONITORINFO mi = {sizeof mi};
+    if (GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi)) {
+        RECT work = mi.rcWork;
+        InflateRect(&work, -margin, -margin);
+        w = MINI(w, MAXI(1, work.right - work.left));
+        ht = MINI(ht, MAXI(1, work.bottom - work.top));
+        r.left = CLAMPI(r.left, work.left, MAXI(work.left, work.right - w));
+        r.top = CLAMPI(r.top, work.top, MAXI(work.top, work.bottom - ht));
+    }
+    SetWindowPos(h, NULL, r.left, r.top, w, ht, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 /* ---- Advanced color ------------------------------------------------------ */
 #if !defined(CONSOLE) && !defined(SETUP)
 

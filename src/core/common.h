@@ -137,6 +137,9 @@ bool arg_eq(const WCHAR *a, const WCHAR *b); /* case-insensitive */
 /* DPI scale (1.0 = 96 dpi) of the monitor containing a screen point. */
 float dpi_scale_at(POINT pt);
 float dpi_scale_of(HMONITOR mon);
+/* Shrink and move a window into its monitor's work area, less margin pixels on each side.
+ * suggested: the rectangle of WM_DPICHANGED; NULL after a display change. */
+void window_fit_work(HWND h, const RECT *suggested, int margin);
 /* Advanced color (HDR, or Windows 11's color management of an SDR display) active on the
  * display with this GDI device name (\\.\DISPLAY1, up to 32 characters)? false if unknown. */
 bool advanced_color_on(const WCHAR *device);

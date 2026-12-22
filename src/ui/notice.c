@@ -81,11 +81,54 @@ static void notice_paint(HWND h)
     EndPaint(h, &ps);
 }
 
+static void notice_layout(UINT dpi, bool show)
+{
+    if (!N.hwnd)
+        return;
+    MONITORINFO mi = {sizeof mi};
+    HMONITOR mon = MonitorFromPoint(N.at, MONITOR_DEFAULTTONEAREST);
+    if (!GetMonitorInfoW(mon, &mi))
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mi.rcWork, 0);
+    float s = dpi ? (dpi / 96.f) : dpi_scale_of(mon);
+    if (s < 1.f)
+        s = 1.f;
+    HDC dc = GetDC(N.hwnd);
+    HFONT f = ui_font_w(s, 13.f, FW_SEMIBOLD), f2 = ui_font_w(s, 11.5f, FW_NORMAL);
+    HGDIOBJ old = SelectObject(dc, f);
+    SIZE a, b = {0, 0};
+    GetTextExtentPoint32W(dc, N.line, lstrlenW(N.line), &a);
+    if (N.more[0]) {
+        SelectObject(dc, f2);
+        GetTextExtentPoint32W(dc, N.more, lstrlenW(N.more), &b);
+    }
+    SelectObject(dc, old);
+    DeleteObject(f);
+    DeleteObject(f2);
+    ReleaseDC(N.hwnd, dc);
+    int pad_x = (int)lroundf(16.f * s), pad_y = (int)lroundf(10.f * s), widest = (int)lroundf(380.f * s);
+    int w = MINI(MAXI(a.cx, b.cx), widest) + pad_x * 2 + (int)lroundf(8.f * s);
+    int h = a.cy + (N.more[0] ? b.cy + (int)lroundf(4.f * s) : 0) + pad_y * 2;
+    int x = CLAMPI(N.at.x - w / 2, mi.rcWork.left, MAXI(mi.rcWork.left, mi.rcWork.right - w));
+    int y = CLAMPI(N.at.y - h / 2, mi.rcWork.top, MAXI(mi.rcWork.top, mi.rcWork.bottom - h));
+    if (N.corner) {
+        x = mi.rcWork.right - w - (int)lroundf(16.f * s);
+        y = mi.rcWork.bottom - h - (int)lroundf(16.f * s);
+    }
+    UINT flags = SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : 0);
+    SetWindowPos(N.hwnd, HWND_TOPMOST, x, y, w, h, flags);
+    InvalidateRect(N.hwnd, NULL, FALSE);
+}
+
 static LRESULT CALLBACK notice_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
     case WM_PAINT: notice_paint(h); return 0;
     case WM_ERASEBKGND: return 1;
+    case WM_DPICHANGED:
+    case WM_DISPLAYCHANGE:
+        if (IsWindowVisible(h))
+            notice_layout(m == WM_DPICHANGED ? HIWORD(wp) : 0, false);
+        return 0;
     case WM_NCHITTEST: return HTTRANSPARENT; /* never in the way of a click */
     case WM_DESTROY: N.hwnd = NULL; return 0; /* closed by a newer one in the corner */
     case WM_TIMER:
@@ -149,36 +192,10 @@ void notice_show(const WCHAR *line, const WCHAR *more, int stay_ms)
         DwmSetWindowAttribute(N.hwnd, 34, &bcol, sizeof bcol);
         SetWindowDisplayAffinity(N.hwnd, 0x11); /* WDA_EXCLUDEFROMCAPTURE: never in the next screenshot */
     }
-    float s = dpi_scale_at(N.at);
-    HDC dc = GetDC(N.hwnd);
-    HFONT f = ui_font_w(s, 13.f, FW_SEMIBOLD), f2 = ui_font_w(s, 11.5f, FW_NORMAL);
-    HGDIOBJ old = SelectObject(dc, f);
-    SIZE a, b = {0, 0};
-    GetTextExtentPoint32W(dc, N.line, lstrlenW(N.line), &a);
-    if (N.more[0]) {
-        SelectObject(dc, f2);
-        GetTextExtentPoint32W(dc, N.more, lstrlenW(N.more), &b);
-    }
-    SelectObject(dc, old);
-    DeleteObject(f);
-    DeleteObject(f2);
-    ReleaseDC(N.hwnd, dc);
-    int pad_x = (int)lroundf(16.f * s), pad_y = (int)lroundf(10.f * s), widest = (int)lroundf(380.f * s);
-    int w = MINI(MAXI(a.cx, b.cx), widest) + pad_x * 2 + (int)lroundf(8.f * s);
-    int h = a.cy + (N.more[0] ? b.cy + (int)lroundf(4.f * s) : 0) + pad_y * 2;
-    MONITORINFO mi = {sizeof mi};
-    GetMonitorInfoW(MonitorFromPoint(N.at, MONITOR_DEFAULTTONEAREST), &mi);
-    int x = CLAMPI(N.at.x - w / 2, mi.rcWork.left, MAXI(mi.rcWork.left, mi.rcWork.right - w));
-    int y = CLAMPI(N.at.y - h / 2, mi.rcWork.top, MAXI(mi.rcWork.top, mi.rcWork.bottom - h));
-    if (N.corner) {
-        x = mi.rcWork.right - w - (int)lroundf(16.f * s);
-        y = mi.rcWork.bottom - h - (int)lroundf(16.f * s);
-    }
     N.alpha = 242;
     KillTimer(N.hwnd, TIMER_FADE);
     SetLayeredWindowAttributes(N.hwnd, 0, (BYTE)N.alpha, LWA_ALPHA);
-    SetWindowPos(N.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    InvalidateRect(N.hwnd, NULL, FALSE);
+    notice_layout(0, true);
     UpdateWindow(N.hwnd);
     SetTimer(N.hwnd, TIMER_STAY, (UINT)stay_ms, NULL);
 }
@@ -303,11 +320,40 @@ static void rc_paint(HWND h)
     EndPaint(h, &ps);
 }
 
+static void rc_layout(UINT dpi, bool show)
+{
+    if (!RC.hwnd)
+        return;
+    MONITORINFO mi = {sizeof mi};
+    HMONITOR mon = MonitorFromPoint(RC.at, MONITOR_DEFAULTTONEAREST);
+    if (!GetMonitorInfoW(mon, &mi))
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mi.rcWork, 0);
+    RC.s = dpi ? (dpi / 96.f) : dpi_scale_of(mon);
+    if (RC.s < 1.f)
+        RC.s = 1.f;
+    int pad = rc_px(12), gap = rc_px(6);
+    int w = rc_px(372), h = rc_px(108);
+    int bw = (w - pad * 2 - gap * 3) / 4, bh = rc_px(28), by = h - pad - bh;
+    for (int i = 0; i < 4; i++)
+        SetRect(&RC.btn[i], pad + i * (bw + gap), by, pad + i * (bw + gap) + bw, by + bh);
+    int cs = rc_px(22);
+    SetRect(&RC.btn[RCB_CLOSE - 1], w - rc_px(8) - cs, rc_px(8), w - rc_px(8), rc_px(8) + cs);
+    int x = mi.rcWork.right - w - rc_px(16);
+    int y = mi.rcWork.bottom - h - rc_px(16);
+    SetWindowPos(RC.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : 0));
+    InvalidateRect(RC.hwnd, NULL, FALSE);
+}
+
 static LRESULT CALLBACK rc_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
     case WM_ERASEBKGND: return 1;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_DPICHANGED:
+    case WM_DISPLAYCHANGE:
+        if (IsWindowVisible(h))
+            rc_layout(m == WM_DPICHANGED ? HIWORD(wp) : 0, false);
+        return 0;
     case WM_PAINT: rc_paint(h); return 0;
     case WM_DESTROY:
         img_destroy(&RC.img);
@@ -432,25 +478,12 @@ void notice_record_saved(const WCHAR *path, int duration_ms, POINT on_monitor, b
         SetWindowDisplayAffinity(RC.hwnd, 0x11);
     }
 
-    int pad = rc_px(12), gap = rc_px(6);
-    int w = rc_px(372), h = rc_px(108);
-    int bw = (w - pad * 2 - gap * 3) / 4, bh = rc_px(28), by = h - pad - bh;
-    for (int i = 0; i < 4; i++)
-        SetRect(&RC.btn[i], pad + i * (bw + gap), by, pad + i * (bw + gap) + bw, by + bh);
-    int cs = rc_px(22);
-    SetRect(&RC.btn[RCB_CLOSE - 1], w - rc_px(8) - cs, rc_px(8), w - rc_px(8), rc_px(8) + cs);
-
-    MONITORINFO mi = {sizeof mi};
-    GetMonitorInfoW(MonitorFromPoint(on_monitor, MONITOR_DEFAULTTONEAREST), &mi);
-    int x = mi.rcWork.right - w - rc_px(16);
-    int y = mi.rcWork.bottom - h - rc_px(16);
     RC.alpha = 245;
     RC.hover = RC.down = RCB_NONE;
     RC.mouse_in = false;
     KillTimer(RC.hwnd, TIMER_FADE);
     SetLayeredWindowAttributes(RC.hwnd, 0, (BYTE)RC.alpha, LWA_ALPHA);
-    SetWindowPos(RC.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    InvalidateRect(RC.hwnd, NULL, FALSE);
+    rc_layout(0, true);
     UpdateWindow(RC.hwnd);
     SetTimer(RC.hwnd, TIMER_STAY, 5500, NULL);
 }
@@ -548,11 +581,75 @@ static void uc_paint(HWND h)
     EndPaint(h, &ps);
 }
 
+static void uc_layout(UINT dpi, bool show)
+{
+    if (!UC.hwnd)
+        return;
+    POINT origin = {0, 0};
+    HMONITOR mon = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi = {sizeof mi};
+    if (!GetMonitorInfoW(mon, &mi))
+        mi.rcWork = (RECT){0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    UC.s = dpi ? (dpi / 96.f) : dpi_scale_of(mon);
+    if (UC.s < 1.f)
+        UC.s = 1.f;
+    int pad = uc_px(14), gap = uc_px(8), cs = uc_px(22);
+    int bw[3] = {uc_px(80), uc_px(80), uc_px(80)};
+    int title_w = uc_px(160), sub_w = uc_px(220);
+    HDC dc = GetDC(UC.hwnd);
+    if (dc) {
+        HFONT f_title = ui_font_w(UC.s, 13.f, FW_SEMIBOLD);
+        HFONT f_body = ui_font_w(UC.s, 11.5f, FW_NORMAL);
+        HGDIOBJ old = SelectObject(dc, f_title);
+        RECT rt = {0};
+        DrawTextW(dc, T(UPD_BALLOON_TITLE), -1, &rt, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        title_w = rt.right;
+
+        SelectObject(dc, f_body);
+        RECT rs = {0};
+        DrawTextW(dc, UC.sub, -1, &rs, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        sub_w = rs.right;
+
+        const WCHAR *labels[3] = {T(U_INSTALL_BTN), T(UPD_LATER_BTN), T(UPD_SKIP_BTN)};
+        for (int i = 0; i < 3; i++) {
+            SelectObject(dc, i == 0 ? f_title : f_body);
+            RECT rb = {0};
+            DrawTextW(dc, labels[i], -1, &rb, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            bw[i] = MAXI(uc_px(64), (int)rb.right + uc_px(24));
+        }
+        SelectObject(dc, old);
+        DeleteObject(f_title);
+        DeleteObject(f_body);
+        ReleaseDC(UC.hwnd, dc);
+    }
+    int row_w = pad * 2 + bw[0] + bw[1] + bw[2] + gap * 2;
+    int text_w = pad * 2 + MAXI(title_w + uc_px(22) + cs + uc_px(12), sub_w);
+    int max_w = MAXI(uc_px(300), (int)(mi.rcWork.right - mi.rcWork.left) - uc_px(32));
+    int w = MINI(MAXI(uc_px(336), MAXI(row_w, text_w)), max_w);
+    int h = uc_px(108);
+    int bh = uc_px(28), by = h - pad - bh;
+    int bx = pad;
+    for (int i = 0; i < 3; i++) {
+        SetRect(&UC.btn[i], bx, by, bx + bw[i], by + bh);
+        bx += bw[i] + gap;
+    }
+    SetRect(&UC.btn[UCB_CLOSE - 1], w - uc_px(8) - cs, uc_px(8), w - uc_px(8), uc_px(8) + cs);
+    int x = mi.rcWork.right - w - uc_px(16);
+    int y = mi.rcWork.bottom - h - uc_px(16);
+    SetWindowPos(UC.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : 0));
+    InvalidateRect(UC.hwnd, NULL, FALSE);
+}
+
 static LRESULT CALLBACK uc_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
     case WM_ERASEBKGND: return 1;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_DPICHANGED:
+    case WM_DISPLAYCHANGE:
+        if (IsWindowVisible(h))
+            uc_layout(m == WM_DPICHANGED ? HIWORD(wp) : 0, false);
+        return 0;
     case WM_PAINT: uc_paint(h); return 0;
     case WM_DESTROY:
         img_destroy(&UC.img);
@@ -630,15 +727,6 @@ void notice_update(const WCHAR *tag, HWND daemon)
     UC.daemon = daemon;
     wsprintfW(UC.sub, T(UPD_CARD_TEXT), MICA_VERSION, UC.tag);
 
-    POINT origin = {0, 0};
-    HMONITOR mon = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO mi = {sizeof mi};
-    if (!GetMonitorInfoW(mon, &mi))
-        mi.rcWork = (RECT){0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
-    UC.s = dpi_scale_of(mon);
-    if (UC.s < 1.f)
-        UC.s = 1.f;
-
     if (!UC.hwnd) {
         WNDCLASSW wc = {0};
         wc.lpfnWndProc = uc_proc;
@@ -654,58 +742,12 @@ void notice_update(const WCHAR *tag, HWND daemon)
         SetWindowDisplayAffinity(UC.hwnd, 0x11);
     }
 
-    int pad = uc_px(14), gap = uc_px(8), cs = uc_px(22);
-    int bw[3] = {uc_px(80), uc_px(80), uc_px(80)};
-    int title_w = uc_px(160), sub_w = uc_px(220);
-    HDC dc = GetDC(UC.hwnd);
-    if (dc) {
-        HFONT f_title = ui_font_w(UC.s, 13.f, FW_SEMIBOLD);
-        HFONT f_body = ui_font_w(UC.s, 11.5f, FW_NORMAL);
-        HGDIOBJ old = SelectObject(dc, f_title);
-        RECT rt = {0};
-        DrawTextW(dc, T(UPD_BALLOON_TITLE), -1, &rt, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-        title_w = rt.right;
-
-        SelectObject(dc, f_body);
-        RECT rs = {0};
-        DrawTextW(dc, UC.sub, -1, &rs, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-        sub_w = rs.right;
-
-        const WCHAR *labels[3] = {T(U_INSTALL_BTN), T(UPD_LATER_BTN), T(UPD_SKIP_BTN)};
-        for (int i = 0; i < 3; i++) {
-            SelectObject(dc, i == 0 ? f_title : f_body);
-            RECT rb = {0};
-            DrawTextW(dc, labels[i], -1, &rb, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-            bw[i] = MAXI(uc_px(64), (int)rb.right + uc_px(24));
-        }
-        SelectObject(dc, old);
-        DeleteObject(f_title);
-        DeleteObject(f_body);
-        ReleaseDC(UC.hwnd, dc);
-    }
-
-    int row_w = pad * 2 + bw[0] + bw[1] + bw[2] + gap * 2;
-    int text_w = pad * 2 + MAXI(title_w + uc_px(22) + cs + uc_px(12), sub_w);
-    int max_w = MAXI(uc_px(300), (int)(mi.rcWork.right - mi.rcWork.left) - uc_px(32));
-    int w = MINI(MAXI(uc_px(336), MAXI(row_w, text_w)), max_w);
-    int h = uc_px(108);
-    int bh = uc_px(28), by = h - pad - bh;
-    int bx = pad;
-    for (int i = 0; i < 3; i++) {
-        SetRect(&UC.btn[i], bx, by, bx + bw[i], by + bh);
-        bx += bw[i] + gap;
-    }
-    SetRect(&UC.btn[UCB_CLOSE - 1], w - uc_px(8) - cs, uc_px(8), w - uc_px(8), uc_px(8) + cs);
-
-    int x = mi.rcWork.right - w - uc_px(16);
-    int y = mi.rcWork.bottom - h - uc_px(16);
     UC.alpha = 245;
     UC.hover = UC.down = UCB_NONE;
     UC.mouse_in = false;
     KillTimer(UC.hwnd, TIMER_FADE);
     SetLayeredWindowAttributes(UC.hwnd, 0, (BYTE)UC.alpha, LWA_ALPHA);
-    SetWindowPos(UC.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    InvalidateRect(UC.hwnd, NULL, FALSE);
+    uc_layout(0, true);
     UpdateWindow(UC.hwnd);
     SetTimer(UC.hwnd, TIMER_STAY, 12000, NULL);
 }

@@ -117,52 +117,57 @@ static void pal_clamp_sel(void)
         g_pref_pal.sel_idx = CLAMPI(g_pref_pal.sel_idx, 0, cnt - 1);
 }
 
+static int pal_dip(HWND h, int value)
+{
+    return pref_dip_for(g_pref_pal.dpi ? g_pref_pal.dpi : GetDpiForWindow(h), value);
+}
+
 static int pal_measure_btn(HDC dc, HWND h, const WCHAR *text, HFONT font)
 {
     RECT rc = {0};
     HGDIOBJ old = SelectObject(dc, font);
     DrawTextW(dc, text, -1, &rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, old);
-    return MAXI(pref_dip(h, 80), rc.right + pref_dip(h, 28));
+    return MAXI(pal_dip(h, 80), rc.right + pal_dip(h, 28));
 }
 
 static void pal_layout(HWND h)
 {
-    int pad = pref_dip(h, 20), cpad = pref_dip(h, 16), bgap = pref_dip(h, 8), ibtn = pref_dip(h, 28);
-    int w = pref_dip(h, 440), w_reset = pref_dip(h, 88), w_cancel = pref_dip(h, 80), w_ok = pref_dip(h, 80);
-    int hint_h = pref_dip(h, 18);
+    int pad = pal_dip(h, 20), cpad = pal_dip(h, 16), bgap = pal_dip(h, 8), ibtn = pal_dip(h, 28);
+    int w = pal_dip(h, 440), w_reset = pal_dip(h, 88), w_cancel = pal_dip(h, 80), w_ok = pal_dip(h, 80);
+    int hint_h = pal_dip(h, 18);
     HDC dc = GetDC(h);
     if (dc) {
-        w_reset = pal_measure_btn(dc, h, T(DEFAULTS), g_pref_style.body);
-        w_cancel = pal_measure_btn(dc, h, T(TR_CANCEL), g_pref_style.body);
-        w_ok = pal_measure_btn(dc, h, T(OK_BTN), g_pref_style.nav_sel ? g_pref_style.nav_sel : g_pref_style.body);
-        int need_w = w_reset + w_cancel + w_ok + bgap + pref_dip(h, 24) + 2 * pad;
+        w_reset = pal_measure_btn(dc, h, T(DEFAULTS), g_pref_pal.fonts.body);
+        w_cancel = pal_measure_btn(dc, h, T(TR_CANCEL), g_pref_pal.fonts.body);
+        w_ok = pal_measure_btn(dc, h, T(OK_BTN), g_pref_pal.fonts.strong);
+        int need_w = w_reset + w_cancel + w_ok + bgap + pal_dip(h, 24) + 2 * pad;
         if (need_w > w)
             w = need_w;
         RECT hrc = {0, 0, w - 2 * pad, 0};
-        HGDIOBJ old = SelectObject(dc, g_pref_style.small ? g_pref_style.small : g_pref_style.body);
+        HGDIOBJ old = SelectObject(dc, g_pref_pal.fonts.small);
         DrawTextW(dc, T(P_PAL_HINT), -1, &hrc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-        hint_h = MAXI(pref_dip(h, 16), hrc.bottom);
+        hint_h = MAXI(pal_dip(h, 16), hrc.bottom);
         SelectObject(dc, old);
         ReleaseDC(h, dc);
     }
 
     int cw = w - 2 * pad, inner_w = cw - 2 * cpad;
-    int sw = pref_dip(h, 30), vgap = pref_dip(h, 12);
-    int hgap = CLAMPI((inner_w - 6 * sw) / 5, pref_dip(h, 8), pref_dip(h, 38));
+    int sw = pal_dip(h, 30), vgap = pal_dip(h, 12);
+    int hgap = CLAMPI((inner_w - 6 * sw) / 5, pal_dip(h, 8), pal_dip(h, 38));
     int grid_x = pad + cpad + MAXI(0, (inner_w - (6 * sw + 5 * hgap)) / 2);
     int y = pad;
 
     for (int g = 0; g < 2; g++) {
         int top = y;
-        int hdr_y = top + pref_dip(h, 10);
+        int hdr_y = top + pal_dip(h, 10);
         int hdr_h = ibtn;
         g_pref_pal.btn_del[g] = (RECT){pad + cw - cpad - ibtn, hdr_y, pad + cw - cpad, hdr_y + ibtn};
-        g_pref_pal.btn_add[g] = (RECT){g_pref_pal.btn_del[g].left - pref_dip(h, 6) - ibtn, hdr_y,
-                                       g_pref_pal.btn_del[g].left - pref_dip(h, 6), hdr_y + ibtn};
-        g_pref_pal.hdr_lbl[g] = (RECT){pad + cpad, hdr_y, g_pref_pal.btn_add[g].left - pref_dip(h, 8), hdr_y + hdr_h};
+        g_pref_pal.btn_add[g] = (RECT){g_pref_pal.btn_del[g].left - pal_dip(h, 6) - ibtn, hdr_y,
+                                       g_pref_pal.btn_del[g].left - pal_dip(h, 6), hdr_y + ibtn};
+        g_pref_pal.hdr_lbl[g] = (RECT){pad + cpad, hdr_y, g_pref_pal.btn_add[g].left - pal_dip(h, 8), hdr_y + hdr_h};
 
-        int grid_y = hdr_y + hdr_h + pref_dip(h, 12);
+        int grid_y = hdr_y + hdr_h + pal_dip(h, 12);
         for (int i = 0; i < ANNO_PALETTE_MAX; i++) {
             int r = i / 6, c = i % 6;
             int sx = grid_x + c * (sw + hgap);
@@ -171,19 +176,64 @@ static void pal_layout(HWND h)
         }
         int bottom = grid_y + 2 * sw + vgap + cpad;
         g_pref_pal.card[g] = (RECT){pad, top, pad + cw, bottom};
-        y = bottom + pref_dip(h, 12);
+        y = bottom + pal_dip(h, 12);
     }
 
     g_pref_pal.hint_rc = (RECT){pad, y, w - pad, y + hint_h};
-    y = g_pref_pal.hint_rc.bottom + pref_dip(h, 16);
+    y = g_pref_pal.hint_rc.bottom + pal_dip(h, 16);
 
-    int bh = pref_dip(h, 32);
+    int bh = pal_dip(h, 32);
     g_pref_pal.btn_reset = (RECT){pad, y, pad + w_reset, y + bh};
     g_pref_pal.btn_ok = (RECT){w - pad - w_ok, y, w - pad, y + bh};
     g_pref_pal.btn_cancel = (RECT){g_pref_pal.btn_ok.left - bgap - w_cancel, y, g_pref_pal.btn_ok.left - bgap, y + bh};
 
     g_pref_pal.width = w;
     g_pref_pal.height = y + bh + pad;
+}
+
+static void pal_apply_layout(HWND w, UINT dpi, const RECT *suggested)
+{
+    if (!dpi)
+        dpi = GetDpiForWindow(w);
+    if (!dpi)
+        dpi = 96;
+    if (g_pref_pal.dpi != dpi) {
+        g_pref_pal.dpi = dpi;
+        pref_popup_fonts(&g_pref_pal.fonts, dpi);
+    }
+    pal_layout(w);
+    RECT frame = {0, 0, g_pref_pal.width, g_pref_pal.height};
+    DWORD style = (DWORD)GetWindowLongW(w, GWL_STYLE), ex = (DWORD)GetWindowLongW(w, GWL_EXSTYLE);
+    int win_w, win_h;
+    if (AdjustWindowRectExForDpi(&frame, style, FALSE, ex, dpi)) {
+        win_w = frame.right - frame.left;
+        win_h = frame.bottom - frame.top;
+    } else {
+        RECT wr, cr;
+        GetWindowRect(w, &wr);
+        GetClientRect(w, &cr);
+        win_w = g_pref_pal.width + (wr.right - wr.left) - (cr.right - cr.left);
+        win_h = g_pref_pal.height + (wr.bottom - wr.top) - (cr.bottom - cr.top);
+    }
+    RECT anchor = {0};
+    if (suggested)
+        anchor = *suggested;
+    else if (g_pref_pal.owner && IsWindow(g_pref_pal.owner))
+        GetWindowRect(g_pref_pal.owner, &anchor);
+    else
+        GetWindowRect(w, &anchor);
+    int x = (anchor.left + anchor.right - win_w) / 2;
+    int y = (anchor.top + anchor.bottom - win_h) / 2;
+    MONITORINFO mi = {sizeof mi};
+    HMONITOR mon = suggested            ? MonitorFromRect(suggested, MONITOR_DEFAULTTONEAREST)
+                 : g_pref_pal.owner     ? MonitorFromWindow(g_pref_pal.owner, MONITOR_DEFAULTTONEAREST)
+                                        : MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+    if (GetMonitorInfoW(mon, &mi)) {
+        x = CLAMPI(x, mi.rcWork.left, MAXI(mi.rcWork.left, mi.rcWork.right - win_w));
+        y = CLAMPI(y, mi.rcWork.top, MAXI(mi.rcWork.top, mi.rcWork.bottom - win_h));
+    }
+    SetWindowPos(w, NULL, x, y, win_w, win_h, SWP_NOZORDER | SWP_NOACTIVATE);
+    InvalidateRect(w, NULL, FALSE);
 }
 
 static int pal_hit(POINT p, int *out_group, int *out_idx)
@@ -244,7 +294,7 @@ static COLORREF pal_cref(uint32_t rgb)
 
 static void pal_draw_icon_btn(HWND h, RECT r, int icon, bool enabled, bool hot, bool pressed, bool danger_hot)
 {
-    float rad = (float)pref_dip(h, 7);
+    float rad = (float)pal_dip(h, 7);
     COLORREF base = (!g_pref_style.dark && !g_pref_style.high) ? g_pref_style.card : g_pref_style.field;
     COLORREF face = base;
     if (danger_hot && enabled)
@@ -262,7 +312,7 @@ static void pal_draw_icon_btn(HWND h, RECT r, int icon, bool enabled, bool hot, 
                                               : g_pref_style.line;
     pref_px_round((float)r.left, (float)r.top, (float)r.right, (float)r.bottom, rad, border);
     pref_px_round(r.left + 1.f, r.top + 1.f, r.right - 1.f, r.bottom - 1.f, MAXI(0.f, rad - 1.f), face);
-    int side = pref_dip(h, 15);
+    int side = pal_dip(h, 15);
     int ix = (r.left + r.right - side) / 2;
     COLORREF fg = !enabled                         ? g_pref_style.muted
                 : (danger_hot && !g_pref_style.high) ? g_pref_style.danger
@@ -273,7 +323,7 @@ static void pal_draw_icon_btn(HWND h, RECT r, int icon, bool enabled, bool hot, 
 
 static void pal_draw_button(HWND h, HDC dc, RECT b, const WCHAR *text, bool primary, bool hot, bool pressed, bool focused)
 {
-    float rad = (float)pref_dip(h, 7);
+    float rad = (float)pal_dip(h, 7);
     COLORREF face = primary ? g_pref_style.accent
                             : ((!g_pref_style.dark && !g_pref_style.high) ? g_pref_style.card : g_pref_style.field);
     if (pressed)
@@ -292,11 +342,11 @@ static void pal_draw_button(HWND h, HDC dc, RECT b, const WCHAR *text, bool prim
             pref_px_shape((float)b.left, (float)b.top, (float)b.right, (float)b.bottom, rad, 1.f, g_pref_style.ink);
     }
     if (focused) {
-        float g = (float)pref_dip(h, 3);
-        pref_px_shape(b.left - g, b.top - g, b.right + g, b.bottom + g, rad + g, MAXI(1.5f, pref_dip(h, 15) / 10.f),
+        float g = (float)pal_dip(h, 3);
+        pref_px_shape(b.left - g, b.top - g, b.right + g, b.bottom + g, rad + g, MAXI(1.5f, pal_dip(h, 15) / 10.f),
                       g_pref_style.high ? g_pref_style.ink : g_pref_style.accent);
     }
-    SelectObject(dc, primary && g_pref_style.nav_sel ? g_pref_style.nav_sel : g_pref_style.body);
+    SelectObject(dc, primary ? g_pref_pal.fonts.strong : g_pref_pal.fonts.body);
     SetTextColor(dc, primary ? g_pref_style.on_accent : g_pref_style.ink);
     DrawTextW(dc, text, -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 }
@@ -309,11 +359,11 @@ static void pal_draw_swatch(HWND h, RECT r, uint32_t rgb, bool selected, bool ho
     float l = (float)r.left, t = (float)r.top, ri = (float)r.right, b = (float)r.bottom;
     float rad = (ri - l) * 0.5f;
     if (selected || hovered) {
-        float g = (float)pref_dip(h, 3);
+        float g = (float)pal_dip(h, 3);
         COLORREF ring_c = g_pref_style.high ? g_pref_style.ink
                         : selected          ? g_pref_style.accent
                                             : pref_tone(g_pref_style.card, g_pref_style.ink, g_pref_style.dark ? 95 : 70);
-        pref_px_shape(l - g, t - g, ri + g, b + g, rad + g, MAXI(1.6f, pref_dip(h, 18) / 10.f), ring_c);
+        pref_px_shape(l - g, t - g, ri + g, b + g, rad + g, MAXI(1.6f, pal_dip(h, 18) / 10.f), ring_c);
     }
     COLORREF edge = g_pref_style.high ? g_pref_style.ink
                   : g_pref_style.dark ? pref_tone(g_pref_style.card, RGB(255, 255, 255), 55)
@@ -337,7 +387,7 @@ static void pal_paint(HWND h, HDC target)
             DeleteDC(dc);
         return;
     }
-    HGDIOBJ old_bmp = SelectObject(dc, bmp), old_font = SelectObject(dc, g_pref_style.body);
+    HGDIOBJ old_bmp = SelectObject(dc, bmp), old_font = SelectObject(dc, g_pref_pal.fonts.body);
     Pix saved = g_pref_style.pix;
     g_pref_style.pix = (Pix){bits, r.right, r.bottom, 0, 0};
 
@@ -345,7 +395,7 @@ static void pal_paint(HWND h, HDC target)
     FillRect(dc, &r, GetStockObject(DC_BRUSH));
     SetBkMode(dc, TRANSPARENT);
 
-    float crad = (float)pref_dip(h, 12);
+    float crad = (float)pal_dip(h, 12);
     const WCHAR *titles[2] = {T(P_PAL_COMMON), T(P_PAL_MARKER)};
     for (int g = 0; g < 2; g++) {
         RECT c = g_pref_pal.card[g];
@@ -358,7 +408,7 @@ static void pal_paint(HWND h, HDC target)
 
         WCHAR hdr[96];
         wsprintfW(hdr, L"%s  (%d/%d)", titles[g], cnt, ANNO_PALETTE_MAX);
-        SelectObject(dc, g_pref_style.heading ? g_pref_style.heading : g_pref_style.body);
+        SelectObject(dc, g_pref_pal.fonts.heading);
         SetTextColor(dc, g_pref_style.ink);
         RECT hl = g_pref_pal.hdr_lbl[g];
         DrawTextW(dc, hdr, -1, &hl, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -374,8 +424,8 @@ static void pal_paint(HWND h, HDC target)
         bool del_dn = !g_pref_pal.dragging && del_hot && g_pref_pal.down_kind == PAL_HIT_DEL && g_pref_pal.down_group == g;
         pal_draw_icon_btn(h, g_pref_pal.btn_del[g], IC_TRASH, del_en, del_hot, del_dn, del_hot && del_en);
 
-        int div_y = g_pref_pal.btn_del[g].bottom + pref_dip(h, 6);
-        pref_px_round((float)(c.left + pref_dip(h, 16)), (float)div_y, (float)(c.right - pref_dip(h, 16)),
+        int div_y = g_pref_pal.btn_del[g].bottom + pal_dip(h, 6);
+        pref_px_round((float)(c.left + pal_dip(h, 16)), (float)div_y, (float)(c.right - pal_dip(h, 16)),
                       (float)(div_y + 1), 0.f, g_pref_style.hairline);
 
         for (int i = 0; i < cnt; i++) {
@@ -391,7 +441,7 @@ static void pal_paint(HWND h, HDC target)
         }
     }
 
-    SelectObject(dc, g_pref_style.small ? g_pref_style.small : g_pref_style.body);
+    SelectObject(dc, g_pref_pal.fonts.small);
     SetTextColor(dc, g_pref_style.muted);
     RECT hr = g_pref_pal.hint_rc;
     DrawTextW(dc, T(P_PAL_HINT), -1, &hr, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
@@ -412,7 +462,7 @@ static void pal_paint(HWND h, HDC target)
     if (g_pref_pal.dragging && g_pref_pal.down_group >= 0 && g_pref_pal.down_group < 2) {
         int cnt = *pal_count_ptr(&g_pref_pal.draft, g_pref_pal.down_group);
         if (g_pref_pal.down_idx >= 0 && g_pref_pal.down_idx < cnt) {
-            int sw = pref_dip(h, 30), half = sw / 2;
+            int sw = pal_dip(h, 30), half = sw / 2;
             RECT dr = {g_pref_pal.drag_pt.x - half, g_pref_pal.drag_pt.y - half,
                        g_pref_pal.drag_pt.x - half + sw, g_pref_pal.drag_pt.y - half + sw};
             uint32_t col = pal_arr_ptr(&g_pref_pal.draft, g_pref_pal.down_group)[g_pref_pal.down_idx];
@@ -473,6 +523,14 @@ static LRESULT CALLBACK pal_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     switch (m) {
     case WM_ERASEBKGND:
         return 1;
+    case WM_DPICHANGED:
+        pal_cancel_drag(h);
+        pal_apply_layout(h, HIWORD(w), (const RECT *)l);
+        return 0;
+    case WM_DISPLAYCHANGE:
+        pal_cancel_drag(h);
+        pal_apply_layout(h, 0, NULL);
+        return 0;
     case WM_PAINT:
     case WM_PRINTCLIENT: {
         PAINTSTRUCT ps;
@@ -504,14 +562,14 @@ static LRESULT CALLBACK pal_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             int dx = p.x - g_pref_pal.press_pt.x, dy = p.y - g_pref_pal.press_pt.y;
             if (dx < 0) dx = -dx;
             if (dy < 0) dy = -dy;
-            if (!g_pref_pal.dragging && (dx >= pref_dip(h, 4) || dy >= pref_dip(h, 4))) {
+            if (!g_pref_pal.dragging && (dx >= pal_dip(h, 4) || dy >= pal_dip(h, 4))) {
                 g_pref_pal.dragging = true;
                 g_pref_pal.drag_dst = g_pref_pal.down_idx;
             }
             if (g_pref_pal.dragging) {
                 g_pref_pal.drag_pt = p;
                 RECT trash = g_pref_pal.btn_del[g_pref_pal.down_group];
-                InflateRect(&trash, pref_dip(h, 6), pref_dip(h, 6));
+                InflateRect(&trash, pal_dip(h, 6), pal_dip(h, 6));
                 g_pref_pal.drag_trash = *pal_count_ptr(&g_pref_pal.draft, g_pref_pal.down_group) > ANNO_PALETTE_MIN &&
                                         PtInRect(&trash, p);
                 g_pref_pal.drag_dst = g_pref_pal.drag_trash ? -1 : pal_drag_slot(g_pref_pal.down_group, p);
@@ -732,27 +790,13 @@ bool pref_palette_editor(AnnoPrefs *target)
     g_pref_pal.draft = *target;
     g_pref_pal.hover_group = g_pref_pal.hover_idx = g_pref_pal.down_group = g_pref_pal.down_idx = g_pref_pal.drag_dst = -1;
     HWND o = g_pref.dlg;
+    g_pref_pal.owner = o;
     DWORD st = WS_POPUP | WS_CAPTION | WS_SYSMENU;
     HWND w = CreateWindowExW(0, PREF_PALETTE_CLASS, T(P_ANNO_EDIT_PALETTE), st, 0, 0, 100, 100, o, NULL, g_pref.inst,
                              NULL);
     if (!w)
         return false;
-    pal_layout(w);
-    RECT wr, cr;
-    GetWindowRect(w, &wr);
-    GetClientRect(w, &cr);
-    int win_w = g_pref_pal.width + (wr.right - wr.left) - (cr.right - cr.left);
-    int win_h = g_pref_pal.height + (wr.bottom - wr.top) - (cr.bottom - cr.top);
-    RECT owner;
-    GetWindowRect(o, &owner);
-    int x = (owner.left + owner.right - win_w) / 2;
-    int y = (owner.top + owner.bottom - win_h) / 2;
-    MONITORINFO mi = {sizeof mi};
-    if (GetMonitorInfoW(MonitorFromWindow(o, MONITOR_DEFAULTTONEAREST), &mi)) {
-        x = CLAMPI(x, mi.rcWork.left, MAXI(mi.rcWork.left, mi.rcWork.right - win_w));
-        y = CLAMPI(y, mi.rcWork.top, MAXI(mi.rcWork.top, mi.rcWork.bottom - win_h));
-    }
-    SetWindowPos(w, NULL, x, y, win_w, win_h, SWP_NOZORDER | SWP_NOACTIVATE);
+    pal_apply_layout(w, 0, NULL);
     BOOL dark = g_pref_style.dark;
     DwmSetWindowAttribute(w, 20, &dark, sizeof dark);
     COLORREF caption = g_pref_style.high ? 0xFFFFFFFF : g_pref_style.paper;
@@ -774,6 +818,7 @@ bool pref_palette_editor(AnnoPrefs *target)
     }
     EnableWindow(o, TRUE);
     DestroyWindow(w);
+    pref_popup_fonts_free(&g_pref_pal.fonts);
     if (g_pref_pal.result != IDOK)
         return false;
     target->palette_count = g_pref_pal.draft.palette_count;

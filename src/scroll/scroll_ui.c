@@ -14,10 +14,10 @@
 #include <windowsx.h>
 
 #define LONG_CLASS L"Mica.long"
-#define TICK_MS 16
+#define TICK_MS 10            /* stays inside one 15.6ms system tick (~64Hz) instead of rounding up to 31ms */
 #define TICK_QUIET_MS 48      /* while nothing changes */
 #define QUIET_TICKS 90        /* ticks before backing off to TICK_QUIET_MS */
-#define UI_THROTTLE_MS 80     /* throttle preview & bar redraws while scrolling */
+#define UI_THROTTLE_MS 48     /* throttle preview & bar redraws while scrolling */
 #define TIMER_GRAB 1
 #define HK_CANCEL 1
 #define HK_DONE 2

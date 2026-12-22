@@ -1,4 +1,5 @@
 /* Pixel-centred reconstruction of the original pin, including dirty slices. */
+#pragma GCC optimize("O2")
 #include "pin/pin_internal.h"
 #include <emmintrin.h>
 
@@ -126,5 +127,164 @@ bool pin_resample(const Img *src, int w, int h, Img *dst, int left, int top)
     }
     mem_free(row);
     mem_free(map);
+    return true;
+}
+
+/* ---- Interactive fast path: lazy 2x mipmaps + SSE2 7-bit bilinear ---- */
+
+void pin_mip_free(Pin *p)
+{
+    if (!p) return;
+    for (int i = 0; i < 3; i++) {
+        mem_free(p->mip[i].px);
+        p->mip[i].px = NULL;
+        p->mip[i].w = p->mip[i].h = 0;
+    }
+}
+
+static bool mip_downsample_2x(const uint32_t *src, int sw, int sh, PinMip *out)
+{
+    int dw = sw >> 1, dh = sh >> 1;
+    if (dw < 1 || dh < 1) return false;
+    uint32_t *dst = mem_alloc((size_t)dw * (size_t)dh * sizeof(uint32_t));
+    if (!dst) return false;
+    for (int y = 0; y < dh; y++) {
+        const uint32_t *r0 = src + (size_t)(y * 2) * (size_t)sw;
+        const uint32_t *r1 = r0 + sw;
+        uint32_t *dr = dst + (size_t)y * (size_t)dw;
+        int x = 0;
+        for (; x + 1 < dw; x += 2) {
+            __m128i a0 = _mm_loadu_si128((const __m128i *)(r0 + x * 2));
+            __m128i a1 = _mm_loadu_si128((const __m128i *)(r1 + x * 2));
+            __m128i v = _mm_avg_epu8(a0, a1);
+            __m128i v_sh = _mm_srli_si128(v, 4);
+            __m128i avg = _mm_avg_epu8(v, v_sh);
+            dr[x] = 0xFF000000u | (uint32_t)_mm_cvtsi128_si32(avg);
+            dr[x + 1] = 0xFF000000u | (uint32_t)_mm_cvtsi128_si32(_mm_srli_si128(avg, 8));
+        }
+        for (; x < dw; x++) {
+            __m128i a0 = _mm_loadl_epi64((const __m128i *)(r0 + x * 2));
+            __m128i a1 = _mm_loadl_epi64((const __m128i *)(r1 + x * 2));
+            __m128i v = _mm_avg_epu8(a0, a1);
+            __m128i avg = _mm_avg_epu8(v, _mm_srli_si128(v, 4));
+            dr[x] = 0xFF000000u | (uint32_t)_mm_cvtsi128_si32(avg);
+        }
+    }
+    out->px = dst;
+    out->w = dw;
+    out->h = dh;
+    return true;
+}
+
+static void pick_mip_source(Pin *p, int w, int h, const uint32_t **px_out, int *sw_out, int *sh_out)
+{
+    const uint32_t *cur_px = p->img.px;
+    int cur_w = p->img.w, cur_h = p->img.h;
+    for (int lvl = 0; lvl < 3; lvl++) {
+        if (cur_w < 32 || cur_h < 32 || w * 2 > cur_w || h * 2 > cur_h)
+            break;
+        if (!p->mip[lvl].px && !mip_downsample_2x(cur_px, cur_w, cur_h, &p->mip[lvl]))
+            break;
+        cur_px = p->mip[lvl].px;
+        cur_w = p->mip[lvl].w;
+        cur_h = p->mip[lvl].h;
+    }
+    *px_out = cur_px;
+    *sw_out = cur_w;
+    *sh_out = cur_h;
+}
+
+typedef struct {
+    int x0, x1;
+    uint16_t w;
+} FastTap;
+
+static inline void bilinear_tap(int pos, int src, int dst, int *i0, int *i1, int *w_out)
+{
+    double c = ((double)pos + 0.5) * (double)src / (double)dst - 0.5;
+    if (c <= 0.0) {
+        *i0 = *i1 = 0;
+        *w_out = 0;
+        return;
+    }
+    int max_i = src - 1;
+    if (c >= (double)max_i) {
+        *i0 = *i1 = max_i;
+        *w_out = 0;
+        return;
+    }
+    int k = (int)c;
+    int w = (int)((c - (double)k) * 128.0 + 0.5);
+    *i0 = k;
+    *i1 = k + 1;
+    *w_out = w;
+}
+
+/* Pixel-centered SSE2 bilinear resample into dst_px (stride dst_stride pixels).
+ * Keeps the stack frame under 4 KiB; wider outputs spill tap tables to the heap. */
+bool pin_resample_fast(Pin *p, int w, int h, uint32_t *dst_px, int dst_stride, int left, int top, int slice_w,
+                       int slice_h)
+{
+    if (!p || !p->img.px || !dst_px || w <= 0 || h <= 0 || slice_w <= 0 || slice_h <= 0)
+        return false;
+    if ((int64_t)w * h > 4096LL * 4096LL)
+        return false;
+
+    const uint32_t *src_px;
+    int sw, sh;
+    pick_mip_source(p, w, h, &src_px, &sw, &sh);
+
+    if (w == sw && h == sh) {
+        for (int y = 0; y < slice_h; y++) {
+            const uint32_t *sr = src_px + (size_t)(top + y) * (size_t)sw + left;
+            uint32_t *dr = dst_px + (size_t)y * (size_t)dst_stride;
+            for (int x = 0; x < slice_w; x++)
+                dr[x] = sr[x] | 0xFF000000u;
+        }
+        return true;
+    }
+
+    FastTap stack_xm[256];
+    FastTap *xm = (slice_w <= 256) ? stack_xm : mem_alloc((size_t)slice_w * sizeof *xm);
+    if (!xm)
+        return false;
+
+    for (int x = 0; x < slice_w; x++) {
+        int i0, i1, wt;
+        bilinear_tap(left + x, sw, w, &i0, &i1, &wt);
+        xm[x].x0 = i0;
+        xm[x].x1 = i1;
+        xm[x].w = (uint16_t)wt;
+    }
+
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i rnd = _mm_set1_epi16(64);
+    for (int y = 0; y < slice_h; y++) {
+        int y0, y1, wy;
+        bilinear_tap(top + y, sh, h, &y0, &y1, &wy);
+        const uint32_t *r0 = src_px + (size_t)y0 * (size_t)sw;
+        const uint32_t *r1 = src_px + (size_t)y1 * (size_t)sw;
+        uint32_t *dr = dst_px + (size_t)y * (size_t)dst_stride;
+        __m128i vy = _mm_set1_epi16((short)wy);
+        __m128i ivy = _mm_set1_epi16((short)(128 - wy));
+        for (int x = 0; x < slice_w; x++) {
+            int x0 = xm[x].x0, x1 = xm[x].x1;
+            short wx = (short)xm[x].w;
+            __m128i c0 = _mm_unpacklo_epi8(_mm_set_epi32(0, 0, (int)r1[x0], (int)r0[x0]), zero);
+            __m128i c1 = _mm_unpacklo_epi8(_mm_set_epi32(0, 0, (int)r1[x1], (int)r0[x1]), zero);
+            __m128i vwx = _mm_set1_epi16(wx);
+            __m128i ivwx = _mm_set1_epi16((short)(128 - wx));
+            __m128i hor = _mm_srli_epi16(
+                _mm_add_epi16(_mm_add_epi16(_mm_mullo_epi16(c0, ivwx), _mm_mullo_epi16(c1, vwx)), rnd), 7);
+            __m128i hor1 = _mm_srli_si128(hor, 8);
+            __m128i ver = _mm_srli_epi16(
+                _mm_add_epi16(_mm_add_epi16(_mm_mullo_epi16(hor, ivy), _mm_mullo_epi16(hor1, vy)), rnd), 7);
+            __m128i packed = _mm_packus_epi16(ver, ver);
+            dr[x] = 0xFF000000u | (uint32_t)_mm_cvtsi128_si32(packed);
+        }
+    }
+
+    if (xm != stack_xm)
+        mem_free(xm);
     return true;
 }

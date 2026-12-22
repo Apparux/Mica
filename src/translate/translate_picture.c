@@ -388,6 +388,20 @@ static LRESULT CALLBACK card_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     switch (m) {
     case WM_PAINT: tr_card_paint(h); return 0;
     case WM_ERASEBKGND: return 1;
+    case WM_DPICHANGED:
+    case WM_DISPLAYCHANGE: {
+        UINT dpi = (m == WM_DPICHANGED) ? HIWORD(wp) : GetDpiForWindow(h);
+        float s = (dpi ? dpi : 96) / 96.f;
+        if (s != C.s) {
+            C.s = s;
+            tr_card_fonts_make();
+            if (C.edit)
+                SendMessageW(C.edit, WM_SETFONT, (WPARAM)C.body, TRUE);
+        }
+        if (IsWindowVisible(h))
+            tr_card_fit(!C.moved);
+        return 0;
+    }
     case WM_EXITSIZEMOVE:
         C.moved = true;
         return 0;
