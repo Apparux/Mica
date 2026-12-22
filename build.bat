@@ -14,7 +14,7 @@ set "CF=-Isrc -Ires -std=c11 -Os -Wall -Wextra -Wno-unused-parameter -Wno-missin
 set "LDFLAGS=-nostdlib -nostartfiles -e start -s -Wl,--gc-sections -Wl,--nxcompat -Wl,--dynamicbase -Wl,--high-entropy-va"
 
 set "SRC_ENTRY=src\core\start.S"
-set "SRC_BASE=src\core\util.c src\core\lang.c src\core\crt.c"
+set "SRC_BASE=src\core\util.c src\core\role_exe.c src\core\lang.c src\core\crt.c"
 set "SRC_IPC=src\core\ipc.c"
 set "SRC_CONFIG=src\core\config.c src\core\config_keys.c"
 set "SRC_NET=src\net\http.c src\net\json.c src\net\module_archive.c src\net\update.c"

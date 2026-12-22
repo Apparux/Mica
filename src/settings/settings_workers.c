@@ -532,11 +532,11 @@ bool pref_agent_path_edit(bool write, bool add, bool *out_present)
 void pref_agent_sync_state(void)
 {
     WCHAR exe[MAX_PATH];
-    DWORD n = GetModuleFileNameW(NULL, exe, COUNTOF(exe));
+    bool known = app_exe(exe, COUNTOF(exe));
     g_pref.agent_cli_path[0] = 0;
     g_pref.agent_cli_dir[0] = 0;
     g_pref.agent_cli_exists = false;
-    if (n && n < COUNTOF(exe)) {
+    if (known) {
         WCHAR *dot = wcsrchr(exe, L'.');
         if (dot && (int)(dot - exe) + 5 <= COUNTOF(g_pref.agent_cli_path)) {
             lstrcpynW(g_pref.agent_cli_path, exe, COUNTOF(g_pref.agent_cli_path));

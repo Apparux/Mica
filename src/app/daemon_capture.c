@@ -945,7 +945,7 @@ static DWORD WINAPI rec_start_thread(void *arg)
 {
     RecStart *rs = arg;
     WCHAR exe[MAX_PATH], path[2 * MAX_PATH] = L"", cmd[1024];
-    bool ok = rec_path(rs, path, COUNTOF(path)) && GetModuleFileNameW(NULL, exe, COUNTOF(exe)) > 0;
+    bool ok = rec_path(rs, path, COUNTOF(path)) && helper_exe(L"--record", exe, COUNTOF(exe));
     if (ok) {
         wsprintfW(cmd, L"\"%s\" --record %d %d %d %d \"%s\" %s", exe, rs->x, rs->y, rs->w, rs->h, path,
                   rs->format == REC_FMT_GIF ? L"gif" : L"mp4");

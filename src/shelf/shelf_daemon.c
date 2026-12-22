@@ -1,11 +1,12 @@
-/* Daemon-side Pin Shelf IPC client and helper lifecycle helpers. */
+/* Daemon-side Pin Shelf IPC client and helper lifecycle helpers. The helper runs while the shelf holds pictures
+ * (it watches the top edge for them) or is open, and leaves by itself when it has been empty and closed for a while. */
 #include "shelf/shelf_internal.h"
 #include <math.h>
 
 static bool shelf_spawn_helper(const WCHAR *arg)
 {
     WCHAR exe[MAX_PATH];
-    if (!GetModuleFileNameW(NULL, exe, COUNTOF(exe)))
+    if (!helper_exe(L"--shelf", exe, COUNTOF(exe)))
         return false;
     Str cmd = {0};
     str_add_quoted(&cmd, exe);
@@ -26,6 +27,25 @@ static bool shelf_spawn_helper(const WCHAR *arg)
     return ok;
 }
 
+/* False when the helper was leaving: its window is gone by now, and a new one can be started (it lets go of its
+ * mutex before the window goes). True when it took the message, was too slow to answer or could not do it. */
+static bool shelf_send(HWND hw, ULONG_PTR id, void *data, DWORD size, UINT timeout)
+{
+    COPYDATASTRUCT cd = {id, size, data};
+    DWORD_PTR res = 0;
+    SetLastError(0);
+    if (SendMessageTimeoutW(hw, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, timeout, &res) && res)
+        return true;
+    if (GetLastError() == ERROR_TIMEOUT) /* busy: a pin being dragged must not wait any longer */
+        return IsWindow(hw);
+    for (int i = 0; i < 20; i++) { /* a window on its way out is still one for a moment */
+        if (!IsWindow(hw))
+            return false;
+        Sleep(10);
+    }
+    return true;
+}
+
 void shelf_sync_config(bool enabled, int max_items, int theme, bool once)
 {
     HWND hw = FindWindowW(SHELF_CLASS, NULL);
@@ -39,7 +59,7 @@ void shelf_sync_config(bool enabled, int max_items, int theme, bool once)
         COPYDATASTRUCT cd = {IPC_SHELF_CONFIG, sizeof cfg, &cfg};
         DWORD_PTR res = 0;
         SendMessageTimeoutW(hw, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, 300, &res);
-    } else {
+    } else if (shelf_cache_any()) {
         shelf_spawn_helper(NULL);
     }
 }
@@ -58,13 +78,8 @@ void shelf_toggle(bool enabled, int max_items, int theme)
     if (!enabled)
         return;
     HWND hw = FindWindowW(SHELF_CLASS, NULL);
-    if (hw) {
-        COPYDATASTRUCT cd = {IPC_SHELF_TOGGLE, 0, NULL};
-        DWORD_PTR res = 0;
-        SendMessageTimeoutW(hw, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, 500, &res);
-    } else {
+    if (!hw || !shelf_send(hw, IPC_SHELF_TOGGLE, NULL, 0, 500))
         shelf_spawn_helper(L"--toggle");
-    }
 }
 
 typedef struct {
@@ -76,11 +91,9 @@ typedef struct {
 
 static SRWLOCK g_add_lock = SRWLOCK_INIT;
 
-static DWORD WINAPI shelf_add_thread(void *param)
+/* False: no helper took the picture, and trying again can help. */
+static bool shelf_add_once(ShelfAddJob *job)
 {
-    ShelfAddJob *job = param;
-    AcquireSRWLockExclusive(&g_add_lock);
-
     HWND hw = FindWindowW(SHELF_CLASS, NULL);
     if (!hw) {
         HANDLE ev = CreateEventW(NULL, TRUE, FALSE, SHELF_READY_EVENT);
@@ -91,16 +104,17 @@ static DWORD WINAPI shelf_add_thread(void *param)
         if (ev)
             CloseHandle(ev);
     }
-    if (hw) {
-        ShelfConfigWire cfg = {CLAMPI(job->max_items, 5, 100), job->theme};
-        COPYDATASTRUCT ccd = {IPC_SHELF_CONFIG, sizeof cfg, &cfg};
-        DWORD_PTR res = 0;
-        SendMessageTimeoutW(hw, WM_COPYDATA, 0, (LPARAM)&ccd, SMTO_ABORTIFHUNG, 500, &res);
+    ShelfConfigWire cfg = {CLAMPI(job->max_items, 5, 100), job->theme};
+    return hw && shelf_send(hw, IPC_SHELF_CONFIG, &cfg, sizeof cfg, 500) &&
+           shelf_send(hw, IPC_SHELF_ADD_PIXELS, job->wire, job->size, 5000);
+}
 
-        COPYDATASTRUCT pcd = {IPC_SHELF_ADD_PIXELS, job->size, job->wire};
-        SendMessageTimeoutW(hw, WM_COPYDATA, 0, (LPARAM)&pcd, SMTO_ABORTIFHUNG, 5000, &res);
-    }
-
+static DWORD WINAPI shelf_add_thread(void *param)
+{
+    ShelfAddJob *job = param;
+    AcquireSRWLockExclusive(&g_add_lock);
+    if (!shelf_add_once(job)) /* the empty shelf's helper was leaving */
+        shelf_add_once(job);
     ReleaseSRWLockExclusive(&g_add_lock);
     mem_free(job->wire);
     mem_free(job);
@@ -185,12 +199,8 @@ bool shelf_pin_drag_check(POINT screen_pt, const RECT *pin_rc, bool dragging, bo
         was_in = in_zone;
         last_mon = mon;
         HWND hw = FindWindowW(SHELF_CLASS, NULL);
-        if (hw) {
-            ShelfDragWire dw = {in_zone ? 1 : 0, screen_pt.x, screen_pt.y};
-            COPYDATASTRUCT cd = {IPC_SHELF_PIN_DRAG, sizeof dw, &dw};
-            DWORD_PTR res = 0;
-            SendMessageTimeoutW(hw, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, 80, &res);
-        } else if (in_zone && !drop_spawned) {
+        ShelfDragWire dw = {in_zone ? 1 : 0, screen_pt.x, screen_pt.y};
+        if ((!hw || !shelf_send(hw, IPC_SHELF_PIN_DRAG, &dw, sizeof dw, 80)) && in_zone && !drop_spawned) {
             drop_spawned = true;
             shelf_spawn_helper(L"--drop");
         }

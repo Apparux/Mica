@@ -342,7 +342,7 @@ static DWORD WINAPI settings_wait(void *proc)
 bool run_helper(const WCHAR *args, bool quiet)
 {
     WCHAR exe[MAX_PATH];
-    if (!GetModuleFileNameW(NULL, exe, MAX_PATH))
+    if (!app_exe(exe, MAX_PATH))
         return false;
     Str cmd = {0};
     str_add_quoted(&cmd, exe);
@@ -377,7 +377,7 @@ bool settings_open(const WCHAR *page)
         return true;
     }
     WCHAR exe[MAX_PATH];
-    if (!GetModuleFileNameW(NULL, exe, MAX_PATH))
+    if (!helper_exe(L"--settings", exe, MAX_PATH))
         return false;
     Str cmd = {0};
     str_add_quoted(&cmd, exe);

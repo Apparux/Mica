@@ -107,6 +107,12 @@ bool spawn_inheriting(const WCHAR *exe, WCHAR *cmd, const STARTUPINFOW *si, cons
                       PROCESS_INFORMATION *pi); /* util.c */
 void str_free(Str *s);
 
+/* ---- role_exe.c ------------------------------------------------------ */
+bool app_exe(WCHAR *exe, int cap);    /* this program's file: Mica.exe in a helper too, whatever name it runs under */
+/* The file to start a helper with that switch ("--ocr") from: Mica.exe, or a name of its own for the same file. */
+bool helper_exe(const WCHAR *mode, WCHAR *exe, int cap);
+const WCHAR *helper_exe_name(int i);  /* the i-th of those names (one can come twice), NULL after the last */
+
 /* ---- ipc.c (client side, shared by Mica.exe and Mica.com) --------------- */
 HWND ipc_find(void);
 HWND ipc_find_dialog(const WCHAR *mark); /* the open dialog carrying that mark (settings.h), or NULL */

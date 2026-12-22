@@ -6,6 +6,8 @@
 
 - `src/core/start.S`：三个目标共享的自定义入口 `start`，按编译宏分发至 `wWinMain` 或 `wmain`。
 - `src/app/main.c` → `build/Mica.exe`：托盘常驻进程，负责热键、截图、贴图、命令分发与生命周期；同一可执行文件也承载设置、保存对话框、OCR、翻译、贴图架、录屏、更新与卸载等辅助进程模式。
+- `src/core/role_exe.c`：辅助进程的名称。安装目录（`Mica.exe` 旁有 `Mica.com`）内按角色创建 `Mica.exe` 的硬链接 `Mica.Shelf.exe`、`Mica.Settings.exe`、`Mica.OCR.exe`、`Mica.Translate.exe`、`Mica.Record.exe`，更新后自动重建；无法创建时回退到 `Mica.exe`。启动这些角色用 `helper_exe`；需要主程序自身路径（自启动项、安装目录、卸载等）用 `app_exe`，不要直接用 `GetModuleFileNameW`，因为当前进程可能运行在链接名下。新增角色时，卸载按同一张表清理。
+- 贴图架进程按需运行：常驻进程仅在缓存目录有图片、用户打开贴图架或收入图片时启动它；架子为空且收起 `SHELF_IDLE_MS` 后自行退出。向它发送消息须使用 `shelf_send`，返回失败表示进程正在退出，应重新启动后再发。
 - `src/app/cli.c` → `build/Mica.com`：控制台前端，按需启动常驻进程，通过 `src/core/ipc.c` 的 `WM_COPYDATA` 协议收发命令与结果；协议与退出码定义见 `src/core/common.h`。
 - `src/app/setup.c` → `build/Mica_win_setup_amd64.exe`：安装程序，将 `Mica.exe` 与 `Mica.com` 作为资源嵌入，因此必须最后构建。
 
@@ -15,7 +17,7 @@
 
 | 层级 | 目录 | 主要文件与职责 |
 | --- | --- | --- |
-| L0 核心基础 | `src/core/` | `start.S`、`asm.inc`、`lang.inc`、`common.h`、`crt.c`、`util.c`、`ipc.c`、`lang.h`/`lang.c`/`lang_text.h`、`config.h`/`config_internal.h`/`config.c`/`config_keys.c`、`annotation_tools.h`、`install.h` |
+| L0 核心基础 | `src/core/` | `start.S`、`asm.inc`、`lang.inc`、`common.h`、`crt.c`、`util.c`、`role_exe.c`（辅助进程名称）、`ipc.c`、`lang.h`/`lang.c`/`lang_text.h`、`config.h`/`config_internal.h`/`config.c`/`config_keys.c`、`annotation_tools.h`、`install.h` |
 | L1 基础能力 | `src/net/` | `http.h`/`.c`（按需 WinHTTP）、`json.h`/`.c`（受限 JSON/Pointer/模板）、`module_archive.h`/`.c`（SHA-256/DEFLATE）、`update.h`/`.c` |
 | L1 基础能力 | `src/render/` | `draw.h`/`draw_internal.inc`/`draw.S`/`draw_aa.S`（软件光栅与抗锯齿图元）、`blur.c`（高斯模糊）、`icons.c`/`icons_data.h`（矢量图标） |
 | L1 基础能力 | `src/image/` | `image.h`/`image.S`（编解码、剪贴板、保存对话框）、`image_clip.c`（剪贴板 PNG 编码）、`beautify.h`/`.c`（截图美化背景/圆角/阴影）、`qr.h`/`qr_internal.h`/`qr_detect.c`/`qr_decode.c`/`qr_scan.c`/`barcode.c`（纯 C 零 CRT 本地二维码与一维条形码检测与解码） |

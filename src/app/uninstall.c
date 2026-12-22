@@ -83,8 +83,7 @@ void install_arp_remove(void)
 int uninstall_main(bool silent)
 {
     WCHAR exe[MAX_PATH], dir[MAX_PATH], p[MAX_PATH], q[MAX_PATH];
-    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
-    if (!n || n >= MAX_PATH)
+    if (!app_exe(exe, MAX_PATH))
         return EXIT_FAIL;
     lstrcpyW(dir, exe);
     WCHAR *sl = wcsrchr(dir, L'\\');
@@ -130,6 +129,11 @@ int uninstall_main(bool silent)
     for (int i = 0; i < COUNTOF(files); i++)
         if (join(p, dir, files[i]))
             DeleteFileW(p);
+    const WCHAR *name;
+    for (int i = 0; (name = helper_exe_name(i)); i++) /* other names of Mica.exe; its helpers may still be leaving */
+        if (join(p, dir, name))
+            for (int k = 0; k < 20 && !DeleteFileW(p) && GetLastError() != ERROR_FILE_NOT_FOUND; k++)
+                Sleep(100);
     WIN32_FIND_DATAW fd; /* Mica.exe.old, Mica.com.old, Mica.exe.<n>.old */
     HANDLE fh = join(q, dir, L"Mica.*.old") ? FindFirstFileW(q, &fd) : INVALID_HANDLE_VALUE;
     if (fh != INVALID_HANDLE_VALUE) {

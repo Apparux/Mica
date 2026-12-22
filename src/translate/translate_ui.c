@@ -985,7 +985,7 @@ void translate_manage(HWND owner)
 }
 bool translate_launch(bool clipboard)
 {
-    WCHAR exe[MAX_PATH]; if (!GetModuleFileNameW(NULL, exe, COUNTOF(exe))) return false;
+    WCHAR exe[MAX_PATH]; if (!helper_exe(L"--translate", exe, COUNTOF(exe))) return false;
     Str cmd = {0}; str_add_quoted(&cmd, exe); str_add(&cmd, clipboard ? L" --translate --clipboard" : L" --translate");
     STARTUPINFOW si = {sizeof si}; PROCESS_INFORMATION pi;
     bool ok = CreateProcessW(exe, cmd.p, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi) != 0;

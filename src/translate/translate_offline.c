@@ -206,8 +206,8 @@ static void offline_batch(const WCHAR **texts, int count, const WCHAR *source, c
     }
     int pair_count = directions(source, target, pairs);
     if (!pair_count) { result->code = TR_OFFLINE_LANGUAGE; return; }
-    WCHAR exe[MAX_PATH]; DWORD n = GetModuleFileNameW(NULL, exe, COUNTOF(exe));
-    WCHAR *dot = n && n < COUNTOF(exe) ? wcsrchr(exe, '.') : NULL;
+    WCHAR exe[MAX_PATH];
+    WCHAR *dot = helper_exe(L"--translate-offline", exe, COUNTOF(exe)) ? wcsrchr(exe, '.') : NULL;
     if (!dot || dot - exe + 4 >= COUNTOF(exe)) { result->code = TR_CONFIG; return; }
     lstrcpyW(dot, L".exe");
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};

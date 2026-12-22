@@ -128,7 +128,7 @@ static bool helper_start(void)
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
     HANDLE rd = NULL, wr = NULL;
     WCHAR exe[MAX_PATH * 2];
-    if (!GetModuleFileNameW(NULL, exe, COUNTOF(exe)) || !CreatePipe(&rd, &wr, &sa, 0))
+    if (!helper_exe(L"--ocr", exe, COUNTOF(exe)) || !CreatePipe(&rd, &wr, &sa, 0))
         return false;
     Str cmd = {0};
     str_add_quoted(&cmd, exe);

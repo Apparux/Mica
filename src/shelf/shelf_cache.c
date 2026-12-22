@@ -42,13 +42,21 @@ bool shelf_make_png_path(WCHAR *out, int cap)
     return false;
 }
 
+#define DRAG_GRACE_MS 30000u
+
+static bool g_kept;       /* shelf_safe_delete left a file */
+static DWORD g_kept_tick; /* when it last did */
+
 static void shelf_safe_delete(const ShelfItem *it)
 {
     if (!it->path[0])
         return;
     /* Target apps often read CF_HDROP asynchronously after DoDragDrop returns. */
-    if (it->drag_tick && GetTickCount() - it->drag_tick < 30000u)
+    if (it->drag_tick && GetTickCount() - it->drag_tick < DRAG_GRACE_MS) {
+        g_kept = true;
+        g_kept_tick = GetTickCount();
         return;
+    }
     DeleteFileW(it->path);
 }
 
@@ -236,4 +244,49 @@ void shelf_scan_cache(void)
     for (int i = keep; i < n; i++)
         DeleteFileW(list[i].path);
     mem_free(list);
+}
+
+static bool shelf_cache_pattern(WCHAR *pat, int cap)
+{
+    WCHAR dir[MAX_PATH];
+    if (!shelf_cache_dir(dir, COUNTOF(dir)) || lstrlenW(dir) + 16 >= cap)
+        return false;
+    wsprintfW(pat, L"%s\\shelf_*.png", dir);
+    return true;
+}
+
+bool shelf_cache_any(void)
+{
+    WCHAR pat[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    HANDLE fh = shelf_cache_pattern(pat, COUNTOF(pat)) ? FindFirstFileW(pat, &fd) : INVALID_HANDLE_VALUE;
+    if (fh == INVALID_HANDLE_VALUE)
+        return false;
+    FindClose(fh);
+    return true;
+}
+
+/* For an empty shelf: whatever is left on disk is what shelf_safe_delete kept. It would be back on the shelf
+ * at the next start. */
+bool shelf_cache_sweep(void)
+{
+    if (!g_kept)
+        return true;
+    if (GetTickCount() - g_kept_tick < DRAG_GRACE_MS)
+        return false;
+    WCHAR path[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    HANDLE fh = shelf_cache_pattern(path, COUNTOF(path)) ? FindFirstFileW(path, &fd) : INVALID_HANDLE_VALUE;
+    if (fh != INVALID_HANDLE_VALUE) {
+        int dir = (int)(wcsrchr(path, L'\\') + 1 - path);
+        do
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && dir + lstrlenW(fd.cFileName) < MAX_PATH) {
+                lstrcpyW(path + dir, fd.cFileName);
+                DeleteFileW(path);
+            }
+        while (FindNextFileW(fh, &fd));
+        FindClose(fh);
+    }
+    g_kept = false;
+    return true;
 }

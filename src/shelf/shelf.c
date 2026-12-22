@@ -16,6 +16,10 @@
 #define WDA_EXCLUDEFROMCAPTURE 0x11
 #endif
 
+#ifndef SHELF_IDLE_MS
+#define SHELF_IDLE_MS 20000 /* closed for so long: give the memory back, or leave when it is empty */
+#endif
+
 enum { CM_UNPIN = 1, CM_COPY, CM_SAVE, CM_OCR, CM_OPEN_DIR, CM_REMOVE, CM_CLEAR_ALL };
 
 Shelf g_shelf;
@@ -117,7 +121,7 @@ void shelf_close(void)
     if (g_shelf.expand <= 0.f) {
         ShowWindow(g_shelf.hwnd, SW_HIDE);
         shelf_sync_watch_timer();
-        SetTimer(g_shelf.hwnd, SHELF_TIMER_IDLE, 20000, NULL);
+        SetTimer(g_shelf.hwnd, SHELF_TIMER_IDLE, SHELF_IDLE_MS, NULL);
         return;
     }
     g_shelf.animating = true;
@@ -457,7 +461,7 @@ static void shelf_context_menu(POINT screen_pt)
 
 static LRESULT shelf_handle_copydata(const COPYDATASTRUCT *cd)
 {
-    if (!cd)
+    if (!cd || g_shelf.leaving)
         return 0;
     if (cd->dwData == IPC_SHELF_ADD_PIXELS) {
         if (!cd->lpData || cd->cbData < sizeof(ShelfPixWire) || cd->cbData > SHELF_WIRE_LIMIT)
@@ -745,7 +749,7 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                     KillTimer(h, SHELF_TIMER_ANIM);
                     ShowWindow(h, SW_HIDE);
                     shelf_sync_watch_timer();
-                    SetTimer(h, SHELF_TIMER_IDLE, 20000, NULL);
+                    SetTimer(h, SHELF_TIMER_IDLE, SHELF_IDLE_MS, NULL);
                 } else {
                     shelf_position_window(false);
                 }
@@ -775,6 +779,13 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (wp == SHELF_TIMER_IDLE) {
             KillTimer(h, SHELF_TIMER_IDLE);
             if (!IsWindowVisible(h) && g_shelf.expand <= 0.f) {
+                if (!g_shelf.count) { /* nothing to slide out: the daemon starts it again when there is */
+                    if (!g_shelf.in_menu && !g_shelf.dragging && shelf_cache_sweep())
+                        DestroyWindow(h);
+                    else
+                        SetTimer(h, SHELF_TIMER_IDLE, SHELF_IDLE_MS, NULL);
+                    return 0;
+                }
                 for (int i = 0; i < g_shelf.count; i++)
                     shelf_free_item(&g_shelf.items[i]);
                 img_destroy(&g_shelf.buf);
@@ -791,6 +802,7 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         DestroyWindow(h);
         return 0;
     case WM_DESTROY:
+        g_shelf.leaving = true;
         KillTimer(h, SHELF_TIMER_WATCH);
         g_shelf.watch_ms = 0;
         if (g_shelf.fg_hook) {
@@ -936,6 +948,8 @@ int shelf_main(HINSTANCE inst, int argc, WCHAR **argv)
         GetCursorPos(&pt);
         g_shelf.drop_cue = true;
         shelf_open_on(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), false, false);
+    } else {
+        SetTimer(g_shelf.hwnd, SHELF_TIMER_IDLE, SHELF_IDLE_MS, NULL);
     }
 
     MSG msg;

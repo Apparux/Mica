@@ -107,7 +107,7 @@ bool pref_autostart_set(bool on)
     if (!on)
         return DeleteFileW(link) || GetLastError() == ERROR_FILE_NOT_FOUND;
     WCHAR exe[MAX_PATH], dir[MAX_PATH];
-    if (!GetModuleFileNameW(NULL, exe, MAX_PATH))
+    if (!app_exe(exe, MAX_PATH))
         return false;
     lstrcpyW(dir, exe);
     WCHAR *sl = wcsrchr(dir, L'\\');
@@ -136,7 +136,7 @@ bool pref_autostart_on(void)
     WCHAR link[MAX_PATH + 20], exe[MAX_PATH], target[MAX_PATH];
     if (!startup_link(link) || GetFileAttributesW(link) == INVALID_FILE_ATTRIBUTES)
         return false;
-    if (!GetModuleFileNameW(NULL, exe, MAX_PATH))
+    if (!app_exe(exe, MAX_PATH))
         return true;
     IShellLinkW *sh = NULL;
     IPersistFile *pf = NULL;
@@ -893,8 +893,7 @@ int settings_main(HINSTANCE inst, const WCHAR *page)
         bool asked = d && ipc_call(d, 2, argv, &r) == 0;
         str_free(&r);
         WCHAR exe[MAX_PATH]; /* this program's name: the new one has it now */
-        DWORD n = asked ? 0 : GetModuleFileNameW(NULL, exe, MAX_PATH);
-        if (n && n < MAX_PATH) {
+        if (!asked && helper_exe(L"--settings", exe, MAX_PATH)) {
             Str cmd = {0};
             str_add_quoted(&cmd, exe);
             str_add(&cmd, L" --settings update");

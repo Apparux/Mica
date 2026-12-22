@@ -95,6 +95,7 @@ typedef struct {
     bool pinned_open;
     bool drop_cue;
     bool in_menu;
+    bool leaving; /* the window is being destroyed: takes nothing more */
     bool dragging;
     POINT drag_start;
     int drag_idx;
@@ -174,6 +175,8 @@ void shelf_prune_limit(void);
 void shelf_ensure_all_thumbs(void);
 bool shelf_insert_item(const WCHAR *path, const uint32_t *px, int w, int h);
 void shelf_scan_cache(void);
+bool shelf_cache_any(void);        /* is a picture kept on disk? */
+bool shelf_cache_sweep(void);      /* deletes the files kept for a drag; false: too early for that */
 
 /* shelf_edge.c */
 bool shelf_point_has_top_neighbor(HMONITOR target, const RECT *target_rc);

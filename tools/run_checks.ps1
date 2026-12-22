@@ -14,6 +14,7 @@ try {
         [pscustomobject]@{ Name = 'beautify';      Suite = 'fast';    Path = 'tools/checks/check_beautify.ps1' }
         [pscustomobject]@{ Name = 'clipboard';     Suite = 'fast';    Path = 'tools/checks/check_clipboard.ps1' }
         [pscustomobject]@{ Name = 'font_list';     Suite = 'fast';    Path = 'tools/checks/check_font_list.ps1' }
+        [pscustomobject]@{ Name = 'helper_names';  Suite = 'fast';    Path = 'tools/checks/check_helper_names.ps1' }
         [pscustomobject]@{ Name = 'install_pkg';   Suite = 'fast';    Path = 'tools/checks/check_install_pkg.ps1' }
         [pscustomobject]@{ Name = 'pin_text';      Suite = 'fast';    Path = 'tools/checks/check_pin_text.ps1' }
         [pscustomobject]@{ Name = 'privacy';       Suite = 'fast';    Path = 'tools/checks/check_privacy.ps1' }
@@ -28,6 +29,7 @@ try {
         [pscustomobject]@{ Name = 'tray';          Suite = 'fast';    Path = 'tools/checks/check_tray.ps1' }
         [pscustomobject]@{ Name = 'preferences';   Suite = 'fast';    Path = 'tools/checks/preferences/check_preferences.ps1' }
         [pscustomobject]@{ Name = 'rec_fallback';  Suite = 'desktop'; Path = 'tools/checks/check_rec_fallback.ps1' }
+        [pscustomobject]@{ Name = 'shelf_life';    Suite = 'desktop'; Path = 'tools/checks/check_shelf_life.ps1' }
         [pscustomobject]@{ Name = 'cli_agent';     Suite = 'desktop'; Path = 'tools/checks/check_cli_agent.ps1' }
         [pscustomobject]@{ Name = 'ocr_modes';     Suite = 'ocr';     Path = 'tools/checks/check_ocr_modes.ps1' }
         [pscustomobject]@{ Name = 'line2para';     Suite = 'ocr';     Path = 'tools/checks/check_line2para.ps1' }
