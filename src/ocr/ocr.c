@@ -284,6 +284,29 @@ bool ocr_load(const WCHAR *dir, int threads)
     return good;
 }
 
+static void net_close(Net *n)
+{
+    if (n->s)
+        G.o.ReleaseSession(n->s);
+    if (n->in)
+        ok(G.o.AllocatorFree(G.alloc, n->in));
+    if (n->out)
+        ok(G.o.AllocatorFree(G.alloc, n->out));
+    memset(n, 0, sizeof *n);
+}
+
+/* The runtime itself stays: paragraph grouping borrows its environment. The characters go
+ * with the models, as the next ones may be of the other size. */
+void ocr_unload(void)
+{
+    net_close(&G.det);
+    net_close(&G.rec);
+    if (G.dict)
+        ok(G.o.AllocatorFree(G.alloc, G.dict));
+    mem_free(G.dict_at);
+    G.dict = NULL, G.dict_at = NULL, G.ndict = 0;
+}
+
 /* ---- pixels to the numbers the networks want: a colour byte v becomes v / 127.5 - 1 ---- */
 
 /* The four pixels around a point blended with 8-bit weights (0..256 across, 0..256

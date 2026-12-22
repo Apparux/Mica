@@ -67,6 +67,10 @@ int ocr_size_mb(void);
 /* dir: the module's folder as a full path, NULL for the "ocr" folder next to the program.
  * threads: 0 lets the module choose. Loading again is free. */
 bool ocr_load(const WCHAR *dir, int threads);
+/* Give back the models and the working memory ONNX Runtime keeps between pictures (hundreds
+ * of MB after a full screen). The next ocr_load or ocr_run opens them again. Never while
+ * ocr_load or ocr_run is under way. */
+void ocr_unload(void);
 /* screen: the scaling of the screen the picture was taken from (1 = 100%, 2 = 200%);
  * the text of a scaled-up screen is big, so the lines may be looked for in a smaller
  * copy, which is faster. They are always read from the picture as given. */

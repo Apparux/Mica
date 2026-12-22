@@ -1,6 +1,7 @@
 /* Isolated OCR fixtures. The companion script keeps all models and settings in build/. */
 #include "ocr/ocr.h"
 #include "core/lang.h"
+#include <psapi.h>
 
 static void cancel_download(int percent, void *arg)
 {
@@ -68,6 +69,16 @@ int wmain(int argc, WCHAR **argv)
             DWORD written; WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),msg,n,&written,NULL);
             str_free(&text); ocr_free(&out);
             if (!ok) return 5+i;
+            if (!system && repeat) { /* the next picture opens the models again */
+                PROCESS_MEMORY_COUNTERS_EX before = {.cb = sizeof before}, after = {.cb = sizeof after};
+                K32GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS *)&before,sizeof before);
+                ocr_unload();
+                K32GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS *)&after,sizeof after);
+                n = wsprintfA(msg,"  private memory: %d MB loaded, %d MB unloaded\r\n",
+                    (int)(before.PrivateUsage >> 20),(int)(after.PrivateUsage >> 20));
+                WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),msg,n,&written,NULL);
+                if (after.PrivateUsage >= before.PrivateUsage) return 12;
+            }
         }
     }
     img_destroy(&image);

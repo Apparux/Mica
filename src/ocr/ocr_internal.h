@@ -8,8 +8,9 @@
 #define PANEL_CLASS L"Mica.text"
 #define HUB_CLASS L"Mica.ocr"
 #define HELPER_IDLE_MS 30000 /* how long a helper with nothing to do stays */
+#define MODEL_IDLE_MS 3000    /* how long it keeps the models loaded after the last picture */
 
-enum { OP_PANEL = 1, OP_COPY, OP_HIDE, OP_TRANSLATE, OP_PAUSE, OP_RESUME, OP_PRIVACY, OP_PIN_OCR, OP_PIN_CANCEL, OP_OV_OCR, OP_OV_CANCEL };
+enum { OP_PANEL = 1, OP_COPY, OP_HIDE, OP_TRANSLATE, OP_PAUSE, OP_RESUME, OP_PRIVACY, OP_PIN_OCR, OP_PIN_CANCEL, OP_OV_OCR, OP_OV_CANCEL, OP_WARM };
 
 typedef struct {
     uint32_t op;
@@ -29,6 +30,7 @@ typedef struct {
 #define WM_APP_EOF (WM_APP + 3)  /* the background program closed the pipe, or is gone */
 #define TIMER_IDLE 1
 #define TIMER_SLOW 2 /* reading takes long enough to say so */
+#define TIMER_UNLOAD 3
 #define ID_COPY 10
 #define ID_TABLE 11
 #define ID_EDIT 12

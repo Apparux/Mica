@@ -133,6 +133,7 @@ static void job_pump(void)
         if (th) {
             CloseHandle(th);
             U.running = w->op;
+            KillTimer(U.hub, TIMER_UNLOAD);
             if (w->op != OP_PIN_OCR && w->op != OP_OV_OCR) SetTimer(U.hub, TIMER_SLOW, 350, NULL);
             mem_free(w); /* the thread owns the mapping */
         } else {
@@ -143,8 +144,22 @@ static void job_pump(void)
     }
 }
 
+/* Before anything is asked, on the hub's thread: no reading thread may be running. */
+static void models_warm(void)
+{
+    SetTimer(U.hub, TIMER_UNLOAD, HELPER_IDLE_MS, NULL); /* nothing may come of it */
+    if (ocr_installed() || ocr_packed())
+        ocr_load(NULL, 0); /* a failure is told with the first job */
+}
+
 static void job_take(Wire *w)
 {
+    if (w->op == OP_WARM) {
+        U.idle = GetTickCount();
+        if (!U.running) models_warm();
+        mem_free(w);
+        return;
+    }
     if (w->op == OP_PIN_OCR) {
         bg_push(w);
         job_pump();
@@ -209,6 +224,7 @@ static void job_take(Wire *w)
 static void job_done(Result *r)
 {
     U.running = 0;
+    SetTimer(U.hub, TIMER_UNLOAD, MODEL_IDLE_MS, NULL); /* the next job, if any, stops it */
     if (r->wire.op == OP_PIN_OCR || r->wire.op == OP_OV_OCR) {
         if (r->good) {
             COPYDATASTRUCT cd = {r->wire.op == OP_OV_OCR ? IPC_OV_OCR : IPC_PIN_OCR, r->pin_size, r->pin};
@@ -279,6 +295,9 @@ static LRESULT CALLBACK hub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 ocr_panel_status(T(OCR_WORKING));
             else if (U.running && !tr_card_busy()) /* the card says so itself */
                 notice_show(T(OCR_WORKING), NULL, 60000);
+        } else if (wp == TIMER_UNLOAD) { /* the panel or the translation may stay up for long */
+            KillTimer(h, TIMER_UNLOAD);
+            if (!U.running) ocr_unload();
         } else if (at_work()) {
             U.idle = GetTickCount();
         } else if (U.eof || GetTickCount() - U.idle > HELPER_IDLE_MS) {
@@ -547,7 +566,7 @@ int ocr_helper(int argc, WCHAR **argv)
     if (!th)
         return EXIT_FAIL;
     CloseHandle(th);
-    if (ocr_installed() || ocr_packed()) ocr_load(NULL, 0); /* jobs that came meanwhile wait in the queue; a failure is told with the first */
+    models_warm(); /* jobs that came meanwhile wait in the queue */
     SetTimer(U.hub, TIMER_IDLE, 2000, NULL);
     MSG m;
     while (GetMessageW(&m, NULL, 0, 0) > 0) {

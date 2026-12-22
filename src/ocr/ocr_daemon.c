@@ -157,8 +157,15 @@ static DWORD WINAPI warm_thread(void *arg)
 {
     (void)arg;
     AcquireSRWLockExclusive(&H.lock);
-    if (ocr_there)
-        helper_start();
+    bool running = H.proc && WaitForSingleObject(H.proc, 0) == WAIT_TIMEOUT;
+    if (ocr_there && helper_start() && running) { /* it may have let go of its models; a new one loads them itself */
+        Wire wire = {.op = OP_WARM};
+        DWORD wrote;
+        if (!WriteFile(H.pipe, &wire, sizeof wire, &wrote, NULL) || wrote != sizeof wire) {
+            helper_drop();
+            helper_start();
+        }
+    }
     ReleaseSRWLockExclusive(&H.lock);
     return 0;
 }
