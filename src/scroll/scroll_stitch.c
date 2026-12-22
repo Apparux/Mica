@@ -743,7 +743,7 @@ static bool heal_canvas(int at)
         return false;
     if (L.thumb && L.tw > 0 && L.trows > 0) {
         int tr0 = MAXI(0, healed_min * L.tw / L.w);
-        int tr1 = MINI(L.trows - 1, healed_max * L.tw / L.w);
+        int tr1 = MINI(L.trows - 1, ((healed_max + 1) * L.tw) / L.w);
         for (int tr = tr0; tr <= tr1; tr++)
             thumb_render_row(tr);
     }

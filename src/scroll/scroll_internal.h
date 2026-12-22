@@ -63,7 +63,91 @@ typedef struct {
 
 extern ScrollState L;
 
-static inline int scroll_px(float v) { return (int)lroundf(v * L.s); }
+static inline int scroll_px_s(float v, float s) { return (int)lroundf(v * s); }
+static inline int scroll_px(float v) { return scroll_px_s(v, L.s); }
+
+typedef struct {
+    RECT rc;
+    int tw;
+} ScrollViewLayout;
+
+static inline RECT scroll_view_well_s(int vw, int vh, float s)
+{
+    int pad = scroll_px_s(8, s);
+    bool show_hdr = vh >= scroll_px_s(136, s);
+    int hdr_h = show_hdr ? scroll_px_s(22, s) : 0;
+    return (RECT){pad, show_hdr ? (pad + hdr_h + scroll_px_s(6, s)) : pad, vw - pad, vh - pad};
+}
+
+static inline RECT scroll_view_well(int vw, int vh) { return scroll_view_well_s(vw, vh, L.s); }
+
+/* Place the preview card and pick a non-upscaling thumbnail width so at least ~1.5
+ * capture heights fit inside the well without colliding with the control bar. */
+static inline bool scroll_view_layout(RECT rc, RECT mon, RECT work, RECT bar_rc, int frame_t, float s,
+                                      ScrollViewLayout *out)
+{
+    int w = rc.right - rc.left, h = rc.bottom - rc.top;
+    if (w <= 0 || h <= 0)
+        return false;
+    int gap = frame_t + scroll_px_s(6, s), vpad = scroll_px_s(8, s);
+    int vw = CLAMPI(w / 5, scroll_px_s(110, s), scroll_px_s(188, s));
+    int vx = rc.right + gap;
+    if (vx + vw > mon.right)
+        vx = rc.left - gap - vw;
+    if (vx < mon.left || vx + vw > mon.right) {
+        /* No side lane fits: keep the full preview visible over the selection. */
+        vw = MINI(vw, mon.right - mon.left);
+        vx = CLAMPI(rc.right - vw, mon.left, mon.right - vw);
+    }
+    if (vw <= 2 * vpad || vx < mon.left || vx + vw > mon.right)
+        return false;
+
+    int bar_gap = scroll_px_s(6, s);
+    int min_vh = scroll_px_s(220, s);
+    int y_min = MAXI(mon.top, MINI(work.top, rc.top));
+    int y_max = MINI(mon.bottom, MAXI(work.bottom, rc.bottom));
+    bool bar_valid = bar_rc.right > bar_rc.left && bar_rc.bottom > bar_rc.top;
+    if (bar_valid && vx < bar_rc.right && vx + vw > bar_rc.left) {
+        int above_max = MINI(y_max, bar_rc.top - bar_gap);
+        int below_min = MAXI(y_min, bar_rc.bottom + bar_gap);
+        int pref_h = MINI(min_vh, MAXI(h, scroll_px_s(140, s)));
+        if (bar_rc.top >= rc.bottom) {
+            if (above_max - y_min >= pref_h || above_max - y_min >= y_max - below_min)
+                y_max = above_max;
+            else
+                y_min = below_min;
+        } else if (bar_rc.bottom <= rc.top) {
+            if (y_max - below_min >= pref_h || y_max - below_min >= above_max - y_min)
+                y_min = below_min;
+            else
+                y_max = above_max;
+        } else if (above_max - y_min >= min_vh) {
+            y_max = above_max;
+        }
+    }
+    int avail_h = y_max - y_min;
+    if (avail_h <= 2 * vpad) {
+        y_min = mon.top;
+        y_max = mon.bottom;
+        avail_h = y_max - y_min;
+    }
+    int vh = MINI(MAXI(h, min_vh), avail_h);
+    int vy = CLAMPI(rc.top, y_min, MAXI(y_min, y_max - vh));
+
+    RECT well = scroll_view_well_s(vw, vh, s);
+    int well_w = well.right - well.left;
+    int well_h = well.bottom - well.top;
+    if (well_w <= 4 || well_h <= 4)
+        return false;
+
+    int max_tw = MINI(well_w, w);
+    int tw_fit = (int)(((int64_t)((well_h * 2) / 3) * w) / h);
+    int min_tw = MINI(max_tw, 24);
+    int tw = MAXI(1, CLAMPI(tw_fit, min_tw, max_tw));
+    out->rc = (RECT){vx, vy, vx + vw, vy + vh};
+    out->tw = tw;
+    return true;
+}
 
 /* scroll_stitch.c */
 bool scroll_stitch_start(int w, int h);

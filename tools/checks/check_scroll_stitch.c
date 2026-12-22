@@ -501,6 +501,112 @@ static void test_narrow_preview_upscale(void)
     L.thumb = NULL;
 }
 
+static bool rects_overlap(RECT a, RECT b)
+{
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+static void test_preview_layout_small_regions(void)
+{
+    const char *tag = "preview_layout_small";
+    RECT mon = {0, 0, 1920, 1080};
+    RECT work = {0, 0, 1920, 1032};
+    ScrollViewLayout vl;
+
+    /* 1. Narrow vertical 51x261 at 100% and 150% DPI: never upscale, full first frame fits. */
+    RECT rc1 = {1000, 300, 1051, 561};
+    RECT bar1 = {591, 571, 1051, 613};
+    check(scroll_view_layout(rc1, mon, work, bar1, 4, 1.0f, &vl), "51x261@100% layout succeeds", tag);
+    RECT well1 = scroll_view_well_s(vl.rc.right - vl.rc.left, vl.rc.bottom - vl.rc.top, 1.0f);
+    int wh1 = well1.bottom - well1.top;
+    check(vl.tw <= 51 && vl.tw >= 24, "51x261@100% never upscales and stays readable", tag);
+    check(261 * vl.tw / 51 < wh1, "51x261@100% fits full first frame inside well", tag);
+    check(!rects_overlap(vl.rc, bar1), "51x261@100% clears control bar", tag);
+
+    RECT bar1_hi = {400, 577, 1051, 640};
+    check(scroll_view_layout(rc1, mon, work, bar1_hi, 6, 1.5f, &vl), "51x261@150% layout succeeds", tag);
+    RECT well1_hi = scroll_view_well_s(vl.rc.right - vl.rc.left, vl.rc.bottom - vl.rc.top, 1.5f);
+    int wh1_hi = well1_hi.bottom - well1_hi.top;
+    check(vl.tw <= 51 && vl.tw >= 24, "51x261@150% never upscales", tag);
+    check(261 * vl.tw / 51 < wh1_hi, "51x261@150% fits full first frame inside well", tag);
+    check(!rects_overlap(vl.rc, bar1_hi), "51x261@150% clears control bar", tag);
+
+    /* 2. Minimum 32x32 at 200% DPI: expands to usable card height, 1:1 thumbnail without upscale. */
+    RECT rc_min = {500, 400, 532, 432};
+    RECT bar_min = {100, 452, 532, 536};
+    check(scroll_view_layout(rc_min, mon, work, bar_min, 8, 2.0f, &vl), "32x32@200% layout succeeds", tag);
+    RECT well_min = scroll_view_well_s(vl.rc.right - vl.rc.left, vl.rc.bottom - vl.rc.top, 2.0f);
+    check(well_min.bottom - well_min.top >= 100, "32x32@200% gets usable well height", tag);
+    check(vl.tw == 32, "32x32@200% stays 1:1 instead of magnifying", tag);
+    check(!rects_overlap(vl.rc, bar_min), "32x32@200% clears control bar", tag);
+
+    /* 3. Short selection near bottom-right corner where bar sits above selection. */
+    RECT rc_br = {1840, 960, 1891, 1020};
+    RECT bar_br = {1431, 908, 1891, 950};
+    check(scroll_view_layout(rc_br, mon, work, bar_br, 4, 1.0f, &vl), "bottom-right short layout succeeds", tag);
+    check(!rects_overlap(vl.rc, bar_br), "bottom-right short preview clears bar above", tag);
+    check(vl.rc.bottom - vl.rc.top >= 200, "bottom-right short preview keeps full card height", tag);
+    check(vl.rc.left >= mon.left && vl.rc.right <= mon.right && vl.rc.top >= mon.top && vl.rc.bottom <= mon.bottom,
+          "bottom-right short preview stays on monitor", tag);
+
+    /* 4. Normal 800x600 keeps exact full-well width and selection alignment. */
+    RECT rc_norm = {400, 200, 1200, 800};
+    RECT bar_norm = {740, 810, 1200, 852};
+    check(scroll_view_layout(rc_norm, mon, work, bar_norm, 4, 1.0f, &vl), "800x600 layout succeeds", tag);
+    RECT well_norm = scroll_view_well_s(vl.rc.right - vl.rc.left, vl.rc.bottom - vl.rc.top, 1.0f);
+    check(vl.rc.top == rc_norm.top && vl.rc.bottom == rc_norm.bottom, "800x600 preserves vertical alignment", tag);
+    check(vl.tw == well_norm.right - well_norm.left, "800x600 fills full well width", tag);
+
+    /* 5. Fullscreen selection stops preview above bottom-inside toolbar. */
+    RECT bar_full = {1460, 984, 1920, 1026};
+    check(scroll_view_layout(mon, mon, work, bar_full, 4, 1.0f, &vl), "fullscreen layout succeeds", tag);
+    check(vl.rc.bottom <= bar_full.top, "fullscreen preview stops above toolbar", tag);
+}
+
+static void test_narrow_stitch_and_preview(void)
+{
+    const char *tag = "narrow_stitch_preview";
+    enum { NW = 51, NH = 261, DOC_H = 620 };
+    RECT mon = {0, 0, 1920, 1080}, work = {0, 0, 1920, 1032};
+    RECT rc = {1000, 300, 1000 + NW, 300 + NH};
+    RECT bar = {591, 300 + NH + 10, 1000 + NW, 300 + NH + 52};
+    ScrollViewLayout vl;
+    check(scroll_view_layout(rc, mon, work, bar, 4, 1.0f, &vl), "narrow layout succeeds", tag);
+
+    uint32_t *doc = mem_alloc((size_t)DOC_H * NW * 4);
+    int tcap = (int)((int64_t)DOC_H * vl.tw / NW) + 4;
+    uint32_t *thumb = mem_alloc((size_t)tcap * vl.tw * 4);
+    for (int y = 0; y < DOC_H; y++) {
+        for (int x = 0; x < NW; x++) {
+            uint32_t h = hash32((uint32_t)(y * 131 + x * 17 + 7));
+            doc[(size_t)y * NW + x] = 0xFF000000u | (h & 0xFFFFFFu);
+        }
+    }
+    check(scroll_stitch_start(NW, NH), "narrow stitch_start", tag);
+    L.thumb = thumb;
+    L.tw = vl.tw;
+    L.trows = 0;
+    L.tcap = tcap;
+
+    const int steps[] = {0, 70, 150, 240, 359};
+    for (int i = 0; i < COUNTOF(steps); i++) {
+        memcpy(L.shot.px, doc + (size_t)steps[i] * NW, (size_t)NW * NH * 4);
+        scroll_stitch_frame();
+        scroll_thumb_update();
+        check(!L.lost && L.pos == steps[i], "narrow region aligns cleanly", tag);
+    }
+    scroll_stitch_finish();
+    scroll_thumb_update();
+    check(L.rows == DOC_H, "narrow stitched height matches document", tag);
+    check(L.tw <= NW && verify_thumb_matches_canvas(), "narrow downscaled thumbnail matches canvas", tag);
+
+    scroll_stitch_free();
+    mem_free(doc);
+    mem_free(thumb);
+    L.thumb = NULL;
+    L.tw = L.trows = L.tcap = 0;
+}
+
 int main(void)
 {
     test_ai_chat(false, false, "ai_chat_light");
@@ -513,6 +619,8 @@ int main(void)
     test_rollback_after_heal();
     test_blank_margins_no_false_footer();
     test_narrow_preview_upscale();
+    test_preview_layout_small_regions();
+    test_narrow_stitch_and_preview();
     check(!L.canvas && !L.chash && !L.ctex && !L.csig && !L.ref_px &&
           !L.tile_stat && !L.tile_mask && !L.row_stat && !L.row_has_mask &&
           !L.csy && !L.chealed && !L.ty_bins && !L.shot.px,

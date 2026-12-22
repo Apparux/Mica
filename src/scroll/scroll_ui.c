@@ -157,17 +157,26 @@ static void frame_paint(HWND h)
     EndPaint(h, &ps);
 }
 
-static void bar_reposition(void)
+static void bar_size(int *bw, int *bh)
 {
+    *bw = scroll_px(244) + (BT_COUNT - 1 - scroll_bar_first()) * scroll_px(34) + scroll_px(38) + scroll_px(20);
+    *bh = scroll_px(42);
+}
+
+static RECT bar_reposition(void)
+{
+    RECT bar_rc = {0, 0, 0, 0};
     if (!L.bar || !IsWindow(L.bar))
-        return;
+        return bar_rc;
     MONITORINFO mi = {sizeof mi};
     GetMonitorInfoW(MonitorFromRect(&L.rc, MONITOR_DEFAULTTONEAREST), &mi);
     POINT bar = bar_position(L.rc, mi.rcWork, L.barimg.w, L.barimg.h, L.frame_t + scroll_px(6));
+    bar_rc = (RECT){bar.x, bar.y, bar.x + L.barimg.w, bar.y + L.barimg.h};
     SetWindowPos(L.bar, HWND_TOPMOST, bar.x, bar.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+    return bar_rc;
 }
 
-static void view_setup(const RECT *mon)
+static void view_setup(const RECT *mon, const RECT *work, const RECT *bar_rc)
 {
     if (L.view) {
         DestroyWindow(L.view);
@@ -178,23 +187,15 @@ static void view_setup(const RECT *mon)
     L.thumb = NULL;
     L.tw = L.trows = L.tcap = 0;
 
-    int w = L.rc.right - L.rc.left, h = L.rc.bottom - L.rc.top;
-    int gap = L.frame_t + scroll_px(6), vpad = scroll_px(8);
-    int vw = CLAMPI(w / 5, scroll_px(110), scroll_px(188));
-    int vx = L.rc.right + gap;
-    if (vx + vw > mon->right)
-        vx = L.rc.left - gap - vw;
-    if (vx < mon->left || vx + vw > mon->right) {
-        /* No side lane fits: keep the full preview visible over the selection. */
-        vw = MINI(vw, mon->right - mon->left);
-        vx = CLAMPI(L.rc.right - vw, mon->left, mon->right - vw);
-    }
-    if (vw > 2 * vpad && vx >= mon->left && vx + vw <= mon->right) {
-        L.tw = vw - 2 * vpad;
+    int w = L.rc.right - L.rc.left;
+    ScrollViewLayout vl;
+    if (scroll_view_layout(L.rc, *mon, *work, *bar_rc, L.frame_t, L.s, &vl)) {
+        int vw = vl.rc.right - vl.rc.left, vh = vl.rc.bottom - vl.rc.top;
+        L.tw = vl.tw;
         L.tcap = (int)((int64_t)L.max_rows * L.tw / w) + 1;
         L.thumb = mem_alloc((size_t)L.tcap * L.tw * 4);
-        L.view = L.thumb ? make(WS_EX_LAYERED | WS_EX_TRANSPARENT, vx, L.rc.top, vw, h, false) : NULL;
-        if (!L.view || !img_create(&L.viewimg, vw, h)) {
+        L.view = L.thumb ? make(WS_EX_LAYERED | WS_EX_TRANSPARENT, vl.rc.left, vl.rc.top, vw, vh, false) : NULL;
+        if (!L.view || !img_create(&L.viewimg, vw, vh)) {
             if (L.view) { DestroyWindow(L.view); L.view = NULL; }
             mem_free(L.thumb);
             L.thumb = NULL;
@@ -228,10 +229,10 @@ static void long_apply_resize(void)
         long_end();
         return;
     }
+    RECT bar_rc = bar_reposition();
     MONITORINFO mi = {sizeof mi};
     GetMonitorInfoW(MonitorFromRect(&L.rc, MONITOR_DEFAULTTONEAREST), &mi);
-    view_setup(&mi.rcMonitor);
-    bar_reposition();
+    view_setup(&mi.rcMonitor, &mi.rcWork, &bar_rc);
     L.quiet = 0;
     L.ui_dirty = false;
     L.last_ui_ms = 0;
@@ -723,12 +724,13 @@ void long_begin(void)
     L.frame = win_make_frame(LONG_CLASS, rc, frame_border_t(), WS_EX_LAYERED);
     frame_sync_geom();
     int gap = L.frame_t + scroll_px(6);
-    /* the strip with the long picture: right of the region, else left of it, else none */
-    view_setup(mon);
     /* the bar: below the region, else above it, else inside its bottom edge */
-    int bw = scroll_px(244) + (BT_COUNT - 1 - scroll_bar_first()) * scroll_px(34) + scroll_px(38) + scroll_px(20);
-    int bh = scroll_px(42);
+    int bw, bh;
+    bar_size(&bw, &bh);
     POINT bar = bar_position(rc, mi.rcWork, bw, bh, gap);
+    RECT bar_rc = {bar.x, bar.y, bar.x + bw, bar.y + bh};
+    /* the strip with the long picture: right of the region, else left, else over it */
+    view_setup(mon, &mi.rcWork, &bar_rc);
     SetLastError(0);
     L.bar = make(WS_EX_LAYERED, bar.x, bar.y, bw, bh, false);
     DWORD bar_err = GetLastError();

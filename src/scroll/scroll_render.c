@@ -207,7 +207,7 @@ static void view_draw(void)
         if (f) DeleteObject(f);
     }
 
-    RECT well = {pad, show_hdr ? (pad + hdr_h + scroll_px(6)) : pad, vw - pad, vh - pad};
+    RECT well = scroll_view_well(vw, vh);
     int well_w = well.right - well.left;
     int well_h = well.bottom - well.top;
     if (well_w > 4 && well_h > 4) {
@@ -216,33 +216,47 @@ static void view_draw(void)
                       well_rad, well_bg, 255);
         int shown = MINI(L.trows, well_h), from = L.trows - shown;
         int copy_w = MINI(L.tw, well_w);
+        int img_x = well.left + (well_w - copy_w) / 2;
         if (shown > 0 && copy_w > 0 && L.thumb) {
             for (int y = 0; y < shown; y++) {
                 const uint32_t *src = L.thumb + (size_t)(from + y) * (size_t)L.tw;
-                uint32_t *dst = L.viewimg.px + (size_t)(well.top + y) * (size_t)vw + well.left;
+                uint32_t *dst = L.viewimg.px + (size_t)(well.top + y) * (size_t)vw + img_x;
                 for (int x = 0; x < copy_w; x++)
                     dst[x] = src[x] | 0xFF000000u;
+            }
+            if (copy_w < well_w) {
+                if (img_x > well.left)
+                    d_fill(&s, (RECT){img_x - 1, well.top, img_x, well.top + shown}, well_edge);
+                if (img_x + copy_w < well.right)
+                    d_fill(&s, (RECT){img_x + copy_w, well.top, img_x + copy_w + 1, well.top + shown}, well_edge);
+                if (well.top + shown < well.bottom)
+                    d_fill(&s, (RECT){MAXI(well.left, img_x - 1), well.top + shown,
+                                      MINI(well.right, img_x + copy_w + 1), well.top + shown + 1}, well_edge);
             }
         }
         ui_img_round_mask_outside(&L.viewimg, NULL, (float)well.left, (float)well.top, (float)well.right, (float)well.bottom,
                               well_rad, card_bg);
 
-        if (!L.lost && shown > 0 && L.w > 0) {
+        int ind_l = (copy_w < well_w) ? MAXI(well.left + 1, img_x) : (well.left + 1);
+        int ind_r = (copy_w < well_w) ? MINI(well.right - 1, img_x + copy_w) : (well.right - 1);
+        if (!L.lost && shown > 0 && L.w > 0 && ind_r > ind_l) {
             int y0 = well.top + L.pos * L.tw / L.w - from;
             int y1 = well.top + (L.pos + L.h) * L.tw / L.w - from;
             y0 = MAXI(y0, well.top);
             y1 = MINI(y1, well.top + MAXI(shown, 1));
             if (y1 > y0) {
-                ui_img_round_fill(&L.viewimg, NULL, (float)(well.left + 1), (float)y0, (float)(well.right - 1), (float)y1,
-                              (float)scroll_px(5), 0x2563EBu, 28);
-                ui_img_round_ring(&L.viewimg, NULL, (float)(well.left + 1), (float)y0, (float)(well.right - 1), (float)y1,
-                              (float)scroll_px(5), 2.f, 0x2563EBu, 255);
+                float ind_rad = (float)MINI(scroll_px(5), MINI((ind_r - ind_l) / 4, (y1 - y0) / 4));
+                ui_img_round_fill(&L.viewimg, NULL, (float)ind_l, (float)y0, (float)ind_r, (float)y1,
+                              ind_rad, 0x2563EBu, 28);
+                ui_img_round_ring(&L.viewimg, NULL, (float)ind_l, (float)y0, (float)ind_r, (float)y1,
+                              ind_rad, 2.f, 0x2563EBu, 255);
             }
-        } else if (L.lost && shown > 0) {
+        } else if (L.lost && shown > 0 && ind_r > ind_l) {
             int yb = well.top + shown;
             int yt = MAXI(well.top, yb - scroll_px(6));
-            ui_img_round_fill(&L.viewimg, NULL, (float)(well.left + 1), (float)yt, (float)(well.right - 1), (float)yb,
-                          (float)scroll_px(3), 0xEF4444u, 220);
+            float ind_rad = (float)MINI(scroll_px(3), (ind_r - ind_l) / 4);
+            ui_img_round_fill(&L.viewimg, NULL, (float)ind_l, (float)yt, (float)ind_r, (float)yb,
+                          ind_rad, 0xEF4444u, 220);
         }
         ui_img_round_ring(&L.viewimg, NULL, (float)well.left, (float)well.top, (float)well.right, (float)well.bottom,
                       well_rad, 1.f, well_edge, 255);
