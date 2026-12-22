@@ -443,6 +443,24 @@ static void settings_done(void)
 
 /* ---- daemon window & entry point --------------------------------------------------- */
 
+static bool hotkey_capture_action(WPARAM id)
+{
+    switch (id) {
+    case HK_CAPTURE:
+    case HK_DELAY:
+    case HK_COPY:
+    case HK_QUICK:
+    case HK_PICK:
+    case HK_RECORD:
+    case HK_OCR:
+    case HK_OCRCOPY:
+    case HK_TRANSLATE_CAPTURE:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     if (m == D.wm_taskbar && m) { /* Explorer restarted: the icon is gone */
@@ -462,11 +480,12 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         }
         if (wp == TIMER_MENU_PRIVACY) {
             KillTimer(h, TIMER_MENU_PRIVACY);
-            ocr_capture_mode(4);
+            if (!long_active())
+                ocr_capture_mode(4);
         } else if (wp == TIMER_MENU_CAPTURE) {
             KillTimer(h, TIMER_MENU_CAPTURE);
             notice_update_hide();
-            if (!ov_active())
+            if (!ov_active() && !long_active())
                 ov_begin();
         } else if (wp == TIMER_UPDATE) { /* the check runs in its own process */
             if (D.update_timer && D.cfg.auto_update && !D.once) {
@@ -596,6 +615,10 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     case WM_HOTKEY:
         LOGF("hk", "id=%d ov_active=%d asking=%d", (int)wp, ov_active(), ov_dialog_asking());
+        if (long_active() && hotkey_capture_action(wp)) {
+            LOGF("hk", "ignored during long screenshot id=%d", (int)wp);
+            return 0;
+        }
         if (wp == HK_CAPTURE) {
             if (delay_is_ui()) {
                 delay_trigger_now();

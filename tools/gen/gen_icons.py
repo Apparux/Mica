@@ -106,10 +106,12 @@ ICONS = [
      '<rect width="8" height="4" x="8" y="2" rx="1" ry="1" />'
      '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />'
      '<path d="M9 12v-1h6v1" /><path d="M11 17h2" /><path d="M12 11v6" />'),
-    ("IC_LONG", "arrow-down-to-line",
-     '<path d="M12 17V3" />'
-     '<path d="m6 11 6 6 6-6" />'
-     '<path d="M19 21H5" />'),
+    ("IC_LONG", "scroll-capture",
+     '<path d="M8 2.5H4.5V7M16 2.5h3.5V7" />'
+     '<path d="M4.5 10.5v3M19.5 10.5v3" />'
+     '<path d="M4.5 17v4.5H8M19.5 17v4.5H16" />'
+     '<path d="M12 7v10" />'
+     '<path d="m9 10 3-3 3 3M9 14l3 3 3-3" />'),
     ("IC_FRONT", "bring-to-front",
      '<rect x="8" y="8" width="8" height="8" rx="2" />'
      '<path d="M4 10a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2" />'

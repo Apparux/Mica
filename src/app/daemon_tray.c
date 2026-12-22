@@ -8,6 +8,7 @@
 #include "pin/pin.h"
 #include "record/rec.h"
 #include "ruler/ruler_win.h"
+#include "scroll/scroll.h"
 #include "settings/settings.h"
 #include "shelf/shelf.h"
 #include "translate/translate.h"
@@ -260,14 +261,14 @@ static void tray_menu(POINT at)
         if (delay_is_ui())
             delay_cancel();
         notice_update_hide();
-        if (!ov_active())
+        if (!ov_active() && !long_active())
             ov_begin_pick();
         break;
     case TM_RECORD:
         if (delay_is_ui())
             delay_cancel();
         notice_update_hide();
-        if (!ov_active() && !g_rec_busy)
+        if (!ov_active() && !g_rec_busy && !long_active())
             ov_begin_record();
         break;
     case TM_REC_PAUSE:
@@ -281,7 +282,7 @@ static void tray_menu(POINT at)
         if (delay_is_ui())
             delay_cancel();
         notice_update_hide();
-        if (!ov_active())
+        if (!ov_active() && !long_active())
             ov_begin_ruler();
         break;
     case TM_EDGE_RULER:
@@ -333,7 +334,8 @@ static void tray_menu(POINT at)
     case TM_TRANSLATE_CAPTURE:
         if (delay_is_ui())
             delay_cancel();
-        ocr_capture_mode(3);
+        if (!long_active())
+            ocr_capture_mode(3);
         break;
     case TM_UPDATE:
         notice_update_hide();
@@ -363,7 +365,7 @@ void tray_handle_event(WPARAM wp, LPARAM lp)
             delay_trigger_now();
         } else {
             notice_update_hide();
-            if (!ov_active())
+            if (!ov_active() && !long_active())
                 ov_begin();
         }
         break;

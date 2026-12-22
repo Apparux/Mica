@@ -473,6 +473,34 @@ static void test_blank_margins_no_false_footer(void)
     mem_free(doc);
 }
 
+static void test_narrow_preview_upscale(void)
+{
+    const char *tag = "narrow_preview_upscale";
+    enum { NW = 56, NH = 211, NTW = 94 };
+    int tcap = NH * NTW / NW + 2;
+    L.w = NW;
+    L.h = NH;
+    L.rows = NH;
+    L.tw = NTW;
+    L.tcap = tcap;
+    L.trows = 0;
+    L.canvas = mem_alloc((size_t)NW * NH * 4);
+    L.thumb = mem_alloc((size_t)tcap * NTW * 4);
+    fill_solid(L.canvas, NW, NH, 0xFFFFFFu);
+    scroll_thumb_update();
+    check(L.trows == (NH * NTW + NW - 1) / NW, "upscaled thumbnail covers every source row", tag);
+    int holes = 0;
+    for (int i = 0; i < L.trows * NTW; i++) {
+        if ((L.thumb[i] & 0xFFFFFFu) != 0xFFFFFFu)
+            holes++;
+    }
+    check(holes == 0, "upscaled thumbnail has no empty grid pixels", tag);
+    mem_free(L.canvas);
+    mem_free(L.thumb);
+    L.canvas = NULL;
+    L.thumb = NULL;
+}
+
 int main(void)
 {
     test_ai_chat(false, false, "ai_chat_light");
@@ -484,6 +512,7 @@ int main(void)
     test_stationary_animation();
     test_rollback_after_heal();
     test_blank_margins_no_false_footer();
+    test_narrow_preview_upscale();
     check(!L.canvas && !L.chash && !L.ctex && !L.csig && !L.ref_px &&
           !L.tile_stat && !L.tile_mask && !L.row_stat && !L.row_has_mask &&
           !L.csy && !L.chealed && !L.ty_bins && !L.shot.px,

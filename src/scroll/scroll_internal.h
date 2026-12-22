@@ -21,8 +21,6 @@ typedef struct {
     bool on, first, lost;
     bool reading; /* the text panel shows the picture's text: nothing is added meanwhile */
     bool locked;  /* true once scrolling produces extra rows: border is locked and click-through */
-    bool frame_excluded; /* true when WDA_EXCLUDEFROMCAPTURE succeeded on L.frame */
-    bool bar_excluded; /* current WDA_EXCLUDEFROMCAPTURE state of L.bar */
     RECT rc; /* the region on the screen */
     RECT vscr_rc; /* virtual desktop bounds for border resize/move */
     int w, h;

@@ -461,14 +461,14 @@ static void thumb_render_row(int tr)
     int y0 = tr * w / tw, y1 = (tr + 1) * w / tw;
     if (y1 > L.rows)
         return;
+    if (y1 <= y0)
+        y1 = y0 + 1; /* upscale: repeat the nearest source row */
     uint32_t *d = L.thumb + (size_t)tr * tw;
     for (int x = 0; x < tw; x++) {
         int xa = x * w / tw, xb = (x + 1) * w / tw;
+        if (xb <= xa)
+            xb = xa + 1; /* upscale: repeat the nearest source column */
         unsigned b = 0, g = 0, r = 0, n = (unsigned)((xb - xa) * (y1 - y0));
-        if (!n) {
-            d[x] = 0;
-            continue;
-        }
         for (int y = y0; y < y1; y++) {
             const uint32_t *p = L.canvas + (size_t)y * w;
             for (int i = xa; i < xb; i++) {
@@ -487,7 +487,8 @@ void scroll_thumb_update(void)
     int w = L.w, tw = L.tw;
     if (!tw)
         return;
-    for (; L.trows < L.tcap && (L.trows + 1) * w / tw <= L.rows; L.trows++)
+    bool up = tw > w;
+    for (; L.trows < L.tcap && (up ? L.trows * w / tw < L.rows : (L.trows + 1) * w / tw <= L.rows); L.trows++)
         thumb_render_row(L.trows);
 }
 
@@ -496,7 +497,9 @@ bool scroll_grab(void)
     HDC scr = GetDC(NULL);
     if (!scr)
         return false;
-    BOOL ok = BitBlt(L.shot.dc, 0, 0, L.w, L.h, scr, L.rc.left, L.rc.top, SRCCOPY | CAPTUREBLT);
+    /* Overlay windows are WS_EX_LAYERED; omitting CAPTUREBLT keeps them visible
+       to other capture tools without including them in the stitched image. */
+    BOOL ok = BitBlt(L.shot.dc, 0, 0, L.w, L.h, scr, L.rc.left, L.rc.top, SRCCOPY);
     ReleaseDC(NULL, scr);
     return ok != 0;
 }

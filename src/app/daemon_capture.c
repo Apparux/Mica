@@ -285,7 +285,7 @@ void quick_capture(void)
     POINT at = {0, 0};
     MONITORINFO mi = {sizeof mi};
     Shot sh;
-    if (ov_active() || ov_dialog_asking())
+    if (ov_active() || ov_dialog_asking() || long_active())
         return;
     GetCursorPos(&at);
     if (!GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mi)) {
@@ -463,7 +463,7 @@ static void gui_delay_done(bool cancelled, void *ctx)
 
 bool start_gui_delay(int seconds)
 {
-    if (ov_active() || ov_dialog_asking())
+    if (ov_active() || ov_dialog_asking() || long_active())
         return false;
     if (delay_is_ui())
         delay_cancel();

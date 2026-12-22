@@ -6,6 +6,7 @@
  * its selection becomes the region that grows as the user scrolls. */
 void long_begin(void);
 void long_cancel(void);
+bool long_active(void);
 int scroll_cli_main(int argc, WCHAR **argv);
 
 /* scroll_edit.c: scrollable annotation window for a finished long screenshot. */

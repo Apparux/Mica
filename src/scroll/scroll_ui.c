@@ -47,19 +47,18 @@ static int frame_pad(void)
     int bt = frame_border_t();
     if (L.locked)
         return bt;
-    int hs = frame_handle_sz();
-    return L.frame_excluded ? MAXI(bt, hs / 2) : hs;
+    return MAXI(bt, frame_handle_sz() / 2);
 }
 
 static RECT frame_handle_rect(int idx, int w, int h)
 {
     int pad = frame_pad(), hs = frame_handle_sz(), half = hs / 2;
     uint8_t e = kHandleEdge[idx];
-    int cx = (e & SC_EDGE_L) ? (L.frame_excluded ? pad : pad - half)
-           : (e & SC_EDGE_R) ? (L.frame_excluded ? pad + w : pad + w + half)
+    int cx = (e & SC_EDGE_L) ? pad
+           : (e & SC_EDGE_R) ? pad + w
                              : pad + w / 2;
-    int cy = (e & SC_EDGE_T) ? (L.frame_excluded ? pad : pad - half)
-           : (e & SC_EDGE_B) ? (L.frame_excluded ? pad + h : pad + h + half)
+    int cy = (e & SC_EDGE_T) ? pad
+           : (e & SC_EDGE_B) ? pad + h
                              : pad + h / 2;
     return (RECT){cx - half, cy - half, cx + half, cy + half};
 }
@@ -165,12 +164,6 @@ static void bar_reposition(void)
     MONITORINFO mi = {sizeof mi};
     GetMonitorInfoW(MonitorFromRect(&L.rc, MONITOR_DEFAULTTONEAREST), &mi);
     POINT bar = bar_position(L.rc, mi.rcWork, L.barimg.w, L.barimg.h, L.frame_t + scroll_px(6));
-    RECT bar_rc = {bar.x, bar.y, bar.x + L.barimg.w, bar.y + L.barimg.h}, tmp;
-    bool overlap = IntersectRect(&tmp, &bar_rc, &L.rc) != 0;
-    if (overlap != L.bar_excluded) {
-        SetWindowDisplayAffinity(L.bar, overlap ? 0x11u : 0u);
-        L.bar_excluded = overlap;
-    }
     SetWindowPos(L.bar, HWND_TOPMOST, bar.x, bar.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
@@ -187,10 +180,16 @@ static void view_setup(const RECT *mon)
 
     int w = L.rc.right - L.rc.left, h = L.rc.bottom - L.rc.top;
     int gap = L.frame_t + scroll_px(6), vpad = scroll_px(8);
-    int vw = CLAMPI(w / 5, scroll_px(110), scroll_px(188)), vx = L.rc.right + gap;
+    int vw = CLAMPI(w / 5, scroll_px(110), scroll_px(188));
+    int vx = L.rc.right + gap;
     if (vx + vw > mon->right)
         vx = L.rc.left - gap - vw;
-    if (vx >= mon->left && vw < w) {
+    if (vx < mon->left || vx + vw > mon->right) {
+        /* No side lane fits: keep the full preview visible over the selection. */
+        vw = MINI(vw, mon->right - mon->left);
+        vx = CLAMPI(L.rc.right - vw, mon->left, mon->right - vw);
+    }
+    if (vw > 2 * vpad && vx >= mon->left && vx + vw <= mon->right) {
         L.tw = vw - 2 * vpad;
         L.tcap = (int)((int64_t)L.max_rows * L.tw / w) + 1;
         L.thumb = mem_alloc((size_t)L.tcap * L.tw * 4);
@@ -678,6 +677,8 @@ static POINT bar_position(RECT rc, RECT work, int bw, int bh, int gap)
 }
 
 /* Called by the capture, which closes right after: the selection becomes the region. */
+bool long_active(void) { return L.on; }
+
 void long_begin(void)
 {
     long_end();
@@ -720,7 +721,6 @@ void long_begin(void)
 
     /* the frame: a solid accent ring + 8 handles matching the capture overlay until scrolling starts */
     L.frame = win_make_frame(LONG_CLASS, rc, frame_border_t(), WS_EX_LAYERED);
-    L.frame_excluded = L.frame && SetWindowDisplayAffinity(L.frame, 0x11u) != 0;
     frame_sync_geom();
     int gap = L.frame_t + scroll_px(6);
     /* the strip with the long picture: right of the region, else left of it, else none */
@@ -729,15 +729,12 @@ void long_begin(void)
     int bw = scroll_px(244) + (BT_COUNT - 1 - scroll_bar_first()) * scroll_px(34) + scroll_px(38) + scroll_px(20);
     int bh = scroll_px(42);
     POINT bar = bar_position(rc, mi.rcWork, bw, bh, gap);
-    RECT bar_rc = {bar.x, bar.y, bar.x + bw, bar.y + bh}, tmp;
-    bool bar_overlaps = IntersectRect(&tmp, &bar_rc, &rc) != 0;
-    L.bar_excluded = bar_overlaps;
     SetLastError(0);
-    L.bar = make(WS_EX_LAYERED, bar.x, bar.y, bw, bh, bar_overlaps);
+    L.bar = make(WS_EX_LAYERED, bar.x, bar.y, bw, bh, false);
     DWORD bar_err = GetLastError();
     bool bar_img_ok = L.bar && img_create(&L.barimg, bw, bh);
-    LOGF("scroll", "long_begin wins frame=%d view=%d bar=%d bar=(%d,%d,%d,%d) overlap=%d err=%lu",
-         L.frame != NULL, L.view != NULL, L.bar != NULL, bar.x, bar.y, bw, bh, bar_overlaps, (unsigned long)bar_err);
+    LOGF("scroll", "long_begin wins frame=%d view=%d bar=%d bar=(%d,%d,%d,%d) err=%lu",
+         L.frame != NULL, L.view != NULL, L.bar != NULL, bar.x, bar.y, bw, bh, (unsigned long)bar_err);
     if (!bar_img_ok) {
         LOGF("scroll", "long_begin abort: bar=%d barimg=%d err=%lu", L.bar != NULL, L.barimg.px != NULL,
              (unsigned long)bar_err);
