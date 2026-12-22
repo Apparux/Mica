@@ -171,98 +171,55 @@ void scroll_bar_paint(HWND h)
     EndPaint(h, &ps);
 }
 
-/* the strip: the end of the long picture so far, and a mark where the page is now */
+/* The copy's rows from the top on, fading into the card: there is more above. */
+static void view_fade(int x0, int x1, int y0, int n, uint32_t bg)
+{
+    for (int i = 0; i < n; i++) {
+        uint32_t *row = L.viewimg.px + (size_t)(y0 + i) * L.viewimg.w;
+        unsigned a = (unsigned)(i + 1) * 256u / (unsigned)(n + 1), inv = 256u - a;
+        for (int x = x0; x < x1; x++) {
+            uint32_t v = row[x];
+            uint32_t rb = ((v & 0xFF00FFu) * a + (bg & 0xFF00FFu) * inv) >> 8 & 0xFF00FFu;
+            uint32_t g = ((v & 0x00FF00u) * a + (bg & 0x00FF00u) * inv) >> 8 & 0x00FF00u;
+            row[x] = 0xFF000000u | rb | g;
+        }
+    }
+}
+
+/* The preview: the end of the long picture so far, as large as the card can show, and a
+ * mark beside the part that is on the screen now. The window keeps its size; what the card
+ * does not fill yet is transparent, all of it until there is more than the region shows. */
 static void view_draw(void)
 {
     if (!L.viewimg.px)
         return;
-    int vw = L.viewimg.w, vh = L.viewimg.h;
+    if (!L.thumb || L.rows <= L.h) {
+        memset(L.viewimg.px, 0, (size_t)L.viewimg.w * L.viewimg.h * 4);
+        return;
+    }
+    int vw = L.viewimg.w, vh = L.viewimg.h, pad = scroll_view_pad(L.s);
     bool dark = ui_pal == kPalDark;
     uint32_t card_bg = dark ? 0x1E293Bu : 0xFFFFFFu;
-    uint32_t card_edge = dark ? 0x334155u : 0xCBD5E1u;
-    uint32_t well_bg = dark ? 0x0F172Au : 0xF8FAFCu;
-    uint32_t well_edge = dark ? 0x334155u : 0xE2E8F0u;
+    uint32_t card_edge = L.lost ? (dark ? 0xF87171u : 0xDC2626u) : (dark ? 0x475569u : 0xCBD5E1u);
+    uint32_t mark = L.lost ? 0xDC2626u : 0x2563EBu;
 
+    int shown = CLAMPI(L.trows, 1, vh - 2 * pad), from = L.trows - shown;
+    int top = vh - pad - shown, left = pad, right = left + L.tw;
     Surf s = surf_img(&L.viewimg, 0, 0);
     d_fill(&s, (RECT){0, 0, vw, vh}, card_bg);
-
-    int pad = scroll_px(8);
-    bool show_hdr = vh >= scroll_px(136);
-    int hdr_h = show_hdr ? scroll_px(22) : 0;
-    if (show_hdr) {
-        WCHAR dim[32];
-        wsprintfW(dim, L"%d \x00D7 %d", L.w, MAXI(L.h, L.rows));
-        RECT pr = {pad, pad, vw - pad, pad + hdr_h};
-        uint32_t pbg = dark ? 0x0F172Au : 0xEFF6FFu;
-        uint32_t pfg = dark ? 0x93C5FDu : 0x1D4ED8u;
-        ui_img_round_fill(&L.viewimg, NULL, (float)pr.left, (float)pr.top, (float)pr.right, (float)pr.bottom,
-                      (float)scroll_px(6), pbg, 255);
-        HFONT f = CreateFontW(-scroll_px(11), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
-        HGDIOBJ old = SelectObject(L.viewimg.dc, f ? f : GetStockObject(DEFAULT_GUI_FONT));
-        SetBkMode(L.viewimg.dc, TRANSPARENT);
-        SetTextColor(L.viewimg.dc, RGB(pfg >> 16, pfg >> 8 & 255, pfg & 255));
-        DrawTextW(L.viewimg.dc, dim, -1, &pr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(L.viewimg.dc, old);
-        if (f) DeleteObject(f);
-    }
-
-    RECT well = scroll_view_well(vw, vh);
-    int well_w = well.right - well.left;
-    int well_h = well.bottom - well.top;
-    if (well_w > 4 && well_h > 4) {
-        float well_rad = (float)scroll_px(9);
-        ui_img_round_fill(&L.viewimg, NULL, (float)well.left, (float)well.top, (float)well.right, (float)well.bottom,
-                      well_rad, well_bg, 255);
-        int shown = MINI(L.trows, well_h), from = L.trows - shown;
-        int copy_w = MINI(L.tw, well_w);
-        int img_x = well.left + (well_w - copy_w) / 2;
-        if (shown > 0 && copy_w > 0 && L.thumb) {
-            for (int y = 0; y < shown; y++) {
-                const uint32_t *src = L.thumb + (size_t)(from + y) * (size_t)L.tw;
-                uint32_t *dst = L.viewimg.px + (size_t)(well.top + y) * (size_t)vw + img_x;
-                for (int x = 0; x < copy_w; x++)
-                    dst[x] = src[x] | 0xFF000000u;
-            }
-            if (copy_w < well_w) {
-                if (img_x > well.left)
-                    d_fill(&s, (RECT){img_x - 1, well.top, img_x, well.top + shown}, well_edge);
-                if (img_x + copy_w < well.right)
-                    d_fill(&s, (RECT){img_x + copy_w, well.top, img_x + copy_w + 1, well.top + shown}, well_edge);
-                if (well.top + shown < well.bottom)
-                    d_fill(&s, (RECT){MAXI(well.left, img_x - 1), well.top + shown,
-                                      MINI(well.right, img_x + copy_w + 1), well.top + shown + 1}, well_edge);
-            }
-        }
-        ui_img_round_mask_outside(&L.viewimg, NULL, (float)well.left, (float)well.top, (float)well.right, (float)well.bottom,
-                              well_rad, card_bg);
-
-        int ind_l = (copy_w < well_w) ? MAXI(well.left + 1, img_x) : (well.left + 1);
-        int ind_r = (copy_w < well_w) ? MINI(well.right - 1, img_x + copy_w) : (well.right - 1);
-        if (!L.lost && shown > 0 && L.w > 0 && ind_r > ind_l) {
-            int y0 = well.top + L.pos * L.tw / L.w - from;
-            int y1 = well.top + (L.pos + L.h) * L.tw / L.w - from;
-            y0 = MAXI(y0, well.top);
-            y1 = MINI(y1, well.top + MAXI(shown, 1));
-            if (y1 > y0) {
-                float ind_rad = (float)MINI(scroll_px(5), MINI((ind_r - ind_l) / 4, (y1 - y0) / 4));
-                ui_img_round_fill(&L.viewimg, NULL, (float)ind_l, (float)y0, (float)ind_r, (float)y1,
-                              ind_rad, 0x2563EBu, 28);
-                ui_img_round_ring(&L.viewimg, NULL, (float)ind_l, (float)y0, (float)ind_r, (float)y1,
-                              ind_rad, 2.f, 0x2563EBu, 255);
-            }
-        } else if (L.lost && shown > 0 && ind_r > ind_l) {
-            int yb = well.top + shown;
-            int yt = MAXI(well.top, yb - scroll_px(6));
-            float ind_rad = (float)MINI(scroll_px(3), (ind_r - ind_l) / 4);
-            ui_img_round_fill(&L.viewimg, NULL, (float)ind_l, (float)yt, (float)ind_r, (float)yb,
-                          ind_rad, 0xEF4444u, 220);
-        }
-        ui_img_round_ring(&L.viewimg, NULL, (float)well.left, (float)well.top, (float)well.right, (float)well.bottom,
-                      well_rad, 1.f, well_edge, 255);
-    }
-
-    ui_img_panel_finish(&L.viewimg, 0.f, 0.f, (float)vw, (float)vh, (float)scroll_px(14), 1.f, card_edge);
+    for (int y = 0; y < shown; y++)
+        memcpy(L.viewimg.px + (size_t)(top + y) * vw + left, L.thumb + (size_t)(from + y) * L.tw, (size_t)L.tw * 4);
+    if (from > 0)
+        view_fade(left, right, top, MINI(scroll_px(28), shown), card_bg);
+    ui_img_round_mask_outside(&L.viewimg, NULL, (float)left, (float)top, (float)right, (float)(top + shown),
+                              (float)MINI(scroll_px(4), L.tw / 6), card_bg);
+    int y0 = MAXI(top, top + L.pos * L.tw / L.w - from);
+    int y1 = MINI(top + shown, top + (L.pos + L.h) * L.tw / L.w - from);
+    float t = (float)scroll_px(2), x = ((float)pad - t) * 0.5f + 0.5f;
+    if (y1 > y0)
+        ui_img_round_fill(&L.viewimg, NULL, x, (float)y0, x + t, (float)y1, t * 0.5f, mark, 255);
+    ui_img_panel_finish(&L.viewimg, 0.f, (float)(top - pad), (float)vw, (float)vh, (float)scroll_px(9),
+                        L.lost ? (float)scroll_px(2) : 1.f, card_edge);
 }
 
 void scroll_view_update(void)

@@ -38,7 +38,7 @@ git diff --check
 | 截图美化与 32bpp PNG | `tools/checks/check_beautify.ps1` | 预设/留白解析、配置兼容、梯度渐变/透明/阴影/圆角渲染、32bpp RGBA PNG 与非 PNG 叠白底及预览绘制 |
 | 翻译协议 / 并发 / 译图排版 | `tools/checks/check_translation.ps1` | 自定义 HTTP/HTTPS 地址校验、本地协议、并发顺序与译图布局样例 |
 | 窗口、UIA 元素与截图面板探测 | `tools/checks/check_snap_point.ps1` | `check_snap_point.c` 覆盖点查询与回退、超时和取消、多屏负坐标、嵌套面板、跨窗过滤、拖动与停止读图。`check_snap_controls.c` 用两种缩放的合成表单检查单个控件、相邻按钮组、对齐输入框、表单行及面板的滚轮顺序 |
-| 滚动长截图拼接 / 裁剪 / CLI | `tools/checks/check_scroll_stitch.ps1`、`check_scroll_crop.ps1`、`check_scroll_cli.ps1` | 对齐、去重底栏、裁剪边界与无全局输入滚轮协议 |
+| 滚动长截图拼接 / 位移跟踪 / 裁剪 / CLI | `tools/checks/check_scroll_stitch.ps1`、`check_scroll_track.ps1`、`check_scroll_crop.ps1`、`check_scroll_cli.ps1` | 对齐、去重底栏、预览布局、大步滚动补行与自家窗口遮挡、裁剪边界与无全局输入滚轮协议 |
 | 贴图缩放、变换与原位选字 | `tools/checks/check_pin_text.ps1` | 缩放细笔画、局部重绘一致性、90° 旋转/翻转与工作区限位、字符边界、选区、多栏排序与 IPC 数据校验，无需 OCR 模型 |
 | 二维码与条形码核心解码 | `tools/checks/check_qr.ps1` | 合成码矩阵回归（QR ASCII / UTF-8 ECI / URL / 裸域名白名单正反例 / Wi-Fi / 反色 / 旋转 / 镜像 / 残缺纠错 / 多码 / 透视缩放 / 取消中断 / 超大与畸形边界，及 Code 128 A/B/C、EAN-13 / UPC-A / EAN-8、Code 39、竖排 90°/180°/反色/缩放/混合多码与表格/文字条纹零误检），零 CRT 独立编译 |
 | 隐私遮挡 / OCR 模式 / 分段模型 | `tools/checks/check_privacy.ps1`、`check_ocr_modes.ps1`、`check_line2para.ps1` | 隐私规则、OCR 模式探测；`check_line2para.ps1` 需 `build/ocr/` 中的本地模型 |

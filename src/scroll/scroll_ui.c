@@ -30,7 +30,7 @@ static unsigned begun; /* long screenshots so far: one that waited for a dialog 
 static void long_end(void);
 static void long_done(int button);
 static void hotkeys(bool on);
-static HWND make(DWORD ex, int x, int y, int w, int h, bool exclude);
+static HWND make(DWORD ex, int x, int y, int w, int h);
 static POINT bar_position(RECT rc, RECT work, int bw, int bh, int gap);
 
 static const uint8_t kHandleEdge[8] = {
@@ -42,23 +42,21 @@ static const uint8_t kHandleEdge[8] = {
 static int frame_border_t(void) { return MAXI(2, scroll_px(2)); }
 static int frame_handle_sz(void) { return MAXI(8, scroll_px(8)) & ~1; }
 
+/* The whole frame stands outside the region: what lies on it would be in the picture. */
 static int frame_pad(void)
 {
-    int bt = frame_border_t();
-    if (L.locked)
-        return bt;
-    return MAXI(bt, frame_handle_sz() / 2);
+    return L.locked ? frame_border_t() : frame_handle_sz();
 }
 
 static RECT frame_handle_rect(int idx, int w, int h)
 {
     int pad = frame_pad(), hs = frame_handle_sz(), half = hs / 2;
     uint8_t e = kHandleEdge[idx];
-    int cx = (e & SC_EDGE_L) ? pad
-           : (e & SC_EDGE_R) ? pad + w
+    int cx = (e & SC_EDGE_L) ? pad - half
+           : (e & SC_EDGE_R) ? pad + w + half
                              : pad + w / 2;
-    int cy = (e & SC_EDGE_T) ? pad
-           : (e & SC_EDGE_B) ? pad + h
+    int cy = (e & SC_EDGE_T) ? pad - half
+           : (e & SC_EDGE_B) ? pad + h + half
                              : pad + h / 2;
     return (RECT){cx - half, cy - half, cx + half, cy + half};
 }
@@ -194,7 +192,7 @@ static void view_setup(const RECT *mon, const RECT *work, const RECT *bar_rc)
         L.tw = vl.tw;
         L.tcap = (int)((int64_t)L.max_rows * L.tw / w) + 1;
         L.thumb = mem_alloc((size_t)L.tcap * L.tw * 4);
-        L.view = L.thumb ? make(WS_EX_LAYERED | WS_EX_TRANSPARENT, vl.rc.left, vl.rc.top, vw, vh, false) : NULL;
+        L.view = L.thumb ? make(WS_EX_LAYERED | WS_EX_TRANSPARENT, vl.rc.left, vl.rc.top, vw, vh) : NULL;
         if (!L.view || !img_create(&L.viewimg, vw, vh)) {
             if (L.view) { DestroyWindow(L.view); L.view = NULL; }
             mem_free(L.thumb);
@@ -204,6 +202,24 @@ static void view_setup(const RECT *mon, const RECT *work, const RECT *bar_rc)
             int round = 1; /* DWMWCP_DONOTROUND: SDF rounded corners handle transparency */
             DwmSetWindowAttribute(L.view, 33, &round, sizeof round);
         }
+    }
+}
+
+/* Other screenshot tools may capture these windows, but the region is read off the screen
+ * too: one that has to stand on it is excluded from capture, the others are told to the tracker.
+ * A low region needs the rows right next to it (L.clear): then none may cover them. */
+static void cover_sync(void)
+{
+    RECT r, common;
+    L.ncover = 0;
+    HWND windows[] = {L.frame, L.bar, L.view};
+    for (int i = 0; i < COUNTOF(windows); i++) {
+        if (!windows[i] || !GetWindowRect(windows[i], &r))
+            continue;
+        bool over = L.clear || (windows[i] != L.frame && IntersectRect(&common, &r, &L.rc));
+        bool hidden = SetWindowDisplayAffinity(windows[i], over ? 0x11u : 0u) && over; /* WDA_EXCLUDEFROMCAPTURE */
+        if (!hidden)
+            L.cover[L.ncover++] = r;
     }
 }
 
@@ -219,6 +235,8 @@ static void frame_lock(void)
         InvalidateRect(L.frame, NULL, FALSE);
     }
     bar_reposition();
+    cover_sync();
+    DwmFlush(); /* what is read next must show them where they are now */
 }
 
 static void long_apply_resize(void)
@@ -233,6 +251,7 @@ static void long_apply_resize(void)
     MONITORINFO mi = {sizeof mi};
     GetMonitorInfoW(MonitorFromRect(&L.rc, MONITOR_DEFAULTTONEAREST), &mi);
     view_setup(&mi.rcMonitor, &mi.rcWork, &bar_rc);
+    cover_sync();
     L.quiet = 0;
     L.ui_dirty = false;
     L.last_ui_ms = 0;
@@ -258,6 +277,14 @@ static void sample_frame(void)
 {
     bool was_first = L.first, was_lost = L.lost;
     int rows = L.rows, pos = L.pos;
+    if (was_first) { /* only now: the capture window is gone and the page is what lies below */
+        L.clear = scroll_track_open() && L.h < scroll_px(480);
+        cover_sync();
+        if (L.clear) {
+            DwmFlush();
+            DwmFlush(); /* gone from what is read */
+        }
+    }
     if (!scroll_grab())
         return;
     ULONGLONG now = GetTickCount64();
@@ -458,13 +485,10 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcW(h, m, wp, lp);
 }
 
-static HWND make(DWORD ex, int x, int y, int w, int h, bool exclude)
+static HWND make(DWORD ex, int x, int y, int w, int h)
 {
-    HWND wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | ex, LONG_CLASS, L"Mica", WS_POPUP, x, y, w, h, NULL,
-                               NULL, GetModuleHandleW(NULL), NULL);
-    if (wnd && exclude)
-        SetWindowDisplayAffinity(wnd, 0x11); /* WDA_EXCLUDEFROMCAPTURE: when overlapping rc */
-    return wnd;
+    return CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | ex, LONG_CLASS, L"Mica", WS_POPUP, x, y, w, h, NULL,
+                           NULL, GetModuleHandleW(NULL), NULL);
 }
 
 static void show_windows(bool show)
@@ -699,7 +723,7 @@ void long_begin(void)
     int vx0 = GetSystemMetrics(SM_XVIRTUALSCREEN), vy0 = GetSystemMetrics(SM_YVIRTUALSCREEN);
     L.vscr_rc = (RECT){vx0, vy0, vx0 + GetSystemMetrics(SM_CXVIRTUALSCREEN), vy0 + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
     L.rc = rc, L.s = dpi_scale_at(mid);
-    L.locked = false;
+    L.locked = L.clear = false;
     L.hover = L.down = -1;
     L.on = true;
     if (!scroll_stitch_start(w, h)) {
@@ -732,7 +756,7 @@ void long_begin(void)
     /* the strip with the long picture: right of the region, else left, else over it */
     view_setup(mon, &mi.rcWork, &bar_rc);
     SetLastError(0);
-    L.bar = make(WS_EX_LAYERED, bar.x, bar.y, bw, bh, false);
+    L.bar = make(WS_EX_LAYERED, bar.x, bar.y, bw, bh);
     DWORD bar_err = GetLastError();
     bool bar_img_ok = L.bar && img_create(&L.barimg, bw, bh);
     LOGF("scroll", "long_begin wins frame=%d view=%d bar=%d bar=(%d,%d,%d,%d) err=%lu",
@@ -745,6 +769,7 @@ void long_begin(void)
     }
     int round = 1; /* DWMWCP_DONOTROUND: SDF rounded corners handle transparency */
     DwmSetWindowAttribute(L.bar, 33, &round, sizeof round);
+    cover_sync();
     hotkeys(true);
     show_windows(true);
     LOGF("scroll", "long_begin shown frame_vis=%d view_vis=%d bar_vis=%d",

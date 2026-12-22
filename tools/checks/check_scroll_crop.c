@@ -1,5 +1,6 @@
 /* Feed synthetic viewports through the real stitcher, without reading the desktop. */
 #include "scroll/scroll_stitch.c"
+#include "scroll/scroll_track.c"
 #include "core/util.c"
 #include <stdio.h>
 

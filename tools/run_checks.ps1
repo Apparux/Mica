@@ -22,6 +22,7 @@ try {
         [pscustomobject]@{ Name = 'snap_point';    Suite = 'fast';    Path = 'tools/checks/check_snap_point.ps1' }
         [pscustomobject]@{ Name = 'scroll_crop';   Suite = 'fast';    Path = 'tools/checks/check_scroll_crop.ps1' }
         [pscustomobject]@{ Name = 'scroll_stitch'; Suite = 'fast';    Path = 'tools/checks/check_scroll_stitch.ps1' }
+        [pscustomobject]@{ Name = 'scroll_track'; Suite = 'fast';    Path = 'tools/checks/check_scroll_track.ps1' }
         [pscustomobject]@{ Name = 'scroll_cli';    Suite = 'fast';    Path = 'tools/checks/check_scroll_cli.ps1' }
         [pscustomobject]@{ Name = 'translation';   Suite = 'fast';    Path = 'tools/checks/check_translation.ps1' }
         [pscustomobject]@{ Name = 'tray';          Suite = 'fast';    Path = 'tools/checks/check_tray.ps1' }

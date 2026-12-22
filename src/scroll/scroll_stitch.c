@@ -9,7 +9,8 @@
  * the frame before: what stays in place while the page moves (a side bar, a header)
  * knows nothing about where the page went. The position with the most votes wins
  * if it is clear of the runner-up; otherwise the frame is left out and the bar says
- * to scroll back a little, until a frame fits again.
+ * to scroll back a little, until a frame fits again. For a small region the page around
+ * it is asked first (scroll_track.c).
  *
  * Scrolling forward appends newly visible rows. Scrolling back trims the canvas
  * to the matched frame's bottom, down to the initial selection. A fixed header appears once, at
@@ -32,7 +33,7 @@ static inline int px_diff(uint32_t a, uint32_t b)
     return MAXI(dr, MAXI(dg, db));
 }
 
-static inline uint32_t strip_hash(const uint32_t *p, int n, bool *textured_out)
+uint32_t scroll_strip_hash(const uint32_t *p, int n, bool *textured_out)
 {
     uint64_t a = 0x9E3779B97F4A7C15ull, b = 0xC2B2AE3D27D4EB4Full, v;
     uint32_t p0 = n > 0 ? p[0] : 0;
@@ -64,7 +65,7 @@ static void row_features(const uint32_t *row_px, uint32_t *hashes_out, uint8_t *
     uint8_t tex = 0;
     for (int s = 0; s < L.nstrips; s++) {
         bool t = false;
-        hashes_out[s] = strip_hash(base + s * L.sw, L.sw, &t);
+        hashes_out[s] = scroll_strip_hash(base + s * L.sw, L.sw, &t);
         if (t)
             tex |= (uint8_t)(1u << s);
     }
@@ -617,20 +618,29 @@ static bool place(int *at)
     return place_stationary();
 }
 
-/* n rows of the frame, from row y, to the end of the canvas */
-static void append(int y, int n)
+/* Room for n more canvas rows; false when full or out of memory. */
+static bool canvas_reserve(int n)
 {
-    n = MINI(n, L.max_rows - L.rows);
-    if (n <= 0)
-        return;
+    if (n <= 0 || n > L.max_rows - L.rows)
+        return false;
     size_t row = (size_t)L.w * 4, need = (size_t)(L.rows + n) * row;
     if (need > L.committed) {
         size_t upto = (need + (4u << 20)) & ~(size_t)0xFFFF, all = (size_t)L.max_rows * row;
         upto = MINI(upto, all);
         if (!VirtualAlloc(L.canvas, upto, MEM_COMMIT, PAGE_READWRITE))
-            return;
+            return false;
         L.committed = upto;
     }
+    return true;
+}
+
+/* n rows of the frame, from row y, to the end of the canvas */
+static void append(int y, int n)
+{
+    n = MINI(n, L.max_rows - L.rows);
+    if (!canvas_reserve(n))
+        return;
+    size_t row = (size_t)L.w * 4;
     memcpy(L.canvas + (size_t)L.rows * L.w, L.shot.px + (size_t)y * L.w, (size_t)n * row);
     memcpy(L.chash + (size_t)L.rows * STRIPS, L.fhash + (size_t)y * STRIPS, (size_t)n * STRIPS * sizeof(uint32_t));
     memcpy(L.ctex + (size_t)L.rows, L.ftex + y, (size_t)n);
@@ -639,6 +649,33 @@ static void append(int y, int n)
         L.csy[L.rows + i] = (uint16_t)(y + i);
     memset(L.chealed + (size_t)L.rows * L.chealed_stride, 0, (size_t)n * L.chealed_stride);
     L.rows += n;
+}
+
+/* Whether the tracker shows every row between the canvas and a frame whose top is at. Starts
+ * half a region early: a footer first seen in this frame takes that much back at most. */
+static bool gap_covered(int at)
+{
+    for (int r = MINI(L.rows, MAXI(0, L.pos) + L.h / 2); r < at; r++)
+        if (!scroll_track_row(r - at, r - L.pos))
+            return false;
+    return true;
+}
+
+/* Canvas rows up to upto that this frame does not show (scrolled past, or under a fixed
+ * header): from the page around the region, now or in the frame before. */
+static void append_gap(int at, int was, int upto)
+{
+    while (L.rows < upto) {
+        const uint32_t *px = scroll_track_row(L.rows - at, L.rows - was);
+        if (!px || !canvas_reserve(1))
+            return;
+        uint32_t *row = L.canvas + (size_t)L.rows * L.w;
+        memcpy(row, px, (size_t)L.w * 4);
+        row_features(row, L.chash + (size_t)L.rows * STRIPS, L.ctex + L.rows, L.csig + (size_t)L.rows * SIG_BINS);
+        L.csy[L.rows] = (uint16_t)(L.h / 2);
+        memset(L.chealed + (size_t)L.rows * L.chealed_stride, 0, (size_t)L.chealed_stride);
+        L.rows++;
+    }
 }
 
 static void thumb_render_row(int tr)
@@ -685,9 +722,10 @@ bool scroll_grab(void)
     HDC scr = GetDC(NULL);
     if (!scr)
         return false;
-    /* Overlay windows are WS_EX_LAYERED; omitting CAPTUREBLT keeps them visible
-       to other capture tools without including them in the stitched image. */
-    BOOL ok = BitBlt(L.shot.dc, 0, 0, L.w, L.h, scr, L.rc.left, L.rc.top, SRCCOPY);
+    /* DWM hands out layered windows with or without CAPTUREBLT: Mica's own must stay clear
+       of the region or be excluded from capture (scroll_ui.c, cover_sync). */
+    bool wide_ok = false;
+    BOOL ok = scroll_track_grab(scr, &wide_ok) ? wide_ok : BitBlt(L.shot.dc, 0, 0, L.w, L.h, scr, L.rc.left, L.rc.top, SRCCOPY);
     ReleaseDC(NULL, scr);
     return ok != 0;
 }
@@ -942,16 +980,24 @@ static bool heal_canvas(int at)
 bool scroll_stitch_frame(void)
 {
     L.healed_any = false;
-    if (!hash_frame())
+    bool around = scroll_track_hash(), changed = hash_frame();
+    if (!changed && !around)
         return false;
+    int moved = 0;
+    bool tracked = !L.first && around && scroll_track_find(&moved);
+    bool blind = !L.first && !tracked && scroll_track_blind();
+    if (!changed && !tracked && !blind && !L.lost) {
+        scroll_track_keep(); /* only something around the region changed: the next move starts from here */
+        return false;
+    }
     if (L.first) {
         L.first = false;
         append(0, L.h);
         memcpy(L.ref_px, L.shot.px, (size_t)L.w * L.h * 4);
         L.ref_pos = 0;
     } else {
-        int at;
-        L.lost = !place(&at);
+        int at = L.pos + moved;
+        L.lost = blind || !(tracked ? gap_covered(at) : place(&at) && scroll_track_allows(at - L.pos));
         if (L.lost) {
             L.last_vel = 0;
             return true;
@@ -995,7 +1041,7 @@ bool scroll_stitch_frame(void)
 
             /* Use filtered foot_est so plain blank margins never chop the canvas in half. */
             int foot = foot_est;
-            int step = at - L.pos;
+            int step = at - L.pos, was = L.pos;
             L.last_vel = (L.last_vel == 0) ? step : (L.last_vel + step * 2) / 3;
             int keep = MAXI(0, MINI(L.pos, at)) + L.h - foot;
             if (L.rows > keep) {
@@ -1003,6 +1049,8 @@ bool scroll_stitch_frame(void)
                 L.trows = MINI(L.trows, keep * L.tw / L.w);
             }
             L.pos = at;
+            if (tracked)
+                append_gap(at, was, MINI(at + head_est, at + L.h - foot));
             if (at + L.h - foot > L.rows && L.rows - at >= 0)
                 append(L.rows - at, at + L.h - foot - L.rows);
             L.healed_any = heal_canvas(at);
@@ -1011,6 +1059,7 @@ bool scroll_stitch_frame(void)
     uint32_t *th = L.fhash; L.fhash = L.phash; L.phash = th;
     uint8_t *tx = L.ftex;  L.ftex = L.ptex;   L.ptex = tx;
     uint8_t *ts = L.fsig;  L.fsig = L.psig;   L.psig = ts;
+    scroll_track_keep();
     return true;
 }
 
@@ -1024,6 +1073,7 @@ void scroll_stitch_finish(void)
 
 void scroll_stitch_free(void)
 {
+    scroll_track_close();
     if (L.canvas)
         VirtualFree(L.canvas, 0, MEM_RELEASE);
     img_destroy(&L.shot);

@@ -30,6 +30,9 @@ typedef struct {
     POINT drag_pt;
     RECT drag_rc0;
     HWND frame, bar, view;
+    RECT cover[3];    /* where those stand outside the region and show up in what is read */
+    int ncover;
+    bool clear;       /* a low region: all of them are excluded from capture, rows next to it are needed */
     Img shot;         /* the frame just read */
     uint32_t *canvas; /* reserved for max_rows, committed as it grows */
     size_t committed; /* bytes */
@@ -67,85 +70,52 @@ extern ScrollState L;
 static inline int scroll_px_s(float v, float s) { return (int)lroundf(v * s); }
 static inline int scroll_px(float v) { return scroll_px_s(v, L.s); }
 
+/* The preview: a card that hugs the small copy of the canvas and grows with it, upward
+ * from a bottom edge that stays put, until it is as high as rc; then the copy moves up in it. */
 typedef struct {
-    RECT rc;
-    int tw;
+    RECT rc; /* the card at its highest, on the screen */
+    int tw;  /* width of the small copy: never wider than the region */
 } ScrollViewLayout;
 
-static inline RECT scroll_view_well_s(int vw, int vh, float s)
-{
-    int pad = scroll_px_s(8, s);
-    bool show_hdr = vh >= scroll_px_s(136, s);
-    int hdr_h = show_hdr ? scroll_px_s(22, s) : 0;
-    return (RECT){pad, show_hdr ? (pad + hdr_h + scroll_px_s(6, s)) : pad, vw - pad, vh - pad};
-}
+static inline int scroll_view_pad(float s) { return scroll_px_s(6, s); }
 
-static inline RECT scroll_view_well(int vw, int vh) { return scroll_view_well_s(vw, vh, L.s); }
-
-/* Place the preview card and pick a non-upscaling thumbnail width so at least ~1.5
- * capture heights fit inside the well without colliding with the control bar. */
 static inline bool scroll_view_layout(RECT rc, RECT mon, RECT work, RECT bar_rc, int frame_t, float s,
                                       ScrollViewLayout *out)
 {
     int w = rc.right - rc.left, h = rc.bottom - rc.top;
     if (w <= 0 || h <= 0)
         return false;
-    int gap = frame_t + scroll_px_s(6, s), vpad = scroll_px_s(8, s);
-    int vw = CLAMPI(w / 5, scroll_px_s(110, s), scroll_px_s(188, s));
+    int gap = frame_t + scroll_px_s(8, s), pad = scroll_view_pad(s);
+    int vh = CLAMPI(h, scroll_px_s(320, s), scroll_px_s(560, s));
+    /* wide enough to read, with what is on the screen now taking at most half the height */
+    int whole = (int)((int64_t)(vh - 2 * pad) * w / h);
+    int most = MAXI(whole / 2, MINI(whole, scroll_px_s(40, s)));
+    int tw = MAXI(1, MINI(MINI(CLAMPI(w / 5, scroll_px_s(96, s), scroll_px_s(200, s)), most), w));
+    int vw = tw + 2 * pad;
     int vx = rc.right + gap;
     if (vx + vw > mon.right)
         vx = rc.left - gap - vw;
-    if (vx < mon.left || vx + vw > mon.right) {
-        /* No side lane fits: keep the full preview visible over the selection. */
-        vw = MINI(vw, mon.right - mon.left);
-        vx = CLAMPI(rc.right - vw, mon.left, mon.right - vw);
-    }
-    if (vw <= 2 * vpad || vx < mon.left || vx + vw > mon.right)
-        return false;
+    if (vx < mon.left) /* no room on either side: over the region */
+        vx = CLAMPI(rc.right - scroll_px_s(12, s) - vw, mon.left, MAXI(mon.left, mon.right - vw));
 
+    int y0 = MAXI(mon.top, MINI(work.top, rc.top)), y1 = MINI(mon.bottom, MAXI(work.bottom, rc.bottom));
     int bar_gap = scroll_px_s(6, s);
-    int min_vh = scroll_px_s(220, s);
-    int y_min = MAXI(mon.top, MINI(work.top, rc.top));
-    int y_max = MINI(mon.bottom, MAXI(work.bottom, rc.bottom));
-    bool bar_valid = bar_rc.right > bar_rc.left && bar_rc.bottom > bar_rc.top;
-    if (bar_valid && vx < bar_rc.right && vx + vw > bar_rc.left) {
-        int above_max = MINI(y_max, bar_rc.top - bar_gap);
-        int below_min = MAXI(y_min, bar_rc.bottom + bar_gap);
-        int pref_h = MINI(min_vh, MAXI(h, scroll_px_s(140, s)));
-        if (bar_rc.top >= rc.bottom) {
-            if (above_max - y_min >= pref_h || above_max - y_min >= y_max - below_min)
-                y_max = above_max;
-            else
-                y_min = below_min;
-        } else if (bar_rc.bottom <= rc.top) {
-            if (y_max - below_min >= pref_h || y_max - below_min >= above_max - y_min)
-                y_min = below_min;
-            else
-                y_max = above_max;
-        } else if (above_max - y_min >= min_vh) {
-            y_max = above_max;
-        }
+    if (bar_rc.right > bar_rc.left && vx < bar_rc.right && vx + vw > bar_rc.left) {
+        int above = bar_rc.top - bar_gap - y0, below = y1 - bar_rc.bottom - bar_gap;
+        bool up = bar_rc.bottom > rc.top; /* the side of the bar the region is on */
+        int room = up ? above : below, other = up ? below : above;
+        if (room < MINI(vh, scroll_px_s(160, s)) && other > room)
+            up = !up;
+        if (up)
+            y1 = bar_rc.top - bar_gap;
+        else
+            y0 = bar_rc.bottom + bar_gap;
     }
-    int avail_h = y_max - y_min;
-    if (avail_h <= 2 * vpad) {
-        y_min = mon.top;
-        y_max = mon.bottom;
-        avail_h = y_max - y_min;
-    }
-    int vh = MINI(MAXI(h, min_vh), avail_h);
-    int vy = CLAMPI(rc.top, y_min, MAXI(y_min, y_max - vh));
-
-    RECT well = scroll_view_well_s(vw, vh, s);
-    int well_w = well.right - well.left;
-    int well_h = well.bottom - well.top;
-    if (well_w <= 4 || well_h <= 4)
+    vh = MINI(vh, y1 - y0);
+    if (vh <= 4 * pad || vw > mon.right - mon.left)
         return false;
-
-    int max_tw = MINI(well_w, w);
-    int tw_fit = (int)(((int64_t)((well_h * 2) / 3) * w) / h);
-    int min_tw = MINI(max_tw, 24);
-    int tw = MAXI(1, CLAMPI(tw_fit, min_tw, max_tw));
-    out->rc = (RECT){vx, vy, vx + vw, vy + vh};
+    int bottom = CLAMPI((int)rc.bottom, y0 + vh, y1);
+    out->rc = (RECT){vx, bottom - vh, vx + vw, bottom};
     out->tw = tw;
     return true;
 }
@@ -157,6 +127,18 @@ bool scroll_stitch_frame(void);
 void scroll_stitch_finish(void);
 void scroll_thumb_update(void);
 bool scroll_grab(void);
+uint32_t scroll_strip_hash(const uint32_t *p, int n, bool *textured_out);
+
+/* scroll_track.c: how far the page moved, from the region and the page around it */
+bool scroll_track_open(void);
+void scroll_track_close(void);
+bool scroll_track_grab(HDC scr, bool *ok);
+bool scroll_track_hash(void);
+bool scroll_track_find(int *d_out);
+bool scroll_track_allows(int d);
+bool scroll_track_blind(void);
+void scroll_track_keep(void);
+const uint32_t *scroll_track_row(int now, int was);
 
 /* scroll_render.c */
 int scroll_bar_first(void);

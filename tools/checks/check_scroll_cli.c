@@ -64,6 +64,7 @@ static BOOL forbidden_focus(HWND w);
 #define SendInput forbidden_input
 #define SetForegroundWindow forbidden_focus
 #include "scroll/scroll_stitch.c"
+#include "scroll/scroll_track.c"
 #include "scroll/scroll_cli.c"
 #undef img_create
 #undef img_destroy
