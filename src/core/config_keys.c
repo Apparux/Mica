@@ -116,6 +116,52 @@ void hotkey_format(UINT mod, UINT vk, WCHAR *out)
     lstrcatW(out, k);
 }
 
+static bool key_listed(const WCHAR *list, const WCHAR *key)
+{
+    int len = lstrlenW(key);
+    for (const WCHAR *p = list; *p;) {
+        const WCHAR *end = wcschr(p, L',');
+        int n = end ? (int)(end - p) : lstrlenW(p);
+        if (n == len && CompareStringOrdinal(p, n, key, len, TRUE) == CSTR_EQUAL)
+            return true;
+        p += n + (end != NULL);
+    }
+    return false;
+}
+
+bool config_hotkeys_to_warn(WCHAR keys[HK_COUNT][40])
+{
+    Config c;
+    config_load(&c); /* what the file says, not what a command line changed for this run */
+    /* Rebuilt from the hotkeys in use, so the list cannot outgrow them. One that registers this time stays on it:
+     * which program starts first can change from day to day. */
+    WCHAR list[COUNTOF(c.hk_warned)] = {0};
+    _Static_assert(COUNTOF(list) > (HK_COUNT - 1) * 30, "the longest key, Win+Ctrl+Alt+Shift+ScrollLock, for each");
+    bool any = false;
+    for (int id = 1; id < HK_COUNT; id++) {
+        WCHAR key[40];
+        bool failed = keys[id][0] != 0;
+        if (failed)
+            lstrcpyW(key, keys[id]);
+        else
+            hotkey_format(c.mod[id], c.vk[id], key);
+        bool told = key_listed(c.hk_warned, key);
+        if (failed && told)
+            keys[id][0] = 0;
+        any |= failed && !told;
+        if ((failed || told) && !key_listed(list, key)) {
+            if (list[0])
+                lstrcatW(list, L",");
+            lstrcatW(list, key);
+        }
+    }
+    if (any) {
+        lstrcpyW(c.hk_warned, list);
+        config_save(&c);
+    }
+    return any;
+}
+
 TbKey toolbar_action_default_key(int act)
 {
     switch (act) {

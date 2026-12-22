@@ -173,6 +173,32 @@ static void check_hotkey_alert(int theme, const WCHAR *file)
     g_alert_file = NULL;
 }
 
+/* The start-up notice names a taken hotkey once, also over a later save of the preferences. */
+static void check_hotkeys_warned(void)
+{
+    Config disk;
+    config_defaults(&g_pref.cfg);
+    config_save(&g_pref.cfg);
+    WCHAR first[HK_COUNT][40] = {[HK_CAPTURE] = L"F1", [HK_PIN] = L"F3"};
+    pt_check(config_hotkeys_to_warn(first) && first[HK_CAPTURE][0] && first[HK_PIN][0], "New conflicts were not reported");
+    WCHAR again[HK_COUNT][40] = {[HK_CAPTURE] = L"F1", [HK_PIN] = L"F3"};
+    pt_check(!config_hotkeys_to_warn(again), "Known conflicts were reported again");
+    g_pref.saved = g_pref.cfg;
+    pt_check(pref_save_settings(), "Saving after the conflict notice failed");
+    WCHAR more[HK_COUNT][40] = {[HK_CAPTURE] = L"F1", [HK_SHELF_TOGGLE] = L"Alt+F3"};
+    pt_check(config_hotkeys_to_warn(more) && !more[HK_CAPTURE][0] && more[HK_SHELF_TOGGLE][0],
+             "Only the new conflict should be reported");
+    WCHAR back[HK_COUNT][40] = {[HK_PIN] = L"F3"};
+    pt_check(!config_hotkeys_to_warn(back), "A conflict that went away and came back was reported again");
+    config_load(&disk);
+    hotkey_parse(L"Ctrl+F1", &disk.mod[HK_CAPTURE], &disk.vk[HK_CAPTURE]);
+    config_save(&disk);
+    WCHAR changed[HK_COUNT][40] = {[HK_CAPTURE] = L"Ctrl+F1"};
+    pt_check(config_hotkeys_to_warn(changed) && changed[HK_CAPTURE][0], "A changed hotkey's conflict was not reported");
+    config_load(&disk);
+    pt_check(!lstrcmpW(disk.hk_warned, L"Ctrl+F1,F3,Alt+F3"), "The list kept a hotkey no longer in use");
+}
+
 static void run_render_mode(HINSTANCE inst)
 {
     g_pref.portable = false;
@@ -302,6 +328,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
         CloseHandle(leftover);
         pt_check(DeleteFileW(stale), "Save displaced the stale temporary file");
     }
+    check_hotkeys_warned();
     for (int variant = 0; variant < 2; variant++) {
         g_pref.portable = variant == 0;
         for (int language = 0; language < LG_COUNT; language++) {

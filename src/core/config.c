@@ -565,6 +565,7 @@ bool config_load(Config *c)
             c->vk[id] = vk;
         }
     }
+    GetPrivateProfileStringW(L"Mica", L"hotkeys_warned", L"", c->hk_warned, COUNTOF(c->hk_warned), path);
     GetPrivateProfileStringW(L"Mica", L"capture", L"dxgi", v, COUNTOF(v), path);
     c->gdi = arg_eq(v, L"gdi");
     config_load_toolbar_layout(&c->toolbar, path);
@@ -682,6 +683,7 @@ bool config_save(const Config *c)
         str_addf(&s, L"%s=%s\r\n", kHkKeys[id], k);
     }
     str_addf(&s, L"block_fullscreen=%d\r\nblock_apps=%s\r\n", c->block_fullscreen ? 1 : 0, c->block_apps);
+    str_addf(&s, L"hotkeys_warned=%s\r\n", c->hk_warned);
     str_addf(&s, L"capture=%s\r\ntray=%d\r\nauto_update=%d\r\nauto_install=%d\r\nskip_update=%s\r\npin_top=%d\r\npin_frame=%d\r\npin_text=%d\r\n"
              L"pin_live_text=%d\r\nshelf_enabled=%d\r\nshelf_auto_capture=%d\r\nshelf_max_items=%d\r\n",
              c->gdi ? L"gdi" : L"dxgi", c->tray ? 1 : 0, c->auto_update ? 1 : 0, c->auto_install ? 1 : 0,

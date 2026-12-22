@@ -177,6 +177,7 @@ typedef struct {
     BeautifyPrefs beautify;
     WCHAR last_dir[MAX_PATH];         /* the folder of the file last saved through the save dialog */
     WCHAR block_apps[256];            /* no hotkeys while a program of these is in front: file names, | between them */
+    WCHAR hk_warned[512];             /* key combinations the start-up notice already named as taken, commas between them */
 } Config;
 
 void config_defaults(Config *c);             /* Snipaste-compatible: F1 / F3 / Shift+F3; Shift+F1 quick; for text F4 / Shift+F4 */
@@ -192,6 +193,9 @@ void config_set_color_hex(bool on);          /* and the picker's HEX / RGB, from
 void config_set_rec(int fps_mp4, int fps_gif, int countdown, bool cursor, bool click_fx, int audio);
 void config_set_anno_style(const AnnoStyle *a);
 void config_set_skip_update(const WCHAR *tag);
+/* keys: by HK_*, the text of each hotkey that did not register, else empty. Leaves only those the user was not
+ * told of before and remembers them in the file; false when there are none. */
+bool config_hotkeys_to_warn(WCHAR keys[HK_COUNT][40]);
 void config_path(WCHAR *out, int cap);
 void config_log_path(WCHAR *out, int cap);
 /* Where captures (record: recordings) go when the settings name no folder: Downloads\Mica\Screenshots or
