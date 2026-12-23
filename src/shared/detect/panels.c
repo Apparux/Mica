@@ -456,3 +456,70 @@ void panel_detect(PanelTile *tile)
     }
     mem_free(s);
 }
+
+static bool differs(uint32_t a, uint32_t b, int by)
+{
+    return distance(a & 255, b & 255) > by || distance((a >> 8) & 255, (b >> 8) & 255) > by ||
+           distance((a >> 16) & 255, (b >> 16) & 255) > by;
+}
+
+/* Around a border, one pixel inside it and one outside at a time. Where both are the same the
+ * border runs through something. Two such stretches next to each other in clearly different colors:
+ * it runs through the end of one thing on another. A thin line, text or a slow gradient makes no
+ * stretch of its own. */
+typedef struct {
+    uint32_t color, before; /* of the last stretch; the pixel before */
+    int run, gap;           /* steps through; steps since the last stretch, or more than any gap */
+} Walk;
+
+enum { WALK_STRETCH = 4, WALK_SAME = 12, WALK_CLEAR = 48, WALK_GAP = 8, WALK_CORNER = 32, WALK_FAR = 1 << 20 };
+
+static bool walk_step(Walk *w, uint32_t in, uint32_t out, int gap)
+{
+    if (differs(in, out, WALK_SAME))
+        w->run = 0;
+    else
+        w->run = w->run && !differs(in, w->before, WALK_SAME) ? w->run + 1 : 1;
+    w->before = in;
+    w->gap = MINI(w->gap + 1, WALK_FAR);
+    if (w->run < WALK_STRETCH)
+        return false;
+    bool cut = w->run == WALK_STRETCH && w->gap - WALK_STRETCH <= gap && differs(in, w->color, WALK_CLEAR);
+    w->color = in;
+    w->gap = 0;
+    return cut;
+}
+
+bool panel_cuts(const PanelPixels *px, RECT r, const RECT *covers, int count)
+{
+    int width = r.right - r.left, height = r.bottom - r.top;
+    const struct {
+        POINT from, step, out;
+        int n;
+    } side[4] = {
+        {{r.left, r.top}, {1, 0}, {0, -1}, width},
+        {{r.right - 1, r.top}, {0, 1}, {1, 0}, height},
+        {{r.right - 1, r.bottom - 1}, {-1, 0}, {0, 1}, width},
+        {{r.left, r.bottom - 1}, {0, -1}, {-1, 0}, height},
+    };
+    Walk w = {.gap = WALK_FAR};
+    for (int i = 0; i < 5; i++) { /* the first side once more, for the last corner */
+        POINT p = side[i % 4].from;
+        const POINT step = side[i % 4].step, out = side[i % 4].out;
+        w.run = 0;
+        for (int k = 0; k < side[i % 4].n && (i < 4 || k < 2 * WALK_CORNER); k++, p.x += step.x, p.y += step.y) {
+            const POINT q = {p.x + out.x, p.y + out.y};
+            bool known = MINI(p.x, q.x) >= 0 && MINI(p.y, q.y) >= 0 && MAXI(p.x, q.x) < px->width &&
+                         MAXI(p.y, q.y) < px->height;
+            for (int c = 0; c < count && known; c++)
+                known = !rect_has(&covers[c], p.x, p.y);
+            if (!known)
+                w = (Walk){.gap = WALK_FAR};
+            else if (walk_step(&w, *(const uint32_t *)(px->bits + (size_t)p.y * px->pitch + (size_t)p.x * 4),
+                               *(const uint32_t *)(px->bits + (size_t)q.y * px->pitch + (size_t)q.x * 4),
+                               k < WALK_CORNER ? WALK_CORNER : WALK_GAP))
+                return true;
+        }
+    }
+    return false;
+}

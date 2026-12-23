@@ -31,6 +31,7 @@ image_zoom 5e76029ad4d318f8
 scroll_stitch 1c92c966d4673747
 scroll_view 497d4822ac303337
 detect_panels 394e3561b060074c
+detect_cuts 04a1987631310984
 qr_codes 2d4cca349fc66b11
 ocr_lines fa28e03f1da05959
 ocr_live_text 20a6b1eabbfdc72d

@@ -18,7 +18,7 @@
 swift run -c release check_shared | diff - tools/checks/shared/shared_golden.txt
 ```
 
-没有任何输出就是通过。它用固定输入跑 47 个用例，并核对每个结果的哈希。
+没有任何输出就是通过。它用固定输入跑 48 个用例，并核对每个结果的哈希。
 
 - 编译失败：多半是工具链差异，请直接修 `Package.swift`、`module.modulemap` 或 `platform_posix.c`。
 - 某几行不同：运行 `swift run -c release check_shared <用例名>` 单独看。**不要改基准文件**，先找出两端为什么不同。
@@ -51,7 +51,7 @@ mac/                   你的 Xcode 工程、Swift 代码、资源
 | --- | --- |
 | 像素 | 32 位 `0xAARRGGBB`，小端内存顺序是 B、G、R、A，对应 `kCVPixelFormatType_32BGRA` |
 | 行方向 | 第一行在最上面 |
-| 行距 | `stride` 以像素计。`CVPixelBuffer` 给的是字节数，要除以 4。`PanelTile.pitch` 例外，以字节计 |
+| 行距 | `stride` 以像素计。`CVPixelBuffer` 给的是字节数，要除以 4。`PanelTile.pitch` 和 `PanelPixels.pitch` 例外，以字节计 |
 | `Img` | 行距必须等于宽度。`CVPixelBuffer` 常有行尾填充，放进 `Img` 时要逐行复制 |
 | 坐标 | 像素坐标，原点在左上。AppKit 的点坐标和左下原点在边界处换算一次 |
 | `RECT` | 半开区间，不包含 `right` 和 `bottom` |
@@ -83,7 +83,7 @@ Swift 里的几个小坑：
 | 标注 | `annotate/anno.h`、`annotation_tools.h` | 矩形、椭圆、箭头、荧光笔和序号的绘制、命中检测和手柄，都以 `OvAnno` 为输入 |
 | 标尺 | `annotate/ruler.h` | `ruler_move`、`ruler_label`、`ruler_draw`、`ruler_tick_step` |
 | 截图美化 | `beautify/beautify.h` | `beautify_apply`，以及设置页用的预览和色卡 |
-| 面板检测 | `detect/panels.h` | `panel_detect` |
+| 面板检测 | `detect/panels.h` | `panel_detect` 从像素找面板和控件，`panel_cuts` 判断一个框的边缘是否切过内容 |
 | 缩放与旋转 | `image/pin_scale.h`、`pin_xform.h`、`zoom.h` | `pin_resample`、`pin_resample_fast`、`pin_img_rotate_90`、`zoom_wheel`、`zoom_step` |
 | 长截图 | `scroll/scroll_stitch.h`、`scroll_layout.h` | 见下文 |
 | 二维码与条形码 | `qr/qr.h` | `qr_gray_snap_bgra`、`qr_scan_gray`、`qr_format_open_url` |
@@ -145,7 +145,7 @@ scroll_stitch_free()                无论是否成功都要调用
 | --- | --- |
 | 多屏截图、显示器排列、DPI | `src/capture/shot.S` |
 | 选区覆盖层、工具栏、属性栏、撤销重做 | `src/overlay/` |
-| 窗口与控件识别 | `src/overlay/snap.c`，像素检测的调用见 `snap_panels.c` |
+| 窗口与控件识别 | `src/overlay/snap.c`，控件查询见 `snap_tree.c`，像素检测的调用见 `snap_panels.c` |
 | 贴图窗口 | `src/pin/` |
 | 贴图架 | `src/shelf/` |
 | 长截图界面与裁剪编辑 | `src/scroll/scroll_ui.c`、`scroll_edit.c` |
@@ -155,6 +155,13 @@ scroll_stitch_free()                无论是否成功都要调用
 | 翻译服务的请求格式 | `src/translate/translate_providers.c`、[translation.md](translation.md) |
 | 首选项 | `src/settings/`，默认值见 `src/core/config.c` |
 | 命令行 | `src/app/cli*.c`、[agent-cli.md](agent-cli.md)，命令、JSON 字段和退出码保持一致 |
+
+控件识别在 Windows 端踩过的几个坑，用 `AXUIElement` 时同样要留意：
+
+- 查询放在单独的线程，已查到的元素留到截图结束。每次移动鼠标都从窗口重新查，在浏览器里往往到不了按钮。
+- 截图层盖在最上面，按坐标查元素可能查到截图层自己，应从目标窗口逐层向下找。
+- 网页的元素可能在首次查询之后才生成，得到空结果时稍后再查。
+- 只起容纳作用的元素（如 `AXGroup`）可能看不见边界，选中前用 `panel_cuts` 对照冻结的画面，切过内容的不选。
 
 八种语言的界面文案集中在 `src/core/lang_text.h`。建议写一个 `tools/gen/` 下的 Python 脚本，从它生成 Mac 的字符串资源，不要另外维护一份翻译。Mac 独有的文案放在 `mac/` 内。
 

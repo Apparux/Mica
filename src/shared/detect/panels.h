@@ -23,6 +23,15 @@ typedef struct {
 
 void panel_detect(PanelTile *tile);
 
+typedef struct {
+    const uint8_t *bits; /* as in PanelTile */
+    int pitch, width, height;
+} PanelPixels;
+
+/* Something painted goes on across the border of r, which cannot be what one sees there.
+ * covers: parts of the picture that do not count. */
+bool panel_cuts(const PanelPixels *px, RECT r, const RECT *covers, int count);
+
 static inline bool rect_holds(const RECT *outer, const RECT *inner)
 {
     return outer->left <= inner->left && outer->top <= inner->top && outer->right >= inner->right &&

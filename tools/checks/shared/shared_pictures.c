@@ -206,6 +206,38 @@ static void panels(Hash *h)
     img_destroy(&im);
 }
 
+/* Borders laid over a page with a header, round buttons and the lines of a table. */
+static void cuts(Hash *h)
+{
+    enum { W = 640, H = 400 };
+    static const RECT covers[] = {{100, 60, 220, 140}, {400, 0, 460, H}};
+    Img im;
+    if (!img_create(&im, W, H))
+        return;
+    Surf s = surf_img(&im, 0, 0);
+    d_fill(&s, s.clip, 0xF3F4F7);
+    d_fill(&s, (RECT){0, 0, W, 40}, 0x2C5AA4);
+    d_fill(&s, (RECT){20, 60, W - 20, H - 20}, 0xFFFFFF);
+    for (int x = 60; x < W - 60; x += 130)
+        d_disc(&s, (float)x, 100.f, 20.f, 0x1F6FE0, 255);
+    for (int y = 160; y < H - 20; y += 40)
+        d_fill(&s, (RECT){20, y, W - 20, y + 1}, 0x909399);
+    img_sync();
+    const PanelPixels px = {(const uint8_t *)im.px, W * 4, W, H};
+    for (int x = 20; x < 200; x += 5) { /* a container as high as the buttons, begun ever further right */
+        const RECT r = {x, 80, x + 230, 120};
+        hash_int(h, panel_cuts(&px, r, NULL, 0));
+        hash_int(h, panel_cuts(&px, r, covers, COUNTOF(covers)));
+    }
+    Dice d = {271828};
+    for (int i = 0; i < 400; i++) {
+        int x = between(&d, -40, W - 20), y = between(&d, -40, H - 20);
+        const RECT r = {x, y, x + between(&d, 1, W), y + between(&d, 1, H)};
+        hash_int(h, panel_cuts(&px, r, covers, i % 3));
+    }
+    img_destroy(&im);
+}
+
 /* ---- QR codes and barcodes: check_qr_gen.c makes them ---- */
 
 enum { QRG_MAX_SIZE = 57 };
@@ -267,6 +299,7 @@ static void codes(Hash *h)
 
 const SharedCase kPictureCases[] = {
     {"beautify", beautify}, {"image_scale", scale}, {"image_turn", turn}, {"image_zoom", zoom},
-    {"scroll_stitch", scroll}, {"scroll_view", scroll_view}, {"detect_panels", panels}, {"qr_codes", codes},
+    {"scroll_stitch", scroll}, {"scroll_view", scroll_view}, {"detect_panels", panels}, {"detect_cuts", cuts},
+    {"qr_codes", codes},
     {NULL, NULL},
 };

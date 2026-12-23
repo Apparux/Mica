@@ -1,30 +1,13 @@
-/* Exercise the actual search and wheel-selection code with deterministic UIA
- * providers. No desktop input, clipboard or running application is changed. */
+/* Exercise the actual candidate and wheel-selection code. check_snap_tree.c has the search
+ * through UI Automation. No desktop input, clipboard or running application is changed. */
 #include "overlay/snap.c"
 
 uint8_t O[OV_BYTES]; /* real overlay layout, without opening a capture window */
 
-typedef struct {
-    IUIAutomationElement iface;
-    int refs, parent;
-    RECT bounds;
-    BOOL offscreen, control;
-    CONTROLTYPEID type;
-    bool bad_bounds;
-} Element;
-
-static Element elements[12];
-static IUIAutomation2 automation;
-static IUIAutomationTreeWalker walker;
-static IUIAutomationElementArray children;
 static Session session;
-static Request request;
-static Provider provider;
-static Search query;
-static int walker_refs, array_refs, point_calls, root_calls, parent_calls, child_calls;
-static int order, point_order, root_order, checks, failures;
-static bool fail_point, fail_walker, fail_parent, expire_point, cancel_parent;
+static int checks, failures;
 
+extern void check_snap_tree(HINSTANCE inst);
 extern void check_snap_controls(HINSTANCE inst);
 
 void check(bool ok, const char *message)
@@ -39,183 +22,49 @@ void check(bool ok, const char *message)
     }
 }
 
-static IUIAutomationElement *retain(int i)
+static void reset(HWND overlay)
 {
-    ++elements[i].refs;
-    return &elements[i].iface;
-}
-
-static ULONG STDMETHODCALLTYPE release_element(IUIAutomationElement *self)
-{
-    return --((Element *)self)->refs;
-}
-
-static HRESULT STDMETHODCALLTYPE bounds_of(IUIAutomationElement *self, RECT *out)
-{
-    Element *e = (Element *)self;
-    *out = e->bounds;
-    return e->bad_bounds ? E_FAIL : S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE offscreen_of(IUIAutomationElement *self, BOOL *out)
-{
-    *out = ((Element *)self)->offscreen;
-    return S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE control_of(IUIAutomationElement *self, BOOL *out)
-{
-    *out = ((Element *)self)->control;
-    return S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE type_of(IUIAutomationElement *self, CONTROLTYPEID *out)
-{
-    *out = ((Element *)self)->type;
-    return S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE children_of(IUIAutomationElement *self, enum TreeScope scope,
-    IUIAutomationCondition *condition, IUIAutomationCacheRequest *cache, IUIAutomationElementArray **out)
-{
-    (void)scope; (void)condition; (void)cache;
-    ++child_calls;
-    *out = NULL;
-    if (self == &elements[11].iface) {
-        ++array_refs;
-        *out = &children;
-    }
-    return S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE element_at(IUIAutomation2 *self, POINT point,
-    IUIAutomationCacheRequest *cache, IUIAutomationElement **out)
-{
-    (void)self; (void)cache;
-    ++point_calls;
-    point_order = ++order;
-    check(point.x == request.point.x && point.y == request.point.y, "point query uses physical screen coordinates");
-    *out = fail_point ? NULL : retain(0);
-    if (expire_point)
-        query.start = GetTickCount() - SNAP_BUDGET;
-    return fail_point ? E_NOTIMPL : S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE root_at(IUIAutomation2 *self, UIA_HWND hwnd, IUIAutomationElement **out)
-{
-    (void)self; (void)hwnd;
-    ++root_calls;
-    root_order = ++order;
-    *out = retain(11);
-    return S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE walker_of(IUIAutomation2 *self, IUIAutomationTreeWalker **out)
-{
-    (void)self;
-    *out = NULL;
-    if (fail_walker)
-        return E_NOTIMPL;
-    ++walker_refs;
-    *out = &walker;
-    return S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE parent_of(IUIAutomationTreeWalker *self, IUIAutomationElement *element,
-    IUIAutomationCacheRequest *cache, IUIAutomationElement **out)
-{
-    (void)self; (void)cache;
-    ++parent_calls;
-    int parent = ((Element *)element)->parent;
-    *out = parent < 0 || fail_parent ? NULL : retain(parent);
-    if (cancel_parent)
-        session.active = false;
-    return fail_parent ? E_FAIL : S_OK;
-}
-
-static ULONG STDMETHODCALLTYPE release_walker(IUIAutomationTreeWalker *self)
-{
-    (void)self;
-    return --walker_refs;
-}
-
-static ULONG STDMETHODCALLTYPE release_array(IUIAutomationElementArray *self)
-{
-    (void)self;
-    return --array_refs;
-}
-
-static HRESULT STDMETHODCALLTYPE array_length(IUIAutomationElementArray *self, int *out)
-{
-    (void)self;
-    *out = 1;
-    return S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE array_element(IUIAutomationElementArray *self, int index, IUIAutomationElement **out)
-{
-    (void)self; (void)index;
-    *out = retain(10);
-    return S_OK;
-}
-
-static IUIAutomationElementVtbl element_vtable = {
-    .Release = release_element, .get_CachedBoundingRectangle = bounds_of,
-    .get_CachedIsOffscreen = offscreen_of, .get_CachedIsControlElement = control_of,
-    .get_CachedControlType = type_of, .FindAllBuildCache = children_of
-};
-static IUIAutomation2Vtbl automation_vtable = {
-    .ElementFromPointBuildCache = element_at, .ElementFromHandle = root_at, .get_ControlViewWalker = walker_of
-};
-static IUIAutomationTreeWalkerVtbl walker_vtable = {
-    .Release = release_walker, .GetParentElementBuildCache = parent_of
-};
-static IUIAutomationElementArrayVtbl array_vtable = {
-    .Release = release_array, .get_Length = array_length, .GetElement = array_element
-};
-
-static void reset(void)
-{
-    memset(elements, 0, sizeof elements);
+    if (session.tree)
+        snap_tree_stop(session.tree);
     memset(&session, 0, sizeof session);
-    session.active = true;
-    session.version = 1;
-    request = (Request){NULL, {-1920, 100, -900, 1000}, {-1700, 300}, 0, 1};
-    automation.lpVtbl = &automation_vtable;
-    walker.lpVtbl = &walker_vtable;
-    children.lpVtbl = &array_vtable;
-    provider = (Provider){&automation, NULL, NULL, NULL};
-    query = (Search){&session, &request, &provider, GetTickCount(), 0, 0};
-    walker_refs = array_refs = 1;
-    point_calls = root_calls = parent_calls = child_calls = 0;
-    order = point_order = root_order = 0;
-    fail_point = fail_walker = fail_parent = expire_point = cancel_parent = false;
-    for (int i = 0; i < COUNTOF(elements); ++i) {
-        elements[i].iface.lpVtbl = &element_vtable;
-        elements[i].refs = 1;
-        elements[i].parent = -1;
-        elements[i].control = TRUE;
-        elements[i].type = UIA_PaneControlTypeId;
-        elements[i].bounds = (RECT){-1710 - i * 10, 290 - i * 10, -1690 + i * 10, 310 + i * 10};
-    }
-    elements[0].parent = 1;
-    elements[1].parent = 2;
-    elements[2].bounds = (RECT){-3000, 0, 0, 2000}; /* clipped to the requested window */
-    elements[10].bounds = (RECT){-1200, 500, -1000, 700}; /* a neighbour outside the hovered chain */
+    session.tree = snap_tree_start(overlay);
+    check(session.tree != NULL, "start the search thread");
 }
 
-static void references_balanced(void)
+static void remember(RECT r, bool container)
 {
-    bool ok = walker_refs == 1 && array_refs == 1;
-    for (int i = 0; i < COUNTOF(elements); ++i)
-        ok &= elements[i].refs == 1;
-    check(ok, "all returned COM references are released");
+    session.cached[session.ncached++] = (SnapBox){.rc = r, .container = container};
+}
+
+static void overlay_chain(void)
+{
+    const POINT point = {-1700, 300};
+    const RECT leaf = {-1710, 290, -1690, 310}, parent = {-1720, 280, -1680, 320}, side = {-1705, 200, -1600, 400};
+    const RECT window = {-1920, 100, -900, 1000}, monitor = {-1920, 0, 0, 1080};
+    RECT candidates[SNAP_INPUTS], chain[MAX_CHAIN];
+    int n = 0;
+    add_rect(candidates, &n, &window, &window, point);
+    add_rect(candidates, &n, &parent, &window, point);
+    add_rect(candidates, &n, &leaf, &window, point);
+    add_rect(candidates, &n, &leaf, &window, point);
+    add_rect(candidates, &n, &side, &window, point);
+    check(n == 4, "repeated candidates are dropped");
+    int count = merge_rects(chain, candidates, n, window, window, monitor, point);
+    check(count == 4 && rect_eq(&chain[0], &leaf) && rect_eq(&chain[1], &parent) && rect_eq(&chain[2], &window) &&
+              rect_eq(&chain[3], &monitor),
+          "wheel chain orders leaf, ancestors, window and negative-origin monitor");
+    session.manual = session.have_leaf = true;
+    session.leaf = chain[0];
+    session.selected = chain[1];
+    check(session_level(&session, chain, count, 3) == 1,
+          "new UIA results preserve the user's wheel-selected ancestor");
 }
 
 static void overlay_coordinates(void)
 {
-    reset();
+    const RECT leaf = {-1710, 290, -1690, 310}, parent = {-1720, 280, -1680, 320};
     memset(O, 0, sizeof O);
+    reset(NULL);
     Shot *shot = (Shot *)(O + OV_SHOT);
     shot->vx = -1920;
     shot->vw = 3840;
@@ -225,16 +74,14 @@ static void overlay_coordinates(void)
     shot->tile[1].rc = (RECT){1920, 0, 3840, 1080};
     shot->tile[0].scale = 2.f;
     shot->tile[1].scale = 1.25f;
-    session.request = (Request){0};
-    session.ncached = 2;
-    session.cached[0] = session.leaf = elements[0].bounds;
-    session.cached[1] = session.selected = elements[1].bounds;
+    remember(session.leaf = leaf, false);
+    remember(session.selected = parent, false);
     session.manual = session.have_leaf = true;
     snap_session = &session;
     STATE(int, OV_PHASE) = PH_SELECT;
     STATE(POINT, OV_CUR) = (POINT){220, 300};
     snap_update();
-    RECT expected = moved(elements[1].bounds, 1920, 0);
+    RECT expected = moved(parent, 1920, 0);
     check(STATE(int, OV_LEVEL) == 1 && rect_eq(&STATE(RECT, OV_HL), &expected),
           "real overlay update preserves wheel selection and translates negative monitor coordinates");
     check(STATE(RECT, OV_HL).left == 200,
@@ -297,7 +144,6 @@ static void panel_cancel(Shot *shot, HWND hwnd)
 
 static void panel_selection(HINSTANCE inst)
 {
-    reset();
     memset(O, 0, sizeof O);
     Shot *shot = (Shot *)(O + OV_SHOT);
     shot->vx = -1400;
@@ -333,7 +179,8 @@ static void panel_selection(HINSTANCE inst)
     STATE(int, OV_PHASE) = PH_SELECT;
     STATE(uint8_t, OV_DETECT) = DETECT_ELEMENTS;
     STATE(POINT, OV_CUR) = (POINT){1300, 240};
-    session.overlay = hwnd;
+    STATE(HWND, OV_HWND) = hwnd;
+    reset(hwnd);
     snap_session = &session;
     STATE(bool, OV_RECORD) = true;
     snap_pixels_ready();
@@ -360,9 +207,7 @@ static void panel_selection(HINSTANCE inst)
     check(STATE(int, OV_NCHAIN) == 4 && rect_eq(&chain[0], &inner) && rect_eq(&chain[1], &outer) &&
           rect_eq(&chain[2], &window) && rect_eq(&chain[3], &tile->rc),
           "card, pane, window and monitor are in physical pixels in wheel order");
-    session.ready = true;
-    session.nresult = 1;
-    session.result[0] = (RECT){-120, 20, -70, 60};
+    remember((RECT){-120, 20, -70, 60}, false);
     snap_update();
     check(STATE(int, OV_NCHAIN) == 5 && rect_eq(&chain[1], &inner),
           "native leaf remains selectable inside a custom card");
@@ -391,95 +236,75 @@ static void panel_selection(HINSTANCE inst)
     DestroyWindow(hwnd);
 }
 
+/* A toolbar's column over a third of an empty row begins in the middle of a round button as high
+ * as itself; a row of the table and the window next to it are not to blame. */
+static void container_borders(HINSTANCE inst)
+{
+    const RECT row = {40, 60, 760, 100}, column = {60, 60, 300, 100}, card = {30, 40, 770, 300};
+    memset(O, 0, sizeof O);
+    paint_panel((RECT){0, 0, WIDTH, HEIGHT}, 0xf3f4f7, 0);
+    paint_panel((RECT){0, 0, WIDTH, 30}, 0x2c5aa4, 0);
+    paint_panel(card, 0xfafcff, 0);
+    for (int y = 0; y < 40; y++)
+        for (int x = 0; x < 40; x++)
+            if ((2 * x - 39) * (2 * x - 39) + (2 * y - 39) * (2 * y - 39) <= 1600)
+                frame[60 + y][40 + x] = 0x1f6fe0;
+    for (int y = 140; y < 300; y += 40)
+        paint_panel((RECT){40, y, 760, y + 1}, 0x909399, 0);
+    const PanelPixels px = {(const uint8_t *)frame, sizeof frame[0], WIDTH, HEIGHT};
+    check(panel_cuts(&px, column, NULL, 0), "a border through a button as high as its container");
+    check(panel_cuts(&px, (RECT){60, 50, 300, 120}, NULL, 0), "a border through a button inside its side");
+    check(panel_cuts(&px, (RECT){0, 0, 600, 400}, NULL, 0), "a border through the page's header and body");
+    check(!panel_cuts(&px, row, NULL, 0) && !panel_cuts(&px, card, NULL, 0), "borders that go around the button");
+    check(!panel_cuts(&px, (RECT){200, 120, 400, 290}, NULL, 0), "thin lines across a column of a table");
+    check(!panel_cuts(&px, (RECT){0, 0, WIDTH, HEIGHT}, NULL, 0), "the edges of the screen");
+    check(!panel_cuts(&px, (RECT){-50, -50, WIDTH + 50, HEIGHT + 50}, NULL, 0), "borders outside the screen");
+    const RECT cover = {30, 50, 90, 110};
+    check(!panel_cuts(&px, column, &cover, 1), "what covers a window says nothing about its elements");
+
+    HWND hwnd = CreateWindowW(L"STATIC", NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
+    Win windows[2] = {{hwnd, {0, 0, WIDTH, HEIGHT}}, {NULL, {0}}};
+    Shot *shot = (Shot *)(O + OV_SHOT);
+    shot->vw = WIDTH;
+    shot->vh = HEIGHT;
+    shot->ntile = 1;
+    shot->tile[0] = (Tile){.rc = {0, 0, WIDTH, HEIGHT}, .bits = px.bits, .pitch = px.pitch, .scale = 1.f};
+    STATE(Win *, OV_WIN) = windows;
+    STATE(int, OV_NWIN) = 1;
+    STATE(int, OV_PHASE) = PH_SELECT;
+    STATE(uint8_t, OV_DETECT) = DETECT_ELEMENTS;
+    STATE(POINT, OV_CUR) = (POINT){200, 80};
+    reset(hwnd);
+    snap_session = &session;
+    snap_update(); /* the window is new to the session: what it remembers begins here */
+    remember(row, true);
+    remember(column, true);
+    snap_update();
+    check(rect_eq(&STATE(RECT, OV_HL), &column) && session.cached[1].cut == CUT_UNKNOWN,
+          "without pixels a container is taken as it is");
+    STATE(bool, OV_PIXELS) = true;
+    snap_update();
+    check(rect_eq(&STATE(RECT, OV_HL), &row), "the row is selected, not the column that cuts its button");
+    RECT marked;
+    check(snap_query_rect((POINT){200, 80}, (RECT){0, 0, WIDTH, HEIGHT}, &marked) && rect_eq(&marked, &row),
+          "the same holds for marking an element");
+    session.cached[1] = (SnapBox){.rc = column};
+    snap_update();
+    check(rect_eq(&STATE(RECT, OV_HL), &column), "a control is never doubted");
+    snap_session = NULL;
+    snap_tree_stop(session.tree);
+    session.tree = NULL;
+    DestroyWindow(hwnd);
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR command, int show)
 {
     (void)prev; (void)command; (void)show;
-    reset();
-    search_elements(&query);
-    check(query.n == 4 && rect_eq(&session.found[0], &elements[0].bounds),
-          "point query finds the leaf independently of root-tree depth");
-    check(point_order < root_order && root_calls == 1 && child_calls == 1,
-          "point query runs first and the existing root walk still caches neighbours");
-    check(rect_eq(&session.found[2], &request.bounds), "ancestors are clipped to the requested window");
-    RECT candidates[SNAP_INPUTS], chain[MAX_CHAIN];
-    int n = 0;
-    for (int i = 0; i < query.n; ++i)
-        add_rect(candidates, &n, &session.found[i], &request.bounds, request.point);
-    RECT monitor = {-1920, 0, 0, 1080};
-    int count = merge_rects(chain, candidates, n, request.bounds, request.bounds, monitor, request.point);
-    check(count == 4 && rect_eq(&chain[0], &elements[0].bounds) && rect_eq(&chain[1], &elements[1].bounds),
-          "wheel chain orders leaf, ancestors, window and negative-origin monitor");
-    check(rect_eq(&chain[count - 1], &monitor), "monitor remains the last wheel choice");
-    session.manual = session.have_leaf = true;
-    session.leaf = chain[0];
-    session.selected = chain[1];
-    check(session_level(&session, chain, count, 3) == 1,
-          "new UIA results preserve the user's wheel-selected ancestor");
-    references_balanced();
-
-    reset(); fail_point = true;
-    search_elements(&query);
-    check(root_calls == 1 && query.n == 1 && rect_eq(&session.found[0], &elements[10].bounds),
-          "unsupported point query falls back to the existing root search");
-    references_balanced();
-
-    reset(); fail_walker = true;
-    search_elements(&query);
-    check(query.n == 2 && parent_calls == 0 && root_calls == 1,
-          "missing control walker retains the exact element and root fallback");
-    references_balanced();
-
-    reset(); fail_parent = true;
-    search_elements(&query);
-    check(query.n == 2 && parent_calls == 1, "failed parent query retains the leaf and root fallback");
-    references_balanced();
-
-    reset(); expire_point = true;
-    search_elements(&query);
-    check(point_calls == 1 && root_calls == 0 && parent_calls == 0,
-          "expired point-query budget starts no further provider calls");
-    references_balanced();
-
-    reset(); cancel_parent = true;
-    search_elements(&query);
-    check(query.n == 1 && parent_calls == 1 && root_calls == 0,
-          "session cancellation stops ancestor walking and root fallback");
-    references_balanced();
-
-    reset(); session.version++;
-    search_elements(&query);
-    check(point_calls == 0 && root_calls == 0, "stale requests never enter the provider");
-    references_balanced();
-
-    reset();
-    for (int i = 0; i < 10; ++i) elements[i].parent = i + 1;
-    search_point(&query);
-    check(query.visited == 8 && parent_calls == 7, "ancestor walk is bounded to eight elements");
-    references_balanced();
-
-    reset(); elements[0].offscreen = TRUE;
-    search_point(&query);
-    check(query.n == 2 && rect_eq(&session.found[0], &elements[1].bounds), "offscreen leaf is skipped but its parents remain");
-    references_balanced();
-
-    reset(); elements[0].type = UIA_TextControlTypeId;
-    search_point(&query);
-    check(query.n == 2, "text leaves retain the existing control-type filter");
-    references_balanced();
-
-    reset(); elements[0].control = FALSE; elements[1].bad_bounds = true;
-    search_point(&query);
-    check(query.n == 1 && rect_eq(&session.found[0], &request.bounds),
-          "non-controls and failed cached properties do not hide valid ancestors");
-    references_balanced();
-
-    reset(); elements[1].bounds = elements[0].bounds;
-    search_point(&query);
-    check(query.n == 2, "duplicate ancestor rectangles are deduplicated");
-    references_balanced();
-
+    check_snap_tree(inst);
+    overlay_chain();
     overlay_coordinates();
     panel_selection(inst);
+    container_borders(inst);
     check_snap_controls(inst);
 
     char summary[128];
