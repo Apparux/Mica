@@ -1,6 +1,14 @@
 /* Toolbar tab, reorder, fold/More, and custom shortcut checks. */
 #include "pref_test.h"
 
+int pt_action_row(int act)
+{
+    for (int i = 0; i < TB_ACT_COUNT; i++)
+        if (g_pref.cfg.toolbar.action_order[i] == act)
+            return i;
+    return -1;
+}
+
 void pt_tool_tab_click(HWND page, int tab)
 {
     HWND tabs = GetDlgItem(page, PREF_TOOL_TABS);
@@ -98,21 +106,21 @@ void pt_check_toolbar(void)
     pt_check(g_pref.toolbar_tab == 1 && (GetWindowLongPtrW(act_list, GWL_STYLE) & WS_VISIBLE) != 0 &&
              (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) == 0,
              "Switching to action tab did not toggle list visibility");
-    pt_tool_row_set_seg(act_list, TB_ACT_REC, HIT_SEG_MORE); /* fold record */
-    pt_tool_row_set_seg(act_list, TB_ACT_TRANSLATE, HIT_SEG_BAR); /* unfold translate */
+    pt_tool_row_set_seg(act_list, pt_action_row(TB_ACT_REC), HIT_SEG_MORE); /* fold record */
+    pt_tool_row_set_seg(act_list, pt_action_row(TB_ACT_TRANSLATE), HIT_SEG_BAR); /* unfold translate */
     config_load(&disk);
     pt_check(disk.toolbar.folded == (def_tools_more | (1u << T_MOSAIC)) &&
              disk.toolbar.action_folded == ((def_act_more & ~(1u << TB_ACT_TRANSLATE)) | (1u << TB_ACT_REC)),
              "Segmented Bar/More toggles did not persist");
 
     /* Hover up/down micro-buttons reorder items cleanly. */
-    pt_tool_row_move_btn(act_list, 1, false); /* move save to 0 */
+    pt_tool_row_move_btn(act_list, 1, false); /* move OCR (row 1) to 0 */
     config_load(&disk);
-    pt_check(disk.toolbar.action_order[0] == TB_ACT_SAVE && disk.toolbar.action_order[1] == TB_ACT_PIN,
+    pt_check(disk.toolbar.action_order[0] == TB_ACT_OCR && disk.toolbar.action_order[1] == TB_ACT_TRANSLATE,
              "Hover up button did not move action up");
-    pt_tool_row_move_btn(act_list, 0, true); /* move save back to 1 */
+    pt_tool_row_move_btn(act_list, 0, true); /* move OCR back to 1 */
     config_load(&disk);
-    pt_check(disk.toolbar.action_order[0] == TB_ACT_PIN && disk.toolbar.action_order[1] == TB_ACT_SAVE,
+    pt_check(disk.toolbar.action_order[0] == TB_ACT_TRANSLATE && disk.toolbar.action_order[1] == TB_ACT_OCR,
              "Hover down button did not move action down");
 
     /* Preview bar renders slots and clicking a main-bar tool jumps back to tab 0. */
@@ -180,11 +188,11 @@ void pt_check_toolbar(void)
 
     /* Right-side action list: toggle, drag, Esc cancel, disable all, keyboard reorder/toggle. */
     pt_tool_tab_click(page, 1);
-    pt_tool_row_set_seg(act_list, 1, HIT_SEG_OFF); /* disable save */
-    pt_tool_row_drag(act_list, 1, 0); /* drag save to first slot */
+    pt_tool_row_set_seg(act_list, 1, HIT_SEG_OFF); /* disable ocr */
+    pt_tool_row_drag(act_list, 1, 0); /* drag ocr to first slot */
     config_load(&disk);
-    pt_check(disk.toolbar.action_order[0] == TB_ACT_SAVE && disk.toolbar.action_order[1] == TB_ACT_PIN &&
-             !(disk.toolbar.action_enabled & (1u << TB_ACT_SAVE)),
+    pt_check(disk.toolbar.action_order[0] == TB_ACT_OCR && disk.toolbar.action_order[1] == TB_ACT_TRANSLATE &&
+             !(disk.toolbar.action_enabled & (1u << TB_ACT_OCR)),
              "Disabled action lost its order or enabled state on disk");
 
     int arh = pref_toollist_row_height(act_list);
@@ -193,12 +201,12 @@ void pt_check_toolbar(void)
     SendMessageW(act_list, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(pref_dip(act_list, 30), 2 * arh + arh / 2));
     SendMessageW(act_list, WM_KEYDOWN, VK_ESCAPE, 0);
     SendMessageW(act_list, WM_LBUTTONUP, 0, MAKELPARAM(pref_dip(act_list, 30), 2 * arh + arh / 2));
-    pt_check(g_pref.cfg.toolbar.action_order[0] == TB_ACT_SAVE, "Canceling action drag with Esc changed the order");
+    pt_check(g_pref.cfg.toolbar.action_order[0] == TB_ACT_OCR, "Canceling action drag with Esc changed the order");
 
     for (int i = 0; i < TB_ACT_COUNT; i++)
         pt_tool_key(act_list, VK_DOWN, false);
     pt_tool_key(act_list, VK_DOWN, true);
-    pt_check(g_pref.cfg.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_BEAUTIFY, "Last action can move past the list");
+    pt_check(g_pref.cfg.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_SAVE, "Last action can move past the list");
 
     for (int i = 1; i < TB_ACT_COUNT; i++)
         pt_tool_row_set_seg(act_list, i, HIT_SEG_OFF);
@@ -207,11 +215,11 @@ void pt_check_toolbar(void)
 
     for (int i = 0; i < TB_ACT_COUNT; i++)
         pt_tool_key(act_list, VK_UP, false);
-    pt_tool_key(act_list, VK_SPACE, false); /* re-enable save at row 0 */
+    pt_tool_key(act_list, VK_SPACE, false); /* re-enable ocr at row 0 */
     pt_tool_key(act_list, VK_DOWN, true); /* Alt+Down back to row 1 */
     config_load(&disk);
-    pt_check(disk.toolbar.action_enabled == (1u << TB_ACT_SAVE) && disk.toolbar.action_order[1] == TB_ACT_SAVE &&
-             disk.toolbar.action_order[0] == TB_ACT_PIN, "Re-enabling or moving an action changed another action");
+    pt_check(disk.toolbar.action_enabled == (1u << TB_ACT_OCR) && disk.toolbar.action_order[1] == TB_ACT_OCR &&
+             disk.toolbar.action_order[0] == TB_ACT_TRANSLATE, "Re-enabling or moving an action changed another action");
 
     pt_tool_tab_click(page, 0);
     pt_click(PG_TOOLBAR, IDC_DEFAULTS);
@@ -219,11 +227,15 @@ void pt_check_toolbar(void)
     config_load(&disk);
     unsigned all = (1u << T_COUNT) - 2;
     unsigned all_act = (1u << TB_ACT_COUNT) - 1u;
+    static const uint8_t kDefActionOrder[TB_ACT_COUNT] = {
+        TB_ACT_TRANSLATE, TB_ACT_OCR, TB_ACT_OCRCOPY, TB_ACT_LONG, TB_ACT_REC,
+        TB_ACT_GIF, TB_ACT_PRIVACY, TB_ACT_BEAUTIFY, TB_ACT_PIN, TB_ACT_SAVE,
+    };
     bool ordered = true, act_ordered = true;
     for (int i = 0; i < T_LAST; i++)
         ordered = ordered && disk.toolbar.order[i] == i + T_RECT;
     for (int i = 0; i < TB_ACT_COUNT; i++)
-        act_ordered = act_ordered && disk.toolbar.action_order[i] == i;
+        act_ordered = act_ordered && disk.toolbar.action_order[i] == kDefActionOrder[i];
     pt_check(ordered && disk.toolbar.enabled == all && disk.toolbar.fold &&
              disk.toolbar.folded == def_tools_more &&
              act_ordered && disk.toolbar.action_enabled == all_act &&
@@ -256,7 +268,7 @@ void pt_check_toolbar(void)
              disk.toolbar.enabled == (all & ~(1u << T_PEN)) &&
              disk.toolbar.folded == (1u << T_RECT) &&
              disk.toolbar.action_order[0] == TB_ACT_SAVE && disk.toolbar.action_order[1] == TB_ACT_OCR &&
-             disk.toolbar.action_order[2] == TB_ACT_PIN && disk.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_BEAUTIFY &&
+             disk.toolbar.action_order[2] == TB_ACT_TRANSLATE && disk.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_PIN &&
              disk.toolbar.action_enabled == (all_act & ~(1u << TB_ACT_SAVE)) &&
              disk.toolbar.action_folded == ((1u << TB_ACT_REC) | (1u << TB_ACT_BEAUTIFY)) && !disk.toolbar.fold,
              "Partial or repeated toolbar/action entries corrupted the order or fold setting");
@@ -267,13 +279,41 @@ void pt_check_toolbar(void)
     WritePrivateProfileStringW(L"Mica", L"toolbar_actions_more", L"translate,ocrcopy,gif", path);
     WritePrivateProfileStringW(L"Mica", L"toolbar_fold", L"1", path);
     config_load(&disk);
-    pt_check(!(disk.toolbar.action_folded & (1u << TB_ACT_GIF)) && disk.toolbar.action_folded == def_act_more,
-             "Legacy toolbar upgrade did not unfold GIF automatically");
+    pt_check(!(disk.toolbar.action_folded & (1u << TB_ACT_GIF)) && disk.toolbar.action_folded == def_act_more &&
+             !memcmp(disk.toolbar.action_order, kDefActionOrder, sizeof kDefActionOrder),
+             "Legacy toolbar upgrade did not unfold GIF or migrate Pin/Save to the right end");
     disk.toolbar.action_folded |= 1u << TB_ACT_GIF;
     config_save(&disk);
     config_load(&disk);
     pt_check((disk.toolbar.action_folded & (1u << TB_ACT_GIF)) != 0,
              "Manually re-folding GIF after upgrade was not preserved");
+
+    /* With toolbar_ver=3, intentionally moving Pin/Save to the front persists and renders in preview. */
+    pt_click(PG_TOOLBAR, IDC_DEFAULTS);
+    pt_tool_tab_click(page, 1);
+    pt_tool_row_drag(act_list, pt_action_row(TB_ACT_PIN), 0);
+    pt_tool_row_drag(act_list, pt_action_row(TB_ACT_SAVE), 1);
+    config_load(&disk);
+    pt_check(disk.toolbar.action_order[0] == TB_ACT_PIN && disk.toolbar.action_order[1] == TB_ACT_SAVE,
+             "Intentional Pin/Save reordering did not persist across toolbar_ver=3 reload");
+    pdc = GetDC(preview);
+    if (pdc) {
+        pref_paint_control(preview, pdc, pref_draw_tool_preview);
+        ReleaseDC(preview, pdc);
+    }
+    if (pst) {
+        int first_act = -1;
+        for (int i = 0; i < pst->nslots; i++)
+            if (pst->slots[i].actions) {
+                first_act = i;
+                break;
+            }
+        pt_check(first_act >= 0 && first_act + 1 < pst->nslots &&
+                 pst->slots[first_act].item == TB_ACT_PIN &&
+                 pst->slots[first_act + 1].item == TB_ACT_SAVE,
+                 "Live preview did not reflect reordered Pin/Save slots");
+    }
+    pt_tool_tab_click(page, 0);
 
     /* Customizable toolbar shortcuts + dynamic Ctrl+1..9 order-following. */
     pt_click(PG_TOOLBAR, IDC_DEFAULTS);
@@ -327,11 +367,11 @@ void pt_check_toolbar(void)
     pt_check(!pref_toollist_try_bind(list, lst, 1, MOD_ALT, 'S'), "Duplicate custom Alt+S was accepted");
     ToolListState *alst = (ToolListState *)GetWindowLongPtrW(act_list, GWLP_USERDATA);
     pt_check(alst != NULL, "Action list state missing");
-    pt_check(!pref_toollist_try_bind(act_list, alst, TB_ACT_TRANSLATE, MOD_CONTROL, 'S'),
+    pt_check(!pref_toollist_try_bind(act_list, alst, pt_action_row(TB_ACT_TRANSLATE), MOD_CONTROL, 'S'),
              "Duplicate action Ctrl+S was accepted");
-    pt_check(pref_toollist_try_bind(act_list, alst, TB_ACT_TRANSLATE, MOD_CONTROL | MOD_SHIFT, 'T'),
+    pt_check(pref_toollist_try_bind(act_list, alst, pt_action_row(TB_ACT_TRANSLATE), MOD_CONTROL | MOD_SHIFT, 'T'),
              "Customizing Translate shortcut failed");
-    pt_check(pref_toollist_commit_key(act_list, alst, TB_ACT_SAVE, true, (TbKey){0, 0}, false),
+    pt_check(pref_toollist_commit_key(act_list, alst, pt_action_row(TB_ACT_SAVE), true, (TbKey){0, 0}, false),
              "Clearing Save shortcut failed");
 
     /* INI roundtrip, legacy compatibility, and malformed entry resilience. */

@@ -115,7 +115,7 @@ static void check_capture_toolbar(void)
     bool saved_ocr = ocr_there;
     static const int expected[] = {
         T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MARKER, T_MOSAIC, T_TEXT,
-        -1, B_UNDO, -1, B_OCR, B_LONG, B_REC, B_GIF, B_PRIVACY, B_MORE, B_PIN, B_SAVE, B_CLOSE, B_OK
+        -1, B_UNDO, -1, B_OCR, B_LONG, B_REC, B_GIF, B_PRIVACY, B_PIN, B_SAVE, B_MORE, B_CLOSE, B_OK
     };
     for (int ocr = 0; ocr < 2; ocr++) {
         ocr_there = ocr != 0;
@@ -142,7 +142,7 @@ static void check_capture_toolbar(void)
         D.cfg.toolbar.folded = 0;
         D.cfg.toolbar.action_folded = 0;
         ov_toolbar_begin();
-        tray_check(tb_count <= TB_ITEMS && toolbar_index(B_MORE) == tb_count - 5 &&
+        tray_check(tb_count <= TB_ITEMS && toolbar_index(B_MORE) == tb_count - 3 &&
                    tb_more_actions_count == 1 && tb_more_actions[0] == B_REDO,
                    "More must still expose Redo when all configured items are unfolded");
 
@@ -174,6 +174,29 @@ static void check_capture_toolbar(void)
                    toolbar_index(B_PIN) == tb_count - 4 && toolbar_index(B_SAVE) == tb_count - 3 &&
                    tb_more_tools_count == 0 && tb_more_actions_count == 0,
                    "Expanded toolbar lost Redo or the Pin/Save/Cancel/Copy ending");
+        check_toolbar_hits();
+
+        /* Reordering right-side actions (including Pin and Save) must take effect in both modes. */
+        config_defaults(&D.cfg);
+        static const uint8_t reordered[TB_ACT_COUNT] = {
+            TB_ACT_PIN, TB_ACT_LONG, TB_ACT_SAVE, TB_ACT_OCR, TB_ACT_REC,
+            TB_ACT_GIF, TB_ACT_PRIVACY, TB_ACT_TRANSLATE, TB_ACT_OCRCOPY, TB_ACT_BEAUTIFY
+        };
+        memcpy(D.cfg.toolbar.action_order, reordered, sizeof reordered);
+        ov_toolbar_begin();
+        tray_check(toolbar_index(B_PIN) >= 0 && toolbar_index(B_LONG) == toolbar_index(B_PIN) + 1 &&
+                   toolbar_index(B_SAVE) == toolbar_index(B_LONG) + 1 &&
+                   (!ocr || toolbar_index(B_OCR) == toolbar_index(B_SAVE) + 1) &&
+                   toolbar_index(B_MORE) == tb_count - 3,
+                   "Reordered right-side actions failed to apply in folded toolbar");
+        check_toolbar_hits();
+
+        D.cfg.toolbar.fold = false;
+        ov_toolbar_begin();
+        tray_check(toolbar_index(B_PIN) >= 0 && toolbar_index(B_LONG) == toolbar_index(B_PIN) + 1 &&
+                   toolbar_index(B_SAVE) == toolbar_index(B_LONG) + 1 &&
+                   toolbar_index(B_BEAUTIFY) == tb_count - 3 && toolbar_index(B_CLOSE) == tb_count - 2,
+                   "Reordered right-side actions failed to apply in expanded toolbar");
         check_toolbar_hits();
 
         D.cfg.toolbar.enabled = 0;

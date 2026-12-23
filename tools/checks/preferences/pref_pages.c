@@ -377,10 +377,10 @@ void pt_check_pages(HWND window, const WCHAR *ini)
     pt_check(locked != INVALID_HANDLE_VALUE, "Could not lock the test INI for save-failure checks");
     ToolbarLayout locked_before = g_pref.cfg.toolbar;
     pt_tool_row_fold_toggle(GetDlgItem(g_pref.page[PG_TOOLBAR], PREF_TOOL_LIST), 6);
-    pt_tool_row_fold_toggle(GetDlgItem(g_pref.page[PG_TOOLBAR], PREF_ACTION_LIST), TB_ACT_REC);
+    pt_tool_row_fold_toggle(GetDlgItem(g_pref.page[PG_TOOLBAR], PREF_ACTION_LIST), pt_action_row(TB_ACT_REC));
     pt_click(PG_TOOLBAR, PREF_TOOL_FOLD);
     pt_tool_row_toggle(GetDlgItem(g_pref.page[PG_TOOLBAR], PREF_TOOL_LIST), 1);
-    pt_tool_row_toggle(GetDlgItem(g_pref.page[PG_TOOLBAR], PREF_ACTION_LIST), 1);
+    pt_tool_row_toggle(GetDlgItem(g_pref.page[PG_TOOLBAR], PREF_ACTION_LIST), pt_action_row(TB_ACT_SAVE));
     pt_pump();
     pt_check((g_pref.cfg.toolbar.enabled & (1u << T_ELLIPSE)) != 0 &&
              (g_pref.cfg.toolbar.action_enabled & (1u << TB_ACT_SAVE)) != 0 &&

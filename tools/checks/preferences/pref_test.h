@@ -22,6 +22,7 @@ void CALLBACK pt_render_alert(HWND window, UINT message, UINT_PTR id, DWORD time
 void CALLBACK pt_drive_palette(HWND window, UINT message, UINT_PTR id, DWORD time);
 
 /* Toolbar row interaction helpers (pref_toolbar.c). */
+int pt_action_row(int act);
 void pt_tool_tab_click(HWND page, int tab);
 void pt_tool_row_set_seg(HWND list, int row, int part);
 void pt_tool_row_move_btn(HWND list, int row, bool down);

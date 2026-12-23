@@ -115,14 +115,14 @@ void pt_check_switch_latency(void)
         HWND act_list = GetDlgItem(g_pref.page[PG_TOOLBAR], PREF_ACTION_LIST);
         double toolbar_start = now_ms();
         pt_tool_row_fold_toggle(list, 6);
-        pt_tool_row_fold_toggle(act_list, TB_ACT_TRANSLATE);
-        pt_tool_row_fold_toggle(act_list, TB_ACT_REC);
+        pt_tool_row_fold_toggle(act_list, pt_action_row(TB_ACT_TRANSLATE));
+        pt_tool_row_fold_toggle(act_list, pt_action_row(TB_ACT_REC));
         pt_click(PG_TOOLBAR, PREF_TOOL_FOLD);
         pt_tool_row_drag(list, 1, 0);
         pt_tool_row_toggle(list, 0);
         pt_tool_row_drag(act_list, 1, 0);
         pt_tool_row_toggle(act_list, 0);
-        pref_toollist_commit_key(act_list, NULL, TB_ACT_TRANSLATE, true, (TbKey){MOD_ALT, 'T'}, false);
+        pref_toollist_commit_key(act_list, NULL, pt_action_row(TB_ACT_TRANSLATE), true, (TbKey){MOD_ALT, 'T'}, false);
         pt_check(now_ms() - toolbar_start < 1000, "Toolbar edits waited for the busy daemon");
         SetEvent(allow_reload);
         pt_check(elapsed < 1000, "Switch waited for the busy daemon");
@@ -148,9 +148,9 @@ void pt_check_switch_latency(void)
     pt_check(daemon_toolbar.order[0] == T_ELLIPSE && daemon_toolbar.enabled == g_pref.cfg.toolbar.enabled &&
              !(daemon_toolbar.enabled & (1u << T_ELLIPSE)) &&
              daemon_toolbar.folded == g_pref.cfg.toolbar.folded && (daemon_toolbar.folded & (1u << T_MOSAIC)) &&
-             daemon_toolbar.action_order[0] == TB_ACT_SAVE &&
+             daemon_toolbar.action_order[0] == TB_ACT_OCR &&
              daemon_toolbar.action_enabled == g_pref.cfg.toolbar.action_enabled &&
-             !(daemon_toolbar.action_enabled & (1u << TB_ACT_SAVE)) &&
+             !(daemon_toolbar.action_enabled & (1u << TB_ACT_OCR)) &&
              daemon_toolbar.action_folded == g_pref.cfg.toolbar.action_folded &&
              !(daemon_toolbar.action_folded & (1u << TB_ACT_TRANSLATE)) &&
              (daemon_toolbar.action_folded & (1u << TB_ACT_REC)) && !daemon_toolbar.fold &&
@@ -178,9 +178,9 @@ void pt_check_switch_latency(void)
     pt_tool_row_drag(act_list, 0, 1);
     pt_click(PG_TOOLBAR, PREF_TOOL_FOLD);
     pt_tool_row_fold_toggle(list, 6);
-    pt_tool_row_fold_toggle(act_list, TB_ACT_TRANSLATE);
-    pt_tool_row_fold_toggle(act_list, TB_ACT_REC);
-    pref_toollist_commit_key(act_list, NULL, TB_ACT_TRANSLATE, false, (TbKey){0, 0}, false);
+    pt_tool_row_fold_toggle(act_list, pt_action_row(TB_ACT_TRANSLATE));
+    pt_tool_row_fold_toggle(act_list, pt_action_row(TB_ACT_REC));
+    pref_toollist_commit_key(act_list, NULL, pt_action_row(TB_ACT_TRANSLATE), false, (TbKey){0, 0}, false);
     CloseHandle(daemon_ready);
     CloseHandle(allow_reload);
 }

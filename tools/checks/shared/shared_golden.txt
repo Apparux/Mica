@@ -14,7 +14,7 @@ draw_gaussian 61886027844cbf9a
 draw_lens 4b79cabce5f56dd0
 draw_spot 94de6907ce1236bb
 draw_dim_row 33946785d69e6b38
-draw_icon 83dfa683d9058718
+draw_icon 9d80a0d7b6d085d4
 anno_shapes 889a338d7a45ced9
 anno_strokes 0af687310793a1f2
 anno_arrow_icon 2ff5fa8aaedee8df
