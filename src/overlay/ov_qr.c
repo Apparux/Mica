@@ -5,10 +5,10 @@
 #include "capture/shot.h"
 #include "core/lang.h"
 #include "image/image.h"
-#include "image/qr.h"
+#include "shared/qr/qr.h"
 #include "ocr/ocr.h"
 #include "pin/pin.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include "ui/ui_chrome.h"
 #include <math.h>
 #include <windowsx.h>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/render/icons_data.h from 24x24 Lucide SVG icon definitions (ISC license).
+"""Generate src/shared/draw/icons_data.h from 24x24 Lucide SVG icon definitions (ISC license).
 
 Dev-only offline generator using Python's standard library only.
 Usage:
@@ -45,7 +45,7 @@ COPY_SVG = (
 )
 
 
-# Exact enum order matching src/render/draw.h (IC_RECT .. IC_PLUS, 63 icons).
+# Exact enum order matching src/shared/draw/draw.h (IC_RECT .. IC_PLUS, 63 icons).
 # Geometry sourced from Lucide Icons (https://lucide.dev, ISC License).
 ICONS = [
     ("IC_RECT", "square",
@@ -107,11 +107,15 @@ ICONS = [
      '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />'
      '<path d="M9 12v-1h6v1" /><path d="M11 17h2" /><path d="M12 11v6" />'),
     ("IC_LONG", "scroll-capture",
-     '<path d="M8 2.5H4.5V7M16 2.5h3.5V7" />'
-     '<path d="M4.5 10.5v3M19.5 10.5v3" />'
-     '<path d="M4.5 17v4.5H8M19.5 17v4.5H16" />'
+     '<path d="M3 7V5a2 2 0 0 1 2-2h2" />'
+     '<path d="M17 3h2a2 2 0 0 1 2 2v2" />'
+     '<path d="M3 10.5v3" />'
+     '<path d="M21 10.5v3" />'
+     '<path d="M21 17v2a2 2 0 0 1-2 2h-2" />'
+     '<path d="M7 21H5a2 2 0 0 1-2-2v-2" />'
      '<path d="M12 7v10" />'
-     '<path d="m9 10 3-3 3 3M9 14l3 3 3-3" />'),
+     '<path d="m9 10 3-3 3 3" />'
+     '<path d="m9 14 3 3 3-3" />'),
     ("IC_FRONT", "bring-to-front",
      '<rect x="8" y="8" width="8" height="8" rx="2" />'
      '<path d="M4 10a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2" />'
@@ -659,13 +663,13 @@ def _find_repo_root():
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Generate src/render/icons_data.h from Lucide SVGs.")
+    ap = argparse.ArgumentParser(description="Generate src/shared/draw/icons_data.h from Lucide SVGs.")
     ap.add_argument("--svg-dir", help="Optional directory with Lucide <name>.svg overrides")
-    ap.add_argument("--out", default=None, help="Output header path (default: src/render/icons_data.h)")
+    ap.add_argument("--out", default=None, help="Output header path (default: src/shared/draw/icons_data.h)")
     args = ap.parse_args()
 
     repo = _find_repo_root()
-    out_path = args.out or os.path.join(repo, "src", "render", "icons_data.h")
+    out_path = args.out or os.path.join(repo, "src", "shared", "draw", "icons_data.h")
 
     data = []
     offs = []

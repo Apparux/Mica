@@ -1,25 +1,7 @@
 /* Mica - lightweight screenshot tool. Shared declarations. */
 #pragma once
 
-#ifndef UNICODE
-#define UNICODE
-#endif
-#ifndef _UNICODE
-#define _UNICODE
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef COBJMACROS
-#define COBJMACROS
-#endif
-#include <windows.h>
-#include <stdint.h>
-#include <stdbool.h>
-#include <string.h>
+#include "shared/base.h"
 
 #define MICA_VERSION L"2.3.0"
 
@@ -66,46 +48,15 @@ enum { PIN_UNLOCK_HOTKEY = 1, PIN_UNLOCK_TRAY = 2 };
 #define WM_APP_QR_READY (WM_APP + 12)      /* wParam: QR_DRAIN_OV, QR_DRAIN_PIN, or QR_DRAIN_OV_LAYOUT */
 enum { QR_DRAIN_OV = 0, QR_DRAIN_PIN = 1, QR_DRAIN_OV_LAYOUT = 2 };
 
-#define MINI(a, b) ((a) < (b) ? (a) : (b))
-#define MAXI(a, b) ((a) > (b) ? (a) : (b))
-#define CLAMPI(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
-#define COUNTOF(a) ((int)(sizeof(a) / sizeof((a)[0])))
+/* Memory, geometry, strings and pictures: shared/base.h. */
 
 /* ---- util.c ---------------------------------------------------------- */
-void *mem_alloc(size_t n);            /* zero-filled, NULL on failure */
-void *mem_grow(void *p, size_t n);    /* realloc, new tail zero-filled */
-void mem_free(void *p);
-WCHAR *wcs_dup(const WCHAR *s, int n); /* n < 0: up to terminator */
-double now_ms(void);
-
-static inline bool rect_empty(const RECT *r) { return r->right <= r->left || r->bottom <= r->top; }
-static inline bool rect_eq(const RECT *a, const RECT *b)
-{
-    return a->left == b->left && a->top == b->top && a->right == b->right && a->bottom == b->bottom;
-}
-static inline bool rect_has(const RECT *r, int x, int y)
-{
-    return x >= r->left && x < r->right && y >= r->top && y < r->bottom;
-}
-RECT rect_isect(RECT a, RECT b);
-RECT rect_union(RECT a, RECT b);      /* empty inputs are ignored */
-RECT rect_inflate(RECT r, int d);
-RECT rect_corners(POINT a, POINT b);  /* two inclusive corner pixels -> half-open rect */
-
-/* Growable UTF-16 string. */
-typedef struct {
-    WCHAR *p;
-    int n, cap;
-} Str;
-void str_add(Str *s, const WCHAR *t);
-void str_addn(Str *s, const WCHAR *t, int n);
+#define wcs_dup u16_dup
 void str_addf(Str *s, const WCHAR *fmt, ...); /* wvsprintfW: no floats, <= 1024 chars */
 void str_add_ms(Str *s, double ms);           /* "12.3" */
-void str_add_json(Str *s, const WCHAR *t);    /* quoted JSON string, non-ASCII as \uXXXX */
 void str_add_quoted(Str *s, const WCHAR *a);  /* one command-line argument, MSVC quoting */
 bool spawn_inheriting(const WCHAR *exe, WCHAR *cmd, const STARTUPINFOW *si, const HANDLE *h, int n,
                       PROCESS_INFORMATION *pi); /* util.c */
-void str_free(Str *s);
 
 /* ---- role_exe.c ------------------------------------------------------ */
 bool app_exe(WCHAR *exe, int cap);    /* this program's file: Mica.exe in a helper too, whatever name it runs under */
@@ -149,17 +100,6 @@ void window_fit_work(HWND h, const RECT *suggested, int margin);
 /* Advanced color (HDR, or Windows 11's color management of an SDR display) active on the
  * display with this GDI device name (\\.\DISPLAY1, up to 32 characters)? false if unknown. */
 bool advanced_color_on(const WCHAR *device);
-
-/* ---- Img: top-down 32bpp DIB section selected into its own memory DC ---- */
-typedef struct {
-    HBITMAP bmp;
-    HDC dc;
-    HGDIOBJ old;
-    uint32_t *px; /* stride == w */
-    int w, h;
-} Img;
-bool img_create(Img *im, int w, int h);
-void img_destroy(Img *im);
 
 #if !defined(CONSOLE) && !defined(SETUP)
 /* Hollow border window outside the target rect (scroll.c, rec.c). */

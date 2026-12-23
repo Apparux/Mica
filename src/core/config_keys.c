@@ -29,6 +29,11 @@ const WCHAR *const kConfigActionNames[TB_ACT_COUNT] = {
     [TB_ACT_BEAUTIFY] = L"beautify",
 };
 
+const uint8_t kConfigDefaultActionOrder[TB_ACT_COUNT] = {
+    TB_ACT_TRANSLATE, TB_ACT_OCR, TB_ACT_OCRCOPY, TB_ACT_LONG, TB_ACT_REC,
+    TB_ACT_GIF, TB_ACT_PRIVACY, TB_ACT_BEAUTIFY, TB_ACT_PIN, TB_ACT_SAVE,
+};
+
 WCHAR *config_trim_ws(WCHAR *s)
 {
     while (*s == L' ' || *s == L'\t')
@@ -306,9 +311,11 @@ static unsigned load_toolbar_actions(ToolbarLayout *layout, const WCHAR *path)
             }
         }
     }
-    for (int act = 0; act < TB_ACT_COUNT; act++)
+    for (int i = 0; i < TB_ACT_COUNT; i++) {
+        uint8_t act = kConfigDefaultActionOrder[i];
         if (!(seen & (1u << act)))
-            layout->action_order[count++] = (uint8_t)act;
+            layout->action_order[count++] = act;
+    }
     return seen;
 }
 
@@ -407,8 +414,19 @@ void config_load_toolbar_layout(ToolbarLayout *layout, const WCHAR *path)
     load_toolbar_more(&layout->action_folded, L"toolbar_actions_more", kConfigActionNames, 0, TB_ACT_COUNT - 1, path);
     if (act_seen && !(act_seen & (1u << TB_ACT_BEAUTIFY)))
         layout->action_folded |= 1u << TB_ACT_BEAUTIFY;
-    if (GetPrivateProfileIntW(L"Mica", L"toolbar_ver", 0, path) < 2)
+    int ver = (int)GetPrivateProfileIntW(L"Mica", L"toolbar_ver", 0, path);
+    if (ver < 2)
         layout->action_folded &= ~(1u << TB_ACT_GIF);
+    if (ver < 3 && act_seen && layout->action_order[0] == TB_ACT_PIN &&
+        layout->action_order[1] == TB_ACT_SAVE) {
+        uint8_t migrated[TB_ACT_COUNT];
+        int n = 0;
+        for (int i = 2; i < TB_ACT_COUNT; i++)
+            migrated[n++] = layout->action_order[i];
+        migrated[n++] = TB_ACT_PIN;
+        migrated[n++] = TB_ACT_SAVE;
+        memcpy(layout->action_order, migrated, sizeof migrated);
+    }
     layout->fold = GetPrivateProfileIntW(L"Mica", L"toolbar_fold", 1, path) != 0;
     load_toolbar_keys(layout->tool_key, &layout->tool_key_custom, L"toolbar_tool_keys", kConfigToolNames,
                       T_RECT, T_LAST, path);
@@ -506,7 +524,7 @@ void config_save_toolbar_layout(Str *s, const ToolbarLayout *layout)
     str_add(s, L"\r\n");
     save_toolbar_more(s, L"toolbar_tools_more=", kConfigToolNames, T_RECT, T_LAST, layout->folded);
     save_toolbar_more(s, L"toolbar_actions_more=", kConfigActionNames, 0, TB_ACT_COUNT - 1, layout->action_folded);
-    str_addf(s, L"toolbar_fold=%d\r\ntoolbar_ver=2\r\n", layout->fold ? 1 : 0);
+    str_addf(s, L"toolbar_fold=%d\r\ntoolbar_ver=3\r\n", layout->fold ? 1 : 0);
     save_toolbar_keys(s, L"toolbar_tool_keys=", kConfigToolNames, T_RECT, T_LAST,
                       layout->tool_key, layout->tool_key_custom);
     save_toolbar_keys(s, L"toolbar_action_keys=", kConfigActionNames, 0, TB_ACT_COUNT - 1,

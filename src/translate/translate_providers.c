@@ -3,7 +3,7 @@
 #include "translate/translate_offline.h"
 #include "net/module_archive.h"
 #include "net/http.h"
-#include "net/json.h"
+#include "shared/text/json.h"
 
 const WCHAR *tr_provider_url(int type)
 {

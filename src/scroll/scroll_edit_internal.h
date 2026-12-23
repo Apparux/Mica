@@ -1,7 +1,7 @@
 /* Private state and internal declarations for the long screenshot editor. */
 #pragma once
 #include "scroll/scroll.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include "ui/ui_chrome.h"
 #include <math.h>
 

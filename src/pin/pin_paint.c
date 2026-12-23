@@ -1,7 +1,7 @@
 /* Pin rendering: original pixels, selection and short-lived labels. */
 #include "pin/pin_internal.h"
 #include "ui/ui_chrome.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include "core/lang.h"
 #include <math.h>
 
@@ -136,13 +136,13 @@ static void paint_label(Pin *p, Img *tmp, RECT part)
 static bool render_slice(Pin *p, const RECT *rc, Img *dst, int left, int top, int slice_w, int slice_h, bool filtered,
                          bool fast)
 {
-    if (fast && pin_resample_fast(p, rc->right, rc->bottom, dst->px, dst->w, left, top, slice_w, slice_h))
+    if (fast && pin_resample_fast(&p->img, p->mip, rc->right, rc->bottom, dst->px, dst->w, left, top, slice_w, slice_h))
         return true;
     if (filtered && dst->w == slice_w && dst->h == slice_h &&
         pin_resample(&p->img, rc->right, rc->bottom, dst, left, top))
         return true;
     if (!filtered && !p->rough && (rc->right != p->img.w || rc->bottom != p->img.h) &&
-        pin_resample_fast(p, rc->right, rc->bottom, dst->px, dst->w, left, top, slice_w, slice_h))
+        pin_resample_fast(&p->img, p->mip, rc->right, rc->bottom, dst->px, dst->w, left, top, slice_w, slice_h))
         return true;
     SetViewportOrgEx(dst->dc, -left, -top, NULL);
     bool ok = paint_picture(p, dst->dc, rc);

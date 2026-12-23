@@ -4,7 +4,7 @@
 #include "capture/shot_layout.inc"
 #include "image/image.h"
 #include "overlay/ov_internal.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 
 extern void tray_check(bool ok, const char *message);
 

@@ -2,7 +2,7 @@
 #include "translate/translate_picture.h"
 #include "translate/translate_offline.h"
 #include "net/http.h"
-#include "net/json.h"
+#include "shared/text/json.h"
 #include "core/lang.h"
 #include <bcrypt.h>
 

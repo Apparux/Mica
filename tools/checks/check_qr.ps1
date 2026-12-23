@@ -22,8 +22,8 @@ try {
     $qrObjs = @()
     foreach ($u in $qrUnits) {
         $obj = "$outDir/$u.o"
-        & gcc @cflags -c "src/image/$u.c" -o $obj
-        if ($LASTEXITCODE -ne 0) { throw "Failed to compile src/image/$u.c" }
+        & gcc @cflags -c "src/shared/qr/$u.c" -o $obj
+        if ($LASTEXITCODE -ne 0) { throw "Failed to compile src/shared/qr/$u.c" }
         $qrObjs += $obj
     }
 
@@ -31,7 +31,9 @@ try {
         'src/core/start.S',
         'src/core/crt.c',
         'src/core/util.c',
-        'tools/checks/check_qr_gen.c',
+        'src/core/platform_win.c',
+        'src/shared/base.c',
+        'tools/checks/shared/check_qr_gen.c',
         'tools/checks/check_qr.c'
     ) + $qrObjs
 

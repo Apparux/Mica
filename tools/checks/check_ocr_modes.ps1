@@ -11,7 +11,8 @@ try {
     $flags = Get-MicaCFlags
     $src = Get-BuildSources
     $sources = @((Get-SourceGroups -Groups @('SRC_ENTRY', 'SRC_BASE', 'SRC_IPC', 'SRC_NET') -Exclude @('json.c') -Sources $src)) +
-        @('tools/checks/check_ocr_modes.c', 'src/ocr/ocr.c', 'src/ocr/ocr_system.c', 'src/ocr/ocr_get.c')
+        @('tools/checks/check_ocr_modes.c', 'src/ocr/ocr.c', 'src/ocr/ocr_system.c', 'src/ocr/ocr_get.c',
+          'src/shared/ocr/ocr_lines.c', 'src/shared/ocr/pp_ocr.c')
     & gcc @flags -DCONSOLE @sources `
         -nostdlib -nostartfiles -e start '-Wl,--gc-sections,--subsystem,console' -lkernel32 -luser32 -lgdi32 -lgcc -o "$dir/check.exe"
     if ($LASTEXITCODE -ne 0) { throw 'OCR fixture compilation failed.' }

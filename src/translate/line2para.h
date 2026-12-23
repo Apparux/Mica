@@ -1,7 +1,7 @@
 #pragma once
 #include "ocr/ocr.h"
+#include "shared/text/para.h"
 
-#define PARA_MAX_LINES 256
 #define PARA_MODEL_NAME L"line2para_1_2-epoch12-signed-1.625.onnx"
 
 #define PARA_MODEL_SIZE 3061303u

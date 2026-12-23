@@ -1,7 +1,8 @@
 /* Settings (Mica.ini next to the exe) and hotkey text <-> key codes. */
 #pragma once
 #include "core/common.h"
-#include "core/annotation_tools.h"
+#include "shared/beautify/beautify_prefs.h"
+#include "shared/annotate/annotation_tools.h"
 
 /* OCR hotkeys require the optional module; translation window/clipboard keys do not. */
 enum { HK_CAPTURE = 1, HK_COPY, HK_QUICK, HK_DELAY, HK_PIN, HK_TOGGLE, HK_PIN_THROUGH, HK_PICK, HK_RECORD, HK_OCR, HK_OCRCOPY, HK_TRANSLATE, HK_TRANSLATE_CLIP, HK_TRANSLATE_CAPTURE, HK_SHELF_TOGGLE, HK_SHELF_ADD, HK_COUNT };
@@ -25,47 +26,6 @@ enum {
     TB_ACT_BEAUTIFY,
     TB_ACT_COUNT
 };
-
-enum {
-    BEAUTIFY_BG_TRANSPARENT,
-    BEAUTIFY_BG_WHITE,
-    BEAUTIFY_BG_SLATE,
-    BEAUTIFY_BG_OCEAN,
-    BEAUTIFY_BG_EMERALD,
-    BEAUTIFY_BG_SUNSET,
-    BEAUTIFY_BG_VIOLET,
-    BEAUTIFY_BG_DAWN,
-    BEAUTIFY_BG_AURORA,
-    BEAUTIFY_BG_MIST,
-    BEAUTIFY_BG_COUNT
-};
-
-enum {
-    BEAUTIFY_FRAME_NONE,
-    BEAUTIFY_FRAME_GLASS,
-    BEAUTIFY_FRAME_MACOS,
-    BEAUTIFY_FRAME_BROWSER,
-    BEAUTIFY_FRAME_STACK,
-    BEAUTIFY_FRAME_MBP_BLACK,
-    BEAUTIFY_FRAME_MBP_SILVER,
-    BEAUTIFY_FRAME_COUNT
-};
-
-enum {
-    BEAUTIFY_PAD_COMPACT,
-    BEAUTIFY_PAD_STANDARD,
-    BEAUTIFY_PAD_WIDE,
-    BEAUTIFY_PAD_COUNT
-};
-
-typedef struct {
-    bool enabled;
-    int preset;  /* BEAUTIFY_BG_* */
-    int padding; /* BEAUTIFY_PAD_* */
-    int frame;   /* BEAUTIFY_FRAME_* */
-    bool shadow;
-    bool round;
-} BeautifyPrefs;
 
 typedef struct {
     uint8_t mod; /* MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN */
@@ -118,7 +78,7 @@ typedef struct {
     int fill;                /* 0 outline, 1 solid, 2 gradient */
     int stroke;              /* STROKE_DASHED | STROKE_GRADIENT | (head << STROKE_HEAD_SHIFT) */
     int mosaic;              /* 0 pixelate, 1 blur, 2 brush */
-    int marker;              /* MARKER_SMART, MARKER_LINE, MARKER_AREA */
+    int marker;              /* 0 smart, 1 straight line, 2 area box */
     bool highlight;          /* false spotlight, true area highlighter */
     int number_style;        /* NUM_STYLE_PLAIN, NUM_STYLE_OUTLINE, NUM_STYLE_CARD */
     int text_style;          /* TEXT_BOLD | TEXT_ITALIC | TEXT_UNDERLINE */
@@ -216,63 +176,3 @@ TbKey toolbar_action_default_key(int act);
 void toolbar_resolve_keys(const ToolbarLayout *layout, ToolbarKeys *out);
 uint64_t toolbar_pack_key(bool actions, int item, bool custom, TbKey key);
 bool toolbar_unpack_key(ToolbarLayout *layout, uint64_t packed);
-
-static inline bool beautify_parse_preset(const WCHAR *s, int *out)
-{
-    static const WCHAR *const kNames[BEAUTIFY_BG_COUNT] = {
-        L"transparent", L"white", L"slate", L"ocean", L"emerald",
-        L"sunset",      L"violet", L"dawn",  L"aurora", L"mist",
-    };
-    if (!s || !*s)
-        return false;
-    for (int i = 0; i < BEAUTIFY_BG_COUNT; i++) {
-        if (arg_eq(s, kNames[i])) {
-            if (out)
-                *out = i;
-            return true;
-        }
-    }
-    return false;
-}
-
-static inline bool beautify_parse_frame(const WCHAR *s, int *out)
-{
-    static const WCHAR *const kNames[BEAUTIFY_FRAME_COUNT] = {
-        L"none", L"glass", L"macos", L"browser", L"stack", L"mbp_black", L"mbp_silver",
-    };
-    if (!s || !*s)
-        return false;
-    for (int i = 0; i < BEAUTIFY_FRAME_COUNT; i++) {
-        if (arg_eq(s, kNames[i])) {
-            if (out)
-                *out = i;
-            return true;
-        }
-    }
-    if (arg_eq(s, L"mbp-black")) {
-        if (out)
-            *out = BEAUTIFY_FRAME_MBP_BLACK;
-        return true;
-    }
-    if (arg_eq(s, L"mbp-silver")) {
-        if (out)
-            *out = BEAUTIFY_FRAME_MBP_SILVER;
-        return true;
-    }
-    return false;
-}
-
-static inline bool beautify_parse_padding(const WCHAR *s, int *out)
-{
-    static const WCHAR *const kNames[BEAUTIFY_PAD_COUNT] = {L"compact", L"standard", L"wide"};
-    if (!s || !*s)
-        return false;
-    for (int i = 0; i < BEAUTIFY_PAD_COUNT; i++) {
-        if (arg_eq(s, kNames[i])) {
-            if (out)
-                *out = i;
-            return true;
-        }
-    }
-    return false;
-}

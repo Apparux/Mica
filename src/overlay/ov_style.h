@@ -1,20 +1,9 @@
 /* Drawing styles shared with the assembly overlay. */
 #pragma once
 #include "core/config.h"
-#include "render/draw.h"
+#include "shared/annotate/anno.h"
 #include "overlay/ov_layout.inc"
 #include <stddef.h>
-
-typedef struct {
-    int tool;
-    uint32_t color;
-    int size, radius;
-    POINT *pt;
-    int npt, cap;
-    WCHAR *text;
-    int ntext;
-    union { int num, fill, stroke, style; };
-} OvAnno;
 
 _Static_assert(sizeof(OvAnno) == AN_BYTES, "annotation layout");
 _Static_assert(offsetof(OvAnno, radius) == AN_RADIUS, "annotation radius");
@@ -23,11 +12,7 @@ _Static_assert(offsetof(OvAnno, fill) == AN_FILL, "annotation fill");
 
 _Static_assert(offsetof(OvAnno, stroke) == AN_STROKE, "stroke style");
 
-int ov_arrow_handles(POINT *handles, int *codes, const OvAnno *a);
 void ov_arrow_bend(OvAnno *a, const OvAnno *orig, int code, POINT delta);
-void ov_stroke_draw(const OvAnno *a, const Surf *s);
-bool ov_arrow_hit(const OvAnno *a, POINT p, int margin);
-void ov_arrow_icon_draw(const Surf *s, RECT r, int head, uint32_t ink, float sc);
 
 void ov_arrow_straighten(void);
 void ov_style_reset(void);
@@ -88,19 +73,9 @@ uint64_t ov_style_key(void);
 bool ov_style_active(int id);
 bool ov_style_button(const Surf *s, int id, const RECT *r, const RECT *band);
 const WCHAR *ov_style_tip(int id);
-uint32_t ov_gradient_color(int offset, int width);
-void ov_style_gradient(const OvAnno *a, const Surf *s);
-void ov_style_ellipse(const OvAnno *a, const Surf *s);
-void ov_style_region(const OvAnno *a, const Surf *s);
-void ov_marker_bounds(RECT *out, const OvAnno *a);
-void ov_marker_render(const OvAnno *a, const Surf *s);
-bool ov_marker_hit(const OvAnno *a, POINT p, int margin);
-int ov_marker_smooth_points(const POINT *raw, int n, float scale, POINT *out);
-bool ov_marker_try_straighten(const POINT *pts, int n, int stroke_px, float scale, POINT *out_a, POINT *out_b);
 void ov_radius_draw(const Surf *s);
 bool ov_radius_hit(POINT p);
 void ov_radius_drag(OvAnno *a, int dx);
-bool ov_style_hit(const OvAnno *a, POINT p, int margin);
 void ov_preview_hide(void);
 void ov_preview_track(POINT p);
 void ov_preview_bounds(RECT *out);

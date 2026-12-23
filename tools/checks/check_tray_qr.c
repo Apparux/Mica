@@ -2,7 +2,7 @@
 #include "core/common.h"
 #include "core/lang.h"
 #include "capture/shot.h"
-#include "image/qr.h"
+#include "shared/qr/qr.h"
 #include "overlay/overlay.h"
 #include "overlay/ov_internal.h"
 #include "pin/pin.h"

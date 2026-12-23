@@ -14,7 +14,11 @@ try {
         'build/translation-check/http.o',
         'src/translate/translate_layout.c',
         'src/translate/line2para.c',
+        'src/shared/text/para.c',
+        'src/shared/text/para_style.c',
         'src/ocr/ocr.c',
+        'src/shared/ocr/ocr_lines.c',
+        'src/shared/ocr/pp_ocr.c',
         'src/ocr/ocr_get.c'
     )
     & gcc @flags @sources -nostdlib -nostartfiles -e start `

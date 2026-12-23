@@ -1,7 +1,11 @@
 /* Exercise AI-chat overlays, healing, fuzzy fallback, and lost recovery with synthetic pixels. */
-#include "scroll/scroll_stitch.c"
-#include "scroll/scroll_track.c"
+#include "core/common.h"
+#include "shared/scroll/scroll_layout.h"
+#include "shared/scroll/scroll_stitch.c"
+#include "shared/scroll/scroll_track.c"
 #include "core/util.c"
+#include "core/platform_win.c"
+#include "shared/base.c"
 #include <stdio.h>
 
 enum { W = 640, H = 480, TW = 128 };

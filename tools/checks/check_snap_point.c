@@ -265,10 +265,10 @@ static void paint_panel(RECT r, uint32_t rgb, int corner)
     }
 }
 
-static const SnapPanelList *wait_panels(int index)
+static const PanelList *wait_panels(int index)
 {
     DWORD start = GetTickCount();
-    const SnapPanelList *list = NULL;
+    const PanelList *list = NULL;
     while (session.panels && !(list = snap_panels_get(session.panels, index)) && GetTickCount() - start < 3000)
         Sleep(1);
     return list;
@@ -342,7 +342,7 @@ static void panel_selection(HINSTANCE inst)
     snap_update();
     snap_remember();
     snap_pixels_ready();
-    const SnapPanelList *list = wait_panels(1), *empty = wait_panels(0);
+    const PanelList *list = wait_panels(1), *empty = wait_panels(0);
     check(empty && !empty->count, "missing pixels leave native detection intact");
     check(list && list->count == 3, "low contrast, rounded panes, one-pixel outline and row divider");
     RECT *chain = (RECT *)(O + OV_CHAIN);

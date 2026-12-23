@@ -33,7 +33,7 @@
 #define AN_NUM_MASK                  0xFFFF
 #define PH_SELECT                    1
 #define PH_EDIT                      2
-#include "core/annotation_tools.h"
+#include "shared/annotate/annotation_tools.h"
 #define LENS_Z0                      2     /* the magnifier's factor at size 0 */
 #define DR_NONE                      0
 #define DR_MOVE                      1
@@ -48,11 +48,7 @@
 #define EDGE_T                       2
 #define EDGE_R                       4
 #define EDGE_B                       8
-#define END_A                        16
-#define END_B                        32
 #define GRAB_RADIUS                  256
-#define CTRL_A                       64
-#define CTRL_B                       128
 #define OP_ADD                       0
 #define OP_DEL                       1
 #define OP_EDIT                      2
@@ -85,8 +81,6 @@
 #define B_FILL                       60 /* shape style buttons, indexed by SHAPE_* */
 #define B_SPOT_MODE                  71
 #define B_HIGHLIGHT_MODE             72
-#define SHAPE_SOLID                  1
-#define SHAPE_GRADIENT               2
 #define B_PIXELATE                   63
 #define B_BLUR                       64
 #define B_MOSAIC_BRUSH               65
@@ -95,24 +89,6 @@
 #define B_ARROW_DASHED               68
 #define B_STROKE_GRADIENT            69
 #define B_MORE                       70
-#define STROKE_DASHED                1
-#define STROKE_GRADIENT              2
-#define STROKE_HEAD_SHIFT            2
-#define STROKE_HEAD_MASK             (7 << STROKE_HEAD_SHIFT)
-#define ARROW_HEAD_TRIANGLE          0 /* classic filled triangle (default) */
-#define ARROW_HEAD_TAPERED           1 /* length-adaptive solid tapered wedge + barbed head */
-#define ARROW_HEAD_TAPERED_HOLLOW    2 /* length-adaptive hollow outline of entire tapered arrow */
-#define ARROW_HEAD_BARBED            3 /* notched / stealth filled dart */
-#define ARROW_HEAD_HOLLOW            4 /* hollow outlined triangle */
-#define ARROW_HEAD_OPEN              5 /* open V-shaped chevron */
-#define ARROW_HEAD_DOUBLE            6 /* double-headed solid triangle */
-#define ARROW_HEAD_DOT               7 /* dot at origin + solid triangle at tip */
-#define ARROW_HEAD_COUNT             8
-#define MOSAIC_BLUR                  1
-#define MOSAIC_BRUSH                 2
-#define NUM_STYLE_PLAIN              0
-#define NUM_STYLE_OUTLINE            1
-#define NUM_STYLE_CARD               2
 #define NUM_BOX_CARD                 0x01  /* bit 0 of OvAnno.radius: opaque card fill */
 #define NUM_TEXT_STYLE_SHIFT         1     /* bits 1..3: TEXT_BOLD | TEXT_ITALIC | TEXT_UNDERLINE */
 #define NUM_TEXT_STYLE_MASK          0x0E

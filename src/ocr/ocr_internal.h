@@ -1,8 +1,8 @@
 /* Private IPC, helper state, and panel declarations shared across src/ocr/. */
 #pragma once
 #include "ocr/ocr.h"
-#include "ocr/privacy.h"
-#include "pin/pin_text.h"
+#include "shared/ocr/privacy.h"
+#include "shared/ocr/pin_text.h"
 #include "translate/translate_picture.h"
 
 #define PANEL_CLASS L"Mica.text"
@@ -54,7 +54,7 @@ typedef struct {
     PrivacyMasks *masks;
     int mask_count;
     PinOcrWire *pin;
-    DWORD pin_size;
+    size_t pin_size;
     WCHAR why[160];
 } Result;
 

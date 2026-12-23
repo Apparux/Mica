@@ -10,11 +10,13 @@ try {
     $groups = Get-SourceGroups -Groups @('SRC_ENTRY', 'SRC_BASE', 'SRC_IPC', 'SRC_CONFIG', 'SRC_NET', 'SRC_TR_SHARED', 'SRC_UI', 'SRC_RENDER', 'SRC_SETTINGS') -Exclude @('notice.c') -Sources $src
     $tests = Get-ChildItem 'tools/checks/preferences/*.c' | Sort-Object Name | ForEach-Object { "tools/checks/preferences/$($_.Name)" }
     $sources = @($groups) + @($tests) + @(
-        'src/image/beautify.c',
-        'src/image/beautify_frame.c',
+        'src/shared/beautify/beautify.c',
+        'src/shared/beautify/beautify_frame.c',
         'src/translate/translate_ui.c',
         'src/ocr/ocr_get.c',
         'src/ocr/ocr.c',
+        'src/shared/ocr/ocr_lines.c',
+        'src/shared/ocr/pp_ocr.c',
         'build/preferences-check/app.res'
     )
     & gcc @flags '-DPREF_TEST' '-Wl,--subsystem,console' -o build/preferences-check/check.exe @sources `

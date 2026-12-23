@@ -1,6 +1,6 @@
-/* Standalone zero-CRT verification suite for src/image/qr_*.c. */
+/* Standalone zero-CRT verification suite for src/shared/qr. */
 #include "core/common.h"
-#include "image/qr.h"
+#include "shared/qr/qr.h"
 
 enum {
     QRG_EC_L = 0,

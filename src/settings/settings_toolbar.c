@@ -16,8 +16,8 @@ const uint8_t kPrefActionBtns[TB_ACT_COUNT] = {
 };
 
 /* One scalar carries the saved layout to the daemon without a second INI read.
- * Each entry is a four-bit tool ID with its enabled flag in bit four; bit 55
- * carries toolbar_fold. Actions fit in 8 four-bit slots (ID bits 0..2, enabled bit 3). */
+ * Each entry is a four-bit ID with its enabled flag in bit 4 (five bits per slot);
+ * for tools, bit 55 carries toolbar_fold. Ten actions fit in 50 bits. */
 bool pref_apply_toolbar(void)
 {
     if (!pref_save_settings())

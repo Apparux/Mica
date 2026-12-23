@@ -31,6 +31,7 @@ git diff --check
 
 | 改动领域 | 必跑检查脚本 | 覆盖内容与说明 |
 | --- | --- | --- |
+| `src/shared/` 共用代码、`draw.S`/`draw_aa.S` | `tools/checks/shared/check_shared.ps1` | 分别按 Windows 方式（汇编、SSE2）与其他平台方式（`MICA_PORTABLE`）编译，两者都须与 `shared_golden.txt` 逐行一致，并检查包含规则。有意改变结果时用 `-Update` 更新基准并说明原因。Mac 端命令见 [docs/mac-guide.md](../mac-guide.md) |
 | 首选项 / 配置 / 主题 / 字体 | `tools/checks/preferences/check_preferences.ps1`、`tools/checks/check_font_list.ps1` | 模块化首选项套件（`check_preferences.c` + `pref_{annotation,daemon,pages,toolbar,translate}.c`）覆盖八语言、明暗主题、安装/便携模式、多页宽、工具栏/标注/翻译页与保存失败回滚，`check_font_list.ps1` 单独校验字体目录；隔离 INI，不碰真实配置 |
 | 托盘菜单 / 覆盖层 / 录屏控制 / IPC / 二维码交互 | `tools/checks/check_tray.ps1` | 组合 `check_tray.c`、`check_tray_overlay.c`、`check_tray_live_text.c` 与 `check_tray_qr.c`，覆盖隔离桌面上的译图按钮拖动、展开收起与状态更新，以及真实原生菜单、热键文案、鼠标穿透安全网托盘、覆盖层交互、选区原位选字、选区二维码胶囊、贴图二维码交接/翻转重扫/动态菜单、录屏暂停/恢复幂等性、`IPC_PIN` 像素校验与隔离桌面上的贴图连续滚轮缩放重绘与残留窗口区域清除，不采集桌面 |
 | 自动更新调度 | `tools/checks/check_tray.ps1` | `check_tray_update.c` 模拟更新辅助进程消息，验证常驻检查、忙时延后、失败重试与安装前开关和版本校验；不联网、不执行安装、不接触真实常驻进程 |
@@ -62,7 +63,7 @@ git diff --check
 
 - **严禁污染用户环境**：自动化检查不得覆盖用户真实 `Mica.ini`/`translate.ini`、不得改写用户剪贴板、不得抢占或关闭正在运行的常驻 Mica 实例；所有检查编译产物与临时文件必须落在 `build/` 下。
 - **`tests/` 目录约定**：`tests/` 已被 `.gitignore` 忽略，属于本地历史检查目录，不得假设其在干净检出中存在。需要长期维护的回归检查统一放入已跟踪的 `tools/checks/`；除非显式修改忽略规则，否则不依赖 `tests/`。
-- **不提交产物**：禁止提交 `build/`、本地 `.ini`、录屏文件、下载模型或临时二进制；更新已跟踪的生成文件（如 `src/render/icons_data.h`、`res/Mica.ico`、`pics/icon.png`）时，同步提交生成源与生成结果。
+- **不提交产物**：禁止提交 `build/`、本地 `.ini`、录屏文件、下载模型或临时二进制；更新已跟踪的生成文件（如 `src/shared/draw/icons_data.h`、`src/shared/text/char_tables.h`、`res/Mica.ico`、`pics/icon.png`）时，同步提交生成源与生成结果。
 - **资源生命周期核查**：涉及句柄、GDI 对象、COM 接口、DXGI/D3D11 资源、内存映射或剪贴板的改动，须按实际获取顺序核查每条失败与取消路径，确保配对释放并遵守 `Img` 与接口所有权约定。
 
 ## 4. 人工验证矩阵（自动化未覆盖项）

@@ -1,7 +1,7 @@
 /* Desktop frame capture (DXGI Desktop Duplication + GDI fallback)
  * and software cursor / click-ripple compositing. */
 #include "record/rec_av_internal.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 
 static const GUID k_iid_factory1 = {0x770aae78, 0xf26f, 0x4dba, {0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}};
 static const GUID k_iid_output1 = {0x00cddea8, 0x939b, 0x4b83, {0xa3, 0x40, 0xa6, 0x85, 0x22, 0x66, 0x66, 0xcc}};

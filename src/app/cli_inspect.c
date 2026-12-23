@@ -2,7 +2,7 @@
 #include "app/cli_internal.h"
 #include "core/config.h"
 #include "core/lang.h"
-#include "net/json.h"
+#include "shared/text/json.h"
 
 typedef struct {
     int index;

@@ -55,7 +55,7 @@ typedef struct {
     int ncached, next_cache;
     bool manual, have_leaf;
     SnapPanels *panels;
-    const SnapPanelList *seen;
+    const PanelList *seen;
     /* the session's thread only */
     RECT found[SNAP_CACHE];
 } Session;
@@ -113,7 +113,7 @@ static int merge_rects(RECT *out, RECT *rects, int n, RECT client, RECT window, 
     int used = 0;
     for (int i = 0; i < n && used < MAX_CHAIN - 3; i++)
         if (!rect_eq(&rects[i], &client) && !rect_eq(&rects[i], &window) &&
-            (!used || contains(&rects[i], &out[used - 1])))
+            (!used || rect_holds(&rects[i], &out[used - 1])))
             out[used++] = rects[i];
     const RECT coarse[3] = {client, window, monitor};
     for (int i = 0; i < 3; i++) {
@@ -124,7 +124,7 @@ static int merge_rects(RECT *out, RECT *rects, int n, RECT client, RECT window, 
         bool repeat = false;
         for (int j = 0; j < used; j++)
             repeat |= rect_eq(&out[j], r);
-        if (!repeat && (i == 2 || !used || contains(r, &out[used - 1])))
+        if (!repeat && (i == 2 || !used || rect_holds(r, &out[used - 1])))
             out[used++] = *r;
     }
     return used;
@@ -133,7 +133,7 @@ static int merge_rects(RECT *out, RECT *rects, int n, RECT client, RECT window, 
 /* Insert visual levels only where they fit the existing chain. Never cut an
  * edge from another window to fit, evict a native level or replace an almost
  * identical control with its painted border. */
-static int merge_panels(RECT *chain, int count, const SnapPanelList *list, RECT window, POINT point)
+static int merge_panels(RECT *chain, int count, const PanelList *list, RECT window, POINT point)
 {
     bool grouped = false;
     for (int i = 0; i < list->count && count < MAX_CHAIN; i++) {
@@ -142,19 +142,19 @@ static int merge_panels(RECT *chain, int count, const SnapPanelList *list, RECT 
         if (grouped && i >= list->row_start)
             break;
         const RECT *r = &list->boxes[i];
-        if (!rect_has(r, point.x, point.y) || !contains(&window, r))
+        if (!rect_has(r, point.x, point.y) || !rect_holds(&window, r))
             continue;
         int at = 0;
-        while (at < count && contains(r, &chain[at]))
+        while (at < count && rect_holds(r, &chain[at]))
             at++;
-        if (at == count || !contains(&chain[at], r))
+        if (at == count || !rect_holds(&chain[at], r))
             continue;
         RECT margin = rect_inflate(*r, 4);
-        if (contains(&margin, &chain[at]))
+        if (rect_holds(&margin, &chain[at]))
             continue;
         if (at) {
             margin = rect_inflate(chain[at - 1], 4);
-            if (contains(&margin, r))
+            if (rect_holds(&margin, r))
                 continue;
         }
         memmove(&chain[at + 1], &chain[at], (size_t)(count - at) * sizeof(RECT));
@@ -644,7 +644,7 @@ void snap_update(void)
     RECT *chain = (RECT *)(O + OV_CHAIN);
     int count = merge_rects(chain, rects, n, rect_isect(client, clip), window, monitor, point);
     if (s && s->panels && target) {
-        const SnapPanelList *list = snap_panels_get(s->panels, tile);
+        const PanelList *list = snap_panels_get(s->panels, tile);
         if (list && list->count) {
             count = merge_panels(chain, count, list, window, point);
             if (s->seen != list)

@@ -1,24 +1,12 @@
-/* Panel candidates for custom-drawn UIs. Sample along edges, never across them:
- * even a one-pixel divider survives. All coordinates in the scanner are relative
- * to the tile and refer to the gap between pixels (half-open rectangles). */
+/* Looks for panels in the frozen screens on a thread of its own (shared/detect/panels.c). */
 #include "overlay/snap_internal.h"
 #include "overlay/ov_layout.inc"
 
-#define STEP 4
-#define MIN_RUN 48
-#define MIN_SIDE 80
-#define CONTROL_MIN_HEIGHT 20
-#define CONTROL_MAX_HEIGHT 128
-#define MAX_LINES 1024
-#define BORDER 8 /* merge the two edges of a scaled outline */
-
 typedef struct {
-    const uint8_t *bits;
-    int pitch, width, height;
+    PanelTile look;
     POINT origin;
     bool ready;
-    SnapPanelList list;
-} PanelTile;
+} ScreenTile;
 
 struct SnapPanels {
     LONG refs;
@@ -26,44 +14,14 @@ struct SnapPanels {
     bool stopped;
     HWND overlay;
     int first, count;
-    PanelTile tiles[];
+    ScreenTile tiles[];
 };
 
-typedef struct {
-    int at, from, to;
-} Line;
-
-typedef struct {
-    Line horizontal[MAX_LINES], vertical[MAX_LINES];
-    int nh, nv;
-    int column[]; /* starting row of each open vertical run */
-} Scan;
-
-static inline int distance(int a, int b)
-{
-    return a > b ? a - b : b - a;
-}
-
-/* The two sides of a dark panel may differ by just three levels. Ignore
- * capture alpha. Text is rejected by length and geometry, not brightness. */
-static inline bool edge(uint32_t a, uint32_t b)
-{
-    if (!((a ^ b) & 0xffffff))
-        return false;
-    return distance(a & 255, b & 255) >= 3 || distance((a >> 8) & 255, (b >> 8) & 255) >= 3 ||
-           distance((a >> 16) & 255, (b >> 16) & 255) >= 3;
-}
-
-static inline const uint32_t *row(const PanelTile *tile, int y)
-{
-    return (const uint32_t *)(tile->bits + (size_t)y * tile->pitch);
-}
-
 /* The shot owns the pixels. Stop takes this lock exclusively before shot_free
- * may unmap them. Only a small stripe or one border check borrows pixels at
- * once. No window calls, allocations or searches for matching lines inside. */
-static bool borrow_pixels(SnapPanels *panels)
+ * may unmap them. */
+static bool borrow(void *arg)
 {
+    SnapPanels *panels = arg;
     AcquireSRWLockShared(&panels->lock);
     if (!panels->stopped)
         return true;
@@ -71,392 +29,9 @@ static bool borrow_pixels(SnapPanels *panels)
     return false;
 }
 
-static void save_line(Line *lines, int *count, int at, int from, int to)
+static void give_back(void *arg)
 {
-    if (to - from >= MIN_RUN && *count < MAX_LINES)
-        lines[(*count)++] = (Line){at, from, to};
-}
-
-static void scan_row(Scan *s, const PanelTile *tile, int y)
-{
-    const uint32_t *cur = row(tile, y), *prev = row(tile, y - 1);
-    int from = 0;
-    /* Split a run when both sides change. Otherwise a photo next to a
-     * window can exhaust the line budget before we even reach the window. */
-    for (int x = STEP / 2; x < tile->width; x += STEP) {
-        bool hit = edge(cur[x], prev[x]);
-        if (from && (!hit || (edge(cur[x], cur[x - STEP]) && edge(prev[x], prev[x - STEP])))) {
-            save_line(s->horizontal, &s->nh, y, from, x);
-            from = 0;
-        }
-        if (hit && !from)
-            from = x;
-    }
-    if (from)
-        save_line(s->horizontal, &s->nh, y, from, tile->width);
-    if (y % STEP != STEP / 2)
-        return;
-    const uint32_t *above = y >= STEP ? row(tile, y - STEP) : cur;
-    for (int x = 1; x < tile->width; x++) {
-        bool hit = edge(cur[x], cur[x - 1]);
-        if (s->column[x] && (!hit || (edge(cur[x], above[x]) && edge(cur[x - 1], above[x - 1])))) {
-            save_line(s->vertical, &s->nv, x, s->column[x], y);
-            s->column[x] = 0;
-        }
-        if (hit && !s->column[x])
-            s->column[x] = y;
-    }
-}
-
-static bool extract(Scan *s, SnapPanels *panels, const PanelTile *tile)
-{
-    for (int y = 1; y < tile->height;) {
-        if (!borrow_pixels(panels))
-            return false;
-        int end = MINI(y + 16, tile->height);
-        for (; y < end; y++)
-            scan_row(s, tile, y);
-        ReleaseSRWLockShared(&panels->lock);
-        if (s->nh == MAX_LINES || s->nv == MAX_LINES)
-            return false; /* too much texture to trust a partial line list */
-    }
-    for (int x = 1; x < tile->width; x++)
-        if (s->column[x])
-            save_line(s->vertical, &s->nv, x, s->column[x], tile->height);
-    return s->nv < MAX_LINES;
-}
-
-static bool vertical_edge(const PanelTile *tile, int x, int y)
-{
-    const uint32_t *p = row(tile, y);
-    return edge(p[x - 1], p[x]);
-}
-
-/* A narrow outline may have a broken outer edge and a continuous inner one. */
-static int outer_edge(const PanelTile *tile, int x, int top, int bottom, int sign)
-{
-    for (int step = 3; step > 0; step--) {
-        int test = x + sign * step, hits = 0;
-        if (test <= 0 || test >= tile->width)
-            continue;
-        for (int i = 1; i <= 32; i++)
-            hits += vertical_edge(tile, test, top + (bottom - top) * i / 33);
-        if (hits >= 26)
-            return test;
-    }
-    return x;
-}
-
-/* A divider crossing two continuing sides usually separates rows of a form. */
-static bool continues(const PanelTile *tile, int x, int y, int sign)
-{
-    int hits = 0;
-    for (int step = 8; step <= 28; step += STEP) {
-        int test = y + sign * step;
-        if (test < 0 || test >= tile->height)
-            break;
-        hits += vertical_edge(tile, x, test);
-    }
-    return hits >= 4;
-}
-
-/* Vertical editor guides can touch the same full-width horizontal rules.
- * Verify that the rules actually end at the proposed corners. */
-static bool crosses_both(const PanelTile *tile, RECT r, int y)
-{
-    const uint32_t *a = row(tile, y), *b = row(tile, y - 1);
-    if (r.left < BORDER || r.right + BORDER > tile->width)
-        return false;
-    for (int i = 0; i < BORDER; i++) {
-        int l = r.left - 1 - i, h = r.right + i;
-        if (!edge(a[l], b[l]) || !edge(a[h], b[h]))
-            return false;
-    }
-    return true;
-}
-
-static void keep_panel(PanelTile *tile, RECT r)
-{
-    SnapPanelList *list = &tile->list;
-    for (int i = 0; i < list->count; i++) {
-        RECT *a = &list->boxes[i];
-        if (distance(a->left, r.left) <= BORDER && distance(a->right, r.right) <= BORDER &&
-            distance(a->top, r.top) <= BORDER && distance(a->bottom, r.bottom) <= BORDER) {
-            *a = rect_union(*a, r);
-            return;
-        }
-    }
-    if (list->count < COUNTOF(list->boxes))
-        list->boxes[list->count++] = r;
-}
-
-/* Vertical runs are emitted in order of their last row. Look only at the
- * narrow band of endpoints near the lower corners, including rounded ones. */
-static int first_ending(const Scan *s, int y)
-{
-    int lo = 0, hi = s->nv;
-    while (lo < hi) {
-        int mid = (lo + hi) / 2;
-        if (s->vertical[mid].to < y)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    return lo;
-}
-
-static bool match_sides(const Scan *s, Line top, Line bottom, RECT *r, int *budget)
-{
-    int start = MAXI(top.from, bottom.from), end = MINI(top.to, bottom.to);
-    int gap = MINI(36, MINI(end - start, bottom.at - top.at) / 4 + STEP);
-    int left = 0, right = INT32_MAX;
-    for (int k = first_ending(s, bottom.at - gap); k < s->nv; k++) {
-        Line side = s->vertical[k];
-        if (side.to > bottom.at + 6)
-            break;
-        if (--*budget <= 0)
-            return false;
-        int x = side.at, dt = side.from - top.at, db = bottom.at - side.to;
-        if (dt < -5 || dt > gap)
-            continue;
-        /* Choose the nearest side, so adjacent panes never share the gutter. */
-        if (x >= start - gap && x <= start + 5 && x > left &&
-            (top.from < x || distance(top.from - x, dt) <= 14) &&
-            (bottom.from < x || distance(bottom.from - x, db) <= 14))
-            left = x;
-        if (x <= end + gap && x >= end - 6 && x < right &&
-            (top.to > x || distance(x - top.to, dt) <= 14) &&
-            (bottom.to > x || distance(x - bottom.to, db) <= 14))
-            right = x;
-    }
-    if (!left || right == INT32_MAX || left >= right)
-        return false;
-    *r = (RECT){left, top.at, right, bottom.at};
-    return true;
-}
-
-/* A 32-pixel input has less than 24 pixels of straight vertical edge after
- * rounding. Only probe for these short sides at the ends of two matching
- * horizontal runs. Keeping all short vertical runs would include every glyph. */
-static int control_side(const PanelTile *tile, int x, int top, int height, int sign)
-{
-    int limit = MINI(36, height / 2 + STEP), side = 0;
-    for (int i = -STEP; i <= limit; i++) {
-        int test = x + sign * i;
-        if (test <= 0 || test >= tile->width || !vertical_edge(tile, test, top + height / 2))
-            continue;
-        /* A button inside a footer must not double as the footer's side. */
-        int k = 2;
-        while (k <= 8 && vertical_edge(tile, test, top + height * k / 10))
-            k++;
-        if (k <= 8)
-            continue;
-        if (!side)
-            limit = MINI(limit, i + 3); /* keep the outside of a thin stroke */
-        side = test;
-    }
-    return side;
-}
-
-static bool control_rect(const PanelTile *tile, Line top, Line bottom, RECT *r)
-{
-    int h = bottom.at - top.at;
-    int left = control_side(tile, MAXI(top.from, bottom.from), top.at, h, -1);
-    if (!left)
-        return false;
-    int right = control_side(tile, MINI(top.to, bottom.to), top.at, h, 1);
-    if (right - left < MAXI(MIN_RUN, h))
-        return false;
-    *r = (RECT){left, top.at, right, bottom.at};
-    if (crosses_both(tile, *r, top.at) || crosses_both(tile, *r, bottom.at))
-        return false;
-    /* Reject a slice between rules on two uninterrupted panel sides. */
-    int above = top.at - 2, below = bottom.at + 1;
-    return !(above >= 0 && vertical_edge(tile, left, above) && vertical_edge(tile, right, above)) &&
-           !(below < tile->height && vertical_edge(tile, left, below) && vertical_edge(tile, right, below));
-}
-
-static void detect_controls(const Scan *s, SnapPanels *panels, PanelTile *tile)
-{
-    int budget = 4096; /* bound pixel probes on dense tables */
-    for (int i = 0; i < s->nh; i++) {
-        Line top = s->horizontal[i];
-        for (int j = i + 1; j < s->nh; j++) {
-            Line bottom = s->horizontal[j];
-            int h = bottom.at - top.at;
-            if (h > CONTROL_MAX_HEIGHT)
-                break;
-            if (h < CONTROL_MIN_HEIGHT || distance(top.from, bottom.from) > 2 * STEP ||
-                distance(top.to, bottom.to) > 2 * STEP)
-                continue;
-            if (--budget < 0 || !borrow_pixels(panels))
-                return;
-            RECT r;
-            bool found = control_rect(tile, top, bottom, &r);
-            ReleaseSRWLockShared(&panels->lock);
-            if (found)
-                keep_panel(tile, r);
-            if (tile->list.count == COUNTOF(tile->list.boxes))
-                return;
-        }
-    }
-}
-
-static void detect_panels(const Scan *s, SnapPanels *panels, PanelTile *tile)
-{
-    if (s->nv < 2)
-        return;
-    int budget = 512 * 1024; /* bound work on dense grids with many equal endpoints */
-    for (int i = 0; i < s->nh; i++) {
-        Line top = s->horizontal[i];
-        for (int j = i + 1; j < s->nh && budget > 0; j++) {
-            Line bottom = s->horizontal[j];
-            if (bottom.at - top.at < MIN_SIDE || distance(top.from, bottom.from) > 32 ||
-                distance(top.to, bottom.to) > 32)
-                continue;
-            RECT r;
-            if (!match_sides(s, top, bottom, &r, &budget))
-                continue;
-            if (!borrow_pixels(panels))
-                return;
-            r.left = outer_edge(tile, r.left, r.top, r.bottom, -1);
-            r.right = outer_edge(tile, r.right, r.top, r.bottom, 1);
-            bool divider = crosses_both(tile, r, r.top) || crosses_both(tile, r, r.bottom) ||
-                           (continues(tile, r.left, r.top, -1) && continues(tile, r.right, r.top, -1)) ||
-                           (continues(tile, r.left, r.bottom, 1) && continues(tile, r.right, r.bottom, 1));
-            ReleaseSRWLockShared(&panels->lock);
-            if (!divider && r.right - r.left >= MIN_SIDE) {
-                keep_panel(tile, r);
-                if (tile->list.count == COUNTOF(tile->list.boxes))
-                    return;
-            }
-        }
-    }
-}
-
-typedef struct {
-    int parent, next;
-    bool control, has_previous;
-} Field;
-
-/* Only adjacent siblings can form a group. A row of buttons can have
- * different widths. Stacked fields must line up on both sides. */
-static int neighbour_gap(RECT a, RECT b, bool column)
-{
-    int h = a.bottom - a.top;
-    if (distance(h, b.bottom - b.top) > STEP)
-        return 0;
-    if (column) {
-        int gap = b.top - a.bottom;
-        if (gap > 0 && gap <= h + h / 4 && distance(a.left, b.left) <= STEP &&
-            distance(a.right, b.right) <= STEP)
-            return gap;
-    } else {
-        int gap = b.left - a.right;
-        if (gap > 0 && gap <= h && distance(a.top, b.top) <= STEP && distance(a.bottom, b.bottom) <= STEP)
-            return gap;
-    }
-    return 0;
-}
-
-static void group_siblings(PanelTile *tile, Field *fields, int n, bool column)
-{
-    const RECT *boxes = tile->list.boxes;
-    for (int i = 0; i < n; i++) {
-        fields[i].next = -1;
-        fields[i].has_previous = false;
-    }
-    for (int i = 0; i < n; i++) {
-        if (!fields[i].control)
-            continue;
-        int best = INT32_MAX;
-        for (int j = 0; j < n; j++) {
-            if (!fields[j].control || fields[j].parent != fields[i].parent)
-                continue;
-            int gap = neighbour_gap(boxes[i], boxes[j], column);
-            if (gap && gap < best) {
-                best = gap;
-                fields[i].next = j;
-            }
-        }
-        if (fields[i].next >= 0)
-            fields[fields[i].next].has_previous = true;
-    }
-    for (int i = 0; i < n; i++) {
-        if (fields[i].has_previous || fields[i].next < 0)
-            continue;
-        RECT group = boxes[i];
-        /* Each step moves strictly right or down. Emit only the full run. */
-        for (int j = fields[i].next; j >= 0; j = fields[j].next)
-            group = rect_union(group, boxes[j]);
-        keep_panel(tile, group);
-    }
-}
-
-/* A horizontal rule is evidence for a row only inside a confirmed panel,
- * when it spans the panel and the row actually contains a field. */
-static void form_row(const Scan *s, PanelTile *tile, RECT panel, RECT field)
-{
-    RECT r = panel;
-    int upper = panel.top, lower = panel.bottom;
-    for (int i = 0; i < s->nh; i++) {
-        Line line = s->horizontal[i];
-        if (line.at <= panel.top + BORDER || line.at >= panel.bottom - BORDER ||
-            distance(line.from, panel.left) > BORDER + STEP || distance(line.to, panel.right) > BORDER + STEP)
-            continue;
-        if (line.at <= field.top) {
-            if (line.at - upper > BORDER)
-                upper = line.at;
-            r.top = line.at;
-        } else if (line.at >= field.bottom) {
-            if (r.bottom == panel.bottom)
-                r.bottom = line.at;
-            if (line.at - r.bottom > BORDER)
-                break;
-            lower = line.at;
-        }
-    }
-    /* Split multi-pixel separators down the middle, with no unselectable gap. */
-    r.top = (r.top + upper) / 2;
-    r.bottom = (r.bottom + lower) / 2;
-    int h = field.bottom - field.top;
-    if (!rect_eq(&r, &panel) && r.bottom - r.top <= 3 * h &&
-        distance(field.top - r.top, r.bottom - field.bottom) <= h / 2)
-        keep_panel(tile, r);
-}
-
-static void detect_groups(const Scan *s, PanelTile *tile)
-{
-    const RECT *boxes = tile->list.boxes;
-    int n = tile->list.count;
-    tile->list.group_start = tile->list.row_start = n;
-    if (n < 2 || n == SNAP_PANEL_MAX)
-        return;
-    Field fields[SNAP_PANEL_MAX];
-    for (int i = 0; i < n; i++) {
-        int h = boxes[i].bottom - boxes[i].top;
-        fields[i].control = h <= CONTROL_MAX_HEIGHT && boxes[i].right - boxes[i].left >= h;
-        fields[i].parent = -1;
-    }
-    for (int i = 0; i < n; i++) {
-        RECT r = boxes[i];
-        int parent = -1;
-        for (int j = 0; j < n; j++) {
-            if (i == j || !contains(&boxes[j], &r))
-                continue;
-            fields[j].control = false;
-            if (parent < 0 || contains(&boxes[parent], &boxes[j]))
-                parent = j;
-        }
-        fields[i].parent = parent;
-    }
-    /* Infer levels only from the original boxes, never from another group. */
-    group_siblings(tile, fields, n, false);
-    group_siblings(tile, fields, n, true);
-    tile->list.row_start = tile->list.count;
-    for (int i = 0; i < n; i++)
-        if (fields[i].control && fields[i].parent >= 0)
-            form_row(s, tile, boxes[fields[i].parent], boxes[i]);
+    ReleaseSRWLockShared(&((SnapPanels *)arg)->lock);
 }
 
 static void release_panels(SnapPanels *panels)
@@ -469,27 +44,18 @@ static DWORD WINAPI panel_worker(void *arg)
 {
     SnapPanels *panels = arg;
     for (int i = 0; i < panels->count; i++) {
-        PanelTile *tile = &panels->tiles[(panels->first + i) % panels->count];
-        if (tile->bits && tile->width >= MIN_RUN && tile->height >= CONTROL_MIN_HEIGHT) {
-            Scan *s = mem_alloc(sizeof *s + (size_t)tile->width * sizeof(int));
-            if (s) {
-                if (extract(s, panels, tile)) {
-                    detect_panels(s, panels, tile);
-                    detect_controls(s, panels, tile);
-                    detect_groups(s, tile);
-                    for (int k = 0; k < tile->list.count; k++)
-                        OffsetRect(&tile->list.boxes[k], tile->origin.x, tile->origin.y);
-                }
-                mem_free(s);
-            }
-        }
+        ScreenTile *tile = &panels->tiles[(panels->first + i) % panels->count];
+        PanelList *list = &tile->look.list;
+        panel_detect(&tile->look);
+        for (int k = 0; k < list->count; k++)
+            OffsetRect(&list->boxes[k], tile->origin.x, tile->origin.y);
         AcquireSRWLockExclusive(&panels->lock);
         bool stopped = panels->stopped;
         tile->ready = !stopped;
         ReleaseSRWLockExclusive(&panels->lock);
         if (stopped)
             break;
-        if (tile->list.count)
+        if (list->count)
             PostMessageW(panels->overlay, WM_APP_SNAP_READY, 0, 0);
     }
     release_panels(panels);
@@ -500,7 +66,7 @@ SnapPanels *snap_panels_start(const Shot *shot, POINT cur, HWND overlay)
 {
     if (!shot->ntile)
         return NULL;
-    SnapPanels *panels = mem_alloc(sizeof *panels + (size_t)shot->ntile * sizeof(PanelTile));
+    SnapPanels *panels = mem_alloc(sizeof *panels + (size_t)shot->ntile * sizeof(ScreenTile));
     if (!panels)
         return NULL;
     panels->refs = 2;
@@ -509,11 +75,10 @@ SnapPanels *snap_panels_start(const Shot *shot, POINT cur, HWND overlay)
     panels->count = shot->ntile;
     for (int i = 0; i < shot->ntile; i++) {
         const Tile *src = &shot->tile[i];
-        PanelTile *tile = &panels->tiles[i];
-        tile->bits = src->bits;
-        tile->pitch = src->pitch;
-        tile->width = src->rc.right - src->rc.left;
-        tile->height = src->rc.bottom - src->rc.top;
+        ScreenTile *tile = &panels->tiles[i];
+        tile->look = (PanelTile){.bits = src->bits, .pitch = src->pitch, .width = src->rc.right - src->rc.left,
+                                 .height = src->rc.bottom - src->rc.top, .borrow = borrow, .give_back = give_back,
+                                 .arg = panels};
         tile->origin = (POINT){shot->vx + src->rc.left, shot->vy + src->rc.top};
     }
     HANDLE thread = CreateThread(NULL, 0, panel_worker, panels, 0, NULL);
@@ -525,11 +90,11 @@ SnapPanels *snap_panels_start(const Shot *shot, POINT cur, HWND overlay)
     return panels;
 }
 
-const SnapPanelList *snap_panels_get(SnapPanels *panels, int tile)
+const PanelList *snap_panels_get(SnapPanels *panels, int tile)
 {
     AcquireSRWLockShared(&panels->lock);
-    const PanelTile *t = &panels->tiles[tile];
-    const SnapPanelList *list = t->ready ? &t->list : NULL;
+    const ScreenTile *t = &panels->tiles[tile];
+    const PanelList *list = t->ready ? &t->look.list : NULL;
     ReleaseSRWLockShared(&panels->lock);
     return list;
 }

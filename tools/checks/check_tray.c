@@ -1,7 +1,7 @@
 /* Real capture toolbar and HMENU construction with synthetic module/pin/ruler/recorder state. */
 #include "core/common.h"
 #include "pin/pin.h"
-#include "pin/pin_text.h"
+#include "shared/ocr/pin_text.h"
 #include "translate/translate_picture.h"
 static HWND fixture_recorder;
 static HWND fixture_find(const WCHAR *cls, const WCHAR *title) { return fixture_recorder; }
@@ -200,7 +200,7 @@ static bool check_pin_double_click(HWND h, int id)
     ocr_horizontal_quad(&line);
     OcrOut out = {.line = &line, .n = 1, .chars = {.p = L"Mica", .n = 4},
                   .centers = {.p = L"\x2000\x6000\xA000\xE000", .n = 4}};
-    DWORD size = 0;
+    size_t size = 0;
     PinOcrWire *wire = pin_text_pack(id, &out, &size);
     bool applied = wire && pin_text_apply(id, wire, size);
     mem_free(wire);
@@ -294,7 +294,7 @@ static bool check_pin_xform_and_through(void)
     OcrLine line = {.rc = {10, 10, 80, 30}, .len = 2};
     ocr_horizontal_quad(&line);
     OcrOut out = {.line = &line, .n = 1, .chars = {.p = L"ok", .n = 2}, .centers = {.p = L"\x4000\xC000", .n = 2}};
-    DWORD size = 0;
+    size_t size = 0;
     PinOcrWire *wire = pin_text_pack(id, &out, &size);
     if (ok && (!wire || pin_text_apply(id, wire, size))) ok = false;
     mem_free(wire);

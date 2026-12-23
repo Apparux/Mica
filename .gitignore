@@ -1,4 +1,9 @@
 build/
+# Swift package build
+.build/
+# Signing keys never belong here
+*.p12
+*.pem
 *.ini
 # local tests against earlier versions of the code, not part of the repository
 tests/

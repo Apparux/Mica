@@ -63,8 +63,10 @@ static BOOL forbidden_focus(HWND w);
 #define SetCursorPos forbidden_cursor
 #define SendInput forbidden_input
 #define SetForegroundWindow forbidden_focus
-#include "scroll/scroll_stitch.c"
-#include "scroll/scroll_track.c"
+#include "shared/scroll/scroll_stitch.c"
+#include "shared/scroll/scroll_track.c"
+#include "scroll/scroll_grab.c"
+ScrollUi scroll_ui;
 #include "scroll/scroll_cli.c"
 #undef img_create
 #undef img_destroy
@@ -89,6 +91,8 @@ static BOOL forbidden_focus(HWND w);
 #undef SendInput
 #undef SetForegroundWindow
 #include "core/util.c"
+#include "core/platform_win.c"
+#include "shared/base.c"
 #include "core/lang.c"
 
 enum {

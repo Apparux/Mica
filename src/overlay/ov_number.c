@@ -2,14 +2,11 @@
 #include "overlay/ov_number_internal.h"
 #include "core/lang.h"
 #include <math.h>
-#include <xmmintrin.h>
 
 OvNumberState g_ov_num = {
     .style = NUM_STYLE_OUTLINE,
     .text_color = -1,
 };
-
-static inline float num_sqrt(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x > 0.f ? x : 0.f))); }
 
 static OvAnno *picked_num(int *out_idx)
 {
@@ -22,43 +19,10 @@ static OvAnno *picked_num(int *out_idx)
     return &ann[idx];
 }
 
-static int color_luma(uint32_t color)
-{
-    return (int)(((color >> 16) & 255u) * 3u + ((color >> 8) & 255u) * 6u + (color & 255u));
-}
-
-static uint32_t card_bg_for(uint32_t color)
-{
-    return color_luma(color) > 1600 ? 0x1E293Bu : 0xFFFFFFu;
-}
-
-int ov_num_font_px(int r)
-{
-    return MAXI(10, (int)lroundf((float)r * 1.45f));
-}
-
-static void box_pad_for(int r, int *out_px, int *out_py)
-{
-    *out_px = MAXI(6, (int)lroundf((float)r * 0.72f));
-    *out_py = MAXI(4, (int)lroundf((float)r * 0.45f));
-}
-
-float ov_num_line_w(int r)
-{
-    float w = (float)r * 0.12f;
-    return w < 1.5f ? 1.5f : w > 4.0f ? 4.0f : w;
-}
-
-static float corner_r_for(int r)
-{
-    float c = (float)r * 0.18f;
-    return c < 2.0f ? 2.0f : c > 6.0f ? 6.0f : c;
-}
-
 RECT ov_num_callout_box(const WCHAR *t, int n, POINT text_pos, int r, int tstyle, uint16_t fid, bool empty_min)
 {
     int fpx = ov_num_font_px(r), pad_x, pad_y, lh = 0;
-    box_pad_for(r, &pad_x, &pad_y);
+    ov_num_box_pad(r, &pad_x, &pad_y);
     RECT tr = text_box(t ? t : L"", n > 0 ? n : 0, text_pos, ov_text_pack(fpx, tstyle, fid), NULL, &lh);
     int w = tr.right - tr.left;
     if (n <= 0 && empty_min) {
@@ -74,7 +38,7 @@ RECT ov_num_callout_box(const WCHAR *t, int n, POINT text_pos, int r, int tstyle
 POINT ov_num_default_callout_pos(POINT c, int r)
 {
     int pad_x, pad_y;
-    box_pad_for(r, &pad_x, &pad_y);
+    ov_num_box_pad(r, &pad_x, &pad_y);
     RECT empty_box = ov_num_callout_box(L"", 0, (POINT){0, 0}, r, ov_text_style(), ov_text_font(), true);
     int bw = empty_box.right - empty_box.left;
     int bh = empty_box.bottom - empty_box.top;
@@ -97,7 +61,7 @@ POINT ov_num_default_callout_pos(POINT c, int r)
 POINT ov_num_drag_callout_pos(POINT c, POINT cur, int r)
 {
     int pad_x, pad_y;
-    box_pad_for(r, &pad_x, &pad_y);
+    ov_num_box_pad(r, &pad_x, &pad_y);
     RECT empty_box = ov_num_callout_box(L"", 0, (POINT){0, 0}, r, ov_text_style(), ov_text_font(), true);
     int bw = empty_box.right - empty_box.left;
     int bh = empty_box.bottom - empty_box.top;
@@ -127,45 +91,6 @@ POINT ov_num_drag_callout_pos(POINT c, POINT cur, int r)
     return (POINT){bl + pad_x, bt + pad_y};
 }
 
-/* Nearest point on the rounded border center-line of `box` from circle center `c`. */
-bool ov_num_connector_endpoints(POINT c, int r, RECT box, float *sx, float *sy, float *qx, float *qy)
-{
-    float cx = (float)c.x + 0.5f, cy = (float)c.y + 0.5f;
-    float hw = (float)(box.right - box.left) * 0.5f;
-    float hh = (float)(box.bottom - box.top) * 0.5f;
-    if (hw <= 0.f || hh <= 0.f)
-        return false;
-    float bcx = (float)box.left + hw, bcy = (float)box.top + hh;
-    float cr = corner_r_for(r);
-    if (cr > hw) cr = hw;
-    if (cr > hh) cr = hh;
-    float lw = ov_num_line_w(r);
-    float ix = hw - cr, iy = hh - cr;
-    float relx = cx - bcx, rely = cy - bcy;
-    float kx = relx < -ix ? -ix : relx > ix ? ix : relx;
-    float ky = rely < -iy ? -iy : rely > iy ? iy : rely;
-    float vx = relx - kx, vy = rely - ky;
-    float vlen = num_sqrt(vx * vx + vy * vy);
-    if (vlen <= cr)
-        return false;
-
-    float target_r = cr - lw * 0.5f;
-    if (target_r < 0.f) target_r = 0.f;
-    float px = bcx + kx + vx * (target_r / vlen);
-    float py = bcy + ky + vy * (target_r / vlen);
-    float dx = px - cx, dy = py - cy;
-    float dist = num_sqrt(dx * dx + dy * dy);
-    if (dist <= (float)r + 0.5f)
-        return false;
-
-    float start_r = (float)r > 0.5f ? (float)r - 0.5f : 0.f;
-    *sx = cx + dx * (start_r / dist);
-    *sy = cy + dy * (start_r / dist);
-    *qx = px;
-    *qy = py;
-    return true;
-}
-
 static bool anno_has_box(const OvAnno *a)
 {
     return a && a->npt >= 2 && (a->ntext > 0 || a == (const OvAnno *)(O + OV_ACT));
@@ -187,7 +112,7 @@ void ov_num_draw_circle(const Surf *s, HDC dc, POINT c, int r, int num, uint32_t
     int len = wsprintfW(nbuf, L"%d", num);
     float mult = len > 1 ? 1.05f : 1.25f;
     int px = MAXI(8, (int)((float)r * mult));
-    uint32_t tc = color_luma(color) > 1600 ? 0x000000u : 0xFFFFFFu;
+    uint32_t tc = ov_num_ink(color);
     RECT tr = {c.x - r, c.y - r, c.x + r + 1, c.y + r + 1};
     ov_text_draw_centered(dc, nbuf, len, tr, px, TEXT_BOLD, ui_font_face(), tc);
     GdiFlush();
@@ -195,22 +120,11 @@ void ov_num_draw_circle(const Surf *s, HDC dc, POINT c, int r, int num, uint32_t
 
 void ov_num_draw_box_chrome(const Surf *s, RECT box, int r, uint32_t border_col, uint32_t text_col, bool card)
 {
-    float cr = corner_r_for(r);
+    float cr = ov_num_corner_r(r);
     float lw = ov_num_line_w(r);
     if (card)
-        ui_round_fill(s, box, cr, card_bg_for(text_col), 255);
+        ui_round_fill(s, box, cr, ov_num_card_bg(text_col), 255);
     ui_round_border(s, box, cr, lw, border_col, 255);
-}
-
-static float seg_dist_pt(POINT p, float ax, float ay, float bx, float by)
-{
-    float px = (float)p.x + 0.5f, py = (float)p.y + 0.5f;
-    float vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
-    float t = l2 > 0.f ? ((px - ax) * vx + (py - ay) * vy) / l2 : 0.f;
-    if (t < 0.f) t = 0.f;
-    else if (t > 1.f) t = 1.f;
-    float dx = ax + t * vx - px, dy = ay + t * vy - py;
-    return num_sqrt(dx * dx + dy * dy);
 }
 
 static int hit_part(const OvAnno *a, POINT p, int margin)
@@ -234,7 +148,7 @@ static int hit_part(const OvAnno *a, POINT p, int margin)
     float sx, sy, qx, qy;
     if (ov_num_connector_endpoints(c, a->size, box, &sx, &sy, &qx, &qy)) {
         float tol = ov_num_line_w(a->size) * 0.5f + (float)margin + 1.f;
-        if (seg_dist_pt(p, sx, sy, qx, qy) <= tol)
+        if (ov_num_line_distance(p, sx, sy, qx, qy) <= tol)
             return 1;
     }
     return 0;

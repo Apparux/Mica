@@ -1,7 +1,7 @@
 /* Private state and rendering declarations for src/shelf/. */
 #pragma once
 #include "shelf/shelf.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 
 #define SHELF_MAX_EDGES 16
 #define SHELF_WIRE_LIMIT (128u * 1024u * 1024u)

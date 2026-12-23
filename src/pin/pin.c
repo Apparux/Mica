@@ -349,7 +349,7 @@ void pin_free(Pin *p)
     pin_text_free(p->text);
     img_destroy(&p->zoom_buf);
     img_destroy(&p->scaled_cache);
-    pin_mip_free(p);
+    pin_mip_free(p->mip);
     img_destroy(&p->img);
     mem_free(p);
 }

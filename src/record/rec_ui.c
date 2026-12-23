@@ -2,7 +2,7 @@
  *   SDF/ULW layered helpers, hover tooltip, hollow capture border,
  *   3-2-1 countdown badge, and Ready/Live control bar layout & painting. */
 #include "record/rec_internal.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include "ui/ui_chrome.h"
 #include "core/lang.h"
 #include <dwmapi.h>

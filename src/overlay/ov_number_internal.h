@@ -93,12 +93,9 @@ static inline void num_bump_act_ver(void)
     ov_put_int(OV_ACT_VER, ov_get_int(OV_ACT_VER) + 1);
 }
 
-int ov_num_font_px(int r);
-float ov_num_line_w(int r);
 RECT ov_num_callout_box(const WCHAR *t, int n, POINT text_pos, int r, int tstyle, uint16_t fid, bool empty_min);
 POINT ov_num_default_callout_pos(POINT c, int r);
 POINT ov_num_drag_callout_pos(POINT c, POINT cur, int r);
-bool ov_num_connector_endpoints(POINT c, int r, RECT box, float *sx, float *sy, float *qx, float *qy);
 RECT ov_num_anno_box(const OvAnno *a);
 void ov_num_draw_circle(const Surf *s, HDC dc, POINT c, int r, int num, uint32_t color);
 void ov_num_draw_box_chrome(const Surf *s, RECT box, int r, uint32_t border_col, uint32_t text_col, bool card);

@@ -3,7 +3,7 @@
 #include "capture/delay.h"
 #include "capture/shot.h"
 #include "image/image.h"
-#include "image/beautify.h"
+#include "shared/beautify/beautify.h"
 #include "core/lang.h"
 #include "ocr/ocr.h"
 #include "overlay/overlay.h"

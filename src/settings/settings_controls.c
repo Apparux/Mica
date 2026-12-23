@@ -1,7 +1,7 @@
 /* Owner-drawn combo boxes, progress bars, and recessed edit wells for Preferences. */
 #include <math.h>
 #include "settings/settings_internal.h"
-#include "image/beautify.h"
+#include "shared/beautify/beautify.h"
 #include <windowsx.h>
 
 /* Keep the native combo's selection, keyboard navigation, list and accessible

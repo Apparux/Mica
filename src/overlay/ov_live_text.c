@@ -7,8 +7,8 @@
 #include "image/image.h"
 #include "ocr/ocr.h"
 #include "pin/pin.h"
-#include "pin/pin_text.h"
-#include "render/draw.h"
+#include "shared/ocr/pin_text.h"
+#include "shared/draw/draw.h"
 #include "ui/notice.h"
 
 #define OV_LIVE_TEXT_DEBOUNCE_MS 180

@@ -12,6 +12,8 @@
 
 ## 2. 正式发布与版本同步清单
 
+> Windows 版从 GitHub 的“最新正式版”检查更新并下载安装包。只含 Mac 文件的版本必须标为 Pre-release 或取消“最新版本”标记，且不使用 `vX.Y.Z` 标签，见 [Mac 开发路线](../mac-roadmap.md#发布时必须注意)。
+
 用户明确指定正式版本号 `MAJOR.MINOR.PATCH` 后，按以下顺序同步（`TEMP` 绝不写入任何版本字段或 tag）：
 
 1. **`CHANGELOG.md`**：将置顶 `TEMP` 中属于本次发布的条目归入新版本 `## MAJOR.MINOR.PATCH`（不写日期），如仍有未发布项保留在 `TEMP`。

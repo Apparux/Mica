@@ -1,6 +1,6 @@
 /* Synthetic chat layout, no desktop capture, OCR files or personal data. */
-#include "ocr/privacy.h"
-#include "render/draw.h"
+#include "shared/ocr/privacy.h"
+#include "shared/draw/draw.h"
 
 static bool covered(const PrivacyMasks *masks, int n, RECT target)
 {

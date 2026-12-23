@@ -1,6 +1,6 @@
 /* Corner notices, centered helper toasts, and interactive post-recording / update cards. */
 #include "ui/notice.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include "image/image.h"
 #include "ui/ui_chrome.h"
 #include "core/lang.h"

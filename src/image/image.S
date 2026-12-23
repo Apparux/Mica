@@ -1364,7 +1364,7 @@ SFUNC hdrop_first
         cmp rdx, r14
         jae .Lhd_unlock                 /* no terminator */
         mov rcx, r13
-        call wcs_dup
+        call u16_dup
         mov r12, rax
         jmp .Lhd_unlock
 .Lhd_ansi:
@@ -1515,7 +1515,7 @@ FUNC clip_get_image
         jmp .Lgi_tlen
 .Lgi_tend:
         mov rcx, r14
-        call wcs_dup
+        call u16_dup
         mov r13, rax
         mov rcx, rbx
         API GlobalUnlock

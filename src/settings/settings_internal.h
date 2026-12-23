@@ -3,7 +3,7 @@
 #include "settings/settings.h"
 #include "translate/translate.h"
 #include "core/config.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include "core/lang.h"
 #include "resource.h"
 #include "ui/ripple.h"

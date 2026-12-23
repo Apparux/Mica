@@ -172,8 +172,9 @@ void config_defaults(Config *c)
         if (tool >= T_NUMBER)
             c->toolbar.folded |= 1u << tool;
     }
-    for (int act = 0; act < TB_ACT_COUNT; act++) {
-        c->toolbar.action_order[act] = (uint8_t)act;
+    for (int i = 0; i < TB_ACT_COUNT; i++) {
+        uint8_t act = kConfigDefaultActionOrder[i];
+        c->toolbar.action_order[i] = act;
         c->toolbar.action_enabled |= 1u << act;
         c->toolbar.action_key[act] = toolbar_action_default_key(act);
     }

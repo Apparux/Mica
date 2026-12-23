@@ -1944,14 +1944,14 @@ X(P_GITHUB, "在 GitHub 查看项目", "在 GitHub 檢視專案", "View on GitHu
 X(P_GLOBAL, "全局快捷键", "全域快速鍵", "Global shortcuts", "グローバルショートカット", "전역 단축키", "Raccourcis globaux", "Globale Tastenkürzel", "Atajos globales")
 X(P_TOOLBAR, "标注工具栏", "標註工具列", "Annotation toolbar", "注釈ツールバー", "주석 도구 모음",
   "Barre d’annotation", "Anmerkungsleiste", "Barra de anotaciones")
-X(P_TOOLBAR_HINT, "拖动行或点击悬停时的上、下箭头可调整顺序；点击右侧快捷键可自定义（Backspace 清除，Delete 恢复默认）；最右侧切换“主栏 / 折叠 / 停用”（关闭折叠时为“显示 / 停用”）。点击上方预览图标可快速定位，主栏的保存固定在取消左侧。更改从下次截图生效。",
-  "拖曳列或點擊懸停時的上、下箭頭可調整順序；點擊右側快速鍵可自訂（Backspace 清除，Delete 還原預設）；最右側切換「主列 / 摺疊 / 停用」（關閉摺疊時為「顯示 / 停用」）。點擊上方預覽圖示可快速定位，主列的儲存固定在取消左側。變更從下次截圖生效。",
-  "Drag a row or use its hover up/down arrows to reorder. Click a shortcut to customize it (Backspace clears, Delete resets). Pick Bar, More, or Off on the right (Show / Off when folding is off). Click a preview icon to jump to it. Save on the bar stays just before Cancel. Changes apply on the next capture.",
-  "行のドラッグやホバー時の上下矢印で順序を変更できます。ショートカットをクリックして編集（Backspace で解除、Delete で既定に戻す）、右側で「表示 / 格納 / オフ」を切り替えます（折りたたみオフ時は「表示 / オフ」）。上のプレビューアイコンから該当項目へ移動できます。バーの保存はキャンセルの直前に固定されます。次の撮影から適用されます。",
-  "행을 드래그하거나 호버 시 위/아래 화살표로 순서를 바꿉니다. 단축키를 클릭해 편집하고(Backspace 해제, Delete 기본값 복원), 오른쪽에서 '표시 / 접기 / 끄기'를 선택합니다(접기 해제 시 '표시 / 끄기'). 위 미리보기 아이콘을 클릭하면 해당 항목으로 이동합니다. 기본 도구 모음의 저장은 취소 바로 앞에 고정됩니다. 다음 캡처부터 적용됩니다.",
-  "Glissez une ligne ou utilisez ses flèches au survol pour réorganiser. Cliquez sur un raccourci pour le modifier (Retour arrière efface, Suppr réinitialise). Choisissez Barre, Plus ou Masqué à droite (Afficher / Masqué si non replié). Cliquez sur l’aperçu pour y accéder. Sauvegarder reste juste avant Annuler. Effectif à la prochaine capture.",
-  "Zum Sortieren ziehen oder Pfeile beim Überfahren nutzen. Auf ein Kürzel klicken zum Anpassen (Rücktaste löscht, Entf setzt zurück); rechts Leiste, Mehr oder Aus wählen (ohne Einklappen: Anzeigen / Aus). Klick auf die Vorschau springt zum Eintrag. Speichern bleibt direkt vor Abbrechen. Gilt ab der nächsten Aufnahme.",
-  "Arrastra una fila o usa sus flechas al pasar el cursor para reordenar. Haz clic en un atajo para editarlo (Retroceso borra, Supr restablece). Elige Barra, Más u Oculto a la derecha (Mostrar / Oculto sin contraer). Haz clic en la vista previa para ir al elemento. Guardar queda justo antes de Cancelar. Se aplica en la próxima captura.")
+X(P_TOOLBAR_HINT, "拖动行或按 Alt+↑/↓ 可调整顺序；点击右侧快捷键可自定义（Backspace 清除，Delete 恢复默认）；最右侧切换“主栏 / 折叠 / 停用”（关闭折叠时为“显示 / 停用”）。点击上方预览图标可快速定位，更改从下次截图生效。",
+  "拖曳列或按 Alt+↑/↓ 可調整順序；點擊右側快速鍵可自訂（Backspace 清除，Delete 還原預設）；最右側切換「主列 / 摺疊 / 停用」（關閉摺疊時為「顯示 / 停用」）。點擊上方預覽圖示可快速定位，變更從下次截圖生效。",
+  "Drag a row or press Alt+Up/Down to reorder. Click a shortcut to customize it (Backspace clears, Delete resets). Pick Bar, More, or Off on the right (Show / Off when folding is off). Click a preview icon to jump to it. Changes apply on the next capture.",
+  "行のドラッグまたは Alt+↑/↓ で順序を変更できます。ショートカットをクリックして編集（Backspace で解除、Delete で既定に戻す）、右側で「表示 / 格納 / オフ」を切り替えます（折りたたみオフ時は「表示 / オフ」）。上のプレビューアイコンから該当項目へ移動できます。次の撮影から適用されます。",
+  "행을 드래그하거나 Alt+↑/↓ 키로 순서를 바꿉니다. 단축키를 클릭해 편집하고(Backspace 해제, Delete 기본값 복원), 오른쪽에서 '표시 / 접기 / 끄기'를 선택합니다(접기 해제 시 '표시 / 끄기'). 위 미리보기 아이콘을 클릭하면 해당 항목으로 이동합니다. 다음 캡처부터 적용됩니다.",
+  "Glissez une ligne ou appuyez sur Alt+↑/↓ pour réorganiser. Cliquez sur un raccourci pour le modifier (Retour arrière efface, Suppr réinitialise). Choisissez Barre, Plus ou Masqué à droite (Afficher / Masqué si non replié). Cliquez sur l’aperçu pour y accéder. Effectif à la prochaine capture.",
+  "Zum Sortieren ziehen oder Alt+↑/↓ drücken. Auf ein Kürzel klicken zum Anpassen (Rücktaste löscht, Entf setzt zurück); rechts Leiste, Mehr oder Aus wählen (ohne Einklappen: Anzeigen / Aus). Klick auf die Vorschau springt zum Eintrag. Gilt ab der nächsten Aufnahme.",
+  "Arrastra una fila o pulsa Alt+↑/↓ para reordenar. Haz clic en un atajo para editarlo (Retroceso borra, Supr restablece). Elige Barra, Más u Oculto a la derecha (Mostrar / Oculto sin contraer). Haz clic en la vista previa para ir al elemento. Se aplica en la próxima captura.")
 X(P_TOOL_FOLD, "折叠工具栏", "摺疊工具列", "Fold toolbar", "ツールバーを折りたたむ", "도구 모음 접기",
   "Replier la barre d’outils", "Werkzeugleiste einklappen", "Contraer barra de herramientas")
 X(P_TOOLBAR_ACTIONS, "右侧功能按钮", "右側功能按鈕", "Right-side actions", "右側の機能ボタン", "오른쪽 기능 버튼",

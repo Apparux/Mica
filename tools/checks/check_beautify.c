@@ -1,9 +1,9 @@
 /* Beautify presets, config compatibility, 32bpp RGBA PNG export, matte flatten, and preview check. */
 #include "core/config.h"
 #include "core/lang.h"
-#include "image/beautify.h"
+#include "shared/beautify/beautify.h"
 #include "image/image.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 
 static int checks, failures;
 

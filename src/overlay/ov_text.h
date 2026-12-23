@@ -1,7 +1,7 @@
 /* 2x supersampled grayscale text measurement and rendering for screenshot annotations. */
 #pragma once
 #include "core/common.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 
 #ifndef TEXT_BOLD
 #define TEXT_BOLD        1

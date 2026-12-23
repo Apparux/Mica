@@ -3,7 +3,7 @@
 #include "app/cli_internal.h"
 #include "core/lang.h"
 #include "translate/translate.h"
-#include "net/json.h"
+#include "shared/text/json.h"
 
 void cli_print(const WCHAR *s, bool err)
 {

@@ -274,7 +274,6 @@ void pref_draw_tool_preview(HWND h, HDC dc)
     uint8_t bar_tools[T_LAST], bar_acts[TB_ACT_COUNT], more_items[T_LAST + TB_ACT_COUNT];
     bool more_act[T_LAST + TB_ACT_COUNT];
     int n_bt = 0, n_ba = 0, n_more = 0;
-    bool has_pin = false, has_save = false;
 
     for (int i = 0; i < T_LAST; i++) {
         uint8_t t = g_pref.cfg.toolbar.order[i];
@@ -296,19 +295,15 @@ void pref_draw_tool_preview(HWND h, HDC dc)
         if (fold_on && (g_pref.cfg.toolbar.action_folded & bit)) {
             more_items[n_more] = a;
             more_act[n_more++] = true;
-        } else if (a == TB_ACT_PIN) {
-            has_pin = true;
-        } else if (a == TB_ACT_SAVE) {
-            has_save = true;
         } else {
             bar_acts[n_ba++] = a;
         }
     }
 
     /* Main bar button count + separators */
-    int n_seps = (n_bt > 0 ? 1 : 0) + ((n_ba > 0 || n_more > 0) ? 1 : 0) + 1;
-    int n_btns = n_bt + 2 /* undo/redo */ + n_ba + (n_more > 0 ? 1 : 0) + (has_pin ? 1 : 0) +
-                 (has_save ? 1 : 0) + 2 /* close/ok */;
+    int n_hist = fold_on ? 1 : 2;
+    int n_seps = (n_bt > 0 ? 1 : 0) + 1;
+    int n_btns = n_bt + n_hist + n_ba + (fold_on ? 1 : 0) + 2 /* close/ok */;
     int avail = MAXI(pref_dip(h, 80), (rc.right - rc.left) - pref_dip(h, 24));
     int bs = pref_dip(h, 24), sep_w = pref_dip(h, 7), pad_x = pref_dip(h, 8);
     while (bs > pref_dip(h, 14) && n_btns * bs + n_seps * sep_w + 2 * pad_x > avail)
@@ -353,80 +348,55 @@ void pref_draw_tool_preview(HWND h, HDC dc)
         FillRect(dc, &(RECT){sx, bar_y + pref_dip(h, 7), sx + 1, bar_y + bh - pref_dip(h, 7)}, GetStockObject(DC_BRUSH));
         cx += sep_w;
     }
-    for (int u = 0; u < 2; u++) {
+    for (int u = 0; u < n_hist; u++) {
         RECT br = {cx, iy, cx + bs, iy + bs};
         RECT ib = {br.left + (bs - isz) / 2, br.top, br.left + (bs + isz) / 2, br.bottom};
         pref_icon(ib, u == 0 ? IC_UNDO : IC_REDO, g_pref_style.muted);
         cx += bs;
-    }
-    if (n_ba > 0 || n_more > 0) {
-        int sx = cx + sep_w / 2;
-        SetDCBrushColor(dc, g_pref_style.line);
-        FillRect(dc, &(RECT){sx, bar_y + pref_dip(h, 7), sx + 1, bar_y + bh - pref_dip(h, 7)}, GetStockObject(DC_BRUSH));
-        cx += sep_w;
-        for (int i = 0; i < n_ba; i++) {
-            RECT br = {cx, iy, cx + bs, iy + bs};
-            int si = st->nslots;
-            if (si < COUNTOF(st->slots)) {
-                st->slots[si].rc = br;
-                st->slots[si].actions = true;
-                st->slots[si].item = bar_acts[i];
-                st->nslots++;
-            }
-            if (st->hover_idx == si)
-                pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
-                              (float)pref_dip(h, 5), hot_bg);
-            RECT ib = {br.left + (bs - isz) / 2, br.top, br.left + (bs + isz) / 2, br.bottom};
-            pref_icon(ib, IC_UNDO + (kPrefActionBtns[bar_acts[i]] - B_UNDO), g_pref_style.ink);
-            cx += bs;
-        }
-        if (n_more > 0) {
-            RECT br = {cx, iy, cx + bs, iy + bs};
-            pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
-                          (float)pref_dip(h, 5), pref_tone(g_pref_style.card, g_pref_style.ink,
-                                                           g_pref_style.dark ? 22 : 10));
-            draw_three_dots(h, br, g_pref_style.ink);
-            cx += bs;
-        }
     }
     {
         int sx = cx + sep_w / 2;
         SetDCBrushColor(dc, g_pref_style.line);
         FillRect(dc, &(RECT){sx, bar_y + pref_dip(h, 7), sx + 1, bar_y + bh - pref_dip(h, 7)}, GetStockObject(DC_BRUSH));
         cx += sep_w;
-        static const uint8_t finish_acts[] = {TB_ACT_PIN, TB_ACT_SAVE};
-        const bool finish_on[] = {has_pin, has_save};
-        for (int f = 0; f < 2; f++) {
-            if (!finish_on[f])
-                continue;
-            RECT br = {cx, iy, cx + bs, iy + bs};
-            int si = st->nslots;
-            if (si < COUNTOF(st->slots)) {
-                st->slots[si].rc = br;
-                st->slots[si].actions = true;
-                st->slots[si].item = finish_acts[f];
-                st->nslots++;
-            }
-            if (st->hover_idx == si)
-                pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
-                              (float)pref_dip(h, 5), hot_bg);
-            RECT ib = {br.left + (bs - isz) / 2, br.top, br.left + (bs + isz) / 2, br.bottom};
-            pref_icon(ib, finish_acts[f] == TB_ACT_PIN ? IC_PIN : IC_SAVE, g_pref_style.ink);
-            cx += bs;
+    }
+    for (int i = 0; i < n_ba; i++) {
+        RECT br = {cx, iy, cx + bs, iy + bs};
+        int si = st->nslots;
+        if (si < COUNTOF(st->slots)) {
+            st->slots[si].rc = br;
+            st->slots[si].actions = true;
+            st->slots[si].item = bar_acts[i];
+            st->nslots++;
         }
-        for (int e = 0; e < 2; e++) {
-            RECT br = {cx, iy, cx + bs, iy + bs};
-            if (e == 1) {
-                pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
-                              (float)pref_dip(h, 6), g_pref_style.high ? g_pref_style.selected : g_pref_style.accent);
-                if (g_pref_style.high)
-                    pref_px_shape((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f,
-                                  (float)br.bottom - 1.f, (float)pref_dip(h, 6), 1.f, g_pref_style.ink);
-            }
-            RECT ib = {br.left + (bs - isz) / 2, br.top, br.left + (bs + isz) / 2, br.bottom};
-            pref_icon(ib, e == 0 ? IC_CLOSE : IC_OK, e == 1 ? g_pref_style.on_accent : g_pref_style.muted);
-            cx += bs;
+        if (st->hover_idx == si)
+            pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
+                          (float)pref_dip(h, 5), hot_bg);
+        RECT ib = {br.left + (bs - isz) / 2, br.top, br.left + (bs + isz) / 2, br.bottom};
+        pref_icon(ib, IC_UNDO + (kPrefActionBtns[bar_acts[i]] - B_UNDO), g_pref_style.ink);
+        cx += bs;
+    }
+    if (fold_on) {
+        RECT br = {cx, iy, cx + bs, iy + bs};
+        if (n_more > 0)
+            pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
+                          (float)pref_dip(h, 5), pref_tone(g_pref_style.card, g_pref_style.ink,
+                                                           g_pref_style.dark ? 22 : 10));
+        draw_three_dots(h, br, g_pref_style.ink);
+        cx += bs;
+    }
+    for (int e = 0; e < 2; e++) {
+        RECT br = {cx, iy, cx + bs, iy + bs};
+        if (e == 1) {
+            pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
+                          (float)pref_dip(h, 6), g_pref_style.high ? g_pref_style.selected : g_pref_style.accent);
+            if (g_pref_style.high)
+                pref_px_shape((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f,
+                              (float)br.bottom - 1.f, (float)pref_dip(h, 6), 1.f, g_pref_style.ink);
         }
+        RECT ib = {br.left + (bs - isz) / 2, br.top, br.left + (bs + isz) / 2, br.bottom};
+        pref_icon(ib, e == 0 ? IC_CLOSE : IC_OK, e == 1 ? g_pref_style.on_accent : g_pref_style.muted);
+        cx += bs;
     }
 
     if (n_more > 0) {

@@ -1,5 +1,5 @@
 #include "translate/translate.h"
-#include "net/json.h"
+#include "shared/text/json.h"
 #include "core/lang.h"
 #include <wincrypt.h>
 #define TR_WIDE_(s) L##s

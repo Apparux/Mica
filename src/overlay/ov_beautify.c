@@ -1,7 +1,7 @@
 /* Per-capture screenshot beautification toggle and export hook. */
 #include "overlay/ov_internal.h"
 #include "overlay/overlay.h"
-#include "image/beautify.h"
+#include "shared/beautify/beautify.h"
 
 static BeautifyPrefs B;
 static bool b_alpha;

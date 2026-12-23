@@ -1,7 +1,7 @@
 /* Highlighter (T_MARKER) mode state, OCR text-snap dragging, smoothing, and button rendering. */
 #include "overlay/ov_internal.h"
 #include "overlay/ov_cursor.h"
-#include "pin/pin_text.h"
+#include "shared/ocr/pin_text.h"
 #include <math.h>
 
 enum { MK_DRAG_NONE, MK_DRAG_TEXT, MK_DRAG_FREE, MK_DRAG_LINE, MK_DRAG_AREA };

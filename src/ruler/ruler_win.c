@@ -2,7 +2,7 @@
  * the mouse. They are layered, take no focus or clicks, and stay out of
  * captures so screenshots do not include them. */
 #include "ruler/ruler_win.h"
-#include "ruler/ruler.h"
+#include "shared/annotate/ruler.h"
 #include "ui/ui_chrome.h"
 #include <dwmapi.h>
 #include <math.h>

@@ -2,7 +2,7 @@
 #pragma once
 #include "translate/translate_picture.h"
 #include "core/lang.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include <math.h>
 
 #define LAYER_CLASS L"Mica.trlayer"

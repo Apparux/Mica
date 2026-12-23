@@ -1,7 +1,7 @@
 /* Long screenshot interactive window controller: hollow resize frame, tick loop,
  * window procedures, hotkeys, and completion actions (OCR, edit, pin, save, copy). */
 #include "scroll/scroll_internal.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include "image/image.h"
 #include "core/lang.h"
 #include "ocr/ocr.h"
@@ -21,6 +21,8 @@
 #define TIMER_GRAB 1
 #define HK_CANCEL 1
 #define HK_DONE 2
+ScrollUi scroll_ui;
+
 enum { SC_EDGE_L = 1, SC_EDGE_R = 2, SC_EDGE_T = 4, SC_EDGE_B = 8 };
 
 extern uint8_t O[]; /* the capture's state (ov_layout.inc) */
@@ -45,7 +47,7 @@ static int frame_handle_sz(void) { return MAXI(8, scroll_px(8)) & ~1; }
 /* The whole frame stands outside the region: what lies on it would be in the picture. */
 static int frame_pad(void)
 {
-    return L.locked ? frame_border_t() : frame_handle_sz();
+    return U.locked ? frame_border_t() : frame_handle_sz();
 }
 
 static RECT frame_handle_rect(int idx, int w, int h)
@@ -63,16 +65,16 @@ static RECT frame_handle_rect(int idx, int w, int h)
 
 static void frame_sync_geom(void)
 {
-    L.frame_t = frame_pad();
-    if (!L.frame || !IsWindow(L.frame))
+    U.frame_t = frame_pad();
+    if (!U.frame || !IsWindow(U.frame))
         return;
-    if (L.locked) {
-        win_move_frame(L.frame, L.rc, frame_border_t());
+    if (U.locked) {
+        win_move_frame(U.frame, L.rc, frame_border_t());
         return;
     }
     int w = L.rc.right - L.rc.left, h = L.rc.bottom - L.rc.top;
-    int pad = L.frame_t, bt = frame_border_t();
-    SetWindowPos(L.frame, HWND_TOPMOST, L.rc.left - pad, L.rc.top - pad, w + 2 * pad, h + 2 * pad,
+    int pad = U.frame_t, bt = frame_border_t();
+    SetWindowPos(U.frame, HWND_TOPMOST, L.rc.left - pad, L.rc.top - pad, w + 2 * pad, h + 2 * pad,
                  SWP_NOACTIVATE | SWP_NOZORDER);
     HRGN rgn = CreateRectRgn(pad - bt, pad - bt, pad + w + bt, pad + h + bt);
     if (!rgn)
@@ -90,7 +92,7 @@ static void frame_sync_geom(void)
             DeleteObject(hrg);
         }
     }
-    if (!SetWindowRgn(L.frame, rgn, TRUE))
+    if (!SetWindowRgn(U.frame, rgn, TRUE))
         DeleteObject(rgn);
 }
 
@@ -132,23 +134,23 @@ static void frame_paint(HWND h)
     HBRUSH accent = CreateSolidBrush(RGB(37, 99, 235));
     FillRect(dc, &ps.rcPaint, accent);
     DeleteObject(accent);
-    if (!L.locked) {
+    if (!U.locked) {
         int hs = frame_handle_sz();
-        if (L.handleimg.w != hs || L.handleimg.h != hs) {
-            img_destroy(&L.handleimg);
-            img_create(&L.handleimg, hs, hs);
-            if (L.handleimg.px) {
-                Surf s = surf_img(&L.handleimg, 0, 0);
+        if (U.handleimg.w != hs || U.handleimg.h != hs) {
+            img_destroy(&U.handleimg);
+            img_create(&U.handleimg, hs, hs);
+            if (U.handleimg.px) {
+                Surf s = surf_img(&U.handleimg, 0, 0);
                 d_fill(&s, (RECT){0, 0, hs, hs}, 0x2563EBu);
                 ui_handle_draw(&s, (RECT){0, 0, hs, hs}, 1.5f * L.s, 1.5f * L.s, 0xFFFFFFu, 0x2563EBu, false);
                 GdiFlush();
             }
         }
-        if (L.handleimg.dc) {
+        if (U.handleimg.dc) {
             int w = L.rc.right - L.rc.left, hgt = L.rc.bottom - L.rc.top;
             for (int i = 0; i < 8; i++) {
                 RECT hr = frame_handle_rect(i, w, hgt);
-                BitBlt(dc, hr.left, hr.top, hs, hs, L.handleimg.dc, 0, 0, SRCCOPY);
+                BitBlt(dc, hr.left, hr.top, hs, hs, U.handleimg.dc, 0, 0, SRCCOPY);
             }
         }
     }
@@ -164,59 +166,59 @@ static void bar_size(int *bw, int *bh)
 static RECT bar_reposition(void)
 {
     RECT bar_rc = {0, 0, 0, 0};
-    if (!L.bar || !IsWindow(L.bar))
+    if (!U.bar || !IsWindow(U.bar))
         return bar_rc;
     MONITORINFO mi = {sizeof mi};
     GetMonitorInfoW(MonitorFromRect(&L.rc, MONITOR_DEFAULTTONEAREST), &mi);
-    POINT bar = bar_position(L.rc, mi.rcWork, L.barimg.w, L.barimg.h, L.frame_t + scroll_px(6));
-    bar_rc = (RECT){bar.x, bar.y, bar.x + L.barimg.w, bar.y + L.barimg.h};
-    SetWindowPos(L.bar, HWND_TOPMOST, bar.x, bar.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+    POINT bar = bar_position(L.rc, mi.rcWork, U.barimg.w, U.barimg.h, U.frame_t + scroll_px(6));
+    bar_rc = (RECT){bar.x, bar.y, bar.x + U.barimg.w, bar.y + U.barimg.h};
+    SetWindowPos(U.bar, HWND_TOPMOST, bar.x, bar.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
     return bar_rc;
 }
 
 static void view_setup(const RECT *mon, const RECT *work, const RECT *bar_rc)
 {
-    if (L.view) {
-        DestroyWindow(L.view);
-        L.view = NULL;
+    if (U.view) {
+        DestroyWindow(U.view);
+        U.view = NULL;
     }
-    img_destroy(&L.viewimg);
+    img_destroy(&U.viewimg);
     mem_free(L.thumb);
     L.thumb = NULL;
     L.tw = L.trows = L.tcap = 0;
 
     int w = L.rc.right - L.rc.left;
     ScrollViewLayout vl;
-    if (scroll_view_layout(L.rc, *mon, *work, *bar_rc, L.frame_t, L.s, &vl)) {
+    if (scroll_view_layout(L.rc, *mon, *work, *bar_rc, U.frame_t, L.s, &vl)) {
         int vw = vl.rc.right - vl.rc.left, vh = vl.rc.bottom - vl.rc.top;
         L.tw = vl.tw;
         L.tcap = (int)((int64_t)L.max_rows * L.tw / w) + 1;
         L.thumb = mem_alloc((size_t)L.tcap * L.tw * 4);
-        L.view = L.thumb ? make(WS_EX_LAYERED | WS_EX_TRANSPARENT, vl.rc.left, vl.rc.top, vw, vh) : NULL;
-        if (!L.view || !img_create(&L.viewimg, vw, vh)) {
-            if (L.view) { DestroyWindow(L.view); L.view = NULL; }
+        U.view = L.thumb ? make(WS_EX_LAYERED | WS_EX_TRANSPARENT, vl.rc.left, vl.rc.top, vw, vh) : NULL;
+        if (!U.view || !img_create(&U.viewimg, vw, vh)) {
+            if (U.view) { DestroyWindow(U.view); U.view = NULL; }
             mem_free(L.thumb);
             L.thumb = NULL;
             L.tw = 0;
         } else {
             int round = 1; /* DWMWCP_DONOTROUND: SDF rounded corners handle transparency */
-            DwmSetWindowAttribute(L.view, 33, &round, sizeof round);
+            DwmSetWindowAttribute(U.view, 33, &round, sizeof round);
         }
     }
 }
 
 /* Other screenshot tools may capture these windows, but the region is read off the screen
  * too: one that has to stand on it is excluded from capture, the others are told to the tracker.
- * A low region needs the rows right next to it (L.clear): then none may cover them. */
+ * A low region needs the rows right next to it (U.clear): then none may cover them. */
 static void cover_sync(void)
 {
     RECT r, common;
     L.ncover = 0;
-    HWND windows[] = {L.frame, L.bar, L.view};
+    HWND windows[] = {U.frame, U.bar, U.view};
     for (int i = 0; i < COUNTOF(windows); i++) {
         if (!windows[i] || !GetWindowRect(windows[i], &r))
             continue;
-        bool over = L.clear || (windows[i] != L.frame && IntersectRect(&common, &r, &L.rc));
+        bool over = U.clear || (windows[i] != U.frame && IntersectRect(&common, &r, &L.rc));
         bool hidden = SetWindowDisplayAffinity(windows[i], over ? 0x11u : 0u) && over; /* WDA_EXCLUDEFROMCAPTURE */
         if (!hidden)
             L.cover[L.ncover++] = r;
@@ -225,14 +227,14 @@ static void cover_sync(void)
 
 static void frame_lock(void)
 {
-    if (L.locked)
+    if (U.locked)
         return;
-    L.locked = true;
-    if (L.frame && IsWindow(L.frame)) {
-        LONG_PTR ex = GetWindowLongPtrW(L.frame, GWL_EXSTYLE);
-        SetWindowLongPtrW(L.frame, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
+    U.locked = true;
+    if (U.frame && IsWindow(U.frame)) {
+        LONG_PTR ex = GetWindowLongPtrW(U.frame, GWL_EXSTYLE);
+        SetWindowLongPtrW(U.frame, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
         frame_sync_geom();
-        InvalidateRect(L.frame, NULL, FALSE);
+        InvalidateRect(U.frame, NULL, FALSE);
     }
     bar_reposition();
     cover_sync();
@@ -252,24 +254,24 @@ static void long_apply_resize(void)
     GetMonitorInfoW(MonitorFromRect(&L.rc, MONITOR_DEFAULTTONEAREST), &mi);
     view_setup(&mi.rcMonitor, &mi.rcWork, &bar_rc);
     cover_sync();
-    L.quiet = 0;
-    L.ui_dirty = false;
-    L.last_ui_ms = 0;
-    if (L.view) {
+    U.quiet = 0;
+    U.ui_dirty = false;
+    U.last_ui_ms = 0;
+    if (U.view) {
         scroll_view_update();
-        SetWindowPos(L.view, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(U.view, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     scroll_bar_update();
-    SetWindowPos(L.bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    SetTimer(L.bar, TIMER_GRAB, TICK_MS, NULL);
+    SetWindowPos(U.bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
 }
 
 /* the text panel is gone: the keys and the scrolling are the long screenshot's again */
 static void reading_end(void)
 {
-    L.reading = false;
+    U.reading = false;
     hotkeys(true);
-    SetTimer(L.bar, TIMER_GRAB, TICK_MS, NULL);
+    SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
     scroll_bar_update();
 }
 
@@ -278,9 +280,9 @@ static void sample_frame(void)
     bool was_first = L.first, was_lost = L.lost;
     int rows = L.rows, pos = L.pos;
     if (was_first) { /* only now: the capture window is gone and the page is what lies below */
-        L.clear = scroll_track_open() && L.h < scroll_px(480);
+        U.clear = scroll_grab_open() && L.h < scroll_px(480);
         cover_sync();
-        if (L.clear) {
+        if (U.clear) {
             DwmFlush();
             DwmFlush(); /* gone from what is read */
         }
@@ -289,38 +291,38 @@ static void sample_frame(void)
         return;
     ULONGLONG now = GetTickCount64();
     if (!scroll_stitch_frame()) {
-        if (++L.quiet == QUIET_TICKS)
-            SetTimer(L.bar, TIMER_GRAB, TICK_QUIET_MS, NULL);
-        if (L.ui_dirty && (L.quiet == 2 || now - L.last_ui_ms >= UI_THROTTLE_MS)) {
-            if (L.view)
+        if (++U.quiet == QUIET_TICKS)
+            SetTimer(U.bar, TIMER_GRAB, TICK_QUIET_MS, NULL);
+        if (U.ui_dirty && (U.quiet == 2 || now - U.last_ui_ms >= UI_THROTTLE_MS)) {
+            if (U.view)
                 scroll_view_update();
             scroll_bar_update();
-            L.last_ui_ms = now;
-            L.ui_dirty = false;
+            U.last_ui_ms = now;
+            U.ui_dirty = false;
         }
         return;
     }
-    if (L.quiet >= QUIET_TICKS || was_first) {
+    if (U.quiet >= QUIET_TICKS || was_first) {
         if (was_first)
             LOGF("scroll", "first_frame rows=%d lost=%d", L.rows, L.lost);
-        SetTimer(L.bar, TIMER_GRAB, TICK_MS, NULL);
+        SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
     }
-    if (!L.locked && L.rows > L.h)
+    if (!U.locked && L.rows > L.h)
         frame_lock();
-    L.quiet = 0;
+    U.quiet = 0;
     scroll_thumb_update();
-    bool need_view = L.view && (rows != L.rows || pos != L.pos || was_lost != L.lost || L.healed_any);
+    bool need_view = U.view && (rows != L.rows || pos != L.pos || was_lost != L.lost || L.healed_any);
     bool need_bar = (rows != L.rows || was_lost != L.lost);
-    if (need_view || need_bar || L.ui_dirty) {
-        if (was_first || was_lost != L.lost || !L.last_ui_ms || (now - L.last_ui_ms >= UI_THROTTLE_MS)) {
-            if (need_view || (L.view && L.ui_dirty))
+    if (need_view || need_bar || U.ui_dirty) {
+        if (was_first || was_lost != L.lost || !U.last_ui_ms || (now - U.last_ui_ms >= UI_THROTTLE_MS)) {
+            if (need_view || (U.view && U.ui_dirty))
                 scroll_view_update();
-            if (need_bar || L.ui_dirty)
+            if (need_bar || U.ui_dirty)
                 scroll_bar_update();
-            L.last_ui_ms = now;
-            L.ui_dirty = false;
+            U.last_ui_ms = now;
+            U.ui_dirty = false;
         } else if (need_view || need_bar) {
-            L.ui_dirty = true;
+            U.ui_dirty = true;
         }
     }
 }
@@ -332,7 +334,7 @@ static void tick(void)
         long_end();
         return;
     }
-    if (L.reading) { /* until the text panel is closed */
+    if (U.reading) { /* until the text panel is closed */
         if (ocr_picture_shown())
             return;
         reading_end();
@@ -358,49 +360,49 @@ static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         frame_paint(h);
         return 0;
     case WM_SETCURSOR:
-        if (L.on && !L.locked && !L.reading && LOWORD(lp) == HTCLIENT) {
+        if (U.on && !U.locked && !U.reading && LOWORD(lp) == HTCLIENT) {
             POINT pt;
             GetCursorPos(&pt);
             ScreenToClient(h, &pt);
             int w = L.rc.right - L.rc.left, hgt = L.rc.bottom - L.rc.top;
-            int e = L.drag_edges ? L.drag_edges : frame_hit_edges(pt.x, pt.y, w, hgt);
+            int e = U.drag_edges ? U.drag_edges : frame_hit_edges(pt.x, pt.y, w, hgt);
             SetCursor(LoadCursorW(NULL, edge_cursor_id(e)));
             return TRUE;
         }
         break;
     case WM_LBUTTONDOWN:
-        if (L.on && !L.locked && !L.reading) {
+        if (U.on && !U.locked && !U.reading) {
             POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             int w = L.rc.right - L.rc.left, hgt = L.rc.bottom - L.rc.top;
             int e = frame_hit_edges(pt.x, pt.y, w, hgt);
             if (!e)
                 break;
-            L.drag_edges = e;
-            GetCursorPos(&L.drag_pt);
-            L.drag_rc0 = L.rc;
-            KillTimer(L.bar, TIMER_GRAB);
-            if (L.view)
-                ShowWindow(L.view, SW_HIDE);
+            U.drag_edges = e;
+            GetCursorPos(&U.drag_pt);
+            U.drag_rc0 = L.rc;
+            KillTimer(U.bar, TIMER_GRAB);
+            if (U.view)
+                ShowWindow(U.view, SW_HIDE);
             SetCapture(h);
             scroll_bar_update();
             return 0;
         }
         break;
     case WM_MOUSEMOVE:
-        if (L.on && !L.locked && L.drag_edges) {
+        if (U.on && !U.locked && U.drag_edges) {
             POINT pt;
             GetCursorPos(&pt);
-            int dx = pt.x - L.drag_pt.x, dy = pt.y - L.drag_pt.y;
-            RECT nr = L.drag_rc0;
+            int dx = pt.x - U.drag_pt.x, dy = pt.y - U.drag_pt.y;
+            RECT nr = U.drag_rc0;
             const int min_sz = 32;
-            if (L.drag_edges & SC_EDGE_L) nr.left = CLAMPI(nr.left + dx, L.vscr_rc.left, nr.right - min_sz);
-            if (L.drag_edges & SC_EDGE_R) nr.right = CLAMPI(nr.right + dx, nr.left + min_sz, L.vscr_rc.right);
-            if (L.drag_edges & SC_EDGE_T) nr.top = CLAMPI(nr.top + dy, L.vscr_rc.top, nr.bottom - min_sz);
-            if (L.drag_edges & SC_EDGE_B) nr.bottom = CLAMPI(nr.bottom + dy, nr.top + min_sz, L.vscr_rc.bottom);
+            if (U.drag_edges & SC_EDGE_L) nr.left = CLAMPI(nr.left + dx, U.vscr_rc.left, nr.right - min_sz);
+            if (U.drag_edges & SC_EDGE_R) nr.right = CLAMPI(nr.right + dx, nr.left + min_sz, U.vscr_rc.right);
+            if (U.drag_edges & SC_EDGE_T) nr.top = CLAMPI(nr.top + dy, U.vscr_rc.top, nr.bottom - min_sz);
+            if (U.drag_edges & SC_EDGE_B) nr.bottom = CLAMPI(nr.bottom + dy, nr.top + min_sz, U.vscr_rc.bottom);
             if (!rect_eq(&nr, &L.rc)) {
                 L.rc = nr;
                 frame_sync_geom();
-                InvalidateRect(L.frame, NULL, FALSE);
+                InvalidateRect(U.frame, NULL, FALSE);
                 bar_reposition();
                 scroll_bar_update();
             }
@@ -409,22 +411,22 @@ static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         break;
     case WM_LBUTTONUP:
     case WM_CAPTURECHANGED:
-        if (L.drag_edges) {
-            L.drag_edges = 0;
+        if (U.drag_edges) {
+            U.drag_edges = 0;
             if (GetCapture() == h)
                 ReleaseCapture();
-            if (!L.on)
+            if (!U.on)
                 return 0;
-            if (!rect_eq(&L.rc, &L.drag_rc0)) {
+            if (!rect_eq(&L.rc, &U.drag_rc0)) {
                 long_apply_resize();
             } else {
-                if (L.view)
-                    SetWindowPos(L.view, HWND_TOPMOST, 0, 0, 0, 0,
+                if (U.view)
+                    SetWindowPos(U.view, HWND_TOPMOST, 0, 0, 0, 0,
                                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                SetWindowPos(L.bar, HWND_TOPMOST, 0, 0, 0, 0,
+                SetWindowPos(U.bar, HWND_TOPMOST, 0, 0, 0, 0,
                              SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 scroll_bar_update();
-                SetTimer(L.bar, TIMER_GRAB, TICK_MS, NULL);
+                SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
             }
         }
         return 0;
@@ -438,27 +440,27 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 1;
     if (m == WM_MOUSEACTIVATE)
         return MA_NOACTIVATE; /* the keyboard stays with the page being scrolled */
-    if (h == L.view && m == WM_PAINT) {
+    if (h == U.view && m == WM_PAINT) {
         scroll_view_paint(h);
         return 0;
     }
-    if (h == L.frame)
+    if (h == U.frame)
         return frame_proc(h, m, wp, lp);
-    if (h != L.bar || !L.on)
+    if (h != U.bar || !U.on)
         return DefWindowProcW(h, m, wp, lp);
     switch (m) {
     case WM_PAINT: scroll_bar_paint(h); return 0;
     case WM_TIMER: tick(); return 0;
     case WM_HOTKEY:
         LOGF("scroll", "WM_HOTKEY wp=%d", (int)wp);
-        if (wp == HK_DONE && L.drag_edges)
+        if (wp == HK_DONE && U.drag_edges)
             return 0;
         long_done(wp == HK_DONE ? BT_OK : BT_CLOSE);
         return 0;
     case WM_MOUSEMOVE: {
         int at = bar_hit(lp);
-        if (at != L.hover) {
-            L.hover = at;
+        if (at != U.hover) {
+            U.hover = at;
             scroll_bar_update();
         }
         TRACKMOUSEEVENT tme = {sizeof tme, TME_LEAVE, h, 0};
@@ -466,16 +468,16 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_MOUSELEAVE:
-        L.hover = L.down = -1;
+        U.hover = U.down = -1;
         scroll_bar_update();
         return 0;
     case WM_LBUTTONDOWN:
-        L.down = bar_hit(lp);
+        U.down = bar_hit(lp);
         scroll_bar_update();
         return 0;
     case WM_LBUTTONUP: {
-        int at = bar_hit(lp), was = L.down;
-        L.down = -1;
+        int at = bar_hit(lp), was = U.down;
+        U.down = -1;
         scroll_bar_update();
         if (at >= 0 && at == was)
             long_done(at);
@@ -497,7 +499,7 @@ static void show_windows(bool show)
         scroll_view_update();
         scroll_bar_update();
     }
-    HWND windows[] = {L.frame, L.view, L.bar}; /* raise the buttons last */
+    HWND windows[] = {U.frame, U.view, U.bar}; /* raise the buttons last */
     for (int i = 0; i < COUNTOF(windows); i++) {
         HWND wnd = windows[i];
         if (!wnd)
@@ -513,39 +515,40 @@ static void show_windows(bool show)
 static void hotkeys(bool on)
 {
     if (on) {
-        BOOL ok1 = RegisterHotKey(L.bar, HK_CANCEL, 0, VK_ESCAPE);
-        BOOL ok2 = RegisterHotKey(L.bar, HK_DONE, 0, VK_RETURN);
+        BOOL ok1 = RegisterHotKey(U.bar, HK_CANCEL, 0, VK_ESCAPE);
+        BOOL ok2 = RegisterHotKey(U.bar, HK_DONE, 0, VK_RETURN);
         LOGF("scroll", "hotkeys on esc=%d enter=%d", ok1 != 0, ok2 != 0);
     } else {
-        UnregisterHotKey(L.bar, HK_CANCEL);
-        UnregisterHotKey(L.bar, HK_DONE);
+        UnregisterHotKey(U.bar, HK_CANCEL);
+        UnregisterHotKey(U.bar, HK_DONE);
     }
 }
 
 static void long_end_ex(bool notify)
 {
-    if (!L.on)
+    if (!U.on)
         return;
     LOGF("scroll", "long_end rows=%d", L.rows);
-    L.on = false;
-    if (L.bar) {
-        KillTimer(L.bar, TIMER_GRAB);
+    U.on = false;
+    if (U.bar) {
+        KillTimer(U.bar, TIMER_GRAB);
         hotkeys(false);
     }
-    if (L.reading)
+    if (U.reading)
         ocr_picture_hide();
-    if (L.drag_edges && L.frame && GetCapture() == L.frame)
+    if (U.drag_edges && U.frame && GetCapture() == U.frame)
         ReleaseCapture();
-    HWND w[3] = {L.frame, L.bar, L.view};
+    HWND w[3] = {U.frame, U.bar, U.view};
     for (int i = 0; i < 3; i++)
         if (w[i])
             DestroyWindow(w[i]);
     scroll_stitch_free();
-    img_destroy(&L.handleimg);
-    img_destroy(&L.barimg);
-    img_destroy(&L.viewimg);
+    img_destroy(&U.handleimg);
+    img_destroy(&U.barimg);
+    img_destroy(&U.viewimg);
     mem_free(L.thumb);
     memset(&L, 0, sizeof L);
+    memset(&U, 0, sizeof U);
     if (notify)
         capture_note(END_LONG_DONE, NULL, true);
 }
@@ -557,17 +560,17 @@ static void long_end(void) { long_end_ex(true); }
  * which ends the long screenshot like copying the picture does. */
 static void long_text(bool panel)
 {
-    if (L.reading) { /* the button again: the panel goes, scrolling goes on */
+    if (U.reading) { /* the button again: the panel goes, scrolling goes on */
         ocr_picture_hide();
         reading_end();
         return;
     }
     int rows = L.rows;
     RECT beside = L.rc, view;
-    if (L.view && GetWindowRect(L.view, &view))
+    if (U.view && GetWindowRect(U.view, &view))
         beside = rect_union(beside, view);
     scroll_stitch_finish(); /* with what the last frame has below the canvas */
-    bool sent = ocr_picture(L.canvas, L.w, L.rows, beside, panel ? L.bar : NULL);
+    bool sent = ocr_picture(L.canvas, L.w, L.rows, beside, panel ? U.bar : NULL);
     L.rows = rows;
     L.trows = MINI(L.trows, rows * L.tw / L.w);
     if (!sent && ocr_there) { /* the module is there, the picture could not be handed over: it stays */
@@ -578,9 +581,9 @@ static void long_text(bool panel)
         long_end();
         return;
     }
-    L.reading = true;
+    U.reading = true;
     hotkeys(false); /* Enter and Esc are for the panel's text now */
-    SetTimer(L.bar, TIMER_GRAB, 300, NULL);
+    SetTimer(U.bar, TIMER_GRAB, 300, NULL);
     scroll_bar_update();
 }
 
@@ -591,16 +594,16 @@ static void long_done(int button)
 {
     LOGF("scroll", "long_done btn=%d first=%d rows=%d", button, L.first, L.rows);
     if (button == BT_CLOSE && !L.first && L.rows) { /* a picture would be lost: the user may be asked first */
-        bool keys = !L.reading;
+        bool keys = !U.reading;
         if (keys)
             hotkeys(false); /* Esc and Enter are the question's while it shows */
-        KillTimer(L.bar, TIMER_GRAB);
-        bool go = leave_ok(L.bar);
-        if (!L.on)
+        KillTimer(U.bar, TIMER_GRAB);
+        bool go = leave_ok(U.bar);
+        if (!U.on)
             return; /* ended meanwhile: a capture began */
         if (!go) {
-            SetTimer(L.bar, TIMER_GRAB, L.reading ? 300 : TICK_MS, NULL);
-            if (keys && !L.reading)
+            SetTimer(U.bar, TIMER_GRAB, U.reading ? 300 : TICK_MS, NULL);
+            if (keys && !U.reading)
                 hotkeys(true);
             return;
         }
@@ -609,18 +612,18 @@ static void long_done(int button)
         long_end();
         return;
     }
-    if (!L.reading)
+    if (!U.reading)
         sample_frame(); /* the last scroll may have arrived between timer ticks */
     if (button == BT_OCR || button == BT_OCRCOPY) {
         long_text(button == BT_OCR);
         return;
     }
-    if (L.reading) {
+    if (U.reading) {
         ocr_picture_hide();
-        L.reading = false;
+        U.reading = false;
         hotkeys(true); /* as long_end and the save dialog expect them */
     }
-    KillTimer(L.bar, TIMER_GRAB);
+    KillTimer(U.bar, TIMER_GRAB);
     int rows = L.rows;
     scroll_stitch_finish();
     HWND daemon = *(HWND *)(O + OV_DAEMON);
@@ -637,8 +640,8 @@ static void long_done(int button)
         L.rows = rows;
         L.trows = MINI(L.trows, rows * L.tw / L.w);
         MessageBeep(MB_ICONWARNING);
-        L.quiet = 0;
-        SetTimer(L.bar, TIMER_GRAB, TICK_MS, NULL);
+        U.quiet = 0;
+        SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
         return;
     }
     bool done; /* false: the dialog was cancelled, or the pin or the copy failed */
@@ -648,7 +651,7 @@ static void long_done(int button)
         show_windows(false);
         hotkeys(false); /* Enter and Esc are the dialog's now */
         done = save_dialog(path, COUNTOF(path), (L.rc.left + L.rc.right) / 2, (L.rc.top + L.rc.bottom) / 2);
-        if (!L.on || mine != begun)
+        if (!U.on || mine != begun)
             return; /* ended while the dialog was open, maybe by a capture that began another */
         if (done && !capture_saved(path, L.canvas, L.w, L.w, L.rows)) {
             MessageBoxW(NULL, T(OV_SAVE_FAILED), L"Mica", MB_OK | MB_ICONWARNING);
@@ -674,8 +677,8 @@ static void long_done(int button)
         } else {
             MessageBeep(MB_ICONWARNING);
         }
-        L.quiet = 0;
-        SetTimer(L.bar, TIMER_GRAB, TICK_MS, NULL);
+        U.quiet = 0;
+        SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
         return;
     }
     if (button == BT_SAVE) {
@@ -702,7 +705,7 @@ static POINT bar_position(RECT rc, RECT work, int bw, int bh, int gap)
 }
 
 /* Called by the capture, which closes right after: the selection becomes the region. */
-bool long_active(void) { return L.on; }
+bool long_active(void) { return U.on; }
 
 void long_begin(void)
 {
@@ -721,11 +724,11 @@ void long_begin(void)
     }
     POINT mid = {(rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2};
     int vx0 = GetSystemMetrics(SM_XVIRTUALSCREEN), vy0 = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    L.vscr_rc = (RECT){vx0, vy0, vx0 + GetSystemMetrics(SM_CXVIRTUALSCREEN), vy0 + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+    U.vscr_rc = (RECT){vx0, vy0, vx0 + GetSystemMetrics(SM_CXVIRTUALSCREEN), vy0 + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
     L.rc = rc, L.s = dpi_scale_at(mid);
-    L.locked = L.clear = false;
-    L.hover = L.down = -1;
-    L.on = true;
+    U.locked = U.clear = false;
+    U.hover = U.down = -1;
+    U.on = true;
     if (!scroll_stitch_start(w, h)) {
         LOGF("scroll", "long_begin abort: stitch_start failed canvas=%d chash=%d fhash=%d phash=%d table=%d vote=%d shot=%d",
              L.canvas != NULL, L.chash != NULL, L.fhash != NULL, L.phash != NULL,
@@ -745,9 +748,9 @@ void long_begin(void)
     const RECT *mon = &mi.rcMonitor;
 
     /* the frame: a solid accent ring + 8 handles matching the capture overlay until scrolling starts */
-    L.frame = win_make_frame(LONG_CLASS, rc, frame_border_t(), WS_EX_LAYERED);
+    U.frame = win_make_frame(LONG_CLASS, rc, frame_border_t(), WS_EX_LAYERED);
     frame_sync_geom();
-    int gap = L.frame_t + scroll_px(6);
+    int gap = U.frame_t + scroll_px(6);
     /* the bar: below the region, else above it, else inside its bottom edge */
     int bw, bh;
     bar_size(&bw, &bh);
@@ -756,25 +759,25 @@ void long_begin(void)
     /* the strip with the long picture: right of the region, else left, else over it */
     view_setup(mon, &mi.rcWork, &bar_rc);
     SetLastError(0);
-    L.bar = make(WS_EX_LAYERED, bar.x, bar.y, bw, bh);
+    U.bar = make(WS_EX_LAYERED, bar.x, bar.y, bw, bh);
     DWORD bar_err = GetLastError();
-    bool bar_img_ok = L.bar && img_create(&L.barimg, bw, bh);
+    bool bar_img_ok = U.bar && img_create(&U.barimg, bw, bh);
     LOGF("scroll", "long_begin wins frame=%d view=%d bar=%d bar=(%d,%d,%d,%d) err=%lu",
-         L.frame != NULL, L.view != NULL, L.bar != NULL, bar.x, bar.y, bw, bh, (unsigned long)bar_err);
+         U.frame != NULL, U.view != NULL, U.bar != NULL, bar.x, bar.y, bw, bh, (unsigned long)bar_err);
     if (!bar_img_ok) {
-        LOGF("scroll", "long_begin abort: bar=%d barimg=%d err=%lu", L.bar != NULL, L.barimg.px != NULL,
+        LOGF("scroll", "long_begin abort: bar=%d barimg=%d err=%lu", U.bar != NULL, U.barimg.px != NULL,
              (unsigned long)bar_err);
         long_end();
         return;
     }
     int round = 1; /* DWMWCP_DONOTROUND: SDF rounded corners handle transparency */
-    DwmSetWindowAttribute(L.bar, 33, &round, sizeof round);
+    DwmSetWindowAttribute(U.bar, 33, &round, sizeof round);
     cover_sync();
     hotkeys(true);
     show_windows(true);
     LOGF("scroll", "long_begin shown frame_vis=%d view_vis=%d bar_vis=%d",
-         L.frame ? IsWindowVisible(L.frame) : -1, L.view ? IsWindowVisible(L.view) : -1,
-         L.bar ? IsWindowVisible(L.bar) : -1);
-    SetTimer(L.bar, TIMER_GRAB, 150, NULL); /* the first frame: once the capture window is off the screen */
+         U.frame ? IsWindowVisible(U.frame) : -1, U.view ? IsWindowVisible(U.view) : -1,
+         U.bar ? IsWindowVisible(U.bar) : -1);
+    SetTimer(U.bar, TIMER_GRAB, 150, NULL); /* the first frame: once the capture window is off the screen */
     capture_note(END_LONG, NULL, true);
 }

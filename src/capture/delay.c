@@ -3,7 +3,7 @@
  *                      with smooth clockwise progress arc, left-click capture, right-click/Esc cancel
  *   show_ui = false -> silent timer for headless CLI capture (--full / --window / --rect). */
 #include "capture/delay.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include "core/lang.h"
 #include <dwmapi.h>
 #include <math.h>

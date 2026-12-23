@@ -1,7 +1,10 @@
 /* Regions followed frame by frame, with the page around them: synthetic screens, no desktop access. */
-#include "scroll/scroll_stitch.c"
-#include "scroll/scroll_track.c"
+#include "core/common.h"
+#include "shared/scroll/scroll_stitch.c"
+#include "shared/scroll/scroll_track.c"
 #include "core/util.c"
+#include "core/platform_win.c"
+#include "shared/base.c"
 #include <stdio.h>
 
 enum { SW = 900, SH = 900, DOC = 6000, SIDE = 200, HEAD = 40, INPUT_H = 90, LINE = 22 };
@@ -106,7 +109,8 @@ static void begin(RECT rc, const char *tag)
                  MINI(SH, (int)rc.bottom + 480)};
     if (alone)
         area = rc;
-    check(track_alloc(area, rc), "tracker starts", tag);
+    scroll_track_open(area);
+    check(trk.on, "tracker starts", tag);
 }
 
 static void verify(int from, int to, const char *tag)

@@ -1,7 +1,10 @@
 /* Feed synthetic viewports through the real stitcher, without reading the desktop. */
-#include "scroll/scroll_stitch.c"
-#include "scroll/scroll_track.c"
+#include "core/common.h"
+#include "shared/scroll/scroll_stitch.c"
+#include "shared/scroll/scroll_track.c"
 #include "core/util.c"
+#include "core/platform_win.c"
+#include "shared/base.c"
 #include <stdio.h>
 
 enum { WIDTH = 64, HEIGHT = 64, LIMIT = 112, TW = 16 };

@@ -1,0 +1,28 @@
+// What Swift sees after "import MicaCore". Internal headers stay out.
+module MicaCore {
+    header "base.h"
+    header "platform.h"
+
+    header "annotate/annotation_tools.h"
+    header "annotate/anno.h"
+    header "annotate/ruler.h"
+    header "beautify/beautify_prefs.h"
+    header "beautify/beautify.h"
+    header "detect/panels.h"
+    header "draw/draw.h"
+    header "image/pin_scale.h"
+    header "image/pin_xform.h"
+    header "image/zoom.h"
+    header "ocr/ocr_lines.h"
+    header "ocr/pin_text.h"
+    header "ocr/pp_ocr.h"
+    header "ocr/privacy.h"
+    header "qr/qr.h"
+    header "scroll/scroll_layout.h"
+    header "scroll/scroll_stitch.h"
+    header "text/json.h"
+    header "text/lang_detect.h"
+    header "text/para.h"
+
+    export *
+}

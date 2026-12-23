@@ -20,6 +20,7 @@ try {
         [pscustomobject]@{ Name = 'privacy';       Suite = 'fast';    Path = 'tools/checks/check_privacy.ps1' }
         [pscustomobject]@{ Name = 'qr';            Suite = 'fast';    Path = 'tools/checks/check_qr.ps1' }
         [pscustomobject]@{ Name = 'rec_gif';       Suite = 'fast';    Path = 'tools/checks/check_rec_gif.ps1' }
+        [pscustomobject]@{ Name = 'shared';        Suite = 'fast';    Path = 'tools/checks/shared/check_shared.ps1' }
         [pscustomobject]@{ Name = 'snap_point';    Suite = 'fast';    Path = 'tools/checks/check_snap_point.ps1' }
         [pscustomobject]@{ Name = 'scroll_crop';   Suite = 'fast';    Path = 'tools/checks/check_scroll_crop.ps1' }
         [pscustomobject]@{ Name = 'scroll_stitch'; Suite = 'fast';    Path = 'tools/checks/check_scroll_stitch.ps1' }

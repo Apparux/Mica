@@ -4,7 +4,7 @@
 #include "overlay/overlay.h"
 #include "overlay/ov_internal.h"
 #include "pin/pin.h"
-#include "pin/pin_text.h"
+#include "shared/ocr/pin_text.h"
 
 static int fixture_scan_count, fixture_cancel_count, fixture_last_serial;
 static RECT fixture_last_sel;
@@ -43,7 +43,7 @@ extern void undo(void);
 extern void annos_reset(void);
 extern void canvas_free(void);
 
-static PinOcrWire *make_test_wire(int id, const WCHAR *text, RECT rc, DWORD *out_size)
+static PinOcrWire *make_test_wire(int id, const WCHAR *text, RECT rc, size_t *out_size)
 {
     OcrLine line = {.rc = rc, .text = 0, .len = lstrlenW(text)};
     ocr_horizontal_quad(&line);
@@ -123,7 +123,7 @@ void check_overlay_live_text(HWND fixture_hwnd)
     ov_live_text_on_timer();
     tray_check(fixture_scan_count == 0, "Disabled capture_live_text must not start OCR scans");
 
-    DWORD wire_sz = 0;
+    size_t wire_sz = 0;
     PinOcrWire *w_bad = make_test_wire(1, L"Hello world", (RECT){10, 20, 110, 40}, &wire_sz);
     tray_check(w_bad && !ov_live_text_apply(1, w_bad, wire_sz),
                "ov_live_text_apply must reject payloads while disabled");
@@ -298,7 +298,7 @@ void check_overlay_live_text(HWND fixture_hwnd)
                 str_addn(&ct, &cpos, 1);
             }
         OcrOut o2 = {.line = lines, .n = 2, .chars = ch, .centers = ct};
-        DWORD w2_sz = 0;
+        size_t w2_sz = 0;
         PinOcrWire *w2 = pin_text_pack(fixture_last_serial, &o2, &w2_sz);
         str_free(&ch);
         str_free(&ct);

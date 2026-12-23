@@ -9,11 +9,13 @@
 | [docs/rules/architecture.md](docs/rules/architecture.md) | 新增/移动/拆分文件，或改动模块边界、文案/i18n、配置、资源、图标、翻译、HTTP/IPC |
 | [docs/rules/c-and-asm.md](docs/rules/c-and-asm.md) | 改动 `.S`、`.inc`、捕获/覆盖层/光栅化或 C/汇编共享结构与偏移 |
 | [docs/rules/verification.md](docs/rules/verification.md) | 运行/新增回归检查、手工验证或调整资源生命周期 |
+| [docs/mac-guide.md](docs/mac-guide.md)、[docs/mac-selection.md](docs/mac-selection.md)、[docs/mac-roadmap.md](docs/mac-roadmap.md) | 改动 `src/shared/`、`Package.swift` 或 Mac 端代码 |
 | [docs/rules/release-and-sync.md](docs/rules/release-and-sync.md) | 打包、更新 OCR/模型清单、发布升版或选择性同步上游 |
 
 ## 技术栈与运行时红线
 
-- **原生无 CRT**：应用代码仅用 **C11 + GNU as x86-64 汇编**（大写 `.S`、Intel 语法），直调 Win32/GDI/DXGI/D3D11；不引入 C++/Rust/托管运行时/Web UI；保留 MinGW-w64 `-nostdlib`、`-nostartfiles` 与入口 `start`，禁止链接 CRT 绕过问题。
+- **原生无 CRT**：Windows 应用代码仅用 **C11 + GNU as x86-64 汇编**（大写 `.S`、Intel 语法），直调 Win32/GDI/DXGI/D3D11；不引入 C++/Rust/托管运行时/Web UI；保留 MinGW-w64 `-nostdlib`、`-nostartfiles` 与入口 `start`，禁止链接 CRT 绕过问题。
+- **Mac 端例外**：`mac/` 用 Swift 与 AppKit，不受本节 Windows 限制，但同样不引入第三方库与 Web UI；`src/shared/` 两端共用，仍须满足无 CRT 要求。
 - **库与内存**：仅用现有标准头及 `src/core/crt.c` 已实现函数；堆内存优先 `mem_alloc`/`mem_grow`/`mem_free`。
 - **自动选区**在冻结帧像素就绪后检测面板和控件，按同一容器内的控件位置推断分组，移动鼠标时复用检测结果。释放像素或解除映射前须停止后台读图。
 - **开发工具与可选模块**：Python/PowerShell/Batch 仅限开发构建打包，禁作运行时依赖；OCR（ONNX Runtime/模型）与离线翻译为可选辅助进程模块，不得成为基础截图前提。
@@ -21,7 +23,7 @@
 
 ## 架构、布局与源码体量红线
 
-- **分层与禁堆根**：`src/` 按 16 个域目录分层（`L0→L1→L2→L2.5→L3` 严格单向向下依赖），`tools/` 分 `checks/`、`gen/`、`pack/`、`lib/`；**严禁向 `src/` 或 `tools/` 根目录堆放新文件**。进程边界：`Mica.exe` 常驻+辅助模式、`Mica.com` 经 `WM_COPYDATA` 通信、`setup` 嵌入前两者须最后构建。
+- **分层与禁堆根**：`src/` 按 16 个域目录分层（`L0→L1→L2→L2.5→L3` 严格单向向下依赖），Windows 与 macOS 共用的算法放 `src/shared/`（最底层，不含系统界面头，内部用相对路径包含），`tools/` 分 `checks/`、`gen/`、`pack/`、`lib/`；**严禁向 `src/` 或 `tools/` 根目录堆放新文件**。进程边界：`Mica.exe` 常驻+辅助模式、`Mica.com` 经 `WM_COPYDATA` 通信、`setup` 嵌入前两者须最后构建。
 - **内聚与边界**：一文件一领域；最小公有 `<module>.h` + 模块私有 `<module>_internal.h`（禁跨模块包含内部头，文件私有加 `static`）；新增 C 拆分必须用真实 `.c` 单元，禁增 C `.inc` 片段拼接。
 - **源码体量区间（仅限 `src/**` 与 `tools/**` 源码/脚本，不适用于 `docs/**`、`README*`、`CHANGELOG.md`、`FEATURES.md`、`res/*.txt`、`skills/**` 等文档）**：`.c` 150–800 行（硬上限 1,200）、`.S` 300–1,500（上限 2,500）、公有 `.h` ≤150（250）、`*_internal.h` ≤200（350）、工具 `.c` 100–500（800）、脚本 ≤300（500）；历史超标文件执行**只减不增**棘轮规则。豁免与清单见 [docs/rules/architecture.md](docs/rules/architecture.md)。
 

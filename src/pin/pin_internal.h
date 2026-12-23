@@ -1,7 +1,10 @@
 /* Shared only by the pin window, its commands, transforms and renderer. */
 #pragma once
-#include "pin/pin_text.h"
-#include "image/qr.h"
+#include "shared/image/pin_scale.h"
+#include "shared/image/pin_xform.h"
+#include "shared/image/zoom.h"
+#include "shared/ocr/pin_text.h"
+#include "shared/qr/qr.h"
 
 #define PIN_COL_ACCENT  0x2563EBu
 #define PIN_COL_THROUGH 0xF59E0Bu
@@ -21,14 +24,9 @@ typedef struct {
     HANDLE clock;
     PTP_WAIT wait;
     double last_ms, end_ms, frame_ms;
-    POINT anchor;
-    float fx, fy, target;
+    ZoomAnchor hold;
+    float target;
 } PinWheel;
-
-typedef struct {
-    uint32_t *px;
-    int w, h;
-} PinMip;
 
 typedef struct Pin {
     int id;
@@ -128,20 +126,8 @@ void pin_qr_shutdown(void);
 void pin_qr_menu_append(const Pin *p, HMENU m, int base_cmd);
 bool pin_qr_menu_exec(Pin *p, int cmd, int base_cmd);
 
-/* pin_xform.c */
-bool pin_img_rotate_90(const Img *src, Img *dst, bool cw);
-void pin_img_flip_h(Img *img);
-void pin_img_flip_v(Img *img);
-RECT pin_rotate_rect(RECT cur, int nw, int nh, RECT work, bool single_mon);
-
-/* pin_paint.c / pin_scale.c / pin_zoom.c */
+/* pin_paint.c / pin_zoom.c */
 HFONT pin_label_font(float s, const WCHAR *text);
-bool pin_scale_preview(const Img *src, int w, int h);
-bool pin_scale_filtered(const Img *src, int w, int h);
-bool pin_resample(const Img *src, int w, int h, Img *dst, int left, int top);
-void pin_mip_free(Pin *p);
-bool pin_resample_fast(Pin *p, int w, int h, uint32_t *dst_px, int dst_stride, int left, int top, int slice_w,
-                       int slice_h);
 void pin_wheel_input(Pin *p, int delta, POINT anchor);
 void pin_wheel_tick(Pin *p);
 void pin_wheel_cancel(Pin *p);

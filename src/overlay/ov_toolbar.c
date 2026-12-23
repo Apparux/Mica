@@ -127,7 +127,6 @@ void ov_toolbar_begin(void)
         tb_order[tb_count++] = B_UNDO;
         tb_order[tb_count++] = -1;
         tb_more_actions[tb_more_actions_count++] = B_REDO;
-        bool pin = false, save = false;
         for (int i = 0; i < TB_ACT_COUNT; i++) {
             int act = tb->action_order[i];
             unsigned bit = 1u << act;
@@ -138,18 +137,10 @@ void ov_toolbar_begin(void)
                 continue;
             if (tb->action_folded & bit)
                 tb_more_actions[tb_more_actions_count++] = id;
-            else if (id == B_PIN)
-                pin = true;
-            else if (id == B_SAVE)
-                save = true;
             else
                 tb_order[tb_count++] = id;
         }
         tb_order[tb_count++] = B_MORE; /* redo remains available even without other folded items */
-        if (pin)
-            tb_order[tb_count++] = B_PIN;
-        if (save)
-            tb_order[tb_count++] = B_SAVE;
         tb_order[tb_count++] = B_CLOSE;
         tb_order[tb_count++] = B_OK;
     } else {
@@ -163,23 +154,14 @@ void ov_toolbar_begin(void)
         tb_order[tb_count++] = B_UNDO;
         tb_order[tb_count++] = B_REDO;
         tb_order[tb_count++] = -1;
-        bool pin = false, save = false;
         for (int i = 0; i < TB_ACT_COUNT; i++) {
             int act = tb->action_order[i];
             int id = kTbActionBtn[act];
             if (!(tb->action_enabled & (1u << act)))
                 continue;
-            if (id == B_PIN)
-                pin = true;
-            else if (id == B_SAVE)
-                save = true;
-            else if (ocr_there || (id != B_OCR && id != B_OCRCOPY))
+            if (ocr_there || (id != B_OCR && id != B_OCRCOPY))
                 tb_order[tb_count++] = id;
         }
-        if (pin)
-            tb_order[tb_count++] = B_PIN;
-        if (save)
-            tb_order[tb_count++] = B_SAVE;
         tb_order[tb_count++] = B_CLOSE;
         tb_order[tb_count++] = B_OK;
     }

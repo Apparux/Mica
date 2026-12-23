@@ -4,6 +4,7 @@
 
 extern const WCHAR *const kConfigToolNames[T_COUNT];
 extern const WCHAR *const kConfigActionNames[TB_ACT_COUNT];
+extern const uint8_t kConfigDefaultActionOrder[TB_ACT_COUNT];
 
 WCHAR *config_trim_ws(WCHAR *s);
 void config_beautify_defaults(BeautifyPrefs *b);

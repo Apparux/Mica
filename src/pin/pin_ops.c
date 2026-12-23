@@ -114,7 +114,7 @@ void pin_apply_xform(Pin *p, PinXform op)
             return;
         }
         img_destroy(&p->scaled_cache);
-        pin_mip_free(p);
+        pin_mip_free(p->mip);
         img_destroy(&p->img);
         p->img = next;
     } else {
@@ -123,7 +123,7 @@ void pin_apply_xform(Pin *p, PinXform op)
         else
             pin_img_flip_v(&p->img);
         img_destroy(&p->scaled_cache);
-        pin_mip_free(p);
+        pin_mip_free(p->mip);
     }
 
     pin_schedule_rescan(p);
@@ -148,7 +148,7 @@ void pin_apply_xform(Pin *p, PinXform op)
                          wr.top >= mi.rcMonitor.top && wr.bottom <= mi.rcMonitor.bottom;
         }
         RECT nr = pin_rotate_rect(wr, nw, nh, work, single_mon);
-        p->wheel.anchor = (POINT){INT32_MIN, INT32_MIN};
+        p->wheel.hold.at = (POINT){INT32_MIN, INT32_MIN};
         pin_layout_label(p, msg, nw, nh);
         pin_apply_resize_now(p, nr.left, nr.top, nw, nh, g_pin.frame);
         pin_sync_chrome(p, false);

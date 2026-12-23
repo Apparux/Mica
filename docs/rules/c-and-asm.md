@@ -21,9 +21,11 @@
 - **核心与捕获布局**：
   - `src/core/asm.inc`：x64 宏与通用基础结构偏移（`RECT`、`POINT`、`Surf`、`Img`、`Str`、`OvTiming`）。
   - `src/capture/shot_layout.inc`：`SHOT_MAX_TILES`、`TILE_*`、`SHOT_*`、`SHOW_*` 捕获布局常量，由 `shot.S`、`present.S` 与 `ov_layout.inc` 共享，彻底避免 `capture → overlay` 逆向依赖。
-  - `src/core/annotation_tools.h`：标注工具编号 `T_*` 单一定义，由 C 配置/设置与汇编覆盖层共享。
+  - `src/shared/annotate/annotation_tools.h`：标注工具编号 `T_*` 单一定义，由 C 配置/设置与汇编覆盖层共享。
 - **渲染与覆盖层内部契约**：
   - `src/render/draw_internal.inc`：`draw.S` 与 `draw_aa.S` 共享的 SIMD/像素宏及跨单元 ABI 约定（`draw_cpu`、`draw_cpu_probe`、`draw_mask_get`）。
+  - `src/shared/draw/raster.c`：`draw.S` 与 `draw_aa.S` 的 C 版本，供其他平台使用。两者须逐像素一致，改动时一并修改，由 `check_shared.ps1` 核对。
+  - `src/shared/annotate/anno.h`：标注结构 `OvAnno`，与 `ov_layout.inc` 的 `AN_*` 偏移对应，由 `ov_style.h` 的断言核对。
   - `src/overlay/ov_layout.inc`：覆盖层状态 `O`、标注 `Anno`、撤销操作 `Op`、工具栏项 `Item` 与窗口结构偏移的单一事实源。变更 `Shot`、`Tile`、标注或覆盖层状态时，必须同步更新对应 C 结构体、汇编偏移/大小常量及全部读写位置。
   - `src/overlay/ov_paint_internal.inc`：`ov_paint.S`、`ov_paint_layout.S` 与 `ov_paint_widgets.S` 共享的 `ovp_st` 缩放表布局、跨单元自定义寄存器 ABI 契约及 `TFUNC` 宏。
   - 覆盖层内部 C↔ASM `extern` 声明集中维护于 `src/overlay/ov_internal.h`，禁止在多个 `.c` 文件中重复手写零散 `extern`。

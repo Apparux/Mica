@@ -1,0 +1,188 @@
+# Mac 开发指南
+
+给 Mac 版开发者。本文说明共用代码里有什么、怎么接，哪些要在 Mac 端重新实现，以及两端一起维护时的规则。为什么选这些技术，见 [Mac 技术选型](mac-selection.md)；先做什么、做到什么程度，见 [Mac 开发路线](mac-roadmap.md)。
+
+产品功能以 [FEATURES.md](../FEATURES.md) 为准，仓库约定见 [AGENTS.md](../AGENTS.md)。
+
+## 现在的状态
+
+- `src/shared/` 的算法已从 Windows 代码中分离，Windows 版正在使用同一份代码。
+- `Package.swift`、模块映射和核对程序已写好。它们在 Windows 上用 clang 以 macOS 为目标编译通过，**但还没有在真正的 Mac 上构建和运行过**。
+- `mac/` 目录和 Mac 应用还不存在，由你创建。
+
+## 第一步：确认共用代码在你的 Mac 上结果一致
+
+安装 Xcode 后，在仓库根目录运行：
+
+```sh
+swift run -c release check_shared | diff - tools/checks/shared/shared_golden.txt
+```
+
+没有任何输出就是通过。它用固定输入跑 47 个用例，并核对每个结果的哈希。
+
+- 编译失败：多半是工具链差异，请直接修 `Package.swift`、`module.modulemap` 或 `platform_posix.c`。
+- 某几行不同：运行 `swift run -c release check_shared <用例名>` 单独看。**不要改基准文件**，先找出两端为什么不同。
+- 只有编码相关的二维码用例不同：先检查 `platform_posix.c` 里的 `iconv`，它是唯一没有在 macOS 上运行过的系统调用转换。
+
+通过后再开始写界面。
+
+## 建立 Mac 工程
+
+```text
+Package.swift          Swift 包 MicaCore，必须留在根目录
+src/shared/            共用代码
+tools/checks/shared/   核对程序和基准
+mac/                   你的 Xcode 工程、Swift 代码、资源
+```
+
+1. 在 `mac/` 下新建 AppKit 应用工程，最低系统 macOS 14，`LSUIElement` 设为 `YES`，Bundle ID 用 `io.github.dark-hxx.Mica`。
+2. 选择 **File → Add Package Dependencies → Add Local**，添加仓库根目录，链接 `MicaCore`。
+3. Swift 里写 `import MicaCore`。
+
+建议按功能分目录，如 `mac/Mica/Capture`、`Overlay`、`Pin`、`Record`、`Settings`。每个功能只依赖 `MicaCore` 和一个很薄的公共层，功能之间不互相引用。
+
+首版建议用 Swift 5 语言模式。共用代码有一个全局的 `scroll_state`，Swift 6 模式可能把直接访问它判为并发错误。
+
+## 共用代码的约定
+
+先读 `src/shared/base.h` 和 `platform.h`，这两个文件加起来不到 200 行。
+
+| 约定 | 内容 |
+| --- | --- |
+| 像素 | 32 位 `0xAARRGGBB`，小端内存顺序是 B、G、R、A，对应 `kCVPixelFormatType_32BGRA` |
+| 行方向 | 第一行在最上面 |
+| 行距 | `stride` 以像素计。`CVPixelBuffer` 给的是字节数，要除以 4。`PanelTile.pitch` 例外，以字节计 |
+| `Img` | 行距必须等于宽度。`CVPixelBuffer` 常有行尾填充，放进 `Img` 时要逐行复制 |
+| 坐标 | 像素坐标，原点在左上。AppKit 的点坐标和左下原点在边界处换算一次 |
+| `RECT` | 半开区间，不包含 `right` 和 `bottom` |
+| 缩放 | 参数 `s`、`scale`、`screen` 中 1 表示 100%，Retina 屏传 2 |
+| 文字 | UTF-16，`WCHAR` 在 Swift 中是 `UInt16`。大多数接口要求以 0 结尾 |
+| 内存 | 共用代码返回的内存用 `mem_free` 或对应的 `*_free` 释放，不能用 `free` |
+| 失败 | 返回 `false`、`NULL` 或 -1，具体含义写在各头文件里 |
+
+线程：
+
+- 长截图（`scroll_*`）同一时间只有一个，全程在同一条线程上调用。
+- 绘制（`d_*`、`ov_*` 的绘制函数、`d_icon`、`ruler_draw`）共用一块缓存，只在一条线程上调用。用完可调 `draw_release` 归还。
+- 二维码扫描可以放到任意后台线程。PP-OCR 的逐行识别可以并行，每条线程用自己的 `PpScratch`。
+
+Swift 里的几个小坑：
+
+- C 的定长数组会变成很长的元组，例如 `PanelList.boxes`、`PrivacyMasks.rect`。用 `withUnsafeBytes` 转成缓冲区再读。
+- `PrivacyMasks` 有 16 KB，放在堆上。
+- `PinText` 是不透明类型，在 Swift 里是 `OpaquePointer`。用一个小类包住它，在 `deinit` 里调用 `pin_text_free`。
+- 取消标志是 `volatile LONG *`，要指向一块地址不变的内存，不能用 `&变量` 临时取址。
+
+## 共用代码有什么
+
+以下路径都在 `src/shared/` 下，头文件里有完整说明。
+
+| 模块 | 头文件 | 主要入口 |
+| --- | --- | --- |
+| 栅格化与图标 | `draw/draw.h` | `d_fill`、`d_line`、`d_polyline`、`d_ellipse`、`d_arrow`、`d_mosaic`、`d_gaussian_blur`、`d_lens`、`d_spot`、`d_icon` |
+| 标注 | `annotate/anno.h`、`annotation_tools.h` | 矩形、椭圆、箭头、荧光笔和序号的绘制、命中检测和手柄，都以 `OvAnno` 为输入 |
+| 标尺 | `annotate/ruler.h` | `ruler_move`、`ruler_label`、`ruler_draw`、`ruler_tick_step` |
+| 截图美化 | `beautify/beautify.h` | `beautify_apply`，以及设置页用的预览和色卡 |
+| 面板检测 | `detect/panels.h` | `panel_detect` |
+| 缩放与旋转 | `image/pin_scale.h`、`pin_xform.h`、`zoom.h` | `pin_resample`、`pin_resample_fast`、`pin_img_rotate_90`、`zoom_wheel`、`zoom_step` |
+| 长截图 | `scroll/scroll_stitch.h`、`scroll_layout.h` | 见下文 |
+| 二维码与条形码 | `qr/qr.h` | `qr_gray_snap_bgra`、`qr_scan_gray`、`qr_format_open_url` |
+| 识别结果 | `ocr/ocr_lines.h` | `ocr_arrange`、`ocr_text`、`ocr_table`、`ocr_bands` |
+| 原位选字 | `ocr/pin_text.h` | 见下文 |
+| 隐私遮挡 | `ocr/privacy.h` | `privacy_detect` |
+| PP-OCR 前后处理 | `ocr/pp_ocr.h` | 以后接 PP-OCR 时用，不含推理 |
+| 段落划分 | `text/para.h` | 以后接 line2para 时用，不含推理 |
+| 语种判断 | `text/lang_detect.h` | `lang_detect`、`lang_resolve` |
+| JSON | `text/json.h` | 自定义翻译服务的模板和取值。Mac 端自己的数据用 `Codable` |
+
+系统相关的函数已在 `platform_posix.c` 和 `text/char_class.c` 中实现。如果想让 `Img` 直接使用 `IOSurface`，可以改写 `img_create`，`Img.owner` 就是为此留的。
+
+### 长截图
+
+```text
+scroll_state.rc = 选区（屏幕像素）    scroll_state.s = 缩放
+scroll_stitch_start(w, h)
+scroll_track_open(区域)             可选，小选区更稳
+循环：
+    im = scroll_frame(&at)          要把屏幕的 at 区域读进 im
+    读屏
+    scroll_frame_done()
+    scroll_stitch_frame()           返回 false 表示没有新内容
+scroll_stitch_finish()              结果是 scroll_state.canvas，宽 w，高 rows
+scroll_stitch_free()                无论是否成功都要调用
+```
+
+- 传给 `scroll_track_open` 的区域，由 `scroll_track_area()` 裁到当前显示器和被滚动的窗口内。做法参照 `src/scroll/scroll_grab.c`。
+- 它返回 `true` 时会读取选区之外的画面。用 `SCContentFilter` 排除 Mica 的窗口即可，不需要填 `cover`。
+- `scroll_state.lost` 为真时提示用户往回滚一点。
+- 需要实时缩略图时，设置 `thumb`、`tw`、`tcap`，每帧后调用 `scroll_thumb_update()`。
+
+### 把 Vision 的结果接进来
+
+原位选字、表格、隐私遮挡和段落划分都只认 `OcrOut`，不关心是哪个引擎识别的。
+
+1. Vision 的框是 0 到 1 的归一化坐标，原点在左下。换算成左上原点的像素坐标。
+2. 每行填一个 `OcrLine`：`rc`、`score`、`text` 和 `len`。水平行调用 `ocr_horizontal_quad` 填好 `quad` 和 `direction`，斜行自己填四个角。
+3. 所有文字依次写进 `chars`，用 `ocr_take_text` 可以一并写入 `centers`。
+4. `centers` 是每个 UTF-16 单元沿行方向的中心位置，范围 0 到 65535。可以从 `VNRecognizedText.boundingBox(for:)` 算出。没有它，选字的字符边界会不准。
+5. 调用 `ocr_arrange` 排成阅读顺序。
+
+`line` 数组由 `ocr_free` 释放，所以要用 `mem_alloc` 或 `mem_grow` 分配。
+
+原位选字接着这样用：`pin_text_pack` 打包，`pin_text_from_wire` 生成 `PinText`，再用 `pin_text_locate`、`pin_text_select`、`pin_text_copy_sel` 处理鼠标和复制，`pin_text_sel_quads` 给出要高亮的四边形。
+
+### 标注
+
+把一次标注存成 `OvAnno`，画在选区图像的副本上，再交给 `CALayer` 显示。这样屏幕上看到的、复制的和保存的是同一份像素，也与 Windows 版一致。
+
+下列几种不在 `ov_*` 函数里，直接用栅格化函数：画笔 `d_polyline`，马赛克 `d_mosaic`、`d_mosaic_brush`、`d_gaussian_blur`，聚光灯 `d_spot`，放大镜 `d_lens`。文字由 Core Text 绘制，编号的圆和文本框尺寸来自 `ov_num_*`。
+
+## 需要在 Mac 端实现的部分
+
+右列是 Windows 版的对应代码，用来查交互细节和边界情况，不要照搬写法。
+
+| 功能 | 参照 |
+| --- | --- |
+| 多屏截图、显示器排列、DPI | `src/capture/shot.S` |
+| 选区覆盖层、工具栏、属性栏、撤销重做 | `src/overlay/` |
+| 窗口与控件识别 | `src/overlay/snap.c`，像素检测的调用见 `snap_panels.c` |
+| 贴图窗口 | `src/pin/` |
+| 贴图架 | `src/shelf/` |
+| 长截图界面与裁剪编辑 | `src/scroll/scroll_ui.c`、`scroll_edit.c` |
+| 录屏与音频 | `src/record/` |
+| 屏幕标尺与十字线 | `src/ruler/ruler_win.c` |
+| 剪贴板与图片编码 | `src/image/` |
+| 翻译服务的请求格式 | `src/translate/translate_providers.c`、[translation.md](translation.md) |
+| 首选项 | `src/settings/`，默认值见 `src/core/config.c` |
+| 命令行 | `src/app/cli*.c`、[agent-cli.md](agent-cli.md)，命令、JSON 字段和退出码保持一致 |
+
+八种语言的界面文案集中在 `src/core/lang_text.h`。建议写一个 `tools/gen/` 下的 Python 脚本，从它生成 Mac 的字符串资源，不要另外维护一份翻译。Mac 独有的文案放在 `mac/` 内。
+
+快捷键不要照搬 F1、F3：Mac 键盘默认把它们用作媒体键。也不要占用系统的 ⇧⌘3、⇧⌘4、⇧⌘5。默认截图 ⌃⌥A，贴图 ⌃⌥P，都可修改。
+
+## 修改共用代码
+
+欢迎两端都改，规则如下：
+
+1. `src/shared/` 只能包含自己和标准 C 头文件。需要系统能力时，由调用方把数据传进来。实在需要新的系统函数，就在 `platform.h` 声明，并在 `src/core/platform_win.c` 和 `platform_posix.c` 各实现一份。
+2. 目录内部用相对路径包含，如 `#include "../base.h"`。文字写 `u"..."`，字符串函数用 `u16_*`，不用 `L"..."` 和 `wcs*`。
+3. Windows 版不链接 C 运行库。只能使用 `src/core/crt.c` 中已有的标准函数，否则 Windows 链接会失败。
+4. Windows 的绘制用汇编（`src/render/draw.S`、`draw_aa.S`），其他平台用 `draw/raster.c`。两者必须逐像素一致，改一个就要改另一个。你不熟悉汇编时，先提出来，由 Windows 端配合。
+5. 新增 `.c` 文件要加到 `build.bat` 的对应分组，Swift 包会自动收录。新增公有头文件要加到 `module.modulemap`。
+6. 结果没有变化的改动，基准必须原样通过。有意改变结果时，说明原因，再由 Windows 端运行 `check_shared.ps1 -Update` 更新基准，两端都重新核对。
+7. 新算法要在 `tools/checks/shared/` 加用例。
+
+提交前，Mac 端运行本文开头的核对命令，Windows 端运行：
+
+```powershell
+.\build.bat
+.\tools\run_checks.ps1 -Filter shared
+```
+
+`src/shared/` 之外的 Windows 代码和 `mac/` 互不依赖，可以各自提交。用户可见的改动写进 `CHANGELOG.md` 的 `TEMP`，只影响一端时注明平台。
+
+## 已知事项
+
+- `ch_mark` 判断一个字符是否附着在前一个字符上。Windows 的系统表把 “é” 这类预组合字母也算在内，所以在 Windows 版的法文、德文识别结果中，这类字母不能与前一个字母分开选中。Mac 用的表只含真正的组合字符，没有这个问题。
+- `pp_ocr` 和 `para` 只有前后处理。以后要接模型时，推理可选 ONNX Runtime 或 Core ML，但都应作为可选下载，不进基础安装包。
+- `annotate.c`（命令行标注）、`translate_providers.c` 和 `translate_layout.c` 仍含 Windows 代码，暂未抽取。做到对应功能时再决定是否抽取。

@@ -33,16 +33,6 @@ void mem_free(void *p)
         HeapFree(GetProcessHeap(), 0, p);
 }
 
-WCHAR *wcs_dup(const WCHAR *s, int n)
-{
-    if (n < 0)
-        n = (int)wcslen(s);
-    WCHAR *d = mem_alloc(((size_t)n + 1) * sizeof(WCHAR));
-    if (d)
-        memcpy(d, s, (size_t)n * sizeof(WCHAR));
-    return d;
-}
-
 double now_ms(void)
 {
     static LARGE_INTEGER freq;
@@ -53,68 +43,7 @@ double now_ms(void)
     return (double)c.QuadPart * 1000.0 / (double)freq.QuadPart;
 }
 
-RECT rect_isect(RECT a, RECT b)
-{
-    RECT r = {MAXI(a.left, b.left), MAXI(a.top, b.top), MINI(a.right, b.right), MINI(a.bottom, b.bottom)};
-    if (rect_empty(&r))
-        r.left = r.top = r.right = r.bottom = 0;
-    return r;
-}
-
-RECT rect_union(RECT a, RECT b)
-{
-    if (rect_empty(&a))
-        return b;
-    if (rect_empty(&b))
-        return a;
-    RECT r = {MINI(a.left, b.left), MINI(a.top, b.top), MAXI(a.right, b.right), MAXI(a.bottom, b.bottom)};
-    return r;
-}
-
-RECT rect_inflate(RECT r, int d)
-{
-    if (rect_empty(&r))
-        return r;
-    RECT o = {r.left - d, r.top - d, r.right + d, r.bottom + d};
-    return o;
-}
-
-RECT rect_corners(POINT a, POINT b)
-{
-    RECT r = {MINI(a.x, b.x), MINI(a.y, b.y), MAXI(a.x, b.x) + 1, MAXI(a.y, b.y) + 1};
-    return r;
-}
-
-/* ---- Str ---------------------------------------------------------------- */
-
-static bool str_reserve(Str *s, int extra)
-{
-    if (s->n + extra + 1 <= s->cap)
-        return true;
-    int cap = MAXI(64, s->cap * 2);
-    while (cap < s->n + extra + 1)
-        cap *= 2;
-    WCHAR *p = mem_grow(s->p, (size_t)cap * sizeof(WCHAR));
-    if (!p)
-        return false;
-    s->p = p;
-    s->cap = cap;
-    return true;
-}
-
-void str_addn(Str *s, const WCHAR *t, int n)
-{
-    if (n <= 0 || !str_reserve(s, n))
-        return;
-    memcpy(s->p + s->n, t, (size_t)n * sizeof(WCHAR));
-    s->n += n;
-    s->p[s->n] = 0;
-}
-
-void str_add(Str *s, const WCHAR *t)
-{
-    str_addn(s, t, (int)wcslen(t));
-}
+/* ---- Str: the parts that need Windows ------------------------------------- */
 
 void str_addf(Str *s, const WCHAR *fmt, ...)
 {
@@ -133,29 +62,6 @@ void str_add_ms(Str *s, double ms)
     if (t < 0)
         t = 0;
     str_addf(s, L"%d.%d", t / 10, t % 10);
-}
-
-void str_add_json(Str *s, const WCHAR *t)
-{
-    str_add(s, L"\"");
-    for (; *t; t++) {
-        WCHAR c = *t;
-        if (c == L'"' || c == L'\\') {
-            WCHAR e[3] = {L'\\', c, 0};
-            str_add(s, e);
-        } else if (c == L'\n') {
-            str_add(s, L"\\n");
-        } else if (c == L'\r') {
-            str_add(s, L"\\r");
-        } else if (c == L'\t') {
-            str_add(s, L"\\t");
-        } else if (c < 0x20 || c > 0x7E) {
-            str_addf(s, L"\\u%04x", (unsigned)c);
-        } else {
-            str_addn(s, &c, 1);
-        }
-    }
-    str_add(s, L"\"");
 }
 
 void str_add_quoted(Str *s, const WCHAR *a)
@@ -192,13 +98,6 @@ bool spawn_inheriting(const WCHAR *exe, WCHAR *cmd, const STARTUPINFOW *si, cons
               CreateProcessW(exe, cmd, NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT, NULL, NULL, &x.StartupInfo, pi);
     DeleteProcThreadAttributeList(x.lpAttributeList);
     return ok;
-}
-
-void str_free(Str *s)
-{
-    mem_free(s->p);
-    s->p = NULL;
-    s->n = s->cap = 0;
 }
 
 /* ---- command line ----------------------------------------------------- */

@@ -1,7 +1,7 @@
 /* Helper-side OCR process: pipe/worker hub (Mica.exe --ocr), --ocr-file, and --privacy-file. */
 #include "ocr/ocr_internal.h"
 #include "ui/notice.h"
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 #include "image/image.h"
 #include "core/lang.h"
 
@@ -227,7 +227,7 @@ static void job_done(Result *r)
     SetTimer(U.hub, TIMER_UNLOAD, MODEL_IDLE_MS, NULL); /* the next job, if any, stops it */
     if (r->wire.op == OP_PIN_OCR || r->wire.op == OP_OV_OCR) {
         if (r->good) {
-            COPYDATASTRUCT cd = {r->wire.op == OP_OV_OCR ? IPC_OV_OCR : IPC_PIN_OCR, r->pin_size, r->pin};
+            COPYDATASTRUCT cd = {r->wire.op == OP_OV_OCR ? IPC_OV_OCR : IPC_PIN_OCR, (DWORD)r->pin_size, r->pin};
             DWORD_PTR result;
             SendMessageTimeoutW(r->wire.reply, WM_COPYDATA, (WPARAM)U.hub, (LPARAM)&cd,
                                 SMTO_ABORTIFHUNG, 2000, &result);

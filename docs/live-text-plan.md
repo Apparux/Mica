@@ -32,7 +32,7 @@
 
 ## 二、架构与模块边界
 
-1. **模块拆分**：新建 [pin_text.h](../src/pin/pin_text.h) / [pin_text.c](../src/pin/pin_text.c) 承载 `PinText` 数据模型、字符边界收紧、轻量多栏排序、命中与空白吸附、双击选词、选区多边形计算、文本拼接与 IPC 编解码校验；[pin.c](../src/pin/pin.c) 负责窗口消息与输入，[pin_internal.h](../src/pin/pin_internal.h) 共享贴图状态，[pin_paint.c](../src/pin/pin_paint.c) 负责缩放底图缓存与离屏合成绘制。
+1. **模块拆分**：新建 [pin_text.h](../src/shared/ocr/pin_text.h) / [pin_text.c](../src/shared/ocr/pin_text.c) 承载 `PinText` 数据模型、字符边界收紧、轻量多栏排序、命中与空白吸附、双击选词、选区多边形计算、文本拼接与 IPC 编解码校验；[pin.c](../src/pin/pin.c) 负责窗口消息与输入，[pin_internal.h](../src/pin/pin_internal.h) 共享贴图状态，[pin_paint.c](../src/pin/pin_paint.c) 负责缩放底图缓存与离屏合成绘制。
 2. **后台调度隔离**：在 [ocr_helper.c](../src/ocr/ocr_helper.c) 辅助进程（`Mica.exe --ocr`）内新增独立低优先级 FIFO 后台队列处理贴图扫描，与前台单槽 `U.next` 严格隔离——禁止后台任务覆盖前台交互任务、触发 `TIMER_SLOW`「正在识别」浮窗、释放 `U.picture` 或调用 `notice_set_center()` 改变通知位置。
 3. **无闪烁离屏合成**：无选区且无 HUD 胶囊时保持原有直绘路径；存在选区时按需建立当前窗口尺寸的缩放底图缓存 `scaled_cache`，在脏矩形内离屏绘制半透明选区高亮并统一补齐 `P.frame` 底部 1px 的 `0xFF000000u` alpha，再一次性 `BitBlt` 上屏。
 4. **坐标来源统一**：
@@ -53,7 +53,7 @@
 
 | 文件 | 变更类型 | 职责摘要 |
 | --- | --- | --- |
-| [pin_text.h](../src/pin/pin_text.h) / [pin_text.c](../src/pin/pin_text.c) | 新增 | `PinText` 模型、IPC 包校验、边界计算、多栏排序、命中/吸附、选区与复制拼接 |
+| [pin_text.h](../src/shared/ocr/pin_text.h) / [pin_text.c](../src/shared/ocr/pin_text.c) | 新增 | `PinText` 模型、IPC 包校验、边界计算、多栏排序、命中/吸附、选区与复制拼接 |
 | [ocr.c](../src/ocr/ocr.c) | 修改 | 为 `OCR_HORIZONTAL` 行填充 `OcrLine.quad` |
 | [ocr_system.c](../src/ocr/ocr_system.c) | 修改 | 保留逐词 `WordRect` 生成归一化 `centers`，补齐 `quad` 与同行 `row` 归并 |
 | [common.h](../src/core/common.h) | 修改 | 新增 `IPC_PIN_OCR` 消息常量 |
@@ -85,7 +85,7 @@
 
 1. **协议与负载结构**
    - [common.h](../src/core/common.h) 新增 `#define IPC_PIN_OCR 0x4C534E06u`。
-   - [pin_text.h](../src/pin/pin_text.h) 定义紧凑二进制负载 `PinOcrWire`：
+   - [pin_text.h](../src/shared/ocr/pin_text.h) 定义紧凑二进制负载 `PinOcrWire`：
      - 头部：`int32_t pin_id; int32_t nlines; int32_t nchars; uint32_t flags;`（`flags` 预留标记系统 OCR 来源）。
      - 负载顺序：`PinOcrLine[nlines]`（`RECT rc; POINT quad[4]; int32_t text, len, row, direction;`）+ `WCHAR chars[nchars]` + `uint16_t centers[nchars]`。
      - 硬上限常量：`PIN_OCR_WIRE_LIMIT = 4 * 1024 * 1024`，`PIN_OCR_MAX_LINES = 4000`，`PIN_OCR_MAX_CHARS = 131072`。
@@ -106,7 +106,7 @@
 
 ### 阶段 3：实现 `src/pin/pin_text.h` / `src/pin/pin_text.c`
 
-1. **接口设计（[pin_text.h](../src/pin/pin_text.h)）**
+1. **接口设计（[pin_text.h](../src/shared/ocr/pin_text.h)）**
    - 结构体：`PinPos { int line; int ch; }`、`PinText`（不透明或公开只读查询状态：`has_sel`、`anchor`、`focus`、`nlines` 等）。
    - 核心 API：
      - `PinText *pin_text_from_wire(const void *data, size_t size);`

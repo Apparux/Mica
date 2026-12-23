@@ -518,7 +518,7 @@ FUNC text_end
 .Ltn_store:
         mov rcx, qword ptr OV(OV_TE_BUF)
         mov edx, dword ptr OV(OV_TE_LEN)
-        call wcs_dup
+        call u16_dup
         mov rsi, rax
         test rax, rax
         jz .Ltn_unpick
@@ -577,7 +577,7 @@ FUNC text_end
         mov dword ptr [rdi + AN_STYLE], eax
         mov rcx, qword ptr OV(OV_TE_BUF)
         mov edx, dword ptr OV(OV_TE_LEN)
-        call wcs_dup
+        call u16_dup
         mov qword ptr [rdi + AN_TEXT], rax
         mov ecx, dword ptr OV(OV_TE_LEN)
         mov dword ptr [rdi + AN_NTEXT], ecx

@@ -1,6 +1,6 @@
 /* Fast SDF anti-aliased rounded chrome helpers for the capture overlay and UI windows. */
 #pragma once
-#include "render/draw.h"
+#include "shared/draw/draw.h"
 
 /* Shared capture/bar palettes defined in overlay/ov_base.S (indexed by P_*). */
 extern const uint32_t kPalLight[], kPalDark[];

@@ -4,44 +4,8 @@
  * first ocr_load(). */
 #pragma once
 #include "core/common.h"
+#include "shared/ocr/ocr_lines.h"
 
-enum { OCR_HORIZONTAL, OCR_SLANTED, OCR_VERTICAL };
-typedef struct {
-    RECT rc;       /* where the line is in the picture */
-    float score;   /* how sure the model is, 0..1 */
-    int text, len; /* its characters: chars.p[text .. text + len) */
-    int row;       /* lines side by side share a row; rows count from the top */
-    int direction;
-    POINT quad[4]; /* local reading axis; TL, TR, BR, BL of the rectified strip */
-} OcrLine;
-
-typedef struct {
-    OcrLine *line; /* in reading order */
-    int n;
-    Str chars;
-    Str centers;   /* optional character positions, one normalized 0..65535 coordinate per UTF-16 unit */
-    bool system; /* line boxes produced by Windows OCR */
-    double ms_find, ms_read; /* finding the lines, reading them */
-} OcrOut;
-
-/* Shared geometry for PP-OCR and Windows OCR. */
-static inline void ocr_horizontal_quad(OcrLine *l)
-{
-    RECT r = l->rc;
-    l->direction = OCR_HORIZONTAL;
-    l->quad[0] = (POINT){r.left, r.top};
-    l->quad[1] = (POINT){r.right, r.top};
-    l->quad[2] = (POINT){r.right, r.bottom};
-    l->quad[3] = (POINT){r.left, r.bottom};
-}
-
-static inline bool ocr_cjk_letter(WCHAR c)
-{
-    return (c >= 0x3400 && c <= 0x9fff) || (c >= 0x3040 && c <= 0x30ff) ||
-           (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff);
-}
-
-bool ocr_arrange(OcrOut *out);
 bool ocr_small_installed(void);
 bool ocr_small_selected(void);
 bool ocr_small_verified(void);
@@ -115,12 +79,4 @@ int ocr_helper(int argc, WCHAR **argv); /* body of `Mica.exe --ocr`, `--ocr-file
  * the end of the capture a result was taken from. */
 void ocr_notice(const WCHAR *line, const WCHAR *more, RECT at);
 void ocr_end_capture(void);
-/* The text: rows separated by CR LF; lines of one row by `between` (a space, or a
- * tab for pasting into a spreadsheet). */
-void ocr_text(const OcrOut *o, WCHAR between, Str *s);
-/* ocr_table.c: the lines as a table, when they stand in columns: the cells of a row
- * separated by tabs, rows by CR LF. px is the picture they were read from (its rules
- * tell the rows of a grid apart), or NULL. False, and nothing in s, when it is no table. */
-bool ocr_table(const OcrOut *o, const uint32_t *px, int stride, int w, int h, Str *s);
-void ocr_free(OcrOut *o);
 const WCHAR *ocr_error(void); /* why the last ocr_load or ocr_run failed */

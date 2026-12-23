@@ -13,39 +13,41 @@
 
 ## 2. 目录分层与依赖方向
 
-`src/` 划分为 16 个域目录，遵循 **`L0 → L1 → L2 → L2.5 → L3` 严格单向向下依赖**（高层可包含低层公有头，低层禁止逆向依赖高层；同层模块原则上彼此解耦，确需协作时仅通过最小公有头）：
+`src/` 划分为 16 个域目录和一个跨平台共用目录 `shared/`，遵循 **`L0 → L1 → L2 → L2.5 → L3` 严格单向向下依赖**（高层可包含低层公有头，低层禁止逆向依赖高层；同层模块原则上彼此解耦，确需协作时仅通过最小公有头）：
 
 | 层级 | 目录 | 主要文件与职责 |
 | --- | --- | --- |
-| L0 核心基础 | `src/core/` | `start.S`、`asm.inc`、`lang.inc`、`common.h`、`crt.c`、`util.c`、`role_exe.c`（辅助进程名称）、`ipc.c`、`lang.h`/`lang.c`/`lang_text.h`、`config.h`/`config_internal.h`/`config.c`/`config_keys.c`、`annotation_tools.h`、`install.h` |
-| L1 基础能力 | `src/net/` | `http.h`/`.c`（按需 WinHTTP）、`json.h`/`.c`（受限 JSON/Pointer/模板）、`module_archive.h`/`.c`（SHA-256/DEFLATE）、`update.h`/`.c` |
-| L1 基础能力 | `src/render/` | `draw.h`/`draw_internal.inc`/`draw.S`/`draw_aa.S`（软件光栅与抗锯齿图元）、`blur.c`（高斯模糊）、`icons.c`/`icons_data.h`（矢量图标） |
-| L1 基础能力 | `src/image/` | `image.h`/`image.S`（编解码、剪贴板、保存对话框）、`image_clip.c`（剪贴板 PNG 编码）、`beautify.h`/`.c`（截图美化背景/圆角/阴影）、`qr.h`/`qr_internal.h`/`qr_detect.c`/`qr_decode.c`/`qr_scan.c`/`barcode.c`（纯 C 零 CRT 本地二维码与一维条形码检测与解码） |
+| L0 共用代码 | `src/shared/` | Windows 与 macOS 共用的算法，只依赖自身与标准头：`base.h`/`.c`（类型、几何、UTF-16、`Img`）、`platform.h`（需由系统回答的函数）、`simd.h`；`annotate/`（`annotation_tools.h`、`anno.h`、图形、箭头、荧光笔、序号与标尺的绘制和命中）、`beautify/`（截图美化）、`detect/`（面板与控件的像素检测）、`draw/`（`draw.h`、模糊、图标）、`image/`（重采样、旋转、缩放动画）、`ocr/`（识别结果、表格、PP-OCR 前后处理、隐私、选字）、`qr/`（二维码与条形码）、`scroll/`（长图拼接与位移跟踪）、`text/`（JSON、语种、分段）。`draw/raster.c`、`text/char_class.c`、`platform_posix.c` 只用于 Windows 以外的平台，不进 `build.bat` |
+| L0 核心基础 | `src/core/` | `start.S`、`asm.inc`、`lang.inc`、`common.h`、`crt.c`、`util.c`、`platform_win.c`（回答 `shared/platform.h`）、`role_exe.c`（辅助进程名称）、`ipc.c`、`lang.h`/`lang.c`/`lang_text.h`、`config.h`/`config_internal.h`/`config.c`/`config_keys.c`、`install.h` |
+| L1 基础能力 | `src/net/` | `http.h`/`.c`（按需 WinHTTP）、`module_archive.h`/`.c`（SHA-256/DEFLATE）、`update.h`/`.c` |
+| L1 基础能力 | `src/render/` | `draw_internal.inc`/`draw.S`/`draw_aa.S`（软件光栅与抗锯齿图元的汇编实现，接口为 `shared/draw/draw.h`） |
+| L1 基础能力 | `src/image/` | `image.h`/`image.S`（编解码、剪贴板、保存对话框）、`image_clip.c`（剪贴板 PNG 编码） |
 | L1 基础能力 | `src/ui/` | `ui_chrome.h`/`.c`（统一圆角浮窗与主题色表）、`ui_dropdown.h`/`.c`（圆角下拉浮层）、`notice.h`/`.c`（更新/保存等通用通知卡片）、`font_list.h`/`.c`（系统字体目录与标注字体表）、`ripple.h`/`.c` |
 | L1 基础能力 | `src/capture/` | `shot.h`/`shot.S`（DXGI/GDI 多屏捕获）、`shot_layout.inc`（捕获共享偏移）、`delay.h`/`.c`（延时倒计时） |
-| L2 业务域 | `src/overlay/` | `ov_base.S`/`ov_edit.S`/`ov_text_edit.S`/`ov_input.S`/`ov_paint.S`/`ov_paint_layout.S`/`ov_paint_widgets.S`/`ov_show.S`/`ov_action.S`/`present.S`、`ov_layout.inc`/`ov_paint_internal.inc`、`overlay.h`/`ov_internal.h`/`ov_popup_internal.h`/`ov_number_internal.h`、`ov_style.h`/`.c`/`ov_style_popup.c`/`ov_font_popup.c`、`ov_toolbar.c`/`ov_dialogs.c`/`ov_shapes.c`/`ov_preview.c`/`ov_quickmark.c`、`ov_number.c`/`ov_number_edit.c`、`ov_arrow.c`、`ov_text.h`/`.c`、`ov_cursor.h`/`.c`、`ov_more.h`/`.c`、`ov_beautify.c`、`ov_live_text.c`、`ov_qr.c`、`snap.h`/`.c`/`snap_internal.h`/`snap_panels.c`、`annotate.h`/`.c` |
-| L2 业务域 | `src/scroll/` | `scroll.h`、`scroll_internal.h`、`scroll_stitch.c`（拼接引擎）、`scroll_track.c`（逐帧判断位移，小选区另借周围画面判断与补行）、`scroll_render.c`、`scroll_ui.c`、`scroll_cli.c`、`scroll_edit.c`/`scroll_edit_render.c`/`scroll_edit_internal.h`（长图编辑器） |
+| L2 业务域 | `src/overlay/` | `ov_base.S`/`ov_edit.S`/`ov_text_edit.S`/`ov_input.S`/`ov_paint.S`/`ov_paint_layout.S`/`ov_paint_widgets.S`/`ov_show.S`/`ov_action.S`/`present.S`、`ov_layout.inc`/`ov_paint_internal.inc`、`overlay.h`/`ov_internal.h`/`ov_popup_internal.h`/`ov_number_internal.h`、`ov_style.h`/`.c`/`ov_style_popup.c`/`ov_font_popup.c`、`ov_toolbar.c`/`ov_dialogs.c`/`ov_shapes.c`/`ov_preview.c`/`ov_quickmark.c`、`ov_number.c`/`ov_number_edit.c`、`ov_marker.c`、`ov_text.h`/`.c`、`ov_cursor.h`/`.c`、`ov_more.h`/`.c`、`ov_beautify.c`、`ov_live_text.c`、`ov_qr.c`、`snap.h`/`.c`/`snap_internal.h`/`snap_panels.c`、`annotate.h`/`.c` |
+| L2 业务域 | `src/scroll/` | `scroll.h`、`scroll_internal.h`、`scroll_grab.c`（为共用拼接引擎读屏）、`scroll_render.c`、`scroll_ui.c`、`scroll_cli.c`、`scroll_edit.c`/`scroll_edit_render.c`/`scroll_edit_internal.h`（长图编辑器） |
 | L2 业务域 | `src/record/` | `rec.h`、`rec_internal.h`、`rec.c`/`rec_ui.c`/`rec_cli.c`（准备、控制条与 CLI）、`rec_av.c`/`rec_av_internal.h`/`rec_capture.c`/`rec_audio.c`/`rec_encode.c`（DXGI/GDI 捕获、WASAPI 音频与 MP4/GIF 编码） |
-| L2 业务域 | `src/ruler/` | `ruler.h`/`.c`、`ruler_win.h`/`.c`（屏幕标尺、边缘刻度尺与十字线） |
-| L2 业务域 | `src/pin/` | `pin.h`/`.c`（桌面贴图窗口与输入）、`pin_internal.h`（共享状态）、`pin_ops.c`（右键菜单、旋转/翻转与鼠标穿透命令）、`pin_xform.c`（90° 旋转/镜像像素变换与工作区限位）、`pin_qr.c`（贴图后台二维码识别与动态菜单）、`pin_paint.c`（缩放缓存与高亮绘制）、`pin_scale.c`（原图重采样）、`pin_zoom.c`（滚轮目标倍率、锚点与动画调度）、`pin_text.h`/`.c`（原位选字、复制与识别结果编解码） |
+| L2 业务域 | `src/ruler/` | `ruler_win.h`/`.c`（屏幕标尺、边缘刻度尺与十字线） |
+| L2 业务域 | `src/pin/` | `pin.h`/`.c`（桌面贴图窗口与输入）、`pin_internal.h`（共享状态）、`pin_ops.c`（右键菜单、旋转/翻转与鼠标穿透命令）、`pin_qr.c`（贴图后台二维码识别与动态菜单）、`pin_paint.c`（缩放缓存与高亮绘制）、`pin_zoom.c`（缩放动画调度） |
 | L2 业务域 | `src/shelf/` | `shelf.h`、`shelf_internal.h`、`shelf.c`、`shelf_daemon.c`、`shelf_cache.c`、`shelf_edge.c`、`shelf_ui.c`、`ole_drag.c`（顶部贴图架、边缘悬停、缓存与拖出） |
-| L2 业务域 | `src/ocr/` | `ocr.h`、`ocr_internal.h`、`ocr.c`（PP-OCRv6 Tiny/Small）、`ocr_system.c`（Windows OCR）、`ocr_daemon.c`/`ocr_panel.c`/`ocr_helper.c`（宿主、结果面板与辅助进程，贴图扫描使用独立后台队列，前台任务优先）、`ocr_table.c`、`ocr_get.c`、`ort.h`、`privacy.h`/`.c`（敏感区域与聊天头像遮挡） |
-| L2 业务域 | `src/translate/` | `translate.h`/`.c`、`translate_lang.c`、`translate_providers.c`、`translate_config.c`、`translate_cli.c`、`translate_offline.h`/`.c`、`translate_engine.inc`、`translate_models.inc`、`translate_picture.h`/`.c`/`translate_picture_ui.c`/`translate_picture_internal.h`、`translate_layout.c`、`translate_ui.c`、`line2para.h`/`.c`/`line2para_style.inc` |
+| L2 业务域 | `src/ocr/` | `ocr.h`、`ocr_internal.h`、`ocr.c`（PP-OCRv6 Tiny/Small）、`ocr_system.c`（Windows OCR）、`ocr_daemon.c`/`ocr_panel.c`/`ocr_helper.c`（宿主、结果面板与辅助进程，贴图扫描使用独立后台队列，前台任务优先）、`ocr_get.c`、`ort.h` |
+| L2 业务域 | `src/translate/` | `translate.h`/`.c`、`translate_lang.c`、`translate_providers.c`、`translate_config.c`、`translate_cli.c`、`translate_offline.h`/`.c`、`translate_engine.inc`、`translate_models.inc`、`translate_picture.h`/`.c`/`translate_picture_ui.c`/`translate_picture_internal.h`、`translate_layout.c`、`translate_ui.c`、`line2para.h`/`.c`（运行分段模型，前后处理在 `shared/text/para.c`） |
 | L2.5 设置界面 | `src/settings/` | `settings.h`、3 个内部头（`settings_internal.h`、`settings_layout_internal.h`、`settings_ui_internal.h`）与 13 个独立 `.c` 单元（`settings.c`、`settings_commands.c`、`settings_controls.c`、`settings_dialogs.c`、`settings_fields.c`、`settings_layout.c`、`settings_pages.c`、`settings_palette.c`、`settings_style.c`、`settings_toolbar.c`、`settings_toolbar_ui.c`、`settings_translate.c`、`settings_workers.c`） |
 | L3 应用入口 | `src/app/` | `main.c`、`daemon_internal.h`、`daemon_tray.c`/`daemon_ipc.c`/`daemon_ipc_parse.c`/`daemon_capture.c`（常驻进程）、`cli.c`/`cli_internal.h`/`cli_inspect.c`/`cli_ops.c`（控制台前端）、`setup.c`（安装程序）、`uninstall.c`（卸载逻辑） |
 
 `tools/` 与其它顶层目录分工：
 - `tools/run_checks.ps1`：统一回归检查入口；`tools/lib/build_sources.ps1`：从 `build.bat` 解析源码分组的共享辅助库。
-- `tools/checks/`：所有已跟踪的 C 检查框架与 `.ps1` 运行脚本（含 `check_font_list.{c,ps1}`、`check_tray_overlay.c` 以及模块化的 `tools/checks/preferences/` 套件：`check_preferences.{c,ps1}`、`pref_test.h` 与 `pref_{annotation,daemon,pages,toolbar,translate}.c`）。
-- `tools/gen/`：开发期资源生成脚本（`gen_icons.py`、`gen_app_icon.py`）。
+- `tools/checks/`：所有已跟踪的 C 检查框架与 `.ps1` 运行脚本（含 `check_font_list.{c,ps1}`、`check_tray_overlay.c` 以及模块化的 `tools/checks/preferences/` 套件：`check_preferences.{c,ps1}`、`pref_test.h` 与 `pref_{annotation,daemon,pages,toolbar,translate}.c`）。`tools/checks/shared/` 核对共用代码在各平台的结果，也由根目录的 `Package.swift` 编译。
+- `tools/gen/`：开发期资源生成脚本（`gen_icons.py`、`gen_app_icon.py`、`gen_char_tables.py`）。
 - `tools/pack/`：打包辅助脚本（`pack_line2para.ps1`）。
-- `res/`：资源脚本、图标、manifest 与第三方许可声明；`docs/`：说明文档与 `docs/rules/` 规范；`pics/`：展示图片与 `logo.svg`；`skills/`：内置 Agent Skill；`build/`：构建、打包与检查临时目录（已忽略）。
+- `res/`：资源脚本、图标、manifest 与第三方许可声明；`docs/`：说明文档与 `docs/rules/` 规范；`pics/`：展示图片与 `logo.svg`；`skills/`：内置 Agent Skill；`build/`：构建、打包与检查临时目录（已忽略）；`Package.swift`：把 `src/shared/` 提供给 Mac 工程的 Swift 包清单。
 
 ### 布局硬规则
 
 1. **禁止向根目录堆放新文件**：任何新功能源码必须进入对应 `src/<domain>/` 目录，新脚本/检查必须进入 `tools/{checks,gen,pack,lib}/`，不得直接放到 `src/` 或 `tools/` 根目录。
-2. **禁止用 `.inc` 拼接拆分 C 代码**：全仓已清除 C 源码 `.inc` 片段拼接；新增 C 模块拆分必须创建独立 `.c` 编译单元并共享 `<module>_internal.h`。`.inc` 仅限 ASM 宏/布局与内部契约文件（`asm.inc`、`lang.inc`、`shot_layout.inc`、`ov_layout.inc`、`ov_paint_internal.inc`、`draw_internal.inc`）及纯声明式数据/版本清单（`translate_engine.inc`、`translate_models.inc`、`line2para_style.inc`）。
-3. **统一 `-Isrc` 域路径包含**：跨目录与本目录 `#include` 统一使用相对 `src/` 的域路径（例如 `#include "core/common.h"`、`#include "render/draw.h"`），资源头使用 `#include "resource.h"`（由 `-Ires` 解析，禁止 `../res/resource.h`）。
+2. **禁止用 `.inc` 拼接拆分 C 代码**：全仓已清除 C 源码 `.inc` 片段拼接；新增 C 模块拆分必须创建独立 `.c` 编译单元并共享 `<module>_internal.h`。`.inc` 仅限 ASM 宏/布局与内部契约文件（`asm.inc`、`lang.inc`、`shot_layout.inc`、`ov_layout.inc`、`ov_paint_internal.inc`、`draw_internal.inc`）及纯声明式数据/版本清单（`translate_engine.inc`、`translate_models.inc`）。
+3. **统一 `-Isrc` 域路径包含**：跨目录与本目录 `#include` 统一使用相对 `src/` 的域路径（例如 `#include "core/common.h"`、`#include "shared/draw/draw.h"`），资源头使用 `#include "resource.h"`（由 `-Ires` 解析，禁止 `../res/resource.h`）。例外：`src/shared/` 内部互相包含用相对路径（如 `#include "../base.h"`），因为 Swift 包不提供 `-Isrc`；目录外仍写 `#include "shared/draw/draw.h"`。
+4. **共用代码保持独立**：`src/shared/` 不包含系统界面头和目录外的文件，文字用 `u"..."` 与 `u16_*`，系统能力只经 `platform.h` 或由调用方以数据传入。新增 `.c` 同步加入 `build.bat`，新增公有头同步加入 `module.modulemap`。两端协作规则见 [docs/mac-guide.md](../mac-guide.md)。
 
 ## 3. 单一职责与头文件边界
 
@@ -72,7 +74,7 @@
 
 ### 明确豁免与棘轮规则
 
-1. **生成文件与纯声明式数据/清单表**：`src/core/lang_text.h`（八语言文案表）、`src/render/icons_data.h`（生成矢量路径）、`src/translate/translate_models.inc`、`src/translate/translate_engine.inc`、`src/translate/line2para_style.inc`，以及 `tools/gen/gen_icons.py` 中的 SVG 图标数据表不受行数上限限制。
+1. **生成文件与纯声明式数据/清单表**：`src/core/lang_text.h`（八语言文案表）、`src/shared/draw/icons_data.h`（生成矢量路径）、`src/shared/text/char_tables.h`（生成字符表）、`src/translate/translate_models.inc`、`src/translate/translate_engine.inc`，以及 `tools/gen/gen_icons.py` 中的 SVG 图标数据表不受行数上限限制。
 2. **热路径 / DXGI / 上游对齐汇编单元**：详见 [docs/rules/c-and-asm.md](c-and-asm.md) 所列保持统一的 `.S` 文件。
 3. **历史超标文件棘轮规则（只减不增）**：对当前已超过硬上限的历史大文件，**严禁继续在原文件内追加新功能、新设置页或新子命令**；凡涉及新增行为，必须将新职责（或相邻清晰子职责）提取到同目录的新 `.c` 文件中。
 
@@ -93,9 +95,9 @@
 - **配置兼容**：新配置项须同步更新默认值、读取、写入（`src/core/config.c`/`.h`）、设置界面（`src/settings/`）及必要说明，保持旧 `Mica.ini` 兼容；测试与检查绝不可覆盖用户真实配置。
 - **资源与图标生成**：
   - 资源 ID 统一维护于 `res/resource.h` 并与 `res/Mica.rc`、`res/setup.rc` 一致（注意 `res/Mica.rc` 相对嵌入 `../skills/mica/SKILL.md`）。
-  - SVG 矢量图标由 `tools/gen/gen_icons.py` 生成 `src/render/icons_data.h`，枚举定义见 `src/render/draw.h`；修改图标应更新生成源并重新生成，保持枚举顺序与许可证说明，不只手改生成结果。
+  - SVG 矢量图标由 `tools/gen/gen_icons.py` 生成 `src/shared/draw/icons_data.h`，枚举定义见 `src/shared/draw/draw.h`；修改图标应更新生成源并重新生成，保持枚举顺序与许可证说明，不只手改生成结果。
   - 应用 Logo 源为 `pics/logo.svg`，运行 `python tools/gen/gen_app_icon.py` 生成 `pics/icon.png` 与 `res/Mica.ico`（开发期需 Pillow 与 resvg-py）；README 引用 SVG，窗口、托盘与安装程序共用 ICO，修改时同步保留源文件与生成结果。
-- **自动选区**在「窗口和界面元素」模式下由 `snap.c` 合并 UI Automation 控件、子窗口和 `snap_panels.c` 检出的区域。先检测面板和小控件，再根据同一容器内的对齐关系推断控件组，结合贯穿面板的分隔线识别表单行。控件组与所在行共用一个滚轮层级，保留面板、窗口和显示器层级。检测仅用于截图选区，优先扫描光标所在屏，按屏缓存物理坐标。GDI 像素就绪或 DXGI 完成 `shot_map` 后，后台线程才能分段读取冻结帧。`snap_end` 在 `shot_free` 前停止后台读图。
+- **自动选区**在「窗口和界面元素」模式下由 `snap.c` 合并 UI Automation 控件、子窗口和 `src/shared/detect/panels.c` 检出的区域（`snap_panels.c` 负责按屏调度后台线程）。先检测面板和小控件，再根据同一容器内的对齐关系推断控件组，结合贯穿面板的分隔线识别表单行。控件组与所在行共用一个滚轮层级，保留面板、窗口和显示器层级。检测仅用于截图选区，优先扫描光标所在屏，按屏缓存物理坐标。GDI 像素就绪或 DXGI 完成 `shot_map` 后，后台线程才能分段读取冻结帧。`snap_end` 在 `shot_free` 前停止后台读图。
 - **隐私截图边界**：隐私截图由 OCR 辅助进程返回当前选区矩形，覆盖层将其作为可撤销马赛克标注写入历史。
 - **翻译、凭据、IPC 与 HTTP 安全不变量**：
   - 翻译服务保存在独立 `translate.ini`，密钥使用当前 Windows 用户 DPAPI 加密，绝不写入命令行或日志。
