@@ -27,7 +27,10 @@ PinText *pin_text_from_wire(const void *data, size_t size);
 void pin_text_free(PinText *t);
 bool pin_text_hit(const PinText *t, float x, float y);
 bool pin_text_locate(const PinText *t, float x, float y, bool snap, PinPos *pos);
+bool pin_text_locate_pad(const PinText *t, float x, float y, float pad_x, float pad_y, bool snap, PinPos *pos);
 bool pin_text_word_range(const PinText *t, float x, float y, PinPos *start, PinPos *end);
+int pin_text_range_quads(const PinText *t, PinPos anchor, PinPos focus, POINT (*out)[4], int max_quads,
+                         float pad_x, float pad_y);
 void pin_text_select(PinText *t, PinPos anchor, PinPos focus);
 void pin_text_extend(PinText *t, PinPos focus);
 void pin_text_clear_sel(PinText *t);

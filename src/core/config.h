@@ -118,6 +118,7 @@ typedef struct {
     int fill;                /* 0 outline, 1 solid, 2 gradient */
     int stroke;              /* STROKE_DASHED | STROKE_GRADIENT | (head << STROKE_HEAD_SHIFT) */
     int mosaic;              /* 0 pixelate, 1 blur, 2 brush */
+    int marker;              /* MARKER_SMART, MARKER_LINE, MARKER_AREA */
     bool highlight;          /* false spotlight, true area highlighter */
     int number_style;        /* NUM_STYLE_PLAIN, NUM_STYLE_OUTLINE, NUM_STYLE_CARD */
     int text_style;          /* TEXT_BOLD | TEXT_ITALIC | TEXT_UNDERLINE */

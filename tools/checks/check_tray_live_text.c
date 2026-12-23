@@ -34,6 +34,14 @@ extern void tray_check(bool ok, const char *message);
 extern void paint_band(HDC hdc, RECT B);
 extern void set_tool(int tool);
 extern uint8_t ovp_pass;
+extern void ov_marker_begin_draw(POINT p);
+extern void ov_marker_drag_update(POINT p);
+extern void ov_marker_end_draw(void);
+extern bool anno_hit(const OvAnno *a, POINT p);
+extern void anno_render(const OvAnno *a, const Surf *s, HDC dc, const Surf *src);
+extern void undo(void);
+extern void annos_reset(void);
+extern void canvas_free(void);
 
 static PinOcrWire *make_test_wire(int id, const WCHAR *text, RECT rc, DWORD *out_size)
 {
@@ -262,6 +270,86 @@ void check_overlay_live_text(HWND fixture_hwnd)
     ov_live_text_on_sel_changed();
     tray_check(fixture_cancel_count == cancels_before + 1,
                "Changing O.sel while OCR scan is pending must cancel pending scan");
+
+    /* Smart Marker OCR text-snap integration */
+    {
+        memcpy(O + OV_SEL, &sel, sizeof sel);
+        ov_live_text_reset();
+        ov_marker_set_mode(MARKER_SMART);
+        set_tool(T_MARKER);
+        tray_check(ov_get_int(OV_TOOL) == T_MARKER && !ov_live_text_has_data(),
+                   "Switching to T_MARKER must keep ov_live_text_has_data false for T_NONE");
+        int scans_m = fixture_scan_count;
+        ov_live_text_on_timer();
+        tray_check(fixture_scan_count == scans_m + 1,
+                   "Smart Marker must trigger OCR scan when no cached text exists");
+
+        OcrLine lines[2] = {
+            {.rc = {10, 20, 70, 38}, .text = 0, .len = 5},
+            {.rc = {10, 42, 70, 60}, .text = 5, .len = 4},
+        };
+        ocr_horizontal_quad(&lines[0]);
+        ocr_horizontal_quad(&lines[1]);
+        Str ch = {0}, ct = {0};
+        str_add(&ch, L"AlphaBeta");
+        for (int li = 0; li < 2; li++)
+            for (int ci = 0; ci < lines[li].len; ci++) {
+                WCHAR cpos = (WCHAR)((2 * ci + 1) * 65535 / (2 * lines[li].len));
+                str_addn(&ct, &cpos, 1);
+            }
+        OcrOut o2 = {.line = lines, .n = 2, .chars = ch, .centers = ct};
+        DWORD w2_sz = 0;
+        PinOcrWire *w2 = pin_text_pack(fixture_last_serial, &o2, &w2_sz);
+        str_free(&ch);
+        str_free(&ct);
+        tray_check(w2 && ov_live_text_apply(fixture_last_serial, w2, w2_sz),
+                   "ov_live_text_apply must accept OCR result while T_MARKER + MARKER_SMART is active");
+        mem_free(w2);
+
+        /* Padded hover I-beam inside O.sel, off-text crosshair, and mode suppression */
+        tray_check(cursor_for((POINT){50, 49}) == c_ibeam && cursor_for((POINT){27, 49}) == c_ibeam &&
+                   cursor_for((POINT){150, 90}) == c_cross,
+                   "Smart Marker must show I-beam on text (with margin) and crosshair on blank area");
+        ov_marker_set_mode(MARKER_LINE);
+        tray_check(cursor_for((POINT){50, 49}) == c_cross,
+                   "MARKER_LINE must disable text-snap I-beam cursor");
+        ov_marker_set_mode(MARKER_SMART);
+
+        /* Zero-drag click on text leaves 0 annotations */
+        ov_marker_begin_draw((POINT){50, 49});
+        ov_marker_end_draw();
+        tray_check(ov_get_int(OV_NANN) == 0, "Zero-drag click on text in MARKER_SMART must drop cleanly");
+
+        /* Multi-line drag produces non-overlapping MARKER_TEXT quads, pure multiply, 1-step undo */
+        ov_marker_begin_draw((POINT){35, 49});
+        ov_marker_drag_update((POINT){75, 71});
+        ov_marker_end_draw();
+        OvAnno *ann = NULL;
+        memcpy(&ann, O + OV_ANN, sizeof ann);
+        int nann = ov_get_int(OV_NANN);
+        bool quad_ok = nann == 1 && ann[0].tool == T_MARKER && ann[0].fill == MARKER_TEXT &&
+                       ann[0].npt == 8 && ann[0].pt[2].y <= ann[0].pt[4].y &&
+                       anno_hit(&ann[0], (POINT){50, 49}) && anno_hit(&ann[0], (POINT){50, 71});
+        tray_check(quad_ok, "Smart Marker multi-line drag must commit single non-overlapping MARKER_TEXT anno");
+
+        if (quad_ok) {
+            Surf bs = surf_img(&band, 0, 0);
+            d_fill(&bs, (RECT){0, 0, 100, 100}, 0xFFFFFFu);
+            d_fill(&bs, (RECT){45, 60, 85, 85}, 0x1E293Bu);
+            OvAnno mt = ann[0];
+            mt.color = 0xFFFF00u;
+            anno_render(&mt, &bs, band.dc, &bs);
+            uint32_t wl = band.px[49 * 200 + 40], dk = band.px[71 * 200 + 60];
+            tray_check((wl & 0xFFFF00u) == 0xFFFF00u && (wl & 255u) < 255u &&
+                       ((dk >> 16) & 255u) <= 0x1Eu && ((dk >> 8) & 255u) <= 0x29u && (dk & 255u) < 0x3Bu,
+                       "MARKER_TEXT must render pure multiply on light and dark backgrounds");
+        }
+        undo();
+        tray_check(ov_get_int(OV_NANN) == 0, "undo() must remove multi-line MARKER_TEXT highlight in one step");
+        annos_reset();
+        canvas_free();
+        set_tool(T_NONE);
+    }
 
     ov_live_text_reset();
     ov_live_text_set_enabled(true);

@@ -160,6 +160,7 @@ void pt_check_annotation(void)
     AnnoStyle rt = disk.anno;
     rt.color_idx = -1;
     rt.custom_color = 0x778899u;
+    rt.marker = MARKER_AREA;
     rt.marker_color = 0x00FFAAu;
     rt.tool_color[T_PEN] = 0xAABBCCu;
     rt.tool_color_set |= 1u << T_PEN;
@@ -169,6 +170,7 @@ void pt_check_annotation(void)
     config_load(&disk);
     pt_check(disk.anno_prefs.palette_count == ANNO_PALETTE_MAX && disk.anno_prefs.palette[2] == 0x123456u &&
              disk.anno.color_idx == -1 && disk.anno.custom_color == 0x778899u &&
+             disk.anno.marker == MARKER_AREA &&
              disk.anno.marker_color == 0x00FFAAu && (disk.anno.tool_color_set & (1u << T_PEN)) &&
              disk.anno.tool_color[T_PEN] == 0xAABBCCu && disk.anno.last_tool == T_ARROW &&
              !lstrcmpW(disk.anno.text_font, L"Segoe UI"),
@@ -176,6 +178,7 @@ void pt_check_annotation(void)
     pt_click(PG_ANNOTATION, PREF_ANNO_CLIP_SEL);
     config_load(&disk);
     pt_check(disk.anno_prefs.clip_selection && disk.anno.color_idx == -1 &&
+             disk.anno.marker == MARKER_AREA &&
              disk.anno.marker_color == 0x00FFAAu && disk.anno.tool_color[T_PEN] == 0xAABBCCu &&
              disk.anno.last_tool == T_ARROW && !lstrcmpW(disk.anno.text_font, L"Segoe UI"),
              "Preferences save_settings clobbered runtime AnnoStyle or WIP anno_font");
@@ -205,13 +208,14 @@ void pt_check_annotation(void)
     WritePrivateProfileStringW(L"Mica", L"anno_pin_remember_tool", L"1", path);
     WritePrivateProfileStringW(L"Mica", L"anno_capture_remember_tool", NULL, path);
     WritePrivateProfileStringW(L"Mica", L"anno_clip_selection", NULL, path);
+    WritePrivateProfileStringW(L"Mica", L"anno_marker", NULL, path);
     WritePrivateProfileStringW(L"Mica", L"anno_color_idx", L"8", path);
     config_load(&disk);
     pt_check(disk.anno_prefs.same_color && disk.anno_prefs.reedit == ANNO_REEDIT_ON &&
              disk.anno_prefs.quick_mark == ANNO_QUICK_ON && disk.anno_prefs.pen_cursor == ANNO_CUR_CROSS_DOT &&
              !disk.anno_prefs.capture_remember_tool &&
              disk.anno_prefs.clip_selection && disk.anno_prefs.palette_count == ANNO_PALETTE_DEF &&
-             disk.anno.color_idx == -1,
+             disk.anno.marker == MARKER_SMART && disk.anno.color_idx == -1,
              "Legacy INI without anno_palette did not preserve defaults or upgrade anno_color_idx=8 to -1");
 
     WritePrivateProfileStringW(L"Mica", L"anno_palette", L"bad,GGGGGG,12345", path);

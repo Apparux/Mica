@@ -245,11 +245,12 @@ PinText *pin_text_from_wire(const void *data, size_t size)
 
 /* Invert the local reading and normal axes. Compare distances in image
  * pixels, not fractions of lines of potentially very different lengths. */
-static int locate_line(const PinText *t, float x, float y, bool snap, float *along)
+static int locate_line_pad(const PinText *t, float x, float y, float pad_x, float pad_y, bool snap, float *along)
 {
     int found = -1;
     float best = 0;
-    bool in_strip = false;
+    bool in_strip = false, in_pad = false;
+    bool allow_pad = pad_x > 0.f || pad_y > 0.f;
     for (int i = 0; i < t->n; i++) {
         const TextLine *l = &t->lines[i];
         const POINT *q = l->box.quad;
@@ -259,13 +260,26 @@ static int locate_line(const PinText *t, float x, float y, bool snap, float *alo
         float a = l->cut[0], b = l->cut[l->box.len];
         bool strip = v >= 0 && v <= 1;
         bool inside = u >= a && u <= b && strip;
-        if (!inside && !snap) continue;
         float du = (u - CLAMPI(u, a, b)) / 65535.f;
         float dv = v - CLAMPI(v, 0.f, 1.f);
         /* Prefer the row under the pointer even far beyond its ends.
          * In a gutter, distance along that row decides between columns. */
-        float dist = du*du*(ax*ax + ay*ay) + dv*dv*(bx*bx + by*by);
-        if (inside || found < 0 || (strip != in_strip ? strip : dist < best)) {
+        float la2 = ax*ax + ay*ay, lb2 = bx*bx + by*by;
+        float dist = du*du*la2 + dv*dv*lb2;
+        bool padded = false;
+        if (!inside && allow_pad) {
+            float py = MINI(pad_y, __builtin_sqrtf(lb2) * 0.4f);
+            padded = du*du*la2 <= pad_x*pad_x && dv*dv*lb2 <= py*py;
+        }
+        if (!inside && !padded && !snap) continue;
+        bool take = inside || found < 0;
+        if (!take) {
+            if (padded != in_pad) take = padded;
+            else if (strip != in_strip) take = strip;
+            else take = dist < best;
+        }
+        if (take) {
+            in_pad = padded;
             in_strip = strip;
             found = i;
             best = dist;
@@ -274,6 +288,11 @@ static int locate_line(const PinText *t, float x, float y, bool snap, float *alo
         }
     }
     return found;
+}
+
+static int locate_line(const PinText *t, float x, float y, bool snap, float *along)
+{
+    return locate_line_pad(t, x, y, 0.f, 0.f, snap, along);
 }
 
 bool pin_text_hit(const PinText *t, float x, float y)
@@ -307,15 +326,20 @@ static int glyph_at(const TextLine *l, float u)
     return previous(l, lo + 1);
 }
 
-bool pin_text_locate(const PinText *t, float x, float y, bool snap, PinPos *pos)
+bool pin_text_locate_pad(const PinText *t, float x, float y, float pad_x, float pad_y, bool snap, PinPos *pos)
 {
     float u;
-    int i = locate_line(t, x, y, snap, &u);
+    int i = locate_line_pad(t, x, y, pad_x, pad_y, snap, &u);
     if (i < 0) return false;
     const TextLine *l = &t->lines[i];
     int a = glyph_at(l, u), b = next_gap(l, a);
     *pos = (PinPos){i, 2*u < l->cut[a] + l->cut[b] ? a : b};
     return true;
+}
+
+bool pin_text_locate(const PinText *t, float x, float y, bool snap, PinPos *pos)
+{
+    return pin_text_locate_pad(t, x, y, 0.f, 0.f, snap, pos);
 }
 
 static bool word_char(WCHAR c)
@@ -407,6 +431,76 @@ int pin_text_sel_quads(const PinText *t, const POINT (**quads)[4])
 {
     *quads = t->quads;
     return t->nquads;
+}
+
+int pin_text_range_quads(const PinText *t, PinPos anchor, PinPos focus, POINT (*out)[4], int max_quads,
+                         float pad_x, float pad_y)
+{
+    if (!t || t->n <= 0 || !out || max_quads <= 0)
+        return 0;
+    if (anchor.line < 0 || anchor.line >= t->n || focus.line < 0 || focus.line >= t->n)
+        return 0;
+    anchor.ch = CLAMPI(anchor.ch, 0, t->lines[anchor.line].box.len);
+    focus.ch = CLAMPI(focus.ch, 0, t->lines[focus.line].box.len);
+    bool forward = anchor.line < focus.line || (anchor.line == focus.line && anchor.ch <= focus.ch);
+    PinPos a = forward ? anchor : focus, b = forward ? focus : anchor;
+    if (a.line < b.line && a.ch == t->lines[a.line].box.len)
+        a = (PinPos){a.line + 1, 0};
+    if (a.line < b.line && !b.ch) {
+        b.line--;
+        b.ch = t->lines[b.line].box.len;
+    }
+    if (a.line > b.line || (a.line == b.line && a.ch == b.ch))
+        return 0;
+    int nq = 0;
+    for (int i = a.line; i <= b.line && nq < max_quads; i++) {
+        const TextLine *l = &t->lines[i];
+        int from = i == a.line ? a.ch : 0, to = i == b.line ? b.ch : l->box.len;
+        if (from == to)
+            continue;
+        const POINT *q = l->box.quad;
+        float u = l->cut[from] / 65535.f, v = l->cut[to] / 65535.f;
+        POINT *p = out[nq++];
+        p[0] = between(q[0], q[1], u);
+        p[1] = between(q[0], q[1], v);
+        p[2] = between(q[3], q[2], v);
+        p[3] = between(q[3], q[2], u);
+        if (pad_x != 0.f || pad_y != 0.f) {
+            float ax = (float)(q[1].x - q[0].x), ay = (float)(q[1].y - q[0].y);
+            float bx = (float)(q[3].x - q[0].x), by = (float)(q[3].y - q[0].y);
+            float la = __builtin_sqrtf(ax * ax + ay * ay);
+            float lb = __builtin_sqrtf(bx * bx + by * by);
+            float ux = la > 0.f ? ax / la : 0.f, uy = la > 0.f ? ay / la : 0.f;
+            float vx = lb > 0.f ? bx / lb : 0.f, vy = lb > 0.f ? by / lb : 0.f;
+            int px0 = (int)lroundf(ux * pad_x), py0 = (int)lroundf(uy * pad_x);
+            int px1 = (int)lroundf(vx * pad_y), py1 = (int)lroundf(vy * pad_y);
+            p[0].x += -px0 - px1; p[0].y += -py0 - py1;
+            p[1].x +=  px0 - px1; p[1].y +=  py0 - py1;
+            p[2].x +=  px0 + px1; p[2].y +=  py0 + py1;
+            p[3].x += -px0 + px1; p[3].y += -py0 + py1;
+        }
+    }
+    for (int k = 1; k < nq; k++) {
+        POINT *prev = out[k - 1], *cur = out[k];
+        bool pa = prev[0].y == prev[1].y && prev[2].y == prev[3].y && prev[0].x == prev[3].x && prev[1].x == prev[2].x;
+        bool ca = cur[0].y == cur[1].y && cur[2].y == cur[3].y && cur[0].x == cur[3].x && cur[1].x == cur[2].x;
+        if (!pa || !ca)
+            continue;
+        int pl = MINI(prev[0].x, prev[1].x), pr = MAXI(prev[0].x, prev[1].x);
+        int cl = MINI(cur[0].x, cur[1].x), cr = MAXI(cur[0].x, cur[1].x);
+        if (pr <= cl || cr <= pl)
+            continue;
+        int pt = MINI(prev[0].y, prev[2].y), pb = MAXI(prev[0].y, prev[2].y);
+        int ct = MINI(cur[0].y, cur[2].y), cb = MAXI(cur[0].y, cur[2].y);
+        if (pt < ct && pb > ct && pb < cb) {
+            int mid = (pb + ct) / 2;
+            if (prev[2].y > prev[0].y) prev[2].y = prev[3].y = mid;
+            else prev[0].y = prev[1].y = mid;
+            if (cur[2].y > cur[0].y) cur[0].y = cur[1].y = mid;
+            else cur[2].y = cur[3].y = mid;
+        }
+    }
+    return nq;
 }
 
 bool pin_text_copy_sel(const PinText *t, Str *out)

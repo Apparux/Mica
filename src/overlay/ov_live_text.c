@@ -62,9 +62,21 @@ static bool capture_eligible(void)
            !ocr_panel_on;
 }
 
+static bool marker_snap_eligible(void)
+{
+    return ocr_there && ov_active() && ov_get_int(OV_PHASE) == PH_EDIT &&
+           ov_get_int(OV_TOOL) == T_MARKER && ov_marker_smart_active() && !O[OV_RULER] &&
+           !O[OV_PICKER] && !O[OV_RECORD] && !ocr_panel_on;
+}
+
+static bool ocr_scan_eligible_state(void)
+{
+    return capture_eligible() || marker_snap_eligible();
+}
+
 static bool scan_eligible(void)
 {
-    return capture_eligible() && O[OV_PIXELS] && ov_get_int(OV_DRAG) == DR_NONE &&
+    return ocr_scan_eligible_state() && O[OV_PIXELS] && ov_get_int(OV_DRAG) == DR_NONE &&
            !O[OV_TE_ON] && !O[OV_STYLE_PICK];
 }
 
@@ -156,7 +168,7 @@ void ov_live_text_reset(void)
 
 void ov_live_text_on_state_change(void)
 {
-    if (!capture_eligible()) {
+    if (!ocr_scan_eligible_state()) {
         ov_live_text_cancel_pending();
         return;
     }
@@ -185,7 +197,13 @@ void ov_live_text_on_sel_changed(void)
 
 void ov_live_text_on_tool_change(void)
 {
-    if (ov_get_int(OV_TOOL) != T_NONE) {
+    int tool = ov_get_int(OV_TOOL);
+    if (tool == T_MARKER && ov_marker_smart_active()) {
+        ov_live_text_clear_sel();
+        ov_live_text_on_state_change();
+        return;
+    }
+    if (tool != T_NONE) {
         ov_live_text_cancel_pending();
         return;
     }
@@ -219,7 +237,7 @@ void ov_live_text_on_timer(void)
 
 bool ov_live_text_apply(int serial, const void *wire, size_t size)
 {
-    if (!capture_eligible() || serial <= 0 || serial != lt.pending_serial)
+    if (!ocr_scan_eligible_state() || serial <= 0 || serial != lt.pending_serial)
         return false;
     RECT cur = ov_get_rc(OV_SEL);
     if (!rect_eq(&cur, &lt.pending_sel))
@@ -239,7 +257,7 @@ bool ov_live_text_apply(int serial, const void *wire, size_t size)
         POINT sp;
         if (GetCursorPos(&sp) && WindowFromPoint(sp) == h) {
             POINT pt = ov_get_pt(OV_CUR);
-            if (ov_live_text_hit(pt)) {
+            if (ov_live_text_hit(pt) || ov_marker_hover_text(pt)) {
                 SetCursor(cursor_for(pt));
                 refresh();
             }
@@ -414,6 +432,74 @@ void ov_live_text_handoff_pin(void)
 bool ov_live_text_has_data(void)
 {
     return lt.text != NULL && capture_eligible();
+}
+
+void ov_live_text_on_hover(int id)
+{
+    if (!ocr_there)
+        return;
+    if (id == B_TRANSLATE || id == B_PRIVACY || id == B_OCR || id == B_OCRCOPY || id == T_MARKER)
+        ocr_warm();
+}
+
+bool ov_live_text_marker_ready(void)
+{
+    if (!marker_snap_eligible() || !lt.text || O[OV_TE_ON] || O[OV_STYLE_PICK] ||
+        ov_get_int(OV_PICK) >= 0 || ov_more_visible() || ov_style_popup_visible() ||
+        GetKeyState(VK_MENU) < 0)
+        return false;
+    RECT cur = ov_get_rc(OV_SEL);
+    return rect_eq(&cur, &lt.sel);
+}
+
+bool ov_live_text_marker_locate(POINT p, bool snap, int *out_line, int *out_ch)
+{
+    if (snap) {
+        if (!marker_snap_eligible() || !lt.text)
+            return false;
+        RECT cur = ov_get_rc(OV_SEL);
+        if (!rect_eq(&cur, &lt.sel))
+            return false;
+    } else {
+        if (!ov_live_text_marker_ready() || !rect_has(&lt.sel, p.x, p.y))
+            return false;
+    }
+    float sc = ov_scale();
+    float px = snap ? 0.f : 6.f * sc;
+    float py = snap ? 0.f : 4.f * sc;
+    PinPos pos = {0};
+    if (!pin_text_locate_pad(lt.text, (float)(p.x - lt.sel.left), (float)(p.y - lt.sel.top),
+                             px, py, snap, &pos))
+        return false;
+    if (out_line) *out_line = pos.line;
+    if (out_ch) *out_ch = pos.ch;
+    return true;
+}
+
+bool ov_live_text_marker_hit(POINT p)
+{
+    int line = 0, ch = 0;
+    return ov_live_text_marker_locate(p, false, &line, &ch);
+}
+
+int ov_live_text_marker_quads(int a_line, int a_ch, int f_line, int f_ch, POINT (*out)[4], int max_quads)
+{
+    if (!lt.text || !out || max_quads <= 0)
+        return 0;
+    RECT cur = ov_get_rc(OV_SEL);
+    if (!rect_eq(&cur, &lt.sel))
+        return 0;
+    float sc = ov_scale();
+    int nq = pin_text_range_quads(lt.text, (PinPos){a_line, a_ch}, (PinPos){f_line, f_ch},
+                                  out, max_quads, 2.f * sc, 1.5f * sc);
+    int ox = lt.sel.left, oy = lt.sel.top;
+    for (int i = 0; i < nq; i++) {
+        for (int j = 0; j < 4; j++) {
+            out[i][j].x = CLAMPI(out[i][j].x + ox, lt.sel.left, lt.sel.right);
+            out[i][j].y = CLAMPI(out[i][j].y + oy, lt.sel.top, lt.sel.bottom);
+        }
+    }
+    return nq;
 }
 
 void ov_assist_reset(void)

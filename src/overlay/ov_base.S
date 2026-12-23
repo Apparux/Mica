@@ -1156,7 +1156,18 @@ FUNC anno_bounds
         cmp ecx, T_PEN
         je .Lab_pen
         cmp ecx, T_MARKER
-        je .Lab_pen
+        jne .Lab_marker_done
+        cmp dword ptr [rsi + AN_FILL], MARKER_AREA
+        jb .Lab_pen
+        mov rcx, rbx
+        mov rdx, rsi
+        call ov_marker_bounds
+        mov rax, rbx
+        add rsp, AB_FRAME
+        pop rsi
+        pop rbx
+        ret
+.Lab_marker_done:
         cmp ecx, T_MOSAIC
         jne 1f
         cmp dword ptr [rsi + AN_FILL], MOSAIC_BRUSH
@@ -1425,7 +1436,14 @@ FUNC anno_render
         cmp ecx, T_PEN
         je .Lar_pen
         cmp ecx, T_MARKER
-        je .Lar_pen
+        jne .Lar_marker_done
+        cmp dword ptr [rbx + AN_FILL], MARKER_AREA
+        jb .Lar_pen
+        mov rcx, rbx
+        mov rdx, rsi
+        call ov_marker_render
+        jmp .Lar_ret
+.Lar_marker_done:
         cmp ecx, T_TEXT
         je .Lar_text
         cmp ecx, T_NUMBER
@@ -1765,7 +1783,7 @@ FUNC anno_copy
         test rcx, rcx
         jz .Lac_ok
         mov edx, dword ptr [rdi + AN_NTEXT]
-        call wcs_dup
+        call u16_dup
         mov qword ptr [rbx + AN_TEXT], rax
         test rax, rax
         jz .Lac_fail_pt

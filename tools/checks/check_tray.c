@@ -54,6 +54,7 @@ static LRESULT CALLBACK fixture_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 void check_record_controls(void);
 void check_phase2_overlay(void);
 void check_phase3_quick_mark(HWND fixture_hwnd);
+void check_marker_modes(HWND fixture_hwnd);
 void check_overlay_live_text(HWND fixture_hwnd);
 void check_overlay_and_pin_qr(HWND fixture_hwnd);
 void check_scheme_a_reedit(void);
@@ -643,6 +644,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
         tray_check(false, "delay_start failed in tray check");
     }
     check_phase3_quick_mark(fixture_recorder);
+    check_marker_modes(fixture_recorder);
     check_overlay_live_text(fixture_recorder);
     check_overlay_and_pin_qr(fixture_recorder);
     DestroyWindow(fixture_recorder);

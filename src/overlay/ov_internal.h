@@ -78,6 +78,26 @@ void ov_live_text_bounds(RECT *out);
 void ov_live_text_draw(const Surf *s);
 void ov_live_text_handoff_pin(void);
 bool ov_live_text_has_data(void);
+void ov_live_text_on_hover(int id);
+bool ov_live_text_marker_ready(void);
+bool ov_live_text_marker_hit(POINT p);
+bool ov_live_text_marker_locate(POINT p, bool snap, int *out_line, int *out_ch);
+int ov_live_text_marker_quads(int a_line, int a_ch, int f_line, int f_ch, POINT (*out)[4], int max_quads);
+
+/* Marker / highlighter modes & smart text-snap drag controller (ov_marker.c). */
+int ov_marker_mode(void);
+void ov_marker_mode_load(int mode);
+int ov_marker_active_mode(void);
+void ov_marker_set_mode(int mode);
+bool ov_marker_smart_active(void);
+void ov_marker_reset(void);
+void ov_marker_begin_draw(POINT p);
+void ov_marker_drag_update(POINT p);
+void ov_marker_end_draw(void);
+void ov_marker_cancel_draw(void);
+bool ov_marker_hover_text(POINT p);
+bool ov_marker_draw_button(const Surf *s, int id, const RECT *button);
+bool ov_marker_on_shift(void);
 
 /* Capture selection silent QR recognition (ov_qr.c) and combined assist hooks (ov_live_text.c). */
 void ov_qr_reset(void);
@@ -106,6 +126,8 @@ extern void release_capture(void);
 extern bool anno_copy(OvAnno *dst, const OvAnno *src);
 extern void anno_free(OvAnno *a);
 extern bool anno_push(OvAnno *a, POINT p);
+extern void act_drop(void);
+extern POINT constrain(POINT a, POINT b, int tool);
 extern int anno_at(POINT p);
 extern bool op_push(int kind, int index, OvAnno *old);
 extern bool list_insert(int i, OvAnno *a);

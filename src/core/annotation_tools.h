@@ -17,3 +17,9 @@
 #define T_COUNT                      12
 /* Annotation-only ID for the area highlighter in the spotlight property bar. */
 #define T_HIGHLIGHT                  T_COUNT
+
+/* OvAnno.fill of T_MARKER; 0: smart freehand (+ auto OCR text snap) */
+#define MARKER_SMART                 0
+#define MARKER_LINE                  1
+#define MARKER_AREA                  2
+#define MARKER_TEXT                  3 /* OCR text-snapped quads (4 POINTs per quad) */

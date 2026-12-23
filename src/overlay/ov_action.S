@@ -612,7 +612,12 @@ SFUNC grab_hit_outline
         cmp dword ptr [rcx + AN_FILL], MOSAIC_BRUSH
         je .Lgho_hit
         jmp .Lgho_frame
-1:      cmp eax, T_HIGHLIGHT
+1:      cmp eax, T_MARKER
+        jne 2f
+        cmp dword ptr [rcx + AN_FILL], MARKER_AREA
+        je .Lgho_frame
+        jmp .Lgho_hit
+2:      cmp eax, T_HIGHLIGHT
         je .Lgho_frame
         cmp eax, T_LENS
         jne .Lgho_hit
@@ -729,8 +734,14 @@ FUNC grab_target
         cmp eax, T_PEN
         je .Lgt_scan_next
         cmp eax, T_MARKER
+        jne 2f
+        mov eax, dword ptr [rdi + AN_FILL]
+        cmp eax, MARKER_SMART
         je .Lgt_scan_next
-        cmp eax, T_MOSAIC
+        cmp eax, MARKER_TEXT
+        je .Lgt_scan_next
+        jmp 1f
+2:      cmp eax, T_MOSAIC
         jne 1f
         cmp dword ptr [rdi + AN_FILL], MOSAIC_BRUSH
         je .Lgt_scan_next
@@ -803,7 +814,7 @@ HFUNC cursor_for, 48
         cmp eax, DR_LTEXT
         je .Lcf_ibeam_raw
         cmp eax, DR_DRAW
-        je .Lcf_pen_check
+        je .Lcf_draw_cur
         cmp eax, DR_BUTTON
         je .Lcf_arrow
         call tb_hit                     /* rcx = p */
@@ -934,7 +945,15 @@ HFUNC cursor_for, 48
 .Lcf_move:
         mov rax, qword ptr OV(OV_C_MOVE)
         jmp .Lcf_ret
+.Lcf_draw_cur:
+        cmp dword ptr OV(OV_ACT + AN_TOOL), T_MARKER
+        jne .Lcf_pen_check
+        cmp dword ptr OV(OV_ACT + AN_FILL), MARKER_TEXT
+        je .Lcf_ibeam_raw
+        jmp .Lcf_cross
 .Lcf_pen_check:
+        cmp dword ptr OV(OV_TOOL), T_MARKER
+        je .Lcf_marker_cur
         cmp dword ptr OV(OV_TOOL), T_PEN
         jne .Lcf_cross
         mov ecx, ebx
@@ -951,6 +970,12 @@ HFUNC cursor_for, 48
         call ov_style_pen_cursor
         test rax, rax
         jnz .Lcf_ret
+        jmp .Lcf_cross
+.Lcf_marker_cur:
+        mov rcx, rbx
+        call ov_marker_hover_text
+        test al, al
+        jnz .Lcf_ibeam_raw
 .Lcf_cross:
         mov rax, qword ptr OV(OV_C_CROSS)
         jmp .Lcf_ret
@@ -1006,6 +1031,8 @@ FUNC constrain
         neg r10d
         cmovs r10d, edx                 /* ay */
         cmp edi, T_LINE
+        je 1f
+        cmp edi, T_MARKER
         je 1f
         cmp edi, T_ARROW
         jne .Lco_square
@@ -1065,7 +1092,13 @@ FUNC begin_draw
         ENDPROLOG
         mov rbx, rcx
         mov eax, dword ptr OV(OV_TOOL)
-        cmp eax, T_SPOT
+        cmp eax, T_MARKER
+        jne 5f
+        add rsp, 40
+        pop rsi
+        pop rbx
+        jmp ov_marker_begin_draw
+5:      cmp eax, T_SPOT
         jne 0f
         cmp byte ptr OV(OV_HIGHLIGHT), 0
         jne 1f
@@ -1138,7 +1171,11 @@ FUNC end_draw
         xor ecx, ecx
         call ov_number_end_draw
         jmp .Led_ret
-0:      mov rbx, qword ptr OV(OV_ACT + AN_PT)   /* &pt[0] */
+0:      cmp dword ptr OV(OV_ACT + AN_TOOL), T_MARKER
+        jne 2f
+        call ov_marker_end_draw
+        jmp .Led_ret
+2:      mov rbx, qword ptr OV(OV_ACT + AN_PT)   /* &pt[0] */
         movsxd rsi, dword ptr OV(OV_ACT + AN_NPT)
         lea rsi, [rbx + rsi*8 - 8]              /* &pt[npt - 1] */
         mov ecx, dword ptr [rbx + PT_X]         /* p0 */
@@ -1345,7 +1382,10 @@ FUNC act_drop
         ALLOC 32
         ENDPROLOG
         mov ebx, dword ptr OV(OV_ACT + AN_TOOL)
-        lea rcx, OV(OV_ACT)
+        cmp ebx, T_MARKER
+        jne 0f
+        call ov_marker_cancel_draw
+0:      lea rcx, OV(OV_ACT)
         call anno_free
         mov byte ptr OV(OV_HAS_ACT), 0
         cmp ebx, T_SPOT

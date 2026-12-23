@@ -1576,6 +1576,12 @@ X(GRADIENT_STROKE, "渐变线条", "漸層線條", "Gradient stroke", "グラデ
 X(ARROW_DASHED, "虚线箭头", "虛線箭頭", "Dashed arrow", "破線矢印", "파선 화살표", "Flèche en tirets", "Gestrichelter Pfeil", "Flecha discontinua")
 X(SHAPE_OUTLINE, "空心", "空心", "Outline", "枠線", "윤곽선", "Contour", "Umriss", "Contorno")
 X(AREA_HIGHLIGHTER, "区域荧光笔", "區域螢光筆", "Area highlighter", "範囲マーカー", "영역 형광펜", "Surligneur de zone", "Flächenmarker", "Resaltador de área")
+X(MARKER_MODE_SMART, "智能荧光笔（悬停文字自动吸附，按 Alt 绕过）", "智慧螢光筆（懸停文字自動吸附，按 Alt 略過）",
+  "Smart highlighter (auto-snaps to text, hold Alt to bypass)", "スマートマーカー（文字に自動吸着、Altで無効）",
+  "스마트 형광펜 (텍스트 자동 스냅, Alt 누르면 해제)", "Surligneur intelligent (aimanté au texte, Alt pour ignorer)",
+  "Smarter Textmarker (rastet an Text ein, Alt zum Umgehen)", "Resaltador inteligente (ajuste al texto, Alt para omitir)")
+X(MARKER_MODE_LINE, "直线荧光笔", "直線螢光筆", "Straight highlighter", "直線マーカー",
+  "직선 형광펜", "Surligneur droit", "Gerader Textmarker", "Resaltador recto")
 X(SHAPE_GRADIENT_OUTLINE, "渐变描边", "漸層外框", "Gradient outline", "グラデーション枠線", "그라데이션 윤곽선", "Contour dégradé", "Farbverlaufskontur", "Contorno degradado")
 X(SHAPE_FILL, "实心填充", "實心填滿", "Solid fill", "塗りつぶし", "단색 채우기", "Remplissage uni", "Vollfüllung", "Relleno sólido")
 X(TIP_NUMBER_OPT, "序号大小与样式  (点击设置 / 滚轮)", "序號大小與樣式  (點擊設定 / 滾輪)", "Number size & style  (click or wheel)",

@@ -155,6 +155,8 @@ bool ov_style_button(const Surf *s, int id, const RECT *button, const RECT *band
         d_icon(s, IC_EYEDROPPER, (float)button->left + off, (float)button->top + off, isz, color);
         return true;
     }
+    if (prop_tool() == T_MARKER)
+        return ov_marker_draw_button(s, id, button);
     if (prop_tool() == T_NUMBER) {
         int style_idx = id - B_FILL;
         float cy = (button->top + button->bottom) * 0.5f;
@@ -339,7 +341,8 @@ static int max_radius(RECT r)
 static bool radius_handle(POINT *center, int *dot)
 {
     const OvAnno *a = ov_picked();
-    if (!a || (a->tool != T_RECT && a->tool != T_HIGHLIGHT) || a->npt < 2)
+    if (!a || (a->tool != T_RECT && a->tool != T_HIGHLIGHT &&
+               !(a->tool == T_MARKER && a->fill == MARKER_AREA)) || a->npt < 2)
         return false;
     RECT r = rect_corners(a->pt[0], a->pt[a->npt - 1]);
     int limit = max_radius(r);
@@ -406,7 +409,7 @@ void ov_style_region(const OvAnno *a, const Surf *s)
     int width = r.right - r.left;
     float half_w = width * .5f, cx = r.left + half_w;
     int radius = MINI(a->radius, max_radius(r));
-    bool highlight = a->tool == T_HIGHLIGHT;
+    bool highlight = a->tool == T_HIGHLIGHT || (a->tool == T_MARKER && a->fill == MARKER_AREA);
     bool outline = !highlight && a->fill != SHAPE_SOLID;
     /* Mix the ink with white before multiplying, preserving dark lettering. */
     uint32_t ink = ((a->color & 0xFEFEFEu) >> 1) + 0x808080u;
@@ -469,10 +472,11 @@ bool ov_style_hit(const OvAnno *a, POINT p, int margin)
 {
     if (a->npt < 2) return false;
     RECT r = rect_corners(a->pt[0], a->pt[a->npt - 1]);
-    if (a->tool == T_RECT || a->tool == T_HIGHLIGHT) {
+    bool is_hl = a->tool == T_HIGHLIGHT || (a->tool == T_MARKER && a->fill == MARKER_AREA);
+    if (a->tool == T_RECT || is_hl) {
         int rad = MINI(a->radius, max_radius(r));
         if (!in_round_box(r, rad, p, margin)) return false;
-        return a->tool == T_HIGHLIGHT || a->fill == SHAPE_SOLID ||
+        return is_hl || a->fill == SHAPE_SOLID ||
                !in_round_box(r, rad, p, -a->size - margin);
     }
     RECT outer = rect_inflate(r, margin);

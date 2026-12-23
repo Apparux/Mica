@@ -329,17 +329,8 @@ HFUNC on_mouse_move, 32
         mov dword ptr [rip + O + OV_HOVER], eax
         mov dword ptr [rip + O + OV_TIP], 0
         mov esi, eax
-        cmp eax, B_TRANSLATE
-        je .Lmm_warmocr
-        cmp eax, B_PRIVACY
-        je .Lmm_warmocr
-        cmp eax, B_OCR                  /* about to be asked for the text: have the helper ready by the click */
-        jb 1f
-        cmp eax, B_OCRCOPY
-        ja 1f
-.Lmm_warmocr:
-        call ocr_warm
-1:
+        mov ecx, eax
+        call ov_live_text_on_hover
         mov rcx, qword ptr [rip + O + OV_HWND]
         mov edx, TIMER_TIP
         API KillTimer
@@ -373,14 +364,18 @@ HFUNC on_mouse_move, 32
         mov rcx, rbx
         call ov_number_drag_update
         jmp .Lmm_refresh
-0:      mov rdx, qword ptr [rip + O + OV_ACT + AN_PT]
+0:      cmp r8d, T_MARKER
+        jne 2f
+        mov rcx, rbx
+        call ov_marker_drag_update
+        jmp .Lmm_refresh
+2:      mov rdx, qword ptr [rip + O + OV_ACT + AN_PT]
         cmp r8d, T_MOSAIC
         jne 1f
         cmp dword ptr [rip + O + OV_ACT + AN_FILL], MOSAIC_BRUSH
         je .Lmm_pen
-1:      lea eax, [r8 - T_PEN]
-        cmp eax, T_MARKER - T_PEN
-        jbe .Lmm_pen
+1:      cmp r8d, T_PEN
+        je .Lmm_pen
         mov rcx, qword ptr [rdx]        /* pt[1] = constrain(pt[0], p, tool) */
         mov rdx, rbx
         call constrain
@@ -1786,14 +1781,17 @@ FUNC on_key
         jne .Lky_ret
         call pick_delete
         jmp .Lky_refresh
-.Lky_shift:                             /* first press only, not auto-repeat: RGB / hex */
+.Lky_shift:                             /* first press only, not auto-repeat: marker Shift or RGB / hex */
+        bt rsi, 30
+        jc .Lky_ret
+        call ov_marker_on_shift
+        test al, al
+        jnz .Lky_refresh
         cmp dword ptr [rip + O + OV_PHASE], PH_SELECT
         je .Lky_shift_go
         cmp byte ptr [rip + O + OV_VIS + VIS_MAG_HINT], 0
         je .Lky_ret
 .Lky_shift_go:
-        bt rsi, 30
-        jc .Lky_ret
         xor byte ptr [rip + O + OV_HEX], 1
         jmp .Lky_refresh
 
@@ -2281,8 +2279,7 @@ HFUNC ov_proc, 16
         mov edx, TIMER_PREVIEW
         API KillTimer
         call ov_preview_hide
-        call refresh
-        jmp .Lp_zero
+        jmp .Lp_ref
 .Lp_live_ocr:
         call ov_live_text_on_timer
         jmp .Lp_zero
@@ -2291,8 +2288,7 @@ HFUNC ov_proc, 16
         API KillTimer
         mov eax, dword ptr [rip + O + OV_HOVER]
         mov dword ptr [rip + O + OV_TIP], eax
-        call refresh
-        jmp .Lp_zero
+        jmp .Lp_ref
 .Lp_caret:                              /* composition mode blinks the drawn caret */
         xor byte ptr [rip + O + OV_TE_CARET_OFF], 1
         cmp byte ptr [rip + O + OV_TE_ON], 0
@@ -2320,13 +2316,18 @@ HFUNC ov_proc, 16
         mov dword ptr [rip + O + OV_DRAG], DR_NONE
         mov word ptr [rip + O + OV_LDOWN], 0    /* O.ldown = O.rubber = false */
         call ov_assist_on_state_change
-        call refresh
-        jmp .Lp_zero
+        jmp .Lp_ref
 .Lp_cancel:                             /* WM_CLOSE, WM_DISPLAYCHANGE */
         call ov_cancel
         jmp .Lp_zero
 .Lp_keyup:
-        cmp r8d, W_VK_MENU
+        cmp r8d, W_VK_SHIFT
+        jne 0f
+        call ov_marker_on_shift
+        test al, al
+        jnz .Lp_ref
+        jmp .Lp_zero
+0:      cmp r8d, W_VK_MENU
         jne 1f
         cmp dword ptr [rip + O + OV_PHASE], PH_EDIT
         jne .Lp_zero
@@ -2337,7 +2338,7 @@ HFUNC ov_proc, 16
         call ov_live_text_has_data
         test al, al
         jz .Lp_zero
-        call refresh
+.Lp_ref: call refresh
         jmp .Lp_zero
 1:      cmp r8d, W_VK_ESCAPE
         jne .Lp_zero

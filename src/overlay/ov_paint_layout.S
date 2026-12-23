@@ -18,7 +18,7 @@
 /* by tool: the runs of its property bar (a mosaic has no color, a spotlight neither
  * size nor color; the magnifier's sizes are its factors) */
 .Lpb_of: .byte 0, PB_SIZES | PB_COLORS | PB_FILL, PB_SIZES | PB_COLORS | PB_FILL, PB_SIZES | PB_COLORS | PB_STROKE, PB_SIZES | PB_COLORS | PB_ARROW | PB_STROKE
-         .byte PB_SIZES | PB_COLORS, PB_SIZES | PB_COLORS, PB_SIZES | PB_MOSAIC, PB_SIZES | PB_COLORS, PB_SIZES | PB_COLORS | PB_FILL
+         .byte PB_SIZES | PB_COLORS, PB_SIZES | PB_COLORS | PB_FILL, PB_SIZES | PB_MOSAIC, PB_SIZES | PB_COLORS, PB_SIZES | PB_COLORS | PB_FILL
          .byte PB_SPOT, PB_SIZES | PB_COLORS, PB_SPOT | PB_COLORS
         .if . - .Lpb_of != T_HIGHLIGHT + 1
         .error "one entry per tool"
@@ -490,6 +490,8 @@ TFUNC pb_runs
 5:      test eax, PB_FILL
         jz 3f
         cmp ecx, T_NUMBER
+        je 3f
+        cmp ecx, T_MARKER
         je 3f
         cmp edx, SHAPE_GRADIENT
         jne 3f

@@ -75,7 +75,8 @@ POINT ov_clamp_sel_constrain(POINT a, POINT b, int tool)
         int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
         if (ax > 0 && ay > 0 && ax == ay &&
             (tool == T_RECT || tool == T_ELLIPSE || tool == T_MOSAIC || tool == T_SPOT ||
-             tool == T_LENS || tool == T_HIGHLIGHT || tool == T_LINE || tool == T_ARROW)) {
+             tool == T_LENS || tool == T_HIGHLIGHT || tool == T_LINE || tool == T_ARROW ||
+             tool == T_MARKER)) {
             int mx = dx > 0 ? (sel.right - 1 - a.x) : (a.x - sel.left);
             int my = dy > 0 ? (sel.bottom - 1 - a.y) : (a.y - sel.top);
             int m = MINI(ax, MINI(MAXI(0, mx), MAXI(0, my)));
@@ -158,7 +159,7 @@ void ov_clamp_sel_box(RECT *r)
 bool ov_tool_is_freehand(void)
 {
     int tool = ov_get_int(OV_TOOL);
-    return tool == T_PEN || tool == T_MARKER ||
+    return tool == T_PEN || (tool == T_MARKER && ov_marker_smart_active()) ||
            (tool == T_MOSAIC && ov_style_mosaic_mode() == MOSAIC_BRUSH);
 }
 
@@ -172,6 +173,8 @@ bool ov_quick_mark_tool_ok(void)
     int tool = ov_get_int(OV_TOOL);
     if (tool == T_RECT || tool == T_ELLIPSE || tool == T_SPOT || tool == T_LENS)
         return true;
+    if (tool == T_MARKER)
+        return ov_marker_mode() == MARKER_AREA;
     if (tool == T_MOSAIC)
         return ov_style_mosaic_mode() != MOSAIC_BRUSH;
     return false;

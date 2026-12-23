@@ -969,6 +969,15 @@ FUNC ove_hit
         call ov_arrow_hit
         movzx eax, al
         jmp .Lh_ret
+.Lh_marker:
+        cmp dword ptr [rbx + AN_FILL], MARKER_AREA
+        jb .Lh_pen
+        mov rcx, rbx
+        mov rdx, qword ptr [rsi + CX_PX]
+        mov r8d, dword ptr [rsi + CX_S4]
+        call ov_marker_hit
+        movzx eax, al
+        jmp .Lh_ret
 .Lh_cmp:
         xor eax, eax
         comiss xmm0, xmm5
@@ -1118,7 +1127,7 @@ ENDF
         .long .Lh_line - .Lh_tab
         .long .Lh_arrow - .Lh_tab
         .long .Lh_pen - .Lh_tab
-        .long .Lh_pen - .Lh_tab                 /* T_MARKER */
+        .long .Lh_marker - .Lh_tab              /* T_MARKER */
         .long .Lh_mosaic - .Lh_tab
         .long .Lh_text - .Lh_tab
         .long .Lh_number - .Lh_tab
@@ -1216,10 +1225,18 @@ FUNC pick_handles
         cmp dword ptr [r8 + AN_FILL], MOSAIC_BRUSH
         je .Lph_none
 1:
+        mov r10d, dword ptr [r8 + AN_FILL]
         movsxd r9, dword ptr [r8 + AN_NPT]
         mov r8, qword ptr [r8 + AN_PT]
         lea r9, [r8 + r9*8 - 8]
-        lea r10d, [rax - T_LINE]
+        cmp eax, T_MARKER
+        jne 2f
+        cmp r10d, MARKER_LINE
+        je .Lph_seg
+        cmp r10d, MARKER_AREA
+        je .Lph_box
+        jmp .Lph_none
+2:      lea r10d, [rax - T_LINE]
         cmp r10d, 1
         jbe .Lph_seg
         cmp eax, T_RECT
@@ -1334,7 +1351,11 @@ FUNC pick_grab_at
         sub edx, T_LINE
         cmp edx, 1
         jbe .Lpg_seg
-        cmp r11d, eax
+        cmp dword ptr [r8 + AN_TOOL], T_MARKER
+        jne 2f
+        cmp dword ptr [r8 + AN_FILL], MARKER_LINE
+        je .Lpg_seg
+2:      cmp r11d, eax
         cmovl eax, r11d                 /* box: min(w, h) */
         jmp .Lpg_div
 .Lpg_seg:
@@ -1395,7 +1416,11 @@ FUNC pick_body_has
         mov r9d, dword ptr [r8 + AN_TOOL]
         cmp r9d, T_NUMBER
         je .Lpb_ret
-        sub r9d, T_LINE
+        cmp r9d, T_MARKER
+        jne 1f
+        cmp dword ptr [r8 + AN_FILL], MARKER_LINE
+        je .Lpb_ret
+1:      sub r9d, T_LINE
         cmp r9d, 1
         jbe .Lpb_ret
         mov rbx, rcx

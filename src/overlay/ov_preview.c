@@ -13,7 +13,9 @@ static float fast_sqrt(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x 
 
 static bool preview_tool_ok(int tool)
 {
-    return (tool >= T_RECT && tool <= T_NUMBER) || tool == T_MOSAIC || tool == T_PEN || tool == T_MARKER ||
+    if (tool == T_MARKER)
+        return ov_marker_mode() != MARKER_AREA;
+    return (tool >= T_RECT && tool <= T_NUMBER) || tool == T_MOSAIC || tool == T_PEN ||
            tool == T_ARROW || tool == T_LINE || tool == T_TEXT;
 }
 

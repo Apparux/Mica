@@ -100,6 +100,7 @@ static void sanitize_anno_style(AnnoStyle *a, int palette_count)
     a->custom_color &= 0xFFFFFFu;
     a->fill = CLAMPI(a->fill, 0, SHAPE_GRADIENT);
     a->mosaic = CLAMPI(a->mosaic, 0, MOSAIC_BRUSH);
+    a->marker = CLAMPI(a->marker, MARKER_SMART, MARKER_AREA);
     int head = (a->stroke & STROKE_HEAD_MASK) >> STROKE_HEAD_SHIFT;
     if (head < 0 || head >= ARROW_HEAD_COUNT)
         head = ARROW_HEAD_TRIANGLE;
@@ -193,6 +194,7 @@ void config_defaults(Config *c)
     c->anno.fill = 0;
     c->anno.stroke = 0;
     c->anno.mosaic = 0;
+    c->anno.marker = MARKER_SMART;
     c->anno.highlight = false;
     c->anno.number_style = NUM_STYLE_OUTLINE;
     c->anno.text_style = 0;
@@ -633,6 +635,7 @@ bool config_load(Config *c)
     c->anno.fill = (int)GetPrivateProfileIntW(L"Mica", L"anno_fill", c->anno.fill, path);
     c->anno.stroke = (int)GetPrivateProfileIntW(L"Mica", L"anno_stroke", c->anno.stroke, path);
     c->anno.mosaic = (int)GetPrivateProfileIntW(L"Mica", L"anno_mosaic", c->anno.mosaic, path);
+    c->anno.marker = (int)GetPrivateProfileIntW(L"Mica", L"anno_marker", c->anno.marker, path);
     c->anno.highlight = GetPrivateProfileIntW(L"Mica", L"anno_highlight", c->anno.highlight ? 1 : 0, path) != 0;
     c->anno.number_style = (int)GetPrivateProfileIntW(L"Mica", L"anno_number", c->anno.number_style, path);
     c->anno.text_style = (int)GetPrivateProfileIntW(L"Mica", L"anno_text_style", c->anno.text_style, path);
@@ -732,10 +735,10 @@ bool config_save(const Config *c)
         lstrcpynW(num_tcol, L"auto", COUNTOF(num_tcol));
     str_addf(&s,
              L"\r\nanno_sizes=%d,%d,%d,%d,%d,%d\r\nanno_color_idx=%d\r\nanno_custom_color=%s\r\n"
-             L"anno_fill=%d\r\nanno_stroke=%d\r\nanno_mosaic=%d\r\nanno_highlight=%d\r\nanno_number=%d\r\n"
+             L"anno_fill=%d\r\nanno_stroke=%d\r\nanno_mosaic=%d\r\nanno_marker=%d\r\nanno_highlight=%d\r\nanno_number=%d\r\n"
              L"anno_text_style=%d\r\nanno_number_text_color=%s\r\nanno_marker_color=%s\r\nanno_last_tool=%s",
              anno.size[0], anno.size[1], anno.size[2], anno.size[3], anno.size[4], anno.size[5],
-             anno.color_idx, anno_col, anno.fill, anno.stroke, anno.mosaic, anno.highlight ? 1 : 0,
+             anno.color_idx, anno_col, anno.fill, anno.stroke, anno.mosaic, anno.marker, anno.highlight ? 1 : 0,
              anno.number_style, anno.text_style, num_tcol, mkr_col,
              (anno.last_tool >= T_RECT && anno.last_tool <= T_LAST) ? kConfigToolNames[anno.last_tool] : L"none");
     save_anno_tool_colors(&s, &anno);

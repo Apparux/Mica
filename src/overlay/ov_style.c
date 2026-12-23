@@ -315,6 +315,7 @@ static void snapshot_style(AnnoStyle *out)
     out->fill = CLAMPI(ov_get_int(OV_FILL), 0, SHAPE_GRADIENT);
     out->stroke = ov_get_int(OV_STROKE);
     out->mosaic = CLAMPI(mosaic_style, 0, MOSAIC_BRUSH);
+    out->marker = CLAMPI(ov_marker_mode(), MARKER_SMART, MARKER_AREA);
     out->highlight = O[OV_HIGHLIGHT] != 0;
     out->number_style = ov_number_style();
     out->text_style = text_style & TEXT_STYLE_MASK;
@@ -333,6 +334,7 @@ void ov_style_load(const AnnoStyle *a)
     for (int i = 0; i < SZ_COUNT; ++i)
         tool_size[i] = CLAMPI(a->size[i], kSizeSpec[i].min, kSizeSpec[i].max);
     mosaic_style = CLAMPI(a->mosaic, 0, MOSAIC_BRUSH);
+    ov_marker_mode_load(a->marker);
     O[OV_HIGHLIGHT] = a->highlight ? 1 : 0;
     ov_put_int(OV_FILL, CLAMPI(a->fill, 0, SHAPE_GRADIENT));
     int head = (a->stroke & STROKE_HEAD_MASK) >> STROKE_HEAD_SHIFT;
@@ -383,10 +385,12 @@ void ov_style_reset(void)
     ov_quick_mark_cancel();
     ov_style_popup_hide();
     ov_number_reset();
+    ov_marker_reset();
     ov_reedit_reset();
     if (!style_loaded) {
         const AnnoPrefs *pr = ov_style_prefs();
         mosaic_style = 0;
+        ov_marker_mode_load(MARKER_SMART);
         O[OV_HIGHLIGHT] = 0;
         ov_put_int(OV_FILL, 0);
         ov_put_int(OV_STROKE, 0);
@@ -479,6 +483,10 @@ void ov_style_set_size(int val, bool push_undo)
     tool_size[cat] = v;
     OvAnno *a = ov_picked();
     if (a && ov_get_int(OV_DRAG) == DR_NONE) {
+        if (a->tool == T_MARKER && (a->fill == MARKER_AREA || a->fill == MARKER_TEXT)) {
+            sync_pen_cursor();
+            return;
+        }
         int px = (tool == T_LENS) ? v : MAXI(1, (int)lroundf((float)v * s));
         if (px != a->size) {
             if (push_undo) {
@@ -555,6 +563,7 @@ int ov_style_fill_mode(void)
     if (tool == T_ARROW) return a ? a->stroke : ov_get_int(OV_STROKE);
     if (tool == T_LINE) return (a ? a->stroke : ov_get_int(OV_STROKE)) & STROKE_GRADIENT;
     if (tool == T_MOSAIC) return a ? a->fill : mosaic_style;
+    if (tool == T_MARKER) return ov_marker_active_mode();
     if (tool == T_NUMBER) return ov_number_active_style();
     return is_shape(a) ? a->fill : ov_get_int(OV_FILL);
 }
@@ -565,6 +574,12 @@ void ov_style_begin(OvAnno *a)
     if (a->tool == T_LINE) a->stroke = ov_get_int(OV_STROKE) & STROKE_GRADIENT;
     if (is_shape(a)) a->fill = ov_get_int(OV_FILL);
     if (a->tool == T_MOSAIC) a->fill = mosaic_style;
+    if (a->tool == T_MARKER) {
+        int mode = ov_marker_mode();
+        a->fill = mode;
+        if (mode == MARKER_AREA)
+            a->radius = MAXI(1, (int)lroundf(4.f * ov_scale()));
+    }
     if (a->tool == T_NUMBER) {
         a->num = (ov_number_next() & AN_NUM_MASK) | (((int)text_font & AN_FONT_MASK) << AN_FONT_SHIFT);
         a->radius = ov_number_card_default() ? NUM_BOX_CARD : 0;
@@ -726,6 +741,10 @@ bool ov_style_command(int id)
             if (tool == T_NUMBER) {
                 ov_number_set_style(id - B_FILL);
                 ov_style_popup_sync();
+                return true;
+            }
+            if (tool == T_MARKER) {
+                ov_marker_set_mode(id - B_FILL);
                 return true;
             }
             if (tool != T_RECT && tool != T_ELLIPSE) return true;
@@ -933,8 +952,12 @@ bool ov_style_active(int id)
         return highlight == (id == B_HIGHLIGHT_MODE);
     }
     if (id == B_CUSTOM) return ov_style_prop_color_idx() == ANNO_PALETTE_MAX;
-    if (id >= B_FILL && id <= B_FILL + SHAPE_GRADIENT)
-        return prop_tool() == T_NUMBER ? ov_number_active_style() == id - B_FILL : ov_style_fill_mode() == id - B_FILL;
+    if (id >= B_FILL && id <= B_FILL + SHAPE_GRADIENT) {
+        int pt = prop_tool();
+        if (pt == T_NUMBER) return ov_number_active_style() == id - B_FILL;
+        if (pt == T_MARKER) return ov_marker_active_mode() == id - B_FILL;
+        return ov_style_fill_mode() == id - B_FILL;
+    }
     return id == B_SAMPLE && O[OV_STYLE_PICK];
 }
 
@@ -960,9 +983,15 @@ const WCHAR *ov_style_tip(int id)
     case B_HIGHLIGHT_MODE: return T(AREA_HIGHLIGHTER);
     case B_CUSTOM: return T(COLOR_CUSTOM);
     case B_SAMPLE: return T(COLOR_SAMPLE);
-    case B_FILL: return prop_tool() == T_NUMBER ? T(NUM_STYLE_PLAIN) : T(SHAPE_OUTLINE);
-    case B_FILL + SHAPE_SOLID: return prop_tool() == T_NUMBER ? T(NUM_STYLE_OUTLINE) : T(SHAPE_FILL);
-    case B_FILL + SHAPE_GRADIENT: return prop_tool() == T_NUMBER ? T(NUM_STYLE_CARD) : T(SHAPE_GRADIENT_OUTLINE);
+    case B_FILL:
+        return prop_tool() == T_NUMBER ? T(NUM_STYLE_PLAIN) :
+               prop_tool() == T_MARKER ? T(MARKER_MODE_SMART) : T(SHAPE_OUTLINE);
+    case B_FILL + SHAPE_SOLID:
+        return prop_tool() == T_NUMBER ? T(NUM_STYLE_OUTLINE) :
+               prop_tool() == T_MARKER ? T(MARKER_MODE_LINE) : T(SHAPE_FILL);
+    case B_FILL + SHAPE_GRADIENT:
+        return prop_tool() == T_NUMBER ? T(NUM_STYLE_CARD) :
+               prop_tool() == T_MARKER ? T(AREA_HIGHLIGHTER) : T(SHAPE_GRADIENT_OUTLINE);
     case B_MORE: return T(TIP_MORE);
     default: return L"";
     }
