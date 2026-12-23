@@ -896,7 +896,8 @@ static int daemon_main(HINSTANCE inst, int argc, WCHAR **argv, bool from_cli, in
         for (int id = 1; id < HK_COUNT; id++)
             if (!D.hk[id].ok)
                 lstrcpyW(keys[id], D.hk[id].text);
-        if (settings_hotkey_alert(D.cfg.theme, keys) && settings_open(L"hotkeys"))
+        /* once for each key combination; the preferences go on marking it while it is taken */
+        if (config_hotkeys_to_warn(keys) && settings_hotkey_alert(D.cfg.theme, keys) && settings_open(L"hotkeys"))
             open = 0;
     }
     if (open == 1)

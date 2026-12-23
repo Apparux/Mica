@@ -57,6 +57,7 @@ bool pref_save_settings(void)
     Config f;
     config_load(&f); /* the save dialog's folder is the background process's to change: keep what the file has */
     lstrcpyW(g_pref.cfg.last_dir, f.last_dir);
+    lstrcpyW(g_pref.cfg.hk_warned, f.hk_warned);
     g_pref.cfg.anno = f.anno;
     /* These values can also change in a pin, picker or recording helper while preferences is open. */
 #define KEEP_EXTERNAL(member) if (g_pref.cfg.member == g_pref.saved.member) g_pref.cfg.member = f.member
