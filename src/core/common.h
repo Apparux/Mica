@@ -21,7 +21,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#define MICA_VERSION L"2.2.9"
+#define MICA_VERSION L"2.3.0"
 
 #ifndef DAEMON_CLASS
 #define DAEMON_CLASS L"Mica.daemon"
