@@ -13,7 +13,17 @@ const uint8_t kPrefActionBtns[TB_ACT_COUNT] = {
     [TB_ACT_GIF] = B_GIF,
     [TB_ACT_PRIVACY] = B_PRIVACY,
     [TB_ACT_BEAUTIFY] = B_BEAUTIFY,
+    [TB_ACT_CLOSE] = B_CLOSE,
+    [TB_ACT_COPY] = B_OK,
 };
+
+static bool toollist_row_key_readonly(HWND h, int row)
+{
+    if (!pref_is_action_list(h))
+        return false;
+    int count = pref_list_count(h);
+    return row >= 0 && row < count && toolbar_action_key_readonly(pref_list_order(h)[row]);
+}
 
 /* One scalar carries the saved layout to the daemon without a second INI read.
  * Each entry is a four-bit ID with its enabled flag in bit 4 (five bits per slot);
@@ -300,7 +310,7 @@ static bool toollist_matches_global(UINT mods, UINT vk)
 static void toollist_record_begin(HWND h, ToolListState *st, int row)
 {
     int count = pref_list_count(h);
-    if (!st || row < 0 || row >= count)
+    if (!st || row < 0 || row >= count || toollist_row_key_readonly(h, row))
         return;
     if (st->dragging) {
         g_pref.cfg.toolbar = st->backup;
@@ -321,7 +331,7 @@ static void toollist_record_begin(HWND h, ToolListState *st, int row)
 bool pref_toollist_commit_key(HWND h, ToolListState *st, int row, bool custom, TbKey key, bool keep_tip)
 {
     int count = pref_list_count(h);
-    if (row < 0 || row >= count)
+    if (row < 0 || row >= count || toollist_row_key_readonly(h, row))
         return false;
     bool actions = pref_is_action_list(h);
     int item = pref_list_order(h)[row];
@@ -366,6 +376,8 @@ bool pref_toollist_commit_key(HWND h, ToolListState *st, int row, bool custom, T
 
 bool pref_toollist_try_bind(HWND h, ToolListState *st, int row, UINT mods, UINT vk)
 {
+    if (toollist_row_key_readonly(h, row))
+        return false;
     WCHAR name[40];
     hotkey_format(0, vk, name);
     if ((!mods && !pref_ok_without_modifier(vk)) || !name[0] || vk > 0xFFu) {
@@ -404,9 +416,11 @@ int pref_toollist_hit_part(HWND h, int row, int x)
     RECT sr = pref_toollist_state_rect(h, r);
     if (x >= sr.left && x <= sr.right)
         return HIT_STATE;
-    RECT kr = pref_toollist_key_rect(h, r);
-    if (kr.right > kr.left && x >= kr.left && x <= kr.right)
-        return HIT_KEY;
+    if (!toollist_row_key_readonly(h, row)) {
+        RECT kr = pref_toollist_key_rect(h, r);
+        if (kr.right > kr.left && x >= kr.left && x <= kr.right)
+            return HIT_KEY;
+    }
     return HIT_ROW;
 }
 
@@ -481,7 +495,7 @@ static void toollist_open_menu(HWND h, ToolListState *st, int row, POINT screen_
     AppendMenuW(menu, MF_STRING, 12, T(P_TOOL_OFF));
     int active_cmd = !en ? 12 : (fold_on && fd) ? 11 : 10;
     CheckMenuRadioItem(menu, 10, 12, active_cmd, MF_BYCOMMAND);
-    if (with_keys) {
+    if (with_keys && !(actions && toolbar_action_key_readonly(item))) {
         ToolbarKeys resolved;
         toolbar_resolve_keys(&g_pref.cfg.toolbar, &resolved);
         TbKey cur = actions ? resolved.action[item] : resolved.tool[item];

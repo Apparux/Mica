@@ -26,12 +26,13 @@ const WCHAR *const kConfigActionNames[TB_ACT_COUNT] = {
     [TB_ACT_PIN] = L"pin",         [TB_ACT_SAVE] = L"save",       [TB_ACT_TRANSLATE] = L"translate",
     [TB_ACT_OCR] = L"ocr",         [TB_ACT_OCRCOPY] = L"ocrcopy", [TB_ACT_LONG] = L"long",
     [TB_ACT_REC] = L"rec",         [TB_ACT_GIF] = L"gif",         [TB_ACT_PRIVACY] = L"privacy",
-    [TB_ACT_BEAUTIFY] = L"beautify",
+    [TB_ACT_BEAUTIFY] = L"beautify", [TB_ACT_CLOSE] = L"close",   [TB_ACT_COPY] = L"copy",
 };
 
 const uint8_t kConfigDefaultActionOrder[TB_ACT_COUNT] = {
     TB_ACT_TRANSLATE, TB_ACT_OCR, TB_ACT_OCRCOPY, TB_ACT_LONG, TB_ACT_REC,
     TB_ACT_GIF, TB_ACT_PRIVACY, TB_ACT_BEAUTIFY, TB_ACT_PIN, TB_ACT_SAVE,
+    TB_ACT_CLOSE, TB_ACT_COPY,
 };
 
 WCHAR *config_trim_ws(WCHAR *s)
@@ -235,7 +236,7 @@ bool toolbar_unpack_key(ToolbarLayout *layout, uint64_t packed)
     bool custom = ((packed >> 6) & 1ULL) != 0;
     TbKey key = {(uint8_t)((packed >> 7) & 15ULL), (uint8_t)((packed >> 11) & 255ULL)};
     if (actions) {
-        if (item < 0 || item >= TB_ACT_COUNT)
+        if (item < 0 || item >= TB_ACT_COUNT || toolbar_action_key_readonly(item))
             return false;
         if (custom) {
             layout->action_key[item] = key;
@@ -421,10 +422,18 @@ void config_load_toolbar_layout(ToolbarLayout *layout, const WCHAR *path)
         layout->action_order[1] == TB_ACT_SAVE) {
         uint8_t migrated[TB_ACT_COUNT];
         int n = 0;
-        for (int i = 2; i < TB_ACT_COUNT; i++)
-            migrated[n++] = layout->action_order[i];
+        for (int i = 2; i < TB_ACT_COUNT; i++) {
+            uint8_t a = layout->action_order[i];
+            if (a != TB_ACT_CLOSE && a != TB_ACT_COPY)
+                migrated[n++] = a;
+        }
         migrated[n++] = TB_ACT_PIN;
         migrated[n++] = TB_ACT_SAVE;
+        for (int i = 2; i < TB_ACT_COUNT; i++) {
+            uint8_t a = layout->action_order[i];
+            if (a == TB_ACT_CLOSE || a == TB_ACT_COPY)
+                migrated[n++] = a;
+        }
         memcpy(layout->action_order, migrated, sizeof migrated);
     }
     layout->fold = GetPrivateProfileIntW(L"Mica", L"toolbar_fold", 1, path) != 0;
@@ -432,6 +441,9 @@ void config_load_toolbar_layout(ToolbarLayout *layout, const WCHAR *path)
                       T_RECT, T_LAST, path);
     load_toolbar_keys(layout->action_key, &layout->action_key_custom, L"toolbar_action_keys",
                       kConfigActionNames, 0, TB_ACT_COUNT - 1, path);
+    layout->action_key_custom &= ~((1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY));
+    layout->action_key[TB_ACT_CLOSE] = (TbKey){0, 0};
+    layout->action_key[TB_ACT_COPY] = (TbKey){0, 0};
 }
 
 static const WCHAR *const kBeautifyPresets[BEAUTIFY_BG_COUNT] = {

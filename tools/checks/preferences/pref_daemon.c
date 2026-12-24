@@ -149,6 +149,8 @@ void pt_check_switch_latency(void)
              !(daemon_toolbar.enabled & (1u << T_ELLIPSE)) &&
              daemon_toolbar.folded == g_pref.cfg.toolbar.folded && (daemon_toolbar.folded & (1u << T_MOSAIC)) &&
              daemon_toolbar.action_order[0] == TB_ACT_OCR &&
+             daemon_toolbar.action_order[10] == TB_ACT_CLOSE &&
+             daemon_toolbar.action_order[11] == TB_ACT_COPY &&
              daemon_toolbar.action_enabled == g_pref.cfg.toolbar.action_enabled &&
              !(daemon_toolbar.action_enabled & (1u << TB_ACT_OCR)) &&
              daemon_toolbar.action_folded == g_pref.cfg.toolbar.action_folded &&

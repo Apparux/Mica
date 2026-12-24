@@ -99,78 +99,105 @@ static void draw_tool_row(HWND h, HDC dc, RECT row, int row_idx, int count, bool
     SetTextColor(dc, is_bar ? g_pref_style.ink : (s_hot ? g_pref_style.ink : g_pref_style.muted));
     DrawTextW(dc, stxt, -1, &sl, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
+    const WCHAR *name, *sc;
+    int nlen;
+    pref_toollist_split_tip(actions, item, &name, &nlen, &sc);
+    int tx0 = ix + isz + pref_dip(h, 10);
+    int key_left = sr.left;
+
     RECT kr = pref_toollist_key_rect(h, row);
     if (kr.right > kr.left) {
-        TbKey k = actions ? resolved->action[item] : resolved->tool[item];
-        bool is_auto = !actions && ((resolved->tool_auto & (1u << item)) != 0);
-        bool is_custom = actions ? ((g_pref.cfg.toolbar.action_key_custom & (1u << item)) != 0)
-                                 : ((g_pref.cfg.toolbar.tool_key_custom & (1u << item)) != 0);
-        bool key_hot = !lifted && hovered && hover_part == HIT_KEY;
-
-        WCHAR ktxt[64];
-        COLORREF kfg;
-        HFONT kf = g_pref_style.small ? g_pref_style.small : g_pref_style.body;
-        if (recording) {
-            UINT m = pref_held_mods();
-            ktxt[0] = 0;
-            if (m) {
-                if (m & MOD_WIN) lstrcatW(ktxt, L"Win+");
-                if (m & MOD_CONTROL) lstrcatW(ktxt, L"Ctrl+");
-                if (m & MOD_ALT) lstrcatW(ktxt, L"Alt+");
-                if (m & MOD_SHIFT) lstrcatW(ktxt, L"Shift+");
-            } else {
-                lstrcpynW(ktxt, T(HKF_PRESS), COUNTOF(ktxt));
-            }
-            kfg = g_pref_style.high ? g_pref_style.ink : g_pref_style.chip_done_fg;
-            kf = g_pref_style.small_sel ? g_pref_style.small_sel : g_pref_style.body;
-        } else if (k.vk) {
-            hotkey_format(k.mod, k.vk, ktxt);
-            kfg = !enabled ? pref_tone(bg, g_pref_style.muted, 135) : is_auto ? g_pref_style.muted : g_pref_style.ink;
-            if (is_custom && enabled && g_pref_style.small_sel)
-                kf = g_pref_style.small_sel;
-        } else {
-            lstrcpynW(ktxt, T(UNSET), COUNTOF(ktxt));
-            kfg = !enabled ? pref_tone(bg, g_pref_style.muted, 115) : pref_tone(bg, g_pref_style.muted, 175);
-        }
-
-        SelectObject(dc, kf);
-        RECT vis_kr = kr;
-        if (!recording) {
+        if (actions && toolbar_action_key_readonly(item)) {
+            const WCHAR *ktxt = sc ? sc : L"";
+            HFONT kf = g_pref_style.small ? g_pref_style.small : g_pref_style.body;
+            COLORREF kfg = !enabled ? pref_tone(bg, g_pref_style.muted, 135) : g_pref_style.muted;
+            SelectObject(dc, kf);
             SIZE ksz = {0};
             GetTextExtentPoint32W(dc, ktxt, lstrlenW(ktxt), &ksz);
-            int vis_w = CLAMPI(ksz.cx + pref_dip(h, 16), pref_dip(h, 40), kr.right - kr.left);
-            vis_kr.left = kr.right - vis_w;
-        }
-        float krad = (float)pref_dip(h, 5);
-        if (recording || k.vk || key_hot) {
-            float kbw = recording ? MAXI(1.5f, pref_dip(h, 15) / 10.f) : 1.f;
-            COLORREF kbg = recording ? (g_pref_style.high ? g_pref_style.card : g_pref_style.chip_done_bg)
-                         : key_hot   ? pref_tone(g_pref_style.card, g_pref_style.ink, g_pref_style.dark ? 16 : 6)
-                         : g_pref_style.dark ? pref_tone(g_pref_style.card, g_pref_style.field, 140)
-                                             : g_pref_style.card;
-            COLORREF kbd = recording ? (g_pref_style.high ? g_pref_style.ink : g_pref_style.accent)
-                         : g_pref_style.high ? g_pref_style.ink
-                         : key_hot    ? pref_tone(g_pref_style.line, g_pref_style.accent, 110)
-                         : (is_custom && k.vk && enabled) ? pref_tone(g_pref_style.line, g_pref_style.accent,
-                                                                      g_pref_style.dark ? 110 : 85)
-                         : g_pref_style.dark ? g_pref_style.line
-                                             : pref_tone(g_pref_style.card, g_pref_style.line, 210);
+            int max_ro_w = MINI(pref_dip(h, 118), MAXI(kr.right - kr.left, (kr.right - tx0) - pref_dip(h, 64)));
+            int vis_w = CLAMPI(ksz.cx + pref_dip(h, 16), pref_dip(h, 40), max_ro_w);
+            RECT vis_kr = {kr.right - vis_w, kr.top, kr.right, kr.bottom};
+            key_left = vis_kr.left;
+            float krad = (float)pref_dip(h, 5);
+            COLORREF kbg = g_pref_style.high ? g_pref_style.card
+                         : g_pref_style.dark ? pref_tone(g_pref_style.card, g_pref_style.field, 120)
+                                             : pref_tone(g_pref_style.card, g_pref_style.field, 180);
             pref_px_round((float)vis_kr.left, (float)vis_kr.top, (float)vis_kr.right, (float)vis_kr.bottom, krad, kbg);
-            pref_px_shape((float)vis_kr.left, (float)vis_kr.top, (float)vis_kr.right, (float)vis_kr.bottom, krad, kbw,
-                          kbd);
+            if (g_pref_style.high)
+                pref_px_shape((float)vis_kr.left, (float)vis_kr.top, (float)vis_kr.right, (float)vis_kr.bottom, krad,
+                              1.f, g_pref_style.muted);
+            RECT ktr = {vis_kr.left + pref_dip(h, 6), vis_kr.top, vis_kr.right - pref_dip(h, 6), vis_kr.bottom};
+            SetTextColor(dc, kfg);
+            DrawTextW(dc, ktxt, -1, &ktr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        } else {
+            TbKey k = actions ? resolved->action[item] : resolved->tool[item];
+            bool is_auto = !actions && ((resolved->tool_auto & (1u << item)) != 0);
+            bool is_custom = actions ? ((g_pref.cfg.toolbar.action_key_custom & (1u << item)) != 0)
+                                     : ((g_pref.cfg.toolbar.tool_key_custom & (1u << item)) != 0);
+            bool key_hot = !lifted && hovered && hover_part == HIT_KEY;
+
+            WCHAR ktxt[64];
+            COLORREF kfg;
+            HFONT kf = g_pref_style.small ? g_pref_style.small : g_pref_style.body;
+            if (recording) {
+                UINT m = pref_held_mods();
+                ktxt[0] = 0;
+                if (m) {
+                    if (m & MOD_WIN) lstrcatW(ktxt, L"Win+");
+                    if (m & MOD_CONTROL) lstrcatW(ktxt, L"Ctrl+");
+                    if (m & MOD_ALT) lstrcatW(ktxt, L"Alt+");
+                    if (m & MOD_SHIFT) lstrcatW(ktxt, L"Shift+");
+                } else {
+                    lstrcpynW(ktxt, T(HKF_PRESS), COUNTOF(ktxt));
+                }
+                kfg = g_pref_style.high ? g_pref_style.ink : g_pref_style.chip_done_fg;
+                kf = g_pref_style.small_sel ? g_pref_style.small_sel : g_pref_style.body;
+            } else if (k.vk) {
+                hotkey_format(k.mod, k.vk, ktxt);
+                kfg = !enabled ? pref_tone(bg, g_pref_style.muted, 135) : is_auto ? g_pref_style.muted : g_pref_style.ink;
+                if (is_custom && enabled && g_pref_style.small_sel)
+                    kf = g_pref_style.small_sel;
+            } else {
+                lstrcpynW(ktxt, T(UNSET), COUNTOF(ktxt));
+                kfg = !enabled ? pref_tone(bg, g_pref_style.muted, 115) : pref_tone(bg, g_pref_style.muted, 175);
+            }
+
+            SelectObject(dc, kf);
+            RECT vis_kr = kr;
+            if (!recording) {
+                SIZE ksz = {0};
+                GetTextExtentPoint32W(dc, ktxt, lstrlenW(ktxt), &ksz);
+                int vis_w = CLAMPI(ksz.cx + pref_dip(h, 16), pref_dip(h, 40), kr.right - kr.left);
+                vis_kr.left = kr.right - vis_w;
+            }
+            float krad = (float)pref_dip(h, 5);
+            if (recording || k.vk || key_hot) {
+                float kbw = recording ? MAXI(1.5f, pref_dip(h, 15) / 10.f) : 1.f;
+                COLORREF kbg = recording ? (g_pref_style.high ? g_pref_style.card : g_pref_style.chip_done_bg)
+                             : key_hot   ? pref_tone(g_pref_style.card, g_pref_style.ink, g_pref_style.dark ? 16 : 6)
+                             : g_pref_style.dark ? pref_tone(g_pref_style.card, g_pref_style.field, 140)
+                                                 : g_pref_style.card;
+                COLORREF kbd = recording ? (g_pref_style.high ? g_pref_style.ink : g_pref_style.accent)
+                             : g_pref_style.high ? g_pref_style.ink
+                             : key_hot    ? pref_tone(g_pref_style.line, g_pref_style.accent, 110)
+                             : (is_custom && k.vk && enabled) ? pref_tone(g_pref_style.line, g_pref_style.accent,
+                                                                          g_pref_style.dark ? 110 : 85)
+                             : g_pref_style.dark ? g_pref_style.line
+                                                 : pref_tone(g_pref_style.card, g_pref_style.line, 210);
+                pref_px_round((float)vis_kr.left, (float)vis_kr.top, (float)vis_kr.right, (float)vis_kr.bottom, krad, kbg);
+                pref_px_shape((float)vis_kr.left, (float)vis_kr.top, (float)vis_kr.right, (float)vis_kr.bottom, krad, kbw,
+                              kbd);
+            }
+            RECT ktr = {vis_kr.left + pref_dip(h, 6), vis_kr.top, vis_kr.right - pref_dip(h, 6), vis_kr.bottom};
+            SetTextColor(dc, kfg);
+            DrawTextW(dc, ktxt, -1, &ktr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            key_left = kr.left;
         }
-        RECT ktr = {vis_kr.left + pref_dip(h, 6), vis_kr.top, vis_kr.right - pref_dip(h, 6), vis_kr.bottom};
-        SetTextColor(dc, kfg);
-        DrawTextW(dc, ktxt, -1, &ktr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     }
 
     SelectObject(dc, g_pref_style.body);
-    int tx0 = ix + isz + pref_dip(h, 10);
-    int tx1 = (kr.right > kr.left ? kr.left : sr.left) - pref_dip(h, 10);
+    int tx1 = key_left - pref_dip(h, 10);
     if (tx1 > tx0) {
-        const WCHAR *name, *sc;
-        int nlen;
-        pref_toollist_split_tip(actions, item, &name, &nlen, &sc);
         RECT nr = {tx0, row.top, tx1, row.bottom};
         SetTextColor(dc, enabled ? g_pref_style.ink : g_pref_style.muted);
         DrawTextW(dc, name, nlen, &nr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -302,8 +329,9 @@ void pref_draw_tool_preview(HWND h, HDC dc)
 
     /* Main bar button count + separators */
     int n_hist = fold_on ? 1 : 2;
-    int n_seps = (n_bt > 0 ? 1 : 0) + 1;
-    int n_btns = n_bt + n_hist + n_ba + (fold_on ? 1 : 0) + 2 /* close/ok */;
+    bool has_right = n_ba > 0 || fold_on;
+    int n_seps = (n_bt > 0 ? 1 : 0) + (has_right ? 1 : 0);
+    int n_btns = n_bt + n_hist + n_ba + (fold_on ? 1 : 0);
     int avail = MAXI(pref_dip(h, 80), (rc.right - rc.left) - pref_dip(h, 24));
     int bs = pref_dip(h, 24), sep_w = pref_dip(h, 7), pad_x = pref_dip(h, 8);
     while (bs > pref_dip(h, 14) && n_btns * bs + n_seps * sep_w + 2 * pad_x > avail)
@@ -354,13 +382,29 @@ void pref_draw_tool_preview(HWND h, HDC dc)
         pref_icon(ib, u == 0 ? IC_UNDO : IC_REDO, g_pref_style.muted);
         cx += bs;
     }
-    {
+    if (has_right) {
         int sx = cx + sep_w / 2;
         SetDCBrushColor(dc, g_pref_style.line);
         FillRect(dc, &(RECT){sx, bar_y + pref_dip(h, 7), sx + 1, bar_y + bh - pref_dip(h, 7)}, GetStockObject(DC_BRUSH));
         cx += sep_w;
     }
-    for (int i = 0; i < n_ba; i++) {
+    int more_pos = n_ba;
+    if (fold_on) {
+        while (more_pos > 0 && (bar_acts[more_pos - 1] == TB_ACT_CLOSE || bar_acts[more_pos - 1] == TB_ACT_COPY))
+            more_pos--;
+    }
+    for (int i = 0; i <= n_ba; i++) {
+        if (fold_on && i == more_pos) {
+            RECT br = {cx, iy, cx + bs, iy + bs};
+            if (n_more > 0)
+                pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
+                              (float)pref_dip(h, 5), pref_tone(g_pref_style.card, g_pref_style.ink,
+                                                               g_pref_style.dark ? 22 : 10));
+            draw_three_dots(h, br, g_pref_style.ink);
+            cx += bs;
+        }
+        if (i == n_ba)
+            break;
         RECT br = {cx, iy, cx + bs, iy + bs};
         int si = st->nslots;
         if (si < COUNTOF(st->slots)) {
@@ -369,33 +413,23 @@ void pref_draw_tool_preview(HWND h, HDC dc)
             st->slots[si].item = bar_acts[i];
             st->nslots++;
         }
-        if (st->hover_idx == si)
+        bool is_copy = bar_acts[i] == TB_ACT_COPY;
+        if (is_copy) {
+            COLORREF cbg = g_pref_style.high ? g_pref_style.selected : g_pref_style.accent;
+            if (st->hover_idx == si && !g_pref_style.high)
+                cbg = pref_tone(cbg, g_pref_style.ink, g_pref_style.dark ? 18 : 24);
             pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
-                          (float)pref_dip(h, 5), hot_bg);
-        RECT ib = {br.left + (bs - isz) / 2, br.top, br.left + (bs + isz) / 2, br.bottom};
-        pref_icon(ib, IC_UNDO + (kPrefActionBtns[bar_acts[i]] - B_UNDO), g_pref_style.ink);
-        cx += bs;
-    }
-    if (fold_on) {
-        RECT br = {cx, iy, cx + bs, iy + bs};
-        if (n_more > 0)
-            pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
-                          (float)pref_dip(h, 5), pref_tone(g_pref_style.card, g_pref_style.ink,
-                                                           g_pref_style.dark ? 22 : 10));
-        draw_three_dots(h, br, g_pref_style.ink);
-        cx += bs;
-    }
-    for (int e = 0; e < 2; e++) {
-        RECT br = {cx, iy, cx + bs, iy + bs};
-        if (e == 1) {
-            pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
-                          (float)pref_dip(h, 6), g_pref_style.high ? g_pref_style.selected : g_pref_style.accent);
+                          (float)pref_dip(h, 6), cbg);
             if (g_pref_style.high)
                 pref_px_shape((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f,
                               (float)br.bottom - 1.f, (float)pref_dip(h, 6), 1.f, g_pref_style.ink);
+        } else if (st->hover_idx == si) {
+            pref_px_round((float)br.left + 1.f, (float)br.top + 1.f, (float)br.right - 1.f, (float)br.bottom - 1.f,
+                          (float)pref_dip(h, 5), hot_bg);
         }
         RECT ib = {br.left + (bs - isz) / 2, br.top, br.left + (bs + isz) / 2, br.bottom};
-        pref_icon(ib, e == 0 ? IC_CLOSE : IC_OK, e == 1 ? g_pref_style.on_accent : g_pref_style.muted);
+        pref_icon(ib, IC_UNDO + (kPrefActionBtns[bar_acts[i]] - B_UNDO),
+                  is_copy ? g_pref_style.on_accent : g_pref_style.ink);
         cx += bs;
     }
 

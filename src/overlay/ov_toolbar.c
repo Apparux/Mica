@@ -19,7 +19,7 @@ static const int kTbActionBtn[TB_ACT_COUNT] = {
     [TB_ACT_PIN] = B_PIN,       [TB_ACT_SAVE] = B_SAVE,   [TB_ACT_TRANSLATE] = B_TRANSLATE,
     [TB_ACT_OCR] = B_OCR,       [TB_ACT_OCRCOPY] = B_OCRCOPY, [TB_ACT_LONG] = B_LONG,
     [TB_ACT_REC] = B_REC,       [TB_ACT_GIF] = B_GIF,       [TB_ACT_PRIVACY] = B_PRIVACY,
-    [TB_ACT_BEAUTIFY] = B_BEAUTIFY,
+    [TB_ACT_BEAUTIFY] = B_BEAUTIFY, [TB_ACT_CLOSE] = B_CLOSE, [TB_ACT_COPY] = B_OK,
 };
 extern uint32_t ovp_scale_key;
 extern uint8_t ov_picture;
@@ -95,6 +95,8 @@ int ov_toolbar_hotkey(UINT vk, UINT mods)
             return tool;
     }
     for (int act = 0; act < TB_ACT_COUNT; act++) {
+        if (toolbar_action_key_readonly(act))
+            continue;
         if (tb_keys.action[act].vk == vk && tb_keys.action[act].mod == mods)
             return kTbActionBtn[act];
     }
@@ -103,21 +105,31 @@ int ov_toolbar_hotkey(UINT vk, UINT mods)
 
 void ov_toolbar_begin(void)
 {
-    _Static_assert(T_LAST + 1 + 2 + 1 + TB_ACT_COUNT + 2 <= TB_ITEMS, "toolbar capacity");
+    _Static_assert(T_LAST + 1 + 2 + 1 + TB_ACT_COUNT <= TB_ITEMS, "toolbar capacity");
     const WCHAR *pin_extra = NULL;
     const ToolbarLayout *tb = ov_host_toolbar(&pin_extra);
     tb_count = 0;
     tb_more_tools_count = 0;
     tb_more_actions_count = 0;
     tb_enabled = tb->enabled;
-    unsigned actions = tb->action_enabled & ~(ov_picture ? TB_PICTURE_OFF : 0u);
+    unsigned actions = tb->action_enabled;
+    unsigned action_folded = tb->action_folded;
+    if (ov_picture) {
+        actions = (actions & ~TB_PICTURE_OFF) | (1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY);
+        action_folded &= ~((1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY));
+    }
     toolbar_resolve_keys(tb, &tb_keys);
     for (int tool = T_RECT; tool <= T_LAST; tool++)
         format_tb_tip(tb_tool_tips[tool], COUNTOF(tb_tool_tips[tool]), g_tr[S_TIP_TOOL1 + tool - T_RECT],
                       tb_keys.tool[tool], NULL);
-    for (int act = 0; act < TB_ACT_COUNT; act++)
+    for (int act = 0; act < TB_ACT_COUNT; act++) {
+        if (toolbar_action_key_readonly(act)) {
+            tb_act_tips[act][0] = 0;
+            continue;
+        }
         format_tb_tip(tb_act_tips[act], COUNTOF(tb_act_tips[act]), g_tr[S_TIP_UNDO + (kTbActionBtn[act] - B_UNDO)],
                       tb_keys.action[act], act == TB_ACT_PIN ? pin_extra : NULL);
+    }
     tb_tip_gen++;
     if (tb->fold) {
         for (int i = 0; i < COUNTOF(tb->order); i++) {
@@ -135,6 +147,7 @@ void ov_toolbar_begin(void)
         tb_order[tb_count++] = B_UNDO;
         tb_order[tb_count++] = -1;
         tb_more_actions[tb_more_actions_count++] = B_REDO;
+        int bar_acts[TB_ACT_COUNT], n_ba = 0;
         for (int i = 0; i < TB_ACT_COUNT; i++) {
             int act = tb->action_order[i];
             unsigned bit = 1u << act;
@@ -143,14 +156,19 @@ void ov_toolbar_begin(void)
                 continue;
             if (!ocr_there && (id == B_OCR || id == B_OCRCOPY))
                 continue;
-            if (tb->action_folded & bit)
+            if (action_folded & bit)
                 tb_more_actions[tb_more_actions_count++] = id;
             else
-                tb_order[tb_count++] = id;
+                bar_acts[n_ba++] = id;
         }
+        int more_pos = n_ba;
+        while (more_pos > 0 && (bar_acts[more_pos - 1] == B_CLOSE || bar_acts[more_pos - 1] == B_OK))
+            more_pos--;
+        for (int i = 0; i < more_pos; i++)
+            tb_order[tb_count++] = bar_acts[i];
         tb_order[tb_count++] = B_MORE; /* redo remains available even without other folded items */
-        tb_order[tb_count++] = B_CLOSE;
-        tb_order[tb_count++] = B_OK;
+        for (int i = more_pos; i < n_ba; i++)
+            tb_order[tb_count++] = bar_acts[i];
     } else {
         for (int i = 0; i < COUNTOF(tb->order); i++) {
             int tool = tb->order[i];
@@ -161,17 +179,20 @@ void ov_toolbar_begin(void)
             tb_order[tb_count++] = -1;
         tb_order[tb_count++] = B_UNDO;
         tb_order[tb_count++] = B_REDO;
-        tb_order[tb_count++] = -1;
+        int bar_acts[TB_ACT_COUNT], n_ba = 0;
         for (int i = 0; i < TB_ACT_COUNT; i++) {
             int act = tb->action_order[i];
             int id = kTbActionBtn[act];
             if (!(actions & (1u << act)))
                 continue;
             if (ocr_there || (id != B_OCR && id != B_OCRCOPY))
-                tb_order[tb_count++] = id;
+                bar_acts[n_ba++] = id;
         }
-        tb_order[tb_count++] = B_CLOSE;
-        tb_order[tb_count++] = B_OK;
+        if (n_ba > 0) {
+            tb_order[tb_count++] = -1;
+            for (int i = 0; i < n_ba; i++)
+                tb_order[tb_count++] = bar_acts[i];
+        }
     }
     ovp_scale_key = ~0u; /* toolbar width is cached with the DPI-scaled metrics */
 }

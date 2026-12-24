@@ -86,6 +86,8 @@ static int entry_icon(int id)
 {
     _Static_assert(IC_LENS - IC_RECT == T_LENS - T_RECT, "tool icons");
     _Static_assert(IC_BEAUTIFY - IC_UNDO == B_BEAUTIFY - B_UNDO, "action icons");
+    if (id == B_OK && ov_picture)
+        return IC_CHECK;
     if (id >= T_RECT && id <= T_LAST)
         return IC_RECT + (id - T_RECT);
     if (id >= B_UNDO && id <= B_LAST)

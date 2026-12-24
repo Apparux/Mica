@@ -24,8 +24,15 @@ enum {
     TB_ACT_GIF,
     TB_ACT_PRIVACY,
     TB_ACT_BEAUTIFY,
+    TB_ACT_CLOSE,
+    TB_ACT_COPY,
     TB_ACT_COUNT
 };
+
+static inline bool toolbar_action_key_readonly(int act)
+{
+    return act == TB_ACT_CLOSE || act == TB_ACT_COPY;
+}
 
 typedef struct {
     uint8_t mod; /* MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN */

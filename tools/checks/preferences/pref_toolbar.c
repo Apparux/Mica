@@ -98,8 +98,9 @@ void pt_check_toolbar(void)
     pt_check(disk.toolbar.folded == def_tools_more && disk.toolbar.action_folded == def_act_more &&
              !(disk.toolbar.action_folded & ((1u << TB_ACT_PIN) | (1u << TB_ACT_SAVE) |
                                              (1u << TB_ACT_OCR) | (1u << TB_ACT_LONG) | (1u << TB_ACT_REC) |
-                                             (1u << TB_ACT_GIF) | (1u << TB_ACT_PRIVACY))),
-             "Default More-menu fold masks missed keeping OCR/Long/Record/GIF/Privacy unfolded");
+                                             (1u << TB_ACT_GIF) | (1u << TB_ACT_PRIVACY) |
+                                             (1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY))),
+             "Default More-menu fold masks missed keeping OCR/Long/Record/GIF/Privacy/Close/Copy unfolded");
 
     pt_tool_row_set_seg(list, 6, HIT_SEG_MORE); /* fold mosaic */
     pt_tool_tab_click(page, 1);
@@ -206,7 +207,7 @@ void pt_check_toolbar(void)
     for (int i = 0; i < TB_ACT_COUNT; i++)
         pt_tool_key(act_list, VK_DOWN, false);
     pt_tool_key(act_list, VK_DOWN, true);
-    pt_check(g_pref.cfg.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_SAVE, "Last action can move past the list");
+    pt_check(g_pref.cfg.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_COPY, "Last action can move past the list");
 
     for (int i = 1; i < TB_ACT_COUNT; i++)
         pt_tool_row_set_seg(act_list, i, HIT_SEG_OFF);
@@ -230,6 +231,7 @@ void pt_check_toolbar(void)
     static const uint8_t kDefActionOrder[TB_ACT_COUNT] = {
         TB_ACT_TRANSLATE, TB_ACT_OCR, TB_ACT_OCRCOPY, TB_ACT_LONG, TB_ACT_REC,
         TB_ACT_GIF, TB_ACT_PRIVACY, TB_ACT_BEAUTIFY, TB_ACT_PIN, TB_ACT_SAVE,
+        TB_ACT_CLOSE, TB_ACT_COPY,
     };
     bool ordered = true, act_ordered = true;
     for (int i = 0; i < T_LAST; i++)
@@ -268,7 +270,10 @@ void pt_check_toolbar(void)
              disk.toolbar.enabled == (all & ~(1u << T_PEN)) &&
              disk.toolbar.folded == (1u << T_RECT) &&
              disk.toolbar.action_order[0] == TB_ACT_SAVE && disk.toolbar.action_order[1] == TB_ACT_OCR &&
-             disk.toolbar.action_order[2] == TB_ACT_TRANSLATE && disk.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_PIN &&
+             disk.toolbar.action_order[2] == TB_ACT_TRANSLATE &&
+             disk.toolbar.action_order[TB_ACT_COUNT - 3] == TB_ACT_PIN &&
+             disk.toolbar.action_order[TB_ACT_COUNT - 2] == TB_ACT_CLOSE &&
+             disk.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_COPY &&
              disk.toolbar.action_enabled == (all_act & ~(1u << TB_ACT_SAVE)) &&
              disk.toolbar.action_folded == ((1u << TB_ACT_REC) | (1u << TB_ACT_BEAUTIFY)) && !disk.toolbar.fold,
              "Partial or repeated toolbar/action entries corrupted the order or fold setting");
@@ -288,6 +293,21 @@ void pt_check_toolbar(void)
     pt_check((disk.toolbar.action_folded & (1u << TB_ACT_GIF)) != 0,
              "Manually re-folding GIF after upgrade was not preserved");
 
+    /* Upgrading a toolbar_ver=3 INI lacking close/copy preserves custom order and appends them enabled/unfolded. */
+    WritePrivateProfileStringW(L"Mica", L"toolbar_ver", L"3", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions",
+                               L"pin,save,translate,ocr,ocrcopy,long,rec,gif,privacy,beautify", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_actions_more", L"translate,ocrcopy,beautify", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_fold", L"1", path);
+    config_load(&disk);
+    pt_check(disk.toolbar.action_order[0] == TB_ACT_PIN && disk.toolbar.action_order[1] == TB_ACT_SAVE &&
+             disk.toolbar.action_order[TB_ACT_COUNT - 2] == TB_ACT_CLOSE &&
+             disk.toolbar.action_order[TB_ACT_COUNT - 1] == TB_ACT_COPY &&
+             (disk.toolbar.action_enabled & ((1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY))) ==
+                 ((1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY)) &&
+             !(disk.toolbar.action_folded & ((1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY))),
+             "toolbar_ver=3 INI missing close/copy did not append them enabled and unfolded");
+
     /* With toolbar_ver=3, intentionally moving Pin/Save to the front persists and renders in preview. */
     pt_click(PG_TOOLBAR, IDC_DEFAULTS);
     pt_tool_tab_click(page, 1);
@@ -302,16 +322,66 @@ void pt_check_toolbar(void)
         ReleaseDC(preview, pdc);
     }
     if (pst) {
-        int first_act = -1;
-        for (int i = 0; i < pst->nslots; i++)
+        int first_act = -1, close_slot = -1, copy_slot = -1;
+        for (int i = 0; i < pst->nslots; i++) {
             if (pst->slots[i].actions) {
-                first_act = i;
-                break;
+                if (first_act < 0)
+                    first_act = i;
+                if (pst->slots[i].item == TB_ACT_CLOSE)
+                    close_slot = i;
+                if (pst->slots[i].item == TB_ACT_COPY)
+                    copy_slot = i;
             }
+        }
         pt_check(first_act >= 0 && first_act + 1 < pst->nslots &&
                  pst->slots[first_act].item == TB_ACT_PIN &&
-                 pst->slots[first_act + 1].item == TB_ACT_SAVE,
-                 "Live preview did not reflect reordered Pin/Save slots");
+                 pst->slots[first_act + 1].item == TB_ACT_SAVE &&
+                 close_slot >= 0 && copy_slot >= 0,
+                 "Live preview did not reflect reordered Pin/Save or Close/Copy slots");
+        if (copy_slot >= 0) {
+            pt_tool_tab_click(page, 0);
+            POINT cpt = {(pst->slots[copy_slot].rc.left + pst->slots[copy_slot].rc.right) / 2,
+                         (pst->slots[copy_slot].rc.top + pst->slots[copy_slot].rc.bottom) / 2};
+            SendMessageW(preview, WM_LBUTTONUP, 0, MAKELPARAM(cpt.x, cpt.y));
+            ToolListState *alst_tmp = (ToolListState *)GetWindowLongPtrW(act_list, GWLP_USERDATA);
+            pt_check(g_pref.toolbar_tab == 1 && alst_tmp && alst_tmp->focus_row == pt_action_row(TB_ACT_COPY),
+                     "Clicking Copy in live preview did not switch to action tab and focus Copy row");
+        }
+    }
+
+    /* Reordering, folding, and disabling Close/Copy persist through INI and daemon unpacking. */
+    pt_click(PG_TOOLBAR, IDC_DEFAULTS);
+    pt_tool_tab_click(page, 1);
+    pt_tool_row_drag(act_list, pt_action_row(TB_ACT_COPY), pt_action_row(TB_ACT_CLOSE));
+    pt_tool_row_drag(act_list, pt_action_row(TB_ACT_COPY), pt_action_row(TB_ACT_SAVE));
+    pt_tool_row_set_seg(act_list, pt_action_row(TB_ACT_CLOSE), HIT_SEG_MORE);
+    pt_tool_row_set_seg(act_list, pt_action_row(TB_ACT_COPY), HIT_SEG_OFF);
+    config_load(&disk);
+    pt_check(disk.toolbar.action_order[pt_action_row(TB_ACT_COPY)] == TB_ACT_COPY &&
+             pt_action_row(TB_ACT_COPY) < pt_action_row(TB_ACT_SAVE) &&
+             pt_action_row(TB_ACT_SAVE) < pt_action_row(TB_ACT_CLOSE) &&
+             (disk.toolbar.action_folded & (1u << TB_ACT_CLOSE)) &&
+             !(disk.toolbar.action_enabled & (1u << TB_ACT_COPY)),
+             "Reordering, folding, or disabling Close/Copy did not persist to INI");
+    {
+        uint64_t apacked = 0;
+        for (int i = TB_ACT_COUNT - 1; i >= 0; i--) {
+            unsigned act = g_pref.cfg.toolbar.action_order[i];
+            unsigned entry = act | ((g_pref.cfg.toolbar.action_enabled & (1u << act)) ? 16u : 0u);
+            apacked = (apacked << 5) | entry;
+        }
+        uint64_t mpacked = ((uint64_t)(g_pref.cfg.toolbar.folded >> T_RECT) & ((1ULL << T_LAST) - 1)) |
+                           ((uint64_t)(g_pref.cfg.toolbar.action_folded & ((1u << TB_ACT_COUNT) - 1u)) << 16);
+        ToolbarLayout ipc_copy = g_pref.cfg.toolbar;
+        ipc_copy.action_enabled = ~0u;
+        ipc_copy.action_folded = 0;
+        memset(ipc_copy.action_order, 0, sizeof ipc_copy.action_order);
+        pt_check(settings_read_toolbar_actions(&ipc_copy, apacked) &&
+                 settings_read_toolbar_more(&ipc_copy, mpacked) &&
+                 !memcmp(ipc_copy.action_order, disk.toolbar.action_order, sizeof ipc_copy.action_order) &&
+                 ipc_copy.action_enabled == disk.toolbar.action_enabled &&
+                 ipc_copy.action_folded == disk.toolbar.action_folded,
+                 "Daemon IPC unpacking missed reordered/folded/disabled Close and Copy");
     }
     pt_tool_tab_click(page, 0);
 
@@ -374,6 +444,37 @@ void pt_check_toolbar(void)
     pt_check(pref_toollist_commit_key(act_list, alst, pt_action_row(TB_ACT_SAVE), true, (TbKey){0, 0}, false),
              "Clearing Save shortcut failed");
 
+    /* Close and Copy shortcuts are read-only across hit-testing, UI/keyboard, IPC unpack, and INI load. */
+    {
+        int row_close = pt_action_row(TB_ACT_CLOSE), row_copy = pt_action_row(TB_ACT_COPY);
+        RECT arc;
+        GetClientRect(act_list, &arc);
+        RECT r = {0, 0, arc.right, pref_toollist_row_height(act_list)};
+        RECT kr = pref_toollist_key_rect(act_list, r);
+        int kx = (kr.left + kr.right) / 2;
+        pt_check(kr.right > kr.left &&
+                 pref_toollist_hit_part(act_list, row_close, kx) == HIT_ROW &&
+                 pref_toollist_hit_part(act_list, row_copy, kx) == HIT_ROW,
+                 "Read-only Close/Copy shortcut badge still hit-tested as editable HIT_KEY");
+        pt_check(!pref_toollist_try_bind(act_list, alst, row_close, MOD_ALT, 'X') &&
+                 !pref_toollist_try_bind(act_list, alst, row_copy, MOD_ALT, 'C') &&
+                 !pref_toollist_commit_key(act_list, alst, row_close, true, (TbKey){MOD_ALT, 'X'}, false) &&
+                 !pref_toollist_commit_key(act_list, alst, row_copy, true, (TbKey){MOD_ALT, 'C'}, false) &&
+                 !toolbar_unpack_key(&g_pref.cfg.toolbar,
+                                     toolbar_pack_key(true, TB_ACT_CLOSE, true, (TbKey){MOD_ALT, 'X'})) &&
+                 !toolbar_unpack_key(&g_pref.cfg.toolbar,
+                                     toolbar_pack_key(true, TB_ACT_COPY, true, (TbKey){MOD_ALT, 'C'})),
+                 "Read-only Close/Copy shortcut accepted modification");
+        alst->focus_row = row_close;
+        pt_tool_key(act_list, VK_RETURN, false);
+        pt_tool_key(act_list, VK_F2, false);
+        pt_check(alst->rec_row == -1, "Enter/F2 started shortcut recording on Close row");
+        alst->focus_row = row_copy;
+        pt_tool_key(act_list, VK_RETURN, false);
+        pt_tool_key(act_list, VK_F2, false);
+        pt_check(alst->rec_row == -1, "Enter/F2 started shortcut recording on Copy row");
+    }
+
     /* INI roundtrip, legacy compatibility, and malformed entry resilience. */
     config_load(&disk);
     pt_check((disk.toolbar.tool_key_custom & (1u << T_SPOT)) && disk.toolbar.tool_key[T_SPOT].mod == MOD_ALT &&
@@ -387,15 +488,18 @@ void pt_check_toolbar(void)
              "Custom toolbar shortcuts did not survive INI save/load");
 
     WritePrivateProfileStringW(L"Mica", L"toolbar_tool_keys", L"bogus=Ctrl+Q,pen=badkey,mosaic=none,rect=F2", path);
-    WritePrivateProfileStringW(L"Mica", L"toolbar_action_keys", L"bad=F5,pin=Alt+P,gif=none", path);
+    WritePrivateProfileStringW(L"Mica", L"toolbar_action_keys",
+                               L"bad=F5,close=Alt+X,copy=Alt+C,pin=Alt+P,gif=none", path);
     config_load(&disk);
     pt_check((disk.toolbar.tool_key_custom & (1u << T_MOSAIC)) && disk.toolbar.tool_key[T_MOSAIC].vk == 0 &&
              (disk.toolbar.tool_key_custom & (1u << T_RECT)) && disk.toolbar.tool_key[T_RECT].vk == VK_F2 &&
              !(disk.toolbar.tool_key_custom & (1u << T_PEN)) &&
+             !(disk.toolbar.action_key_custom & ((1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY))) &&
+             !disk.toolbar.action_key[TB_ACT_CLOSE].vk && !disk.toolbar.action_key[TB_ACT_COPY].vk &&
              (disk.toolbar.action_key_custom & (1u << TB_ACT_PIN)) && disk.toolbar.action_key[TB_ACT_PIN].mod == MOD_ALT &&
              disk.toolbar.action_key[TB_ACT_PIN].vk == 'P' &&
              (disk.toolbar.action_key_custom & (1u << TB_ACT_GIF)) && disk.toolbar.action_key[TB_ACT_GIF].vk == 0,
-             "Malformed toolbar shortcut entries corrupted valid ones");
+             "Malformed or read-only toolbar shortcut entries corrupted valid ones");
 
     pt_click(PG_TOOLBAR, IDC_DEFAULTS);
     config_load(&disk);

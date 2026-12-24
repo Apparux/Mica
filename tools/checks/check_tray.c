@@ -66,6 +66,7 @@ typedef struct { int id; RECT rc; } ToolbarItem;
 extern int tb_items(const void *visual, ToolbarItem *items);
 extern int tb_hit(POINT p);
 extern const WCHAR *tip_text(int id, int tool);
+extern uint8_t ov_picture;
 
 static void check_toolbar_hits(void)
 {
@@ -181,7 +182,8 @@ static void check_capture_toolbar(void)
         config_defaults(&D.cfg);
         static const uint8_t reordered[TB_ACT_COUNT] = {
             TB_ACT_PIN, TB_ACT_LONG, TB_ACT_SAVE, TB_ACT_OCR, TB_ACT_REC,
-            TB_ACT_GIF, TB_ACT_PRIVACY, TB_ACT_TRANSLATE, TB_ACT_OCRCOPY, TB_ACT_BEAUTIFY
+            TB_ACT_GIF, TB_ACT_PRIVACY, TB_ACT_TRANSLATE, TB_ACT_OCRCOPY, TB_ACT_BEAUTIFY,
+            TB_ACT_CLOSE, TB_ACT_COPY
         };
         memcpy(D.cfg.toolbar.action_order, reordered, sizeof reordered);
         ov_toolbar_begin();
@@ -200,13 +202,80 @@ static void check_capture_toolbar(void)
                    "Reordered right-side actions failed to apply in expanded toolbar");
         check_toolbar_hits();
 
+        /* Folding and disabling Close/Copy. */
+        config_defaults(&D.cfg);
+        D.cfg.toolbar.action_folded |= (1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY);
+        ov_toolbar_begin();
+        tray_check(toolbar_index(B_CLOSE) < 0 && toolbar_index(B_OK) < 0 &&
+                   toolbar_index(B_MORE) == tb_count - 1 &&
+                   tb_more_actions_count >= 3 &&
+                   tb_more_actions[tb_more_actions_count - 2] == B_CLOSE &&
+                   tb_more_actions[tb_more_actions_count - 1] == B_OK,
+                   "Folding Close/Copy did not move them into More menu with B_MORE at the right end");
+        check_toolbar_hits();
+
+        D.cfg.toolbar.action_enabled &= ~((1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY));
+        ov_toolbar_begin();
+        bool more_has_end = false;
+        for (int i = 0; i < tb_more_actions_count; i++)
+            if (tb_more_actions[i] == B_CLOSE || tb_more_actions[i] == B_OK)
+                more_has_end = true;
+        tray_check(toolbar_index(B_CLOSE) < 0 && toolbar_index(B_OK) < 0 && !more_has_end &&
+                   toolbar_index(B_MORE) == tb_count - 1,
+                   "Disabling Close/Copy left a toolbar or More-menu entry");
+        check_toolbar_hits();
+
+        /* Reordering Copy before Close and before Save keeps layout and 46px Copy hit parity. */
+        config_defaults(&D.cfg);
+        static const uint8_t copy_before_close[TB_ACT_COUNT] = {
+            TB_ACT_TRANSLATE, TB_ACT_OCR, TB_ACT_OCRCOPY, TB_ACT_LONG, TB_ACT_REC,
+            TB_ACT_GIF, TB_ACT_PRIVACY, TB_ACT_BEAUTIFY, TB_ACT_PIN, TB_ACT_SAVE,
+            TB_ACT_COPY, TB_ACT_CLOSE
+        };
+        memcpy(D.cfg.toolbar.action_order, copy_before_close, sizeof copy_before_close);
+        ov_toolbar_begin();
+        tray_check(toolbar_index(B_MORE) == tb_count - 3 && toolbar_index(B_OK) == tb_count - 2 &&
+                   toolbar_index(B_CLOSE) == tb_count - 1,
+                   "Swapping Copy before Close did not place B_MORE before [Copy, Close]");
+        check_toolbar_hits();
+
+        static const uint8_t copy_before_save[TB_ACT_COUNT] = {
+            TB_ACT_TRANSLATE, TB_ACT_OCR, TB_ACT_OCRCOPY, TB_ACT_LONG, TB_ACT_REC,
+            TB_ACT_GIF, TB_ACT_PRIVACY, TB_ACT_BEAUTIFY, TB_ACT_PIN, TB_ACT_COPY,
+            TB_ACT_SAVE, TB_ACT_CLOSE
+        };
+        memcpy(D.cfg.toolbar.action_order, copy_before_save, sizeof copy_before_save);
+        ov_toolbar_begin();
+        tray_check(toolbar_index(B_OK) >= 0 && toolbar_index(B_SAVE) == toolbar_index(B_OK) + 1 &&
+                   toolbar_index(B_MORE) == tb_count - 2 && toolbar_index(B_CLOSE) == tb_count - 1,
+                   "Moving Copy before Save did not place B_MORE before trailing Close");
+        check_toolbar_hits();
+
+        /* Pin-edit safeguard: Close and Update-pin remain enabled and unfolded on the main bar. */
+        ov_picture = 1;
+        config_defaults(&D.cfg);
+        D.cfg.toolbar.action_enabled = 0;
+        D.cfg.toolbar.action_folded = ~0u;
+        ov_toolbar_begin();
+        tray_check(toolbar_index(B_CLOSE) >= 0 && toolbar_index(B_OK) >= 0 &&
+                   !lstrcmpW(ov_toolbar_tip(B_OK), T(PIN_EDIT_DONE)),
+                   "Pin-edit safeguard must keep Close and Update-pin buttons on the main bar");
+        check_toolbar_hits();
+        ov_picture = 0;
+
         D.cfg.toolbar.enabled = 0;
         D.cfg.toolbar.action_enabled = 0;
         D.cfg.toolbar.fold = true;
         ov_toolbar_begin();
-        static const int empty[] = {B_UNDO, -1, B_MORE, B_CLOSE, B_OK};
+        static const int empty[] = {B_UNDO, -1, B_MORE};
         tray_check(tb_count == COUNTOF(empty) && !memcmp(tb_order, empty, sizeof empty),
-                   "Disabling configurable items lost history or completion commands");
+                   "Disabling configurable items lost history or More command (folded)");
+
+        D.cfg.toolbar.fold = false;
+        ov_toolbar_begin();
+        static const int empty_expanded[] = {B_UNDO, B_REDO};
+        tray_check(tb_count == COUNTOF(empty_expanded) && !memcmp(tb_order, empty_expanded, sizeof empty_expanded),
+                   "Disabling configurable items left a dangling separator or lost history (expanded)");
     }
     D.cfg = saved;
     ocr_there = saved_ocr;
