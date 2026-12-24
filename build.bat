@@ -9,8 +9,9 @@ cd /d "%~dp0"
 where gcc >nul 2>nul || (echo gcc not found: put MinGW-w64 ^(e.g. w64devkit^) on PATH & exit /b 1)
 if not exist build mkdir build
 
+rem No -fdata-sections: MinGW then writes zeroed variables into the file too (120 KB of them).
 rem src\core\start.S is the entry point (start); every program links only what it uses.
-set "CF=-Isrc -Ires -std=c11 -Os -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -fno-math-errno -ffunction-sections -fdata-sections -fno-ident"
+set "CF=-Isrc -Ires -std=c11 -Os -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -fno-math-errno -ffunction-sections -fno-ident"
 set "LDFLAGS=-nostdlib -nostartfiles -e start -s -Wl,--gc-sections -Wl,--nxcompat -Wl,--dynamicbase -Wl,--high-entropy-va"
 
 set "SRC_ENTRY=src\core\start.S"
@@ -38,7 +39,7 @@ set "SRC_SETTINGS=src\settings\settings.c src\settings\settings_commands.c src\s
 set "SRC_SETTINGS=%SRC_SETTINGS% src\settings\settings_palette.c src\settings\settings_toolbar.c src\settings\settings_toolbar_ui.c src\settings\settings_translate.c src\settings\settings_fields.c src\settings\settings_dialogs.c src\settings\settings_workers.c"
 set "SRC_APP_DAEMON=src\app\main.c src\app\daemon_tray.c src\app\daemon_ipc_parse.c src\app\daemon_ipc.c src\app\daemon_capture.c src\app\uninstall.c"
 set "SRC_APP_CLI=src\app\cli.c src\app\cli_inspect.c src\app\cli_ops.c src\translate\translate_cli.c"
-set "SRC_APP_SETUP=src\app\setup.c"
+set "SRC_APP_SETUP=src\app\setup.c src\net\module_archive.c"
 
 windres --input-format=rc -O coff -I res res\Mica.rc build\Mica.res || exit /b 1
 windres --input-format=rc -O coff -I res -DMICA_CLI res\Mica.rc build\cli.res || exit /b 1
@@ -51,7 +52,8 @@ gcc %CF% -Wl,--subsystem,windows -o build\Mica.exe %SRC_ENTRY% %SRC_APP_DAEMON% 
 gcc %CF% -DCONSOLE -Wl,--subsystem,console -o build\Mica.com %SRC_ENTRY% %SRC_APP_CLI% %SRC_BASE% %SRC_IPC% %SRC_NET% ^
  %SRC_TR_SHARED% build\cli.res %LDFLAGS% -lkernel32 -luser32 -lgdi32 -lgcc || exit /b 1
 
-rem The installer carries both files above as resources, so it is built last.
+rem The installer carries both files above as resources, compressed, so it is built last.
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack\pack_setup.ps1 || exit /b 1
 windres --input-format=rc -O coff -I res -I build res\setup.rc build\setup.res || exit /b 1
 gcc %CF% -DSETUP -Wl,--subsystem,windows -o build\Mica_win_setup_amd64.exe %SRC_ENTRY% %SRC_APP_SETUP% %SRC_BASE% ^
  build\setup.res %LDFLAGS% -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -ladvapi32 -luuid -lgcc || exit /b 1

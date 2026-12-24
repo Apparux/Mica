@@ -20,8 +20,17 @@ try {
     & gcc @cflags -DMICA_ARP_TEST_KEY -c src/app/uninstall.c -o "$workDir/uninstall.o"
     if ($LASTEXITCODE -ne 0) { throw 'Failed to compile uninstall.c for ARP check.' }
 
+    # with a finished build at hand: what its installer unpacks is compared with the two programs
+    $built = @('build/setup.res', 'build/Mica.exe', 'build/Mica.com')
+    $setupRes = @()
+    if (-not (@($built | ForEach-Object { Test-Path -LiteralPath $_ -PathType Leaf }) -contains $false)) {
+        $setupRes = @('-DCHECK_SETUP_FILES', 'build/setup.res')
+    } else {
+        Write-Host 'No finished build; skipped the comparison of the installer''s files.'
+    }
+
     & gcc @cflags -DMICA_ARP_TEST_KEY '-Wl,--subsystem,console' -o "$workDir/check.exe" `
-        @baseSources 'tools/checks/check_install_pkg.c' "$workDir/setup.o" "$workDir/uninstall.o" `
+        @baseSources 'src/net/module_archive.c' 'tools/checks/check_install_pkg.c' "$workDir/setup.o" "$workDir/uninstall.o" @setupRes `
         @ldflags -lkernel32 -luser32 -lgdi32 -lole32 -lshell32 -ladvapi32 -luuid -lgcc
     if ($LASTEXITCODE -ne 0) { throw 'Failed to link check_install_pkg.exe.' }
 

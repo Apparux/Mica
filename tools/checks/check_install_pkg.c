@@ -52,6 +52,23 @@ static bool reg_eq_dword(HKEY hk, const WCHAR *name, DWORD want)
     return type == REG_DWORD && cb == sizeof val && val == want;
 }
 
+#ifdef CHECK_SETUP_FILES
+/* What the installer unpacks is the program that was built, byte for byte. */
+static void check_setup_file(int i, const WCHAR *path)
+{
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    DWORD want = f != INVALID_HANDLE_VALUE ? GetFileSize(f, NULL) : 0, got = 0, size = 0;
+    uint8_t *built = want ? mem_alloc(want) : NULL, *out = setup_file(i, &size);
+    check(built && ReadFile(f, built, want, &got, NULL) && got == want, "read the built program");
+    check(out && size == want, "the installer unpacks a program of the built size");
+    check(built && out && size == want && !memcmp(built, out, size), "the unpacked program is the built one");
+    mem_free(built);
+    mem_free(out);
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+}
+#endif
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 {
     (void)inst;
@@ -135,6 +152,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     check(!install_arp_dir(out), "install_arp_dir returns false after removal");
 
     DeleteFileW(exe);
+
+#ifdef CHECK_SETUP_FILES
+    check_setup_file(0, L"build\\Mica.exe");
+    check_setup_file(1, L"build\\Mica.com");
+#endif
 
     char summary[128];
     DWORD written;

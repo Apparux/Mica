@@ -9,7 +9,7 @@
 - `src/core/role_exe.c`：辅助进程的名称。安装目录（`Mica.exe` 旁有 `Mica.com`）内按角色创建 `Mica.exe` 的硬链接 `Mica.Shelf.exe`、`Mica.Settings.exe`、`Mica.OCR.exe`、`Mica.Translate.exe`、`Mica.Record.exe`，更新后自动重建；无法创建时回退到 `Mica.exe`。启动这些角色用 `helper_exe`；需要主程序自身路径（自启动项、安装目录、卸载等）用 `app_exe`，不要直接用 `GetModuleFileNameW`，因为当前进程可能运行在链接名下。新增角色时，卸载按同一张表清理。
 - 贴图架进程按需运行：常驻进程仅在缓存目录有图片、用户打开贴图架或收入图片时启动它；架子为空且收起 `SHELF_IDLE_MS` 后自行退出。向它发送消息须使用 `shelf_send`，返回失败表示进程正在退出，应重新启动后再发。
 - `src/app/cli.c` → `build/Mica.com`：控制台前端，按需启动常驻进程，通过 `src/core/ipc.c` 的 `WM_COPYDATA` 协议收发命令与结果；协议与退出码定义见 `src/core/common.h`。
-- `src/app/setup.c` → `build/Mica_win_setup_amd64.exe`：安装程序，将 `Mica.exe` 与 `Mica.com` 作为资源嵌入，因此必须最后构建。
+- `src/app/setup.c` → `build/Mica_win_setup_amd64.exe`：安装程序，将 `Mica.exe` 与 `Mica.com` 压缩后作为资源嵌入（`tools/pack/pack_setup.ps1` 压缩，安装时由 `module_inflate` 解压），因此必须最后构建。
 
 ## 2. 目录分层与依赖方向
 
@@ -39,7 +39,7 @@
 - `tools/run_checks.ps1`：统一回归检查入口；`tools/lib/build_sources.ps1`：从 `build.bat` 解析源码分组的共享辅助库。
 - `tools/checks/`：所有已跟踪的 C 检查框架与 `.ps1` 运行脚本（含 `check_font_list.{c,ps1}`、`check_tray_overlay.c` 以及模块化的 `tools/checks/preferences/` 套件：`check_preferences.{c,ps1}`、`pref_test.h` 与 `pref_{annotation,daemon,pages,toolbar,translate}.c`）。`tools/checks/shared/` 核对共用代码在各平台的结果，也由根目录的 `Package.swift` 编译。
 - `tools/gen/`：开发期资源生成脚本（`gen_icons.py`、`gen_app_icon.py`、`gen_char_tables.py`）。
-- `tools/pack/`：打包辅助脚本（`pack_line2para.ps1`）。
+- `tools/pack/`：打包辅助脚本（`pack_setup.ps1`、`pack_line2para.ps1`）。
 - `res/`：资源脚本、图标、manifest 与第三方许可声明；`docs/`：说明文档与 `docs/rules/` 规范；`pics/`：展示图片与 `logo.svg`；`skills/`：内置 Agent Skill；`build/`：构建、打包与检查临时目录（已忽略）；`Package.swift`：把 `src/shared/` 提供给 Mac 工程的 Swift 包清单。
 
 ### 布局硬规则

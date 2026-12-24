@@ -33,4 +33,7 @@ bool install_arp_write(const WCHAR *dir, const WCHAR *exe, DWORD size_kb);
 bool install_arp_dir(WCHAR *dir);
 void install_arp_remove(void);
 
+/* setup.c: program file i (0 Mica.exe, 1 Mica.com) unpacked, for the caller to mem_free; NULL on failure */
+uint8_t *setup_file(int i, DWORD *size);
+
 int uninstall_main(bool silent); /* `Mica.exe --uninstall [/S]` */

@@ -1,6 +1,6 @@
 /* Mica_win_setup_amd64.exe: the installer.
  *
- * Per-user (no admin, no UAC). Copies the two program files that are embedded as
+ * Per-user (no admin, no UAC). Unpacks the two program files that are embedded as
  * resources into the install folder, adds a Start menu folder (Mica and its
  * uninstaller), optionally the Startup shortcut, and registers the per-user
  * uninstall entry in HKCU, then starts Mica. The new files are written first (*.new);
@@ -25,6 +25,7 @@
  * else the language of Windows. */
 #include "core/common.h"
 #include "core/install.h"
+#include "net/module_archive.h"
 #include "resource.h"
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -280,21 +281,46 @@ static bool move_retry(const WCHAR *from, const WCHAR *to, DWORD flags)
     return false;
 }
 
-/* Step 1: write <name>.new next to the current file. Nothing in use is touched. */
-static bool write_new(int i)
+/* A program file's resource (tools/pack/pack_setup.ps1): its size, then its bytes deflated. */
+static const uint8_t *packed(int i, DWORD *packed_size, DWORD *size)
 {
     HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(kFiles[i].id), (LPCWSTR)RT_RCDATA);
     HGLOBAL g = r ? LoadResource(NULL, r) : NULL;
-    const void *data = g ? LockResource(g) : NULL;
-    DWORD size = r ? SizeofResource(NULL, r) : 0;
+    const uint8_t *p = g ? LockResource(g) : NULL;
+    DWORD n = r ? SizeofResource(NULL, r) : 0;
+    if (!p || n <= sizeof *size)
+        return NULL;
+    memcpy(size, p, sizeof *size);
+    *packed_size = n - sizeof *size;
+    return p + sizeof *size;
+}
+
+uint8_t *setup_file(int i, DWORD *size)
+{
+    DWORD n = 0;
+    const uint8_t *p = packed(i, &n, size);
+    uint8_t *data = p && *size ? mem_alloc(*size) : NULL;
+    if (data && module_inflate(p, n, data, *size))
+        return data;
+    mem_free(data);
+    return NULL;
+}
+
+/* Step 1: write <name>.new next to the current file. Nothing in use is touched. */
+static bool write_new(int i)
+{
     WCHAR path[MAX_PATH], tmp[MAX_PATH], old[MAX_PATH];
-    if (!data || !size || !paths(i, path, tmp, old))
+    if (!paths(i, path, tmp, old))
+        return false;
+    DWORD size = 0, w = 0;
+    uint8_t *data = setup_file(i, &size);
+    if (!data)
         return false;
     HANDLE f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, data, size, &w, NULL) && w == size;
+    mem_free(data);
     if (f == INVALID_HANDLE_VALUE)
         return false;
-    DWORD w = 0;
-    bool ok = WriteFile(f, data, size, &w, NULL) && w == size;
     if (!CloseHandle(f) || !ok) {
         DeleteFileW(tmp);
         return false;
@@ -351,9 +377,9 @@ static DWORD installed_size_kb(void)
 {
     DWORD total = 0;
     for (int i = 0; i < COUNTOF(kFiles); i++) {
-        HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(kFiles[i].id), (LPCWSTR)RT_RCDATA);
-        if (r)
-            total += SizeofResource(NULL, r);
+        DWORD n = 0, size = 0;
+        if (packed(i, &n, &size))
+            total += size;
     }
     DWORD kb = (total + 1023u) / 1024u;
     return kb ? kb : 1u;
