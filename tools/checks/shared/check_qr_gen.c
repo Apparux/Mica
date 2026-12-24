@@ -2,6 +2,10 @@
  * for tools/checks/check_qr.c. Supports Versions 1..10, EC levels L/M/Q/H, Byte/ECI modes. */
 #include "shared/base.h"
 
+#ifdef __clang__
+#pragma STDC FP_CONTRACT OFF
+#endif
+
 enum {
     QRG_EC_L = 0,
     QRG_EC_M = 1,

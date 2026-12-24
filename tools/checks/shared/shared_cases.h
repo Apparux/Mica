@@ -2,6 +2,11 @@
 #pragma once
 #include "shared/base.h"
 
+/* base.h's pragma does not propagate across Clang's MicaCore module boundary. */
+#ifdef __clang__
+#pragma STDC FP_CONTRACT OFF
+#endif
+
 typedef struct {
     uint64_t v;
 } Hash;
