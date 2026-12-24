@@ -30,6 +30,7 @@ extern uint8_t O[]; /* the capture's state (ov_layout.inc) */
 static unsigned begun; /* long screenshots so far: one that waited for a dialog can tell whether it is still the one */
 
 static void long_end(void);
+static void long_resume(int rows);
 static void long_done(int button);
 static void hotkeys(bool on);
 static HWND make(DWORD ex, int x, int y, int w, int h);
@@ -187,12 +188,11 @@ static void view_setup(const RECT *mon, const RECT *work, const RECT *bar_rc)
     L.thumb = NULL;
     L.tw = L.trows = L.tcap = 0;
 
-    int w = L.rc.right - L.rc.left;
     ScrollViewLayout vl;
-    if (scroll_view_layout(L.rc, *mon, *work, *bar_rc, U.frame_t, L.s, &vl)) {
+    if ((L.across ? scroll_view_layout_across : scroll_view_layout)(L.rc, *mon, *work, *bar_rc, U.frame_t, L.s, &vl)) {
         int vw = vl.rc.right - vl.rc.left, vh = vl.rc.bottom - vl.rc.top;
         L.tw = vl.tw;
-        L.tcap = (int)((int64_t)L.max_rows * L.tw / w) + 1;
+        L.tcap = (int)((int64_t)L.max_rows * L.tw / L.w) + 1;
         L.thumb = mem_alloc((size_t)L.tcap * L.tw * 4);
         U.view = L.thumb ? make(WS_EX_LAYERED | WS_EX_TRANSPARENT, vl.rc.left, vl.rc.top, vw, vh) : NULL;
         if (!U.view || !img_create(&U.viewimg, vw, vh)) {
@@ -241,14 +241,9 @@ static void frame_lock(void)
     DwmFlush(); /* what is read next must show them where they are now */
 }
 
-static void long_apply_resize(void)
+/* The region has another size, or the picture grows another way: a preview that suits it. */
+static void view_refit(void)
 {
-    int w = L.rc.right - L.rc.left, h = L.rc.bottom - L.rc.top;
-    scroll_stitch_free();
-    if (!scroll_stitch_start(w, h)) {
-        long_end();
-        return;
-    }
     RECT bar_rc = bar_reposition();
     MONITORINFO mi = {sizeof mi};
     GetMonitorInfoW(MonitorFromRect(&L.rc, MONITOR_DEFAULTTONEAREST), &mi);
@@ -257,12 +252,23 @@ static void long_apply_resize(void)
     U.quiet = 0;
     U.ui_dirty = false;
     U.last_ui_ms = 0;
+    scroll_thumb_update();
     if (U.view) {
         scroll_view_update();
         SetWindowPos(U.view, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     scroll_bar_update();
     SetWindowPos(U.bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+static void long_apply_resize(void)
+{
+    scroll_stitch_free();
+    if (!scroll_stitch_start(L.rc.right - L.rc.left, L.rc.bottom - L.rc.top)) {
+        long_end();
+        return;
+    }
+    view_refit();
     SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
 }
 
@@ -277,10 +283,11 @@ static void reading_end(void)
 
 static void sample_frame(void)
 {
-    bool was_first = L.first, was_lost = L.lost;
+    bool was_first = L.first, was_lost = L.lost, was_across = L.across;
     int rows = L.rows, pos = L.pos;
     if (was_first) { /* only now: the capture window is gone and the page is what lies below */
-        U.clear = scroll_grab_open() && L.h < scroll_px(480);
+        U.wide = scroll_grab_open();
+        U.clear = U.wide && L.h < scroll_px(480);
         cover_sync();
         if (U.clear) {
             DwmFlush();
@@ -309,6 +316,14 @@ static void sample_frame(void)
     }
     if (!U.locked && L.rows > L.h)
         frame_lock();
+    if (was_across != L.across) {
+        LOGF("scroll", "across=%d", L.across);
+        U.clear = U.wide && L.h < scroll_px(480);
+        view_refit();
+        DwmFlush();
+        DwmFlush(); /* what is read next must show the windows as they are now */
+        return;
+    }
     U.quiet = 0;
     scroll_thumb_update();
     bool need_view = U.view && (rows != L.rows || pos != L.pos || was_lost != L.lost || L.healed_any);
@@ -555,6 +570,13 @@ static void long_end_ex(bool notify)
 
 static void long_end(void) { long_end_ex(true); }
 
+/* what scroll_picture gave, unless it is the canvas itself */
+static void picture_drop(uint32_t *px)
+{
+    if (px && px != L.canvas)
+        VirtualFree(px, 0, MEM_RELEASE);
+}
+
 /* The text of the long picture as it is now. In the panel (it stands beside the region
  * and the strip, and the picture stops growing while it shows), or to the clipboard,
  * which ends the long screenshot like copying the picture does. */
@@ -570,10 +592,12 @@ static void long_text(bool panel)
     if (U.view && GetWindowRect(U.view, &view))
         beside = rect_union(beside, view);
     scroll_stitch_finish(); /* with what the last frame has below the canvas */
-    bool sent = ocr_picture(L.canvas, L.w, L.rows, beside, panel ? U.bar : NULL);
-    L.rows = rows;
-    L.trows = MINI(L.trows, rows * L.tw / L.w);
-    if (!sent && ocr_there) { /* the module is there, the picture could not be handed over: it stays */
+    int w, h;
+    uint32_t *px = scroll_picture(&w, &h);
+    bool sent = px && ocr_picture(px, w, h, beside, panel ? U.bar : NULL);
+    picture_drop(px);
+    long_resume(rows);
+    if (!sent && (ocr_there || !px)) { /* the module is there, the picture could not be handed over: it stays */
         MessageBeep(MB_ICONWARNING);
         return;
     }
@@ -588,6 +612,13 @@ static void long_text(bool panel)
 }
 
 void long_cancel(void) { long_end(); }
+
+/* not after all: the picture stays as it was before scroll_stitch_finish, on with the scrolling */
+static void long_resume(int rows)
+{
+    L.rows = rows;
+    L.trows = MINI(L.trows, rows * L.tw / L.w);
+}
 
 /* a button of the bar, Enter (like its check mark) or Esc (like its cross) */
 static void long_done(int button)
@@ -624,21 +655,23 @@ static void long_done(int button)
         hotkeys(true); /* as long_end and the save dialog expect them */
     }
     KillTimer(U.bar, TIMER_GRAB);
-    int rows = L.rows;
+    int rows = L.rows, w, h;
     scroll_stitch_finish();
+    uint32_t *px = button == BT_SAVE ? NULL : scroll_picture(&w, &h); /* to save: once there is a name */
+    bool own = px == L.canvas;
     HWND daemon = *(HWND *)(O + OV_DAEMON);
     if (button == BT_EDIT) {
-        uint32_t *canvas = L.canvas;
-        int w = L.w, h = L.rows;
         POINT mid = {(L.rc.left + L.rc.right) / 2, (L.rc.top + L.rc.bottom) / 2};
-        L.canvas = NULL;
-        if (scroll_edit_open(canvas, w, h, mid, daemon, NULL)) {
+        if (own)
+            L.canvas = NULL;
+        if (px && scroll_edit_open(px, w, h, mid, daemon, NULL)) {
             long_end_ex(false);
             return;
         }
-        L.canvas = canvas;
-        L.rows = rows;
-        L.trows = MINI(L.trows, rows * L.tw / L.w);
+        if (own)
+            L.canvas = px;
+        picture_drop(px);
+        long_resume(rows);
         MessageBeep(MB_ICONWARNING);
         U.quiet = 0;
         SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
@@ -653,28 +686,32 @@ static void long_done(int button)
         done = save_dialog(path, COUNTOF(path), (L.rc.left + L.rc.right) / 2, (L.rc.top + L.rc.bottom) / 2);
         if (!U.on || mine != begun)
             return; /* ended while the dialog was open, maybe by a capture that began another */
-        if (done && !capture_saved(path, L.canvas, L.w, L.w, L.rows)) {
-            MessageBoxW(NULL, T(OV_SAVE_FAILED), L"Mica", MB_OK | MB_ICONWARNING);
+        if (done) {
+            px = scroll_picture(&w, &h);
+            bool saved = px && capture_saved(path, px, w, w, h);
+            picture_drop(px);
+            if (!saved)
+                MessageBoxW(NULL, T(OV_SAVE_FAILED), L"Mica", MB_OK | MB_ICONWARNING);
             if (mine != begun)
                 return;
         }
     } else if (button == BT_PIN) {
         Img im;
-        done = img_create(&im, L.w, L.rows);
+        done = px && img_create(&im, w, h);
         if (done) {
-            memcpy(im.px, L.canvas, (size_t)L.w * L.rows * 4);
+            memcpy(im.px, px, (size_t)w * h * 4);
             done = capture_pin(&im, 0, 0, true);
         }
     } else {
-        done = capture_copy(daemon, L.canvas, L.w, L.w, L.rows);
+        done = px && capture_copy(daemon, px, w, w, h);
     }
     if (!done) {
-        L.rows = rows; /* the picture stays: on with the scrolling */
-        L.trows = MINI(L.trows, rows * L.tw / L.w);
+        long_resume(rows);
         if (button == BT_SAVE) {
             show_windows(true);
             hotkeys(true);
         } else {
+            picture_drop(px);
             MessageBeep(MB_ICONWARNING);
         }
         U.quiet = 0;
@@ -685,13 +722,13 @@ static void long_done(int button)
         long_end();
         return;
     }
-    /* the end comes before also_save, so the canvas outlives it */
-    uint32_t *canvas = L.canvas;
-    int w = L.w, h = L.rows, x = (L.rc.left + L.rc.right) / 2, y = (L.rc.top + L.rc.bottom) / 2;
-    L.canvas = NULL;
+    /* the end comes before also_save, so the picture outlives it */
+    int x = (L.rc.left + L.rc.right) / 2, y = (L.rc.top + L.rc.bottom) / 2;
+    if (own)
+        L.canvas = NULL;
     long_end();
-    also_save(canvas, w, h, x, y);
-    VirtualFree(canvas, 0, MEM_RELEASE);
+    also_save(px, w, h, x, y);
+    VirtualFree(px, 0, MEM_RELEASE);
 }
 
 /* Keep the buttons clear of the taskbar on the selection's monitor, even for a spanning selection. */
@@ -756,7 +793,8 @@ void long_begin(void)
     bar_size(&bw, &bh);
     POINT bar = bar_position(rc, mi.rcWork, bw, bh, gap);
     RECT bar_rc = {bar.x, bar.y, bar.x + bw, bar.y + bh};
-    /* the strip with the long picture: right of the region, else left, else over it */
+    /* the strip with the long picture: right of the region, else left, else over it; once the
+     * page turns out to go sideways, above or below it (view_refit) */
     view_setup(mon, &mi.rcWork, &bar_rc);
     SetLastError(0);
     U.bar = make(WS_EX_LAYERED, bar.x, bar.y, bw, bh);

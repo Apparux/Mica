@@ -39,7 +39,7 @@ static void bar_text(WCHAR *t, int cap, int *kind)
         wsprintfW(t, L"%d \x00D7 %d px", L.rc.right - L.rc.left, L.rc.bottom - L.rc.top);
         *kind = 1;
     } else if (L.lost) {
-        lstrcpynW(t, T(LONG_LOST), cap);
+        lstrcpynW(t, L.across && L.rows > L.h ? T(LONG_LOST_ACROSS) : T(LONG_LOST), cap);
         *kind = 2;
     } else if (L.rows == L.max_rows) {
         lstrcpynW(t, T(LONG_FULL), cap);
@@ -48,7 +48,7 @@ static void bar_text(WCHAR *t, int cap, int *kind)
         lstrcpynW(t, T(LONG_HINT), cap);
         *kind = 0;
     } else {
-        wsprintfW(t, L"%d \x00D7 %d px", L.w, L.rows);
+        wsprintfW(t, L"%d \x00D7 %d px", L.across ? L.rows : L.w, L.across ? L.w : L.rows);
         *kind = 1;
     }
 }
@@ -171,13 +171,14 @@ void scroll_bar_paint(HWND h)
     EndPaint(h, &ps);
 }
 
-/* The copy's rows from the top on, fading into the card: there is more above. */
-static void view_fade(int x0, int x1, int y0, int n, uint32_t bg)
+/* The copy fading into the card at its beginning: there is more above, or to the left. */
+static void view_fade(RECT r, bool across, uint32_t bg)
 {
-    for (int i = 0; i < n; i++) {
-        uint32_t *row = U.viewimg.px + (size_t)(y0 + i) * U.viewimg.w;
-        unsigned a = (unsigned)(i + 1) * 256u / (unsigned)(n + 1), inv = 256u - a;
-        for (int x = x0; x < x1; x++) {
+    int n = across ? r.right - r.left : r.bottom - r.top;
+    for (int y = r.top; y < r.bottom; y++) {
+        uint32_t *row = U.viewimg.px + (size_t)y * U.viewimg.w;
+        for (int x = r.left; x < r.right; x++) {
+            unsigned a = (unsigned)((across ? x - r.left : y - r.top) + 1) * 256u / (unsigned)(n + 1), inv = 256u - a;
             uint32_t v = row[x];
             uint32_t rb = ((v & 0xFF00FFu) * a + (bg & 0xFF00FFu) * inv) >> 8 & 0xFF00FFu;
             uint32_t g = ((v & 0x00FF00u) * a + (bg & 0x00FF00u) * inv) >> 8 & 0x00FF00u;
@@ -188,7 +189,8 @@ static void view_fade(int x0, int x1, int y0, int n, uint32_t bg)
 
 /* The preview: the end of the long picture so far, as large as the card can show, and a
  * mark beside the part that is on the screen now. The window keeps its size; what the card
- * does not fill yet is transparent, all of it until there is more than the region shows. */
+ * does not fill yet is transparent, all of it until there is more than the region shows.
+ * Across, the card grows to the left instead of up, and the mark is below the copy. */
 static void view_draw(void)
 {
     if (!U.viewimg.px)
@@ -198,28 +200,42 @@ static void view_draw(void)
         return;
     }
     int vw = U.viewimg.w, vh = U.viewimg.h, pad = scroll_view_pad(L.s);
-    bool dark = ui_pal == kPalDark;
+    bool dark = ui_pal == kPalDark, across = L.across;
     uint32_t card_bg = dark ? 0x1E293Bu : 0xFFFFFFu;
     uint32_t card_edge = L.lost ? (dark ? 0xF87171u : 0xDC2626u) : (dark ? 0x475569u : 0xCBD5E1u);
     uint32_t mark = L.lost ? 0xDC2626u : 0x2563EBu;
 
-    int shown = CLAMPI(L.trows, 1, vh - 2 * pad), from = L.trows - shown;
-    int top = vh - pad - shown, left = pad, right = left + L.tw;
+    int shown = CLAMPI(L.trows, 1, (across ? vw : vh) - 2 * pad), from = L.trows - shown;
+    RECT r = across ? (RECT){vw - pad - shown, pad, vw - pad, pad + L.tw}
+                    : (RECT){pad, vh - pad - shown, pad + L.tw, vh - pad}; /* the copy in the card */
     Surf s = surf_img(&U.viewimg, 0, 0);
     d_fill(&s, (RECT){0, 0, vw, vh}, card_bg);
-    for (int y = 0; y < shown; y++)
-        memcpy(U.viewimg.px + (size_t)(top + y) * vw + left, L.thumb + (size_t)(from + y) * L.tw, (size_t)L.tw * 4);
-    if (from > 0)
-        view_fade(left, right, top, MINI(scroll_px(28), shown), card_bg);
-    ui_img_round_mask_outside(&U.viewimg, NULL, (float)left, (float)top, (float)right, (float)(top + shown),
+    for (int i = 0; i < shown; i++) {
+        const uint32_t *src = L.thumb + (size_t)(from + i) * L.tw;
+        if (!across)
+            memcpy(U.viewimg.px + (size_t)(r.top + i) * vw + r.left, src, (size_t)L.tw * 4);
+        for (int j = 0; across && j < L.tw; j++)
+            U.viewimg.px[(size_t)(r.top + j) * vw + r.left + i] = src[j];
+    }
+    if (from > 0) {
+        RECT f = r;
+        if (across)
+            f.right = f.left + MINI(scroll_px(28), shown);
+        else
+            f.bottom = f.top + MINI(scroll_px(28), shown);
+        view_fade(f, across, card_bg);
+    }
+    ui_img_round_mask_outside(&U.viewimg, NULL, (float)r.left, (float)r.top, (float)r.right, (float)r.bottom,
                               (float)MINI(scroll_px(4), L.tw / 6), card_bg);
-    int y0 = MAXI(top, top + L.pos * L.tw / L.w - from);
-    int y1 = MINI(top + shown, top + (L.pos + L.h) * L.tw / L.w - from);
-    float t = (float)scroll_px(2), x = ((float)pad - t) * 0.5f + 0.5f;
-    if (y1 > y0)
-        ui_img_round_fill(&U.viewimg, NULL, x, (float)y0, x + t, (float)y1, t * 0.5f, mark, 255);
-    ui_img_panel_finish(&U.viewimg, 0.f, (float)(top - pad), (float)vw, (float)vh, (float)scroll_px(9),
-                        L.lost ? (float)scroll_px(2) : 1.f, card_edge);
+    int m0 = MAXI(0, L.pos * L.tw / L.w - from), m1 = MINI(shown, (L.pos + L.h) * L.tw / L.w - from);
+    float t = (float)scroll_px(2), in = ((float)pad - t) * 0.5f + 0.5f;
+    if (m1 > m0 && across)
+        ui_img_round_fill(&U.viewimg, NULL, (float)(r.left + m0), (float)r.bottom + in, (float)(r.left + m1),
+                          (float)r.bottom + in + t, t * 0.5f, mark, 255);
+    else if (m1 > m0)
+        ui_img_round_fill(&U.viewimg, NULL, in, (float)(r.top + m0), in + t, (float)(r.top + m1), t * 0.5f, mark, 255);
+    ui_img_panel_finish(&U.viewimg, (float)(r.left - pad), (float)(r.top - pad), (float)vw, (float)vh,
+                        (float)scroll_px(9), L.lost ? (float)scroll_px(2) : 1.f, card_edge);
 }
 
 void scroll_view_update(void)

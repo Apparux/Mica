@@ -175,6 +175,55 @@ static void scroll(Hash *h)
     img_destroy(&page);
 }
 
+/* A page wider than its window, moved sideways: the picture grows to the right. */
+static void scroll_across(Hash *h)
+{
+    enum { WIDE = 2400, HIGH = 700, SCREEN = 900 };
+    static const int steps[] = {0, 40, 97, 150, -60, 210, 120, 3, 90, 180, 240, 110};
+    ScrollState *s = &scroll_state;
+    Img page;
+    if (!img_create(&page, WIDE, HIGH))
+        return;
+    Dice d = {7654321};
+    Surf from = surf_img(&page, 0, 0);
+    d_fill(&from, from.clip, 0xF8F8F8);
+    for (int y = 10; y < HIGH - 12; y += 26)
+        for (int x = 6; x < WIDE - 70; x += between(&d, 30, 130)) {
+            uint32_t c = roll(&d) & 0x5F5F5F;
+            d_fill(&from, (RECT){x, y, x + between(&d, 6, 60), y + between(&d, 7, 14)}, c);
+        }
+    memset(s, 0, sizeof *s);
+    s->rc = (RECT){150, 120, 650, 450};
+    s->s = 1.f;
+    if (scroll_stitch_start(500, 330)) {
+        scroll_track_open(rect_isect(scroll_track_area(), (RECT){0, 0, SCREEN, HIGH}));
+        for (int i = 0, at = 0; i < COUNTOF(steps); i++) {
+            RECT where;
+            Img *im = scroll_frame(&where);
+            at += steps[i];
+            for (int y = where.top; y < where.bottom; y++)
+                memcpy(im->px + (size_t)(y - where.top) * im->w, page.px + (size_t)y * WIDE + at + where.left,
+                       (size_t)(where.right - where.left) * 4);
+            scroll_frame_done();
+            hash_int(h, scroll_stitch_frame());
+            hash_int(h, s->across);
+            hash_int(h, s->rows);
+            hash_int(h, s->pos);
+        }
+        scroll_stitch_finish();
+        int w, t;
+        uint32_t *px = scroll_picture(&w, &t);
+        hash_int(h, w);
+        hash_int(h, t);
+        if (px)
+            hash_px(h, px, (size_t)w * t);
+        if (px && px != s->canvas)
+            mem_release(px, (size_t)w * t * 4);
+    }
+    scroll_stitch_free();
+    img_destroy(&page);
+}
+
 static void scroll_view(Hash *h)
 {
     Dice d = {31337};
@@ -185,6 +234,21 @@ static void scroll_view(Hash *h)
         RECT rc = {x, y, MINI(1920, x + w), MINI(1080, y + t)}, bar = {rc.left, rc.bottom, rc.left + 300, rc.bottom + 40};
         ScrollViewLayout out = {{0}, 0};
         hash_int(h, scroll_view_layout(rc, mon, work, bar, 3, s, &out));
+        hash_rect(h, out.rc);
+        hash_int(h, out.tw);
+    }
+}
+
+static void scroll_view_across(Hash *h)
+{
+    Dice d = {73313};
+    RECT mon = {0, 0, 1920, 1080}, work = {0, 0, 1920, 1040};
+    for (int i = 0; i < 300; i++) {
+        int x = between(&d, 0, 1700), y = between(&d, 0, 900), w = between(&d, 40, 1900), t = between(&d, 40, 1000);
+        float s = (float)between(&d, 4, 12) / 4.f;
+        RECT rc = {x, y, MINI(1920, x + w), MINI(1080, y + t)}, bar = {rc.left, rc.bottom, rc.left + 300, rc.bottom + 40};
+        ScrollViewLayout out = {{0}, 0};
+        hash_int(h, scroll_view_layout_across(rc, mon, work, bar, 3, s, &out));
         hash_rect(h, out.rc);
         hash_int(h, out.tw);
     }
@@ -314,7 +378,8 @@ static void codes(Hash *h)
 const SharedCase kPictureCases[] = {
     {"beautify", beautify}, {"image_scale", scale}, {"image_turn", turn},
     {"image_edit_place", edit_place}, {"image_zoom", zoom},
-    {"scroll_stitch", scroll}, {"scroll_view", scroll_view}, {"detect_panels", panels}, {"detect_cuts", cuts},
+    {"scroll_stitch", scroll}, {"scroll_across", scroll_across}, {"scroll_view", scroll_view},
+    {"scroll_view_across", scroll_view_across}, {"detect_panels", panels}, {"detect_cuts", cuts},
     {"qr_codes", codes},
     {NULL, NULL},
 };

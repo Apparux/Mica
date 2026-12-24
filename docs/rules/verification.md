@@ -39,7 +39,7 @@ git diff --check
 | 截图美化与 32bpp PNG | `tools/checks/check_beautify.ps1` | 预设/留白解析、配置兼容、梯度渐变/透明/阴影/圆角渲染、32bpp RGBA PNG 与非 PNG 叠白底及预览绘制 |
 | 翻译协议 / 并发 / 译图排版 | `tools/checks/check_translation.ps1` | 自定义 HTTP/HTTPS 地址校验、本地协议、并发顺序与译图布局样例 |
 | 窗口、UIA 元素与截图面板探测 | `tools/checks/check_snap_point.ps1` | `check_snap_tree.c` 用模拟元素检查深层查找、每个元素只问一次、打断后继续、网页延迟生成、隐藏子窗口过滤与引用释放。`check_snap_point.c` 覆盖滚轮层级、多屏负坐标、嵌套面板、跨窗过滤、切过内容的容器、拖动与停止读图。`check_snap_controls.c` 用两种缩放的合成表单检查单个控件、相邻按钮组、对齐输入框、表单行及面板的滚轮顺序 |
-| 滚动长截图拼接 / 位移跟踪 / 裁剪 / CLI | `tools/checks/check_scroll_stitch.ps1`、`check_scroll_track.ps1`、`check_scroll_crop.ps1`、`check_scroll_cli.ps1` | 对齐、去重底栏、预览布局、大步滚动补行与自家窗口遮挡、裁剪边界与无全局输入滚轮协议 |
+| 滚动长截图拼接 / 位移跟踪 / 横向拼接 / 裁剪 / CLI | `tools/checks/check_scroll_stitch.ps1`、`check_scroll_track.ps1`、`check_scroll_axis.ps1`、`check_scroll_crop.ps1`、`check_scroll_cli.ps1` | 对齐、去重底栏、预览布局、大步滚动补行与自家窗口遮挡、横向滚动的方向判断与逐像素核对、只重绘了一半的画面、裁剪边界与无全局输入滚轮协议 |
 | 贴图缩放、变换与原位选字 | `tools/checks/check_pin_text.ps1` | 缩放细笔画、局部重绘一致性、90° 旋转/翻转与工作区限位、字符边界、选区、多栏排序与 IPC 数据校验，无需 OCR 模型 |
 | 贴图架进程启停 | `tools/checks/check_shelf_life.ps1`（`desktop` 套件） | 空架不启动进程、有图片时启动并保持、空架自动退出；使用隔离的窗口类与缓存目录，会短暂启动一个隔离的常驻进程 |
 | 辅助进程名称 / 硬链接 | `tools/checks/check_helper_names.ps1` | 各角色名称、单文件便携版不生成额外文件、系统显示的进程名，以及旧辅助进程仍在运行时的更新重建 |

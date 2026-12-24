@@ -108,7 +108,8 @@ scroll_track_open(区域)             可选，小选区更稳
     读屏
     scroll_frame_done()
     scroll_stitch_frame()           返回 false 表示没有新内容
-scroll_stitch_finish()              结果是 scroll_state.canvas，宽 w，高 rows
+scroll_stitch_finish()
+px = scroll_picture(&w, &h)        结果，已经转正
 scroll_stitch_free()                无论是否成功都要调用
 ```
 
@@ -116,6 +117,10 @@ scroll_stitch_free()                无论是否成功都要调用
 - 它返回 `true` 时会读取选区之外的画面。用 `SCContentFilter` 排除 Mica 的窗口即可，不需要填 `cover`。
 - `scroll_state.lost` 为真时提示用户往回滚一点。
 - 需要实时缩略图时，设置 `thumb`、`tw`、`tcap`，每帧后调用 `scroll_thumb_update()`。
+- 调用过 `scroll_track_open` 才会识别横向滚动，`scroll_state.across` 为真表示正在往右拼。此时引擎内部的行列互换：`w` 是选区高度，`h` 是选区宽度，`rows` 是图片宽度，`thumb` 也是转过的。`rc` 和 `cover` 始终是屏幕坐标。
+- `scroll_picture` 竖向时返回 `canvas` 本身，横向时返回一份新的图片，用完以 `mem_release(px, w * h * 4)` 释放；内存不足时返回 `NULL`。
+- `across` 只在还没有拼出新内容时变化，变化后 `tw` 为 0，需要按新方向重新设置缩略图。预览位置用 `scroll_view_layout` 和 `scroll_view_layout_across` 计算，界面参照 `src/scroll/scroll_ui.c` 的 `view_refit`。
+- 横向跟丢时提示「正在横向拼接，往回滚一点」。长图编辑器中只有宽度超出时，普通滚轮应左右移动，参照 `src/scroll/scroll_edit.c`。
 
 ### 把 Vision 的结果接进来
 

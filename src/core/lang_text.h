@@ -1839,12 +1839,15 @@ X(OCR_COPY, "复制", "複製", "Copy", "コピー", "복사", "Copier", "Kopier
 X(OCR_TABLE, "表格", "表格", "Table", "表", "표", "Tableau", "Tabelle", "Tabla")
 
 /* ---- the long screenshot (scroll.c) ---- */
-X(LONG_HINT, "请手动滚动页面，自动拼接", "請手動捲動頁面，自動拼接", "Scroll the page manually: it stitches as you go", "ページを手動でスクロールすると自動でつなぎます",
-  "페이지를 직접 스크롤하면 자동으로 이어 붙입니다", "Faites défiler la page : elle est assemblée au fur et à mesure",
-  "Seite manuell scrollen: wird laufend zusammengesetzt", "Desplaza la página manualmente: se une sobre la marcha")
+X(LONG_HINT, "滚动页面即可拼接，横向按住 Shift", "捲動頁面即可拼接，橫向按住 Shift", "Scroll to stitch, Shift+wheel: sideways",
+  "スクロールで連結、横は Shift+ホイール", "스크롤하면 연결, 가로는 Shift+휠", "Défilez ; Maj+molette : horizontal",
+  "Scrollen; Umschalt+Rad: seitwärts", "Desplaza; Mayús+rueda: horizontal")
 X(LONG_LOST, "滚得太快了，往回滚一点", "捲得太快了，往回捲一點", "Too fast: scroll back a little", "速すぎます。少し戻してください", "너무 빠릅니다. 조금 되돌려 주세요",
   "Trop vite : revenez un peu en arrière", "Zu schnell: ein Stück zurückscrollen",
   "Demasiado rápido: vuelve un poco atrás")
+X(LONG_LOST_ACROSS, "正在横向拼接，往回滚一点", "正在橫向拼接，往回捲一點", "Sideways: scroll back a bit",
+  "横に連結中です。少し戻してください", "가로 연결 중: 조금 되돌리세요", "Horizontal : revenez un peu",
+  "Seitwärts: etwas zurückscrollen", "Horizontal: vuelve un poco")
 X(LONG_FULL, "已经到最大长度", "已達最大長度", "As long as it can get", "これ以上は長くできません", "최대 길이에 도달했습니다",
   "Longueur maximale atteinte", "Maximale Länge erreicht", "Longitud máxima alcanzada")
 X(LONG_EDIT_TITLE,

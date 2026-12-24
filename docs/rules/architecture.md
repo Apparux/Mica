@@ -17,7 +17,7 @@
 
 | 层级 | 目录 | 主要文件与职责 |
 | --- | --- | --- |
-| L0 共用代码 | `src/shared/` | Windows 与 macOS 共用的算法，只依赖自身与标准头：`base.h`/`.c`（类型、几何、UTF-16、`Img`）、`platform.h`（需由系统回答的函数）、`simd.h`；`annotate/`（`annotation_tools.h`、`anno.h`、图形、箭头、荧光笔、序号与标尺的绘制和命中）、`beautify/`（截图美化）、`detect/`（面板与控件的像素检测）、`draw/`（`draw.h`、模糊、图标）、`image/`（重采样、旋转、缩放动画）、`ocr/`（识别结果、表格、PP-OCR 前后处理、隐私、选字）、`qr/`（二维码与条形码）、`scroll/`（长图拼接与位移跟踪）、`text/`（JSON、语种、分段）。`draw/raster.c`、`text/char_class.c`、`platform_posix.c` 只用于 Windows 以外的平台，不进 `build.bat` |
+| L0 共用代码 | `src/shared/` | Windows 与 macOS 共用的算法，只依赖自身与标准头：`base.h`/`.c`（类型、几何、UTF-16、`Img`）、`platform.h`（需由系统回答的函数）、`simd.h`；`annotate/`（`annotation_tools.h`、`anno.h`、图形、箭头、荧光笔、序号与标尺的绘制和命中）、`beautify/`（截图美化）、`detect/`（面板与控件的像素检测）、`draw/`（`draw.h`、模糊、图标）、`image/`（重采样、旋转、缩放动画）、`ocr/`（识别结果、表格、PP-OCR 前后处理、隐私、选字）、`qr/`（二维码与条形码）、`scroll/`（长图拼接、位移跟踪与横向拼接的行列转换）、`text/`（JSON、语种、分段）。`draw/raster.c`、`text/char_class.c`、`platform_posix.c` 只用于 Windows 以外的平台，不进 `build.bat` |
 | L0 核心基础 | `src/core/` | `start.S`、`asm.inc`、`lang.inc`、`common.h`、`crt.c`、`util.c`、`platform_win.c`（回答 `shared/platform.h`）、`role_exe.c`（辅助进程名称）、`ipc.c`、`lang.h`/`lang.c`/`lang_text.h`、`config.h`/`config_internal.h`/`config.c`/`config_keys.c`、`install.h` |
 | L1 基础能力 | `src/net/` | `http.h`/`.c`（按需 WinHTTP）、`module_archive.h`/`.c`（SHA-256/DEFLATE）、`update.h`/`.c` |
 | L1 基础能力 | `src/render/` | `draw_internal.inc`/`draw.S`/`draw_aa.S`（软件光栅与抗锯齿图元的汇编实现，接口为 `shared/draw/draw.h`） |

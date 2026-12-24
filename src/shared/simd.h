@@ -26,6 +26,7 @@ typedef uint32_t SimdU32 __attribute__((vector_size(16)));
 /* ---- load, store, set ---- */
 SIMD __m128i _mm_loadu_si128(const __m128i *p) { __m128i v; memcpy(&v, p, 16); return v; }
 SIMD __m128i _mm_loadl_epi64(const __m128i *p) { __m128i v = {0, 0}; memcpy(&v, p, 8); return v; }
+SIMD void _mm_storeu_si128(__m128i *p, __m128i v) { memcpy(p, &v, 16); }
 SIMD __m128 _mm_loadu_ps(const float *p) { __m128 v; memcpy(&v, p, 16); return v; }
 SIMD void _mm_storeu_ps(float *p, __m128 v) { memcpy(p, &v, 16); }
 SIMD void _mm_store_ss(float *p, __m128 v) { *p = v[0]; }
@@ -107,7 +108,13 @@ SIMD __m128i _mm_unpacklo_epi32(__m128i a, __m128i b)
     SimdU32 x = (SimdU32)a, y = (SimdU32)b;
     return (__m128i)(SimdU32){x[0], y[0], x[1], y[1]};
 }
+SIMD __m128i _mm_unpackhi_epi32(__m128i a, __m128i b)
+{
+    SimdU32 x = (SimdU32)a, y = (SimdU32)b;
+    return (__m128i)(SimdU32){x[2], y[2], x[3], y[3]};
+}
 SIMD __m128i _mm_unpacklo_epi64(__m128i a, __m128i b) { return (__m128i){a[0], b[0]}; }
+SIMD __m128i _mm_unpackhi_epi64(__m128i a, __m128i b) { return (__m128i){a[1], b[1]}; }
 SIMD short simd_i16(int v) { return (short)(v < -32768 ? -32768 : v > 32767 ? 32767 : v); }
 SIMD uint8_t simd_u8(int v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
 SIMD __m128i _mm_packs_epi32(__m128i a, __m128i b)

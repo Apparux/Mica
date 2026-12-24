@@ -3,6 +3,7 @@
 #include "shared/scroll/scroll_layout.h"
 #include "shared/scroll/scroll_stitch.c"
 #include "shared/scroll/scroll_track.c"
+#include "shared/scroll/scroll_axis.c"
 #include "core/util.c"
 #include "core/platform_win.c"
 #include "shared/base.c"

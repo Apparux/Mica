@@ -473,13 +473,17 @@ static LRESULT CALLBACK view_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(h, &pt);
             zoom_at(delta > 0 ? 1.15f : (1.0f / 1.15f), pt);
-        } else if (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) {
-            scroll_by(-(delta * se_px(80) / WHEEL_DELTA), 0);
         } else {
-            scroll_by(0, -(delta * se_px(80) / WHEEL_DELTA));
+            int vw, vh, dw, dh, by = -(delta * se_px(80) / WHEEL_DELTA);
+            se_view_metrics(&vw, &vh, &dw, &dh, NULL, NULL);
+            bool across = (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) || (dh <= vh && dw > vw); /* a wide picture */
+            scroll_by(across ? by : 0, across ? 0 : by);
         }
         return 0;
     }
+    case WM_MOUSEHWHEEL:
+        scroll_by(GET_WHEEL_DELTA_WPARAM(wp) * se_px(80) / WHEEL_DELTA, 0);
+        return 0;
     case WM_MBUTTONDOWN:
         SE.panning = true;
         SE.pan_start = (POINT){GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};

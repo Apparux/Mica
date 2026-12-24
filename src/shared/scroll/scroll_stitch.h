@@ -1,12 +1,17 @@
-/* Long screenshots: frames of a scrolling region put together to one tall picture.
+/* Long screenshots: frames of a scrolling region put together to one tall or wide picture.
  *
  *   scroll_state.rc = the region on the screen, .s = the screen's scaling (1 = 100%)
  *   scroll_stitch_start(w, h);
  *   scroll_track_open(area)          optional, once: helps with low regions and fast scrolling
  *   every tick:  im = scroll_frame(&at); read the screen at `at` into im; scroll_frame_done();
  *                scroll_stitch_frame(): did anything change? then scroll_thumb_update()
- *   scroll_stitch_finish();          the picture: canvas, w wide and rows high
+ *   scroll_stitch_finish();          the picture: scroll_picture(&w, &h)
  *   scroll_stitch_free();
+ *
+ * With scroll_track_open the first move decides whether the picture grows down or to the right.
+ * Sideways (across), everything here is turned over the diagonal: w is the region's height, h
+ * its width, rows count the picture's columns, and thumb is the turned copy as well. across may
+ * change in scroll_stitch_frame as long as rows <= h; tw is 0 then, and thumb wants a new size.
  *
  * There is one long screenshot at a time, used from one thread. */
 #pragma once
@@ -30,6 +35,7 @@ typedef struct {
     /* to be read by the program */
     bool first;       /* no frame yet */
     bool lost;        /* the last frame fits nowhere: scroll back a little */
+    bool across;      /* the picture grows to the right */
     int w, h;
     uint32_t *canvas; /* the picture; reserved for max_rows, committed as it grows */
     int rows, max_rows;
@@ -67,6 +73,9 @@ void scroll_stitch_free(void);
 /* Adds the frame just read. False when it shows nothing new. */
 bool scroll_stitch_frame(void);
 void scroll_stitch_finish(void);
+/* The picture the right way round, *w by *h: canvas itself, or when across a copy (NULL: out of
+ * memory) that is not L's any more: mem_release it, 4 bytes a pixel. */
+uint32_t *scroll_picture(int *w, int *h);
 void scroll_thumb_update(void);
 
 /* The picture to read the next frame into, and the part of the screen it stands for. */

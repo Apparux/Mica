@@ -15,7 +15,8 @@
  * Scrolling forward appends newly visible rows. Scrolling back trims the canvas
  * to the matched frame's bottom, down to the initial selection. A fixed header appears once, at
  * the top. Rows at the bottom that did not move with the rest (a fixed footer)
- * are held back and added once at the very end. */
+ * are held back and added once at the very end. All of this works along rows; a page that
+ * scrolls sideways comes in turned over its diagonal (scroll_axis.c). */
 #include "scroll_internal.h"
 #include "../platform.h"
 HOT_FILE
@@ -964,6 +965,28 @@ static bool heal_canvas(int at)
     return true;
 }
 
+static void frame_fitted(void)
+{
+    uint32_t *th = L.fhash; L.fhash = L.phash; L.phash = th;
+    uint8_t *tx = L.ftex;  L.ftex = L.ptex;   L.ptex = tx;
+    uint8_t *ts = L.fsig;  L.fsig = L.psig;   L.psig = ts;
+}
+
+static void canvas_begin(void)
+{
+    L.first = false;
+    append(0, L.h);
+    memcpy(L.ref_px, L.shot.px, (size_t)L.w * L.h * 4);
+    L.ref_pos = 0;
+}
+
+void scroll_stitch_first(void)
+{
+    hash_frame();
+    canvas_begin();
+    frame_fitted();
+}
+
 /* The frame in L.shot goes onto the canvas. False when it is the same as the one before. */
 bool scroll_stitch_frame(void)
 {
@@ -973,21 +996,26 @@ bool scroll_stitch_frame(void)
         return false;
     int moved = 0;
     bool tracked = !L.first && around && scroll_track_find(&moved);
+    if (!L.first && around && scroll_axis_turn(tracked, &moved))
+        tracked = changed = true, hash_frame();
+    /* half of it went the other way: the start of such a move, or a frame half painted */
+    bool wait = !L.first && around && !tracked && scroll_track_partly();
     bool blind = !L.first && !tracked && scroll_track_blind();
     if (!changed && !tracked && !blind && !L.lost) {
         scroll_track_keep(); /* only something around the region changed: the next move starts from here */
         return false;
     }
     if (L.first) {
-        L.first = false;
-        append(0, L.h);
-        memcpy(L.ref_px, L.shot.px, (size_t)L.w * L.h * 4);
-        L.ref_pos = 0;
+        canvas_begin();
     } else {
         int at = L.pos + moved;
         L.lost = blind || !(tracked ? gap_covered(at) : place(&at) && scroll_track_allows(at - L.pos));
         if (L.lost) {
             L.last_vel = 0;
+            return true;
+        }
+        if (wait) { /* the next frame is measured from the same one */
+            L.lost = at != L.pos;
             return true;
         }
         if (at != L.pos) {
@@ -1044,9 +1072,7 @@ bool scroll_stitch_frame(void)
             L.healed_any = heal_canvas(at);
         }
     }
-    uint32_t *th = L.fhash; L.fhash = L.phash; L.phash = th;
-    uint8_t *tx = L.ftex;  L.ftex = L.ptex;   L.ptex = tx;
-    uint8_t *ts = L.fsig;  L.fsig = L.psig;   L.psig = ts;
+    frame_fitted();
     scroll_track_keep();
     return true;
 }
@@ -1062,6 +1088,11 @@ void scroll_stitch_finish(void)
 void scroll_stitch_free(void)
 {
     scroll_track_close();
+    scroll_stitch_release();
+}
+
+void scroll_stitch_release(void)
+{
     mem_release(L.canvas, (size_t)L.max_cells * 4);
     img_destroy(&L.shot);
     mem_free(L.chash);
@@ -1103,7 +1134,7 @@ void scroll_stitch_free(void)
 bool scroll_stitch_start(int w, int h)
 {
     L.w = w, L.h = h;
-    L.first = true, L.lost = false;
+    L.first = true, L.lost = L.across = false;
     L.rows = L.pos = 0, L.committed = 0;
     L.ref_pos = L.foot_est = L.head_est = L.last_vel = 0;
     L.healed_any = false;

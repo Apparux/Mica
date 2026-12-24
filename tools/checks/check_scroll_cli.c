@@ -65,6 +65,7 @@ static BOOL forbidden_focus(HWND w);
 #define SetForegroundWindow forbidden_focus
 #include "shared/scroll/scroll_stitch.c"
 #include "shared/scroll/scroll_track.c"
+#include "shared/scroll/scroll_axis.c"
 #include "scroll/scroll_grab.c"
 ScrollUi scroll_ui;
 #include "scroll/scroll_cli.c"

@@ -18,6 +18,7 @@ typedef struct {
     POINT drag_pt;
     RECT drag_rc0;
     HWND frame, bar, view;
+    bool wide;        /* the page around the region is read as well */
     bool clear;       /* a low region: all of them are excluded from capture, rows next to it are needed */
     int quiet;        /* ticks without a change */
     ULONGLONG last_ui_ms;

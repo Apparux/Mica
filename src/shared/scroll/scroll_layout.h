@@ -54,3 +54,36 @@ static inline bool scroll_view_layout(RECT rc, RECT mon, RECT work, RECT bar_rc,
     out->tw = tw;
     return true;
 }
+
+/* The same for a picture that grows to the right: a card above or below the region, on the side
+ * the bar is not, that grows to the left from the region's right edge. tw is the copy's height. */
+static inline bool scroll_view_layout_across(RECT rc, RECT mon, RECT work, RECT bar_rc, int frame_t, float s,
+                                             ScrollViewLayout *out)
+{
+    int w = rc.right - rc.left, h = rc.bottom - rc.top;
+    if (w <= 0 || h <= 0)
+        return false;
+    int gap = frame_t + scroll_px_s(8, s), bar_gap = scroll_px_s(6, s), pad = scroll_view_pad(s);
+    int vw = MINI(CLAMPI(w, scroll_px_s(320, s), scroll_px_s(720, s)), (int)(mon.right - mon.left));
+    int whole = (int)((int64_t)(vw - 2 * pad) * h / w);
+    int most = MAXI(whole / 2, MINI(whole, scroll_px_s(40, s)));
+    int tw = MAXI(1, MINI(MINI(CLAMPI(h / 5, scroll_px_s(72, s), scroll_px_s(160, s)), most), h));
+    int vh = tw + 2 * pad;
+    if (vw <= 4 * pad)
+        return false;
+    int right = CLAMPI((int)rc.right, mon.left + vw, mon.right);
+    int y0 = MAXI(mon.top, MINI(work.top, rc.top)), y1 = MINI(mon.bottom, MAXI(work.bottom, rc.bottom));
+    /* next to the region, else past the bar, else over the region's upper edge */
+    int tops[] = {rc.top - gap - vh, rc.bottom + gap, bar_rc.top - bar_gap - vh, bar_rc.bottom + bar_gap,
+                  CLAMPI((int)rc.top + scroll_px_s(12, s), y0, MAXI(y0, y1 - vh))};
+    for (int i = 0; i < COUNTOF(tops); i++) {
+        RECT v = {right - vw, tops[i], right, tops[i] + vh};
+        RECT on_bar = rect_isect(v, bar_rc), on_region = rect_isect(v, rc);
+        if (v.top < y0 || v.bottom > y1 || !rect_empty(&on_bar) || (i < 4 && !rect_empty(&on_region)))
+            continue;
+        out->rc = v;
+        out->tw = tw;
+        return true;
+    }
+    return false;
+}
