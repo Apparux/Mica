@@ -1,0 +1,66 @@
+{
+    "MAC_PERM_TITLE": [
+        "允许 Mica 截取屏幕", "允許 Mica 擷取螢幕", "Allow Mica to capture your screen", "Mica に画面の収録を許可", "Mica에 화면 캡처 허용",
+        "Autoriser Mica à capturer l’écran", "Bildschirmaufnahme für Mica erlauben", "Permitir que Mica capture la pantalla"
+    ],
+    "MAC_PERM_BODY": [
+        "macOS 需要屏幕录制权限才能截图。请在系统设置的「隐私与安全性」中为 Mica 开启此权限。",
+        "macOS 需要螢幕錄製權限才能截圖。請在系統設定的「隱私權與安全性」中為 Mica 開啟此權限。",
+        "macOS requires Screen Recording permission for screenshots. Allow Mica in System Settings under Privacy & Security.",
+        "スクリーンショットには画面収録の許可が必要です。システム設定の「プライバシーとセキュリティ」で Mica を許可してください。",
+        "스크린샷을 찍으려면 화면 기록 권한이 필요합니다. 시스템 설정의 ‘개인정보 보호 및 보안’에서 Mica를 허용하세요.",
+        "Pour les captures d’écran, macOS exige l’autorisation d’enregistrer l’écran. Autorisez Mica dans Réglages Système sous Confidentialité et sécurité.",
+        "Für Screenshots benötigt Mica die Erlaubnis zur Bildschirmaufnahme. Erteile sie in den Systemeinstellungen unter „Datenschutz & Sicherheit“.",
+        "Para hacer capturas, macOS requiere permiso para grabar la pantalla. Autoriza a Mica en Ajustes del Sistema, en Privacidad y seguridad."
+    ],
+    "MAC_PERM_GRANT_BTN": [
+        "授予权限", "授予權限", "Grant Access", "許可する", "권한 허용", "Autoriser", "Zugriff erlauben", "Conceder acceso"
+    ],
+    "MAC_PERM_OPEN_SETTINGS": [
+        "打开系统设置", "打開系統設定", "Open System Settings", "システム設定を開く", "시스템 설정 열기",
+        "Ouvrir Réglages Système", "Systemeinstellungen öffnen", "Abrir Ajustes del Sistema"
+    ],
+    "MAC_PERM_RECHECK": [
+        "重启并重新检测", "重新啟動並檢查", "Restart and Check Again", "再起動して再確認", "재시작 후 다시 확인",
+        "Redémarrer et vérifier", "Neu starten und prüfen", "Reiniciar y comprobar"
+    ],
+    "MAC_PERM_LATER": [
+        "稍后", "稍後", "Later", "あとで", "나중에", "Plus tard", "Später", "Más tarde"
+    ],
+    "MAC_PERM_MENU_WARN": [
+        "授予屏幕录制权限…", "授予螢幕錄製權限…", "Allow Screen Recording…", "画面収録を許可…", "화면 기록 허용…",
+        "Autoriser l’enregistrement de l’écran…", "Bildschirmaufnahme erlauben…", "Permitir grabación de pantalla…"
+    ],
+    "MAC_PERM_STATUS_OK": [
+        "已授权", "已授權", "Access granted", "許可済み", "허용됨", "Accès autorisé", "Zugriff erlaubt", "Acceso concedido"
+    ],
+    "MAC_PERM_STATUS_DENIED": [
+        "未授权", "未授權", "Access not granted", "未許可", "허용되지 않음", "Accès non autorisé", "Kein Zugriff", "Sin permiso"
+    ],
+    "MAC_AUTOSTART": [
+        "登录时启动 Mica", "登入時啟動 Mica", "Open Mica at login", "ログイン時に Mica を開く", "로그인 시 Mica 열기",
+        "Ouvrir Mica à la connexion", "Mica bei der Anmeldung öffnen", "Abrir Mica al iniciar sesión"
+    ],
+    "MAC_AUTOSTART_APPROVAL_HINT": [
+        "请在系统设置的「登录项」中允许 Mica 在登录时启动。", "請在系統設定的「登入項目」中允許 Mica 在登入時啟動。",
+        "Allow Mica to open at login under Login Items in System Settings.", "システム設定の「ログイン項目」で Mica を許可してください。",
+        "시스템 설정의 ‘로그인 항목’에서 Mica를 허용하세요.", "Autorisez Mica dans les éléments d’ouverture des Réglages Système.",
+        "Erlaube Mica in den Systemeinstellungen unter „Anmeldeobjekte“.", "Permite Mica en Ítems de inicio en Ajustes del Sistema."
+    ],
+    "MAC_THEME_AUTO": [
+        "跟随系统", "跟隨系統", "Use system appearance", "システム設定に従う", "시스템 설정 따르기",
+        "Suivre le système", "Systemeinstellung verwenden", "Usar el aspecto del sistema"
+    ],
+    "MAC_HK_HINT": [
+        "按下组合键，按 ⌫ 清除，按 Esc 取消。", "按下組合鍵，按 ⌫ 清除，按 Esc 取消。",
+        "Press a shortcut, ⌫ to clear, or Esc to cancel.", "キーの組み合わせを押します。⌫ で消去、Esc でキャンセルします。",
+        "단축키를 누르세요. ⌫ 키로 지우거나 Esc 키로 취소할 수 있습니다.", "Tapez un raccourci, ⌫ pour effacer ou Échap pour annuler.",
+        "Tastenkürzel drücken, mit ⌫ löschen oder mit Esc abbrechen.", "Pulsa un atajo, ⌫ para borrar o Esc para cancelar."
+    ],
+    "MAC_COPY_HEX": [
+        "复制 HEX", "拷貝 HEX", "Copy HEX", "HEX をコピー", "HEX 복사", "Copier HEX", "HEX kopieren", "Copiar HEX"
+    ],
+    "MAC_COPY_RGB": [
+        "复制 RGB", "拷貝 RGB", "Copy RGB", "RGB をコピー", "RGB 복사", "Copier RVB", "RGB kopieren", "Copiar RGB"
+    ]
+}

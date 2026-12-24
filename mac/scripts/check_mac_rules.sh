@@ -13,6 +13,38 @@ reject() {
 reject 'SwiftUI|NSHostingView|MicaProbes|Probes/' Mica
 reject 'SwiftUI|NSHostingView|import[[:space:]]+Mica([^[:alnum:]_]|$)|Mica/' Probes
 reject 'https?://|url[[:space:]]*:|unsafeFlags' Package.swift
+python3 ../tools/gen/gen_mac_strings.py --check
+python3 - <<'PY'
+import os
+import re
+import sys
+from pathlib import Path
+
+for root, dirs, files in os.walk(".."):
+    dirs[:] = [d for d in dirs if d not in {".git", ".build", "build", ".workflow"}]
+    for name in dirs + files:
+        if name.lower().endswith((".lproj", ".icns", ".p12", ".pem")):
+            sys.exit(f"Mac rules: forbidden source artifact: {root}/{name}")
+
+features = ("Capture", "Overlay", "Hotkeys", "Settings")
+declaration = re.compile(r"\b(?:class|struct|enum|protocol|actor)\s+(\w+)|[{}]")
+comments = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
+types = {feature: set() for feature in features}
+sources = {}
+for feature in features:
+    for path in Path("Mica", feature).rglob("*.swift"):
+        source = comments.sub(" ", path.read_text(encoding="utf-8"))
+        sources[path] = set(re.findall(r"\w+", source))
+        depth = 0
+        for match in declaration.finditer(source):
+            if depth == 0 and match[1]:
+                types[feature].add(match[1])
+            depth += (match[0] == "{") - (match[0] == "}")
+for path, identifiers in sources.items():
+    for owner, names in types.items():
+        if owner != path.parts[1] and identifiers & names:
+            sys.exit(f"Mac rules: {path} references {owner}: {sorted(identifiers & names)}")
+PY
 while IFS= read -r -d '' file; do
     if [[ $(plutil -extract 'com\.apple\.security\.app-sandbox' raw "$file" 2>/dev/null) == true ]]; then
         fail "App Sandbox enabled in $file"
