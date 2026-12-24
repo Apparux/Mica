@@ -33,7 +33,7 @@ git diff --check
 | --- | --- | --- |
 | `src/shared/` 共用代码、`draw.S`/`draw_aa.S` | `tools/checks/shared/check_shared.ps1` | 分别按 Windows 方式（汇编、SSE2）与其他平台方式（`MICA_PORTABLE`）编译，两者都须与 `shared_golden.txt` 逐行一致，并检查包含规则。有意改变结果时用 `-Update` 更新基准并说明原因。Mac 端命令见 [docs/mac-guide.md](../mac-guide.md) |
 | 首选项 / 配置 / 主题 / 字体 | `tools/checks/preferences/check_preferences.ps1`、`tools/checks/check_font_list.ps1` | 模块化首选项套件（`check_preferences.c` + `pref_{annotation,daemon,pages,toolbar,translate}.c`）覆盖八语言、明暗主题、安装/便携模式、多页宽、工具栏/标注/翻译页与保存失败回滚，`check_font_list.ps1` 单独校验字体目录；隔离 INI，不碰真实配置 |
-| 托盘菜单 / 覆盖层 / 录屏控制 / IPC / 二维码交互 | `tools/checks/check_tray.ps1` | 组合 `check_tray.c`、`check_tray_overlay.c`、`check_tray_live_text.c`、`check_tray_qr.c` 与 `check_tray_picture.c`，覆盖隔离桌面上的译图按钮拖动、展开收起与状态更新，以及真实原生菜单、热键文案、鼠标穿透安全网托盘、覆盖层交互、选区原位选字、选区二维码胶囊、贴图二维码交接/翻转重扫/动态菜单、录屏暂停/恢复幂等性、`IPC_PIN` 像素校验与隔离桌面上的贴图连续滚轮缩放重绘与残留窗口区域清除，以及贴图继续标注的进入、写回、放弃、恢复显示和长图编辑器回退（GPU 与 GDI 两条路径，画面只在内存中使用） |
+| 托盘菜单 / 覆盖层 / 录屏控制 / IPC / 二维码交互 | `tools/checks/check_tray.ps1` | 组合 `check_tray.c`、`check_tray_overlay.c`、`check_tray_live_text.c`、`check_tray_qr.c`、`check_tray_picture.c` 与 `check_tray_history.c`，覆盖隔离桌面上的译图按钮拖动、展开收起与状态更新，以及真实原生菜单、热键文案、鼠标穿透安全网托盘、覆盖层交互、选区原位选字、选区二维码胶囊、贴图二维码交接/翻转重扫/动态菜单、录屏暂停/恢复幂等性、`IPC_PIN` 像素校验与隔离桌面上的贴图连续滚轮缩放重绘与残留窗口区域清除，以及贴图继续标注的进入、写回、放弃、恢复显示和长图编辑器回退（GPU 与 GDI 两条路径，画面只在内存中使用），截图记录的保存、回放、损坏文件跳过、只留 10 条、不删用户文件与连续 200 次切换的资源占用（文件在 `build/tray-check` 下） |
 | 自动更新调度 | `tools/checks/check_tray.ps1` | `check_tray_update.c` 模拟更新辅助进程消息，验证常驻检查、忙时延后、失败重试与安装前开关和版本校验；不联网、不执行安装、不接触真实常驻进程 |
 | 剪贴板图片编码 / `image.S` | `tools/checks/check_clipboard.ps1` | PNG/DIB 兼容与失败路径；在独立窗口站运行，不操作用户剪贴板 |
 | 截图美化与 32bpp PNG | `tools/checks/check_beautify.ps1` | 预设/留白解析、配置兼容、梯度渐变/透明/阴影/圆角渲染、32bpp RGBA PNG 与非 PNG 叠白底及预览绘制 |

@@ -584,6 +584,7 @@ FUNC ov_cancel
         je .Lca_nopanel
         call ocr_hide                   /* the text panel goes with the capture */
 .Lca_nopanel:
+        call ov_history_leave
         cmp byte ptr OV(OV_TE_ON), 0
         je .Lca_timer
         mov byte ptr OV(OV_TE_ON), 0
@@ -1236,7 +1237,11 @@ FUNC finish
         je 1f
         cmp ebx, ACT_PIN                /* a given picture is only copied, saved or put back */
         ja .Lfi_ret
-1:      cmp dword ptr OV(OV_PHASE), PH_SELECT
+1:      cmp byte ptr [rip + ov_replaying], 0
+        je 2f
+        cmp ebx, ACT_LONG               /* the screen no longer shows what a past capture does */
+        jae .Lfi_ret
+2:      cmp dword ptr OV(OV_PHASE), PH_SELECT
         jne .Lfi_edit
         mov eax, dword ptr OV(OV_HL + RC_R)
         cmp eax, dword ptr OV(OV_HL + RC_L)
@@ -1322,6 +1327,10 @@ FUNC finish
         mov r8d, dword ptr [rsp + FI_OUT + IMG_W]
         mov r9d, r8d
         call capture_copy               /* clip_put_image, or what `capture` asked for instead (main.c) */
+        test al, al
+        jz 1f
+        call ov_history_note
+1:
         call ov_cancel                  /* the capture is over before its file is thought of */
         mov rcx, qword ptr [rsp + FI_OUT + IMG_PX]
         mov edx, dword ptr [rsp + FI_OUT + IMG_W]
@@ -1341,6 +1350,7 @@ FUNC finish
         cmp ebx, ACT_PIN
         jne .Lfi_save
         call ov_assist_handoff_pin
+        call ov_history_note
         call ov_cancel
         lea rcx, [rsp + FI_OUT]
         mov edx, esi
@@ -1376,8 +1386,10 @@ FUNC finish
         mov r9d, r8d
         call capture_saved              /* image_save (main.c) */
         test al, al
-        jnz .Lfi_saved
-        xor ecx, ecx
+        jz 1f
+        call ov_history_note
+        jmp .Lfi_saved
+1:      xor ecx, ecx
         TR rdx, OV_SAVE_FAILED
         lea r8, [rip + .Lw_title]
         mov r9d, W_MB_SAVEFAIL

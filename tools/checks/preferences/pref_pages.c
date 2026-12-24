@@ -53,6 +53,120 @@ static void check_swatch_control(HWND sw)
     SetWindowPos(sw, NULL, 0, 0, original.right, original.bottom, flags);
 }
 
+/* ---- past captures ---- */
+
+static int g_answer; /* what the question is answered with; 0 once it was asked */
+
+static void CALLBACK answer_alert(HWND window, UINT message, UINT_PTR id, DWORD time)
+{
+    KillTimer(NULL, id);
+    g_pref_alert.result = g_answer;
+    g_answer = 0;
+    PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
+}
+
+/* Clicks and answers the question that comes of it. False when none came. */
+static bool click_answer(int id, int answer)
+{
+    SetActiveWindow(g_pref.dlg); /* not active since the last question closed, and being activated drops the click */
+    g_answer = answer;
+    SetTimer(NULL, 0, 50, answer_alert);
+    pt_click(PG_CAPTURE, id);
+    return !g_answer;
+}
+
+static void put_file(const WCHAR *dir, const WCHAR *name)
+{
+    WCHAR path[MAX_PATH];
+    wsprintfW(path, L"%s\\%s", dir, name);
+    CloseHandle(CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+}
+
+/* Two records and a picture of the user's in <folder>\History. */
+static void put_records(const WCHAR *folder)
+{
+    WCHAR dir[MAX_PATH];
+    CreateDirectoryW(folder, NULL);
+    wsprintfW(dir, L"%s\\%s", folder, HISTORY_DIR);
+    CreateDirectoryW(dir, NULL);
+    put_file(dir, L"01D00000000000A1.micarec");
+    put_file(dir, L"01D00000000000A2.micarec");
+    put_file(dir, L"mine.png");
+}
+
+static bool drop_mine(const WCHAR *folder)
+{
+    WCHAR path[MAX_PATH];
+    wsprintfW(path, L"%s\\%s\\mine.png", folder, HISTORY_DIR);
+    bool there = DeleteFileW(path);
+    wsprintfW(path, L"%s\\%s", folder, HISTORY_DIR);
+    RemoveDirectoryW(path);
+    RemoveDirectoryW(folder);
+    return there;
+}
+
+static void set_save_dir(const WCHAR *dir)
+{
+    HWND page = g_pref.page[PG_CAPTURE];
+    SetDlgItemTextW(page, IDC_SAVE_DIR, dir);
+    SendMessageW(GetDlgItem(page, IDC_SAVE_DIR), WM_KEYDOWN, VK_RETURN, 0);
+}
+
+static void check_history_setting(const WCHAR *ini)
+{
+    WCHAR one[MAX_PATH], two[MAX_PATH], shown[MAX_PATH], want[MAX_PATH];
+    lstrcpynW(one, ini, COUNTOF(one));
+    if (wcsrchr(one, L'\\'))
+        *wcsrchr(one, L'\\') = 0;
+    lstrcpyW(two, one);
+    lstrcatW(one, L"\\keep one");
+    lstrcatW(two, L"\\keep two");
+    pref_select_page(PG_CAPTURE);
+    HWND page = g_pref.page[PG_CAPTURE];
+    put_records(one);
+    CreateDirectoryW(two, NULL);
+    set_save_dir(one);
+    wsprintfW(want, L"%s\\%s", one, HISTORY_DIR);
+    GetDlgItemTextW(page, PREF_HISTORY_DIR, shown, COUNTOF(shown));
+    pt_check(!lstrcmpW(shown, want) && pt_ctrl_visible(page, PREF_HISTORY_DIR) &&
+             pt_ctrl_visible(page, PREF_HISTORY_NOTE) && pt_ctrl_visible(page, IDC_HISTORY_CLEAR),
+             "The folder of the past captures is not shown");
+
+    Config disk;
+    pt_check(IsDlgButtonChecked(page, IDC_HISTORY) == BST_UNCHECKED, "Past captures should default to off");
+    g_answer = IDOK;
+    pt_click(PG_CAPTURE, IDC_HISTORY);
+    config_load(&disk);
+    pt_check(disk.history && g_answer == IDOK, "Past captures switch was not saved, or asked when turned on");
+    bool asked = click_answer(IDC_HISTORY, IDCANCEL);
+    config_load(&disk);
+    pt_check(!disk.history && asked && ov_history_count(one) == 2, "Turning off did not ask, or Cancel lost records");
+    pt_check(click_answer(IDC_HISTORY_CLEAR, IDCANCEL) && ov_history_count(one) == 2, "Clear without a question, or Cancel lost records");
+    pt_check(click_answer(IDC_HISTORY_CLEAR, IDOK) && !ov_history_count(one), "Clear left records");
+    SetActiveWindow(g_pref.dlg);
+    pt_click(PG_CAPTURE, IDC_HISTORY_CLEAR); /* none: a tip, no question that would wait for ever */
+    pref_hide_tip();
+
+    put_records(one);
+    WCHAR same[MAX_PATH];
+    lstrcpyW(same, one);
+    CharUpperW(same);
+    set_save_dir(same);
+    pt_check(!lstrcmpW(g_pref.cfg.save_dir, same) && ov_history_count(one) == 2,
+             "The same folder written otherwise lost records");
+    set_save_dir(two);
+    pt_check(!lstrcmpW(g_pref.cfg.save_dir, two) && !ov_history_count(one), "The old folder kept records");
+    pt_check(drop_mine(one), "The user's own picture was deleted");
+
+    pt_click(PG_CAPTURE, IDC_HISTORY);
+    set_save_dir(L"");
+    pt_click(PG_CAPTURE, IDC_DEFAULTS);
+    config_load(&disk);
+    pt_check(!disk.history && IsDlgButtonChecked(page, IDC_HISTORY) == BST_UNCHECKED,
+             "Capture defaults did not turn past captures off");
+    RemoveDirectoryW(two);
+}
+
 void pt_check_pages(HWND window, const WCHAR *ini)
 {
     Config disk;
@@ -276,6 +390,7 @@ void pt_check_pages(HWND window, const WCHAR *ini)
     SendMessageW(save_edit, WM_KEYDOWN, VK_RETURN, 0);
     config_load(&disk);
     pt_check(!*disk.save_dir && !*g_pref.cfg.save_dir, "Clearing screenshot location did not reset to default");
+    check_history_setting(ini);
 
     pref_select_page(PG_RECORD);
     HWND rec_page = g_pref.page[PG_RECORD];

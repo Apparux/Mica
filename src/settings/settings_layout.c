@@ -81,7 +81,7 @@ HWND pref_flow_widget(Flow *f, int id, int kind, const WCHAR *text, int x, int y
         default:
             flags |= SS_NOPREFIX | (f->center ? SS_CENTER : 0);
             if (id == IDC_INI_PATH || id == IDC_SAVE_LABEL || id == PREF_AGENT_PATH || id == PREF_TR_URL_RO ||
-                id == PREF_TR_ENDPOINT)
+                id == PREF_TR_ENDPOINT || id == PREF_HISTORY_DIR)
                 flags |= SS_PATHELLIPSIS | SS_NOTIFY;
             break;
         }

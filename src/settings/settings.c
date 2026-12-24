@@ -52,6 +52,15 @@ void pref_notify_daemon(UINT action, LPARAM value)
     }
 }
 
+/* The pictures folder is another one: past captures do not stay behind in the old. */
+static void history_leave_dir(const WCHAR *old, const WCHAR *now)
+{
+    WCHAR a[MAX_PATH], b[MAX_PATH];
+    if (lstrcmpW(old, now) && config_keep_dir(old, HISTORY_DIR, false, a) &&
+        (!config_keep_dir(now, HISTORY_DIR, false, b) || lstrcmpiW(a, b)))
+        ov_history_clear(old);
+}
+
 bool pref_save_settings(void)
 {
     Config f;
@@ -78,6 +87,7 @@ bool pref_save_settings(void)
         g_pref.cfg = g_pref.saved;
         PostMessageW(g_pref.dlg, WM_APP_SAVE_FAILED, 0, 0);
     } else {
+        history_leave_dir(g_pref.saved.save_dir, g_pref.cfg.save_dir);
         g_pref.saved = g_pref.cfg;
     }
     return saved;

@@ -1644,6 +1644,11 @@ FUNC on_key
         jnz .Lky_ret
         mov ecx, ebx
         mov edx, r13d
+        call ov_history_key             /* "," and ".": the capture before, the one after */
+        test al, al
+        jnz .Lky_refresh
+        mov ecx, ebx
+        mov edx, r13d
         call ov_number_key
         test al, al
         jnz .Lky_refresh

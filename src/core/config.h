@@ -115,6 +115,7 @@ typedef struct {
     bool capture_live_text;           /* select recognized text directly in capture selection */
     bool qr_detect;                   /* silent QR code detection in capture selection and pins (Mica.ini) */
     bool cli_capture;                 /* allow headless CLI capture (--full/--window/--rect) */
+    bool history;                     /* past captures are kept, and "," "." go through them (ov_history.h) */
     bool also_save;                   /* a capture that is copied or pinned goes into a file as well */
     bool color_hex;                    /* a picked color is copied as #RRGGBB (else R, G, B) */
     bool block_fullscreen;            /* no hotkeys while the window in front fills its screen */

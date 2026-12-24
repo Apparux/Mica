@@ -306,6 +306,7 @@ static const Shortcut kShortcuts[] = {
     {0, S_SC_SIZE, L"Ctrl+R", 0, 0, -1},
     {0, S_SC_GIF, NULL, 0, 0, TB_ACT_GIF},
     {0, S_SC_REC, NULL, 0, 0, TB_ACT_REC},
+    {0, S_SC_HISTORY, L",  /  .", 0, 0, -1},
     {0, S_SC_UNDO, L"Ctrl+Z", 0, 0, -1},
     {0, S_SC_CANCEL, L"Esc", 0, 0, -1},
     {1, S_SC_PIN_CLIP, NULL, 0, HK_PIN, -1},

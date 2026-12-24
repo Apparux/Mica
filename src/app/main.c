@@ -10,6 +10,7 @@
 #include "ui/font_list.h"
 #include "ocr/ocr.h"
 #include "overlay/overlay.h"
+#include "overlay/ov_history.h"
 #include "overlay/ov_style.h"
 #include "scroll/scroll.h"
 #include "pin/pin.h"
@@ -42,6 +43,16 @@ const ToolbarLayout *ov_host_toolbar(const WCHAR **pin_hotkey_out)
 
 int ov_host_theme(void) { return D.cfg.theme; }
 bool ov_host_exit_ask(void) { return D.cfg.exit_ask && !D.cfg.open_capture; }
+
+int ov_host_detect(void) { return D.cfg.detect; }
+
+/* Not in a process that quits after its one capture: nothing would be written by then. Nor is what a command line
+ * asked for a capture of the user's. */
+bool ov_host_history(bool keep, const WCHAR **save_dir)
+{
+    *save_dir = D.cfg.save_dir;
+    return D.cfg.history && !D.once && !(keep && K.phase != CAP_NONE && (K.out[0] || K.clip || K.pin));
+}
 
 void ov_host_disable_exit_ask(void)
 {
@@ -721,6 +732,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         long_cancel();
         pin_close_all();
         shelf_shutdown();
+        ov_history_wait(3000); /* the record of the last capture, if it is still being written */
         edge_ruler_hide();
         ipc_close(ipc_find_dialog(SHORTCUTS_MARK)); /* its windows go with it */
         ipc_close(ipc_find_dialog(SETTINGS_MARK));

@@ -1172,6 +1172,44 @@ X(C_ALSO_SAVE,
   "截图时同时保存文件", "截圖時同時儲存檔案", "Also save each capture as a file", "キャプチャ時にファイルにも保存する",
   "캡처할 때 파일로도 저장", "Enregistrer aussi chaque capture dans un fichier",
   "Aufnahmen zusätzlich als Datei speichern", "Guardar también cada captura en un archivo")
+/* past captures (ov_history.c) */
+X(C_HISTORY_HEAD, "截图记录", "截圖記錄", "Past captures", "キャプチャ履歴", "캡처 기록", "Captures passées",
+  "Frühere Aufnahmen", "Capturas anteriores")
+X(C_HISTORY,
+  "截图时按 , 和 . 回看以往截图", "截圖時按 , 和 . 回看以往截圖", "Go through past captures with , and .",
+  "キャプチャ中に , と . で過去のキャプチャを表示", "캡처 중 , 와 . 로 지난 캡처 보기",
+  "Parcourir les captures passées avec , et .", "Frühere Aufnahmen mit , und . durchblättern",
+  "Recorrer las capturas anteriores con , y .")
+X(C_HISTORY_TIP,
+  "复制、保存或贴图后留下记录，保留最近 10 次。截图时按 , 看更早的一次，按 . 往回，选区和标注都可继续修改",
+  "複製、儲存或貼圖後留下記錄，保留最近 10 次。截圖時按 , 看更早的一次，按 . 往回，選取範圍和標註都可繼續修改",
+  "Copied, saved and pinned captures are kept, the latest 10. While capturing, press , for an older one and . to go back; the selection and annotations stay editable",
+  "コピー、保存、ピン留めしたキャプチャを直近 10 回分残します。キャプチャ中に , で古いもの、. で新しいものへ移動し、選択範囲と注釈は引き続き編集できます",
+  "복사, 저장 또는 고정한 캡처를 최근 10개까지 보관합니다. 캡처 중 , 는 이전, . 는 다음 캡처이며 선택 영역과 주석을 계속 편집할 수 있습니다",
+  "Les 10 dernières captures copiées, enregistrées ou épinglées sont gardées. Pendant une capture, , remonte et . revient ; la sélection et les annotations restent modifiables",
+  "Die letzten 10 kopierten, gespeicherten oder angehefteten Aufnahmen bleiben erhalten. Bei einer Aufnahme blättert , zurück und . wieder vor; Auswahl und Anmerkungen bleiben bearbeitbar",
+  "Se guardan las 10 últimas capturas copiadas, guardadas o fijadas. Al capturar, , va a la anterior y . vuelve; la selección y las anotaciones siguen siendo editables")
+X(C_HISTORY_NOTE,
+  "记录含整个屏幕的原图。如果上面的文件夹会同步到网盘，这些原图也会一起上传。",
+  "記錄含整個螢幕的原圖。如果上面的資料夾會同步到雲端硬碟，這些原圖也會一起上傳。",
+  "Records hold the whole screen as it was. If the folder above syncs to a cloud drive, they are uploaded too.",
+  "記録には画面全体の元画像が含まれます。上のフォルダーがクラウドと同期されている場合は、一緒にアップロードされます。",
+  "기록에는 전체 화면 원본이 들어 있습니다. 위 폴더가 클라우드와 동기화되면 함께 업로드됩니다.",
+  "Elles contiennent l'écran entier. Si le dossier ci-dessus est synchronisé avec un cloud, elles y sont aussi envoyées.",
+  "Sie enthalten den ganzen Bildschirm. Wird der Ordner oben mit einer Cloud synchronisiert, werden sie mit hochgeladen.",
+  "Contienen la pantalla completa. Si la carpeta de arriba se sincroniza con la nube, también se suben.")
+X(C_HISTORY_CLEAR, "清空记录", "清空記錄", "Clear", "履歴を消去", "기록 지우기", "Effacer", "Löschen", "Borrar")
+X(C_HISTORY_ASK,
+  "已有 %d 条截图记录，现在删除吗？选“取消”会保留。", "已有 %d 筆截圖記錄，現在刪除嗎？選「取消」會保留。",
+  "Delete the %d past captures now? Cancel keeps them.", "%d 件のキャプチャ履歴を削除しますか？「キャンセル」で残します。",
+  "캡처 기록 %d개를 지금 삭제할까요? 취소하면 보관됩니다.",
+  "Supprimer maintenant les captures passées (%d) ? Annuler les conserve.",
+  "Die früheren Aufnahmen (%d) jetzt löschen? Abbrechen behält sie.",
+  "¿Eliminar ahora las capturas anteriores (%d)? Cancelar las conserva.")
+X(C_HISTORY_NONE, "没有截图记录", "沒有截圖記錄", "No past captures", "キャプチャ履歴はありません", "캡처 기록 없음",
+  "Aucune capture passée", "Keine früheren Aufnahmen", "No hay capturas anteriores")
+X(SC_HISTORY, "更早 / 更新的截图", "更早 / 更新的截圖", "Older / newer capture", "前 / 次のキャプチャ", "이전 / 다음 캡처",
+  "Capture précédente / suivante", "Ältere / neuere Aufnahme", "Captura anterior / siguiente")
 /* the question itself (main.c): its text, its box, its button */
 X(LEAVE_ASK,
   "确认退出本次截屏？", "確定要結束這次截圖嗎？", "Leave this capture?", "このキャプチャを終了しますか？", "이 캡처를 종료할까요?",

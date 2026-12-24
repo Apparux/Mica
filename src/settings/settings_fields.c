@@ -219,13 +219,29 @@ void pref_show_save_dir(void)
     WCHAR dir[MAX_PATH], rec[MAX_PATH];
     pref_resolve_save_dirs(false, false, dir, rec);
     lstrcpynW(g_pref.shared_path, rec, COUNTOF(g_pref.shared_path));
-    if (g_pref.page[PG_CAPTURE])
+    int n = lstrlenW(dir);
+    g_pref.history_path[0] = 0;
+    if (n && n + 1 + COUNTOF(HISTORY_DIR) <= MAX_PATH)
+        wsprintfW(g_pref.history_path, dir[n - 1] == L'\\' ? L"%s%s" : L"%s\\%s", dir, HISTORY_DIR);
+    if (g_pref.page[PG_CAPTURE]) {
         SetDlgItemTextW(g_pref.page[PG_CAPTURE], IDC_SAVE_DIR, dir);
+        SetDlgItemTextW(g_pref.page[PG_CAPTURE], PREF_HISTORY_DIR, g_pref.history_path);
+    }
     if (g_pref.page[PG_RECORD]) {
         SetDlgItemTextW(g_pref.page[PG_RECORD], IDC_SAVE_LABEL, rec);
         if (g_pref.custom && !g_pref.cfg.rec_dir[0])
             SetDlgItemTextW(g_pref.page[PG_RECORD], IDC_REC_DIR, rec);
     }
+}
+
+/* Past captures are only deleted when the answer is yes. */
+void pref_history_ask_clear(void)
+{
+    int n = ov_history_count(g_pref.cfg.save_dir);
+    WCHAR ask[192];
+    wsprintfW(ask, T(C_HISTORY_ASK), n);
+    if (n && pref_alert(ask, true) == IDOK)
+        ov_history_clear(g_pref.cfg.save_dir);
 }
 
 /* the recording location: its own folder, or a note that it follows the one above */

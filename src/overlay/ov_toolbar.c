@@ -22,7 +22,7 @@ static const int kTbActionBtn[TB_ACT_COUNT] = {
     [TB_ACT_BEAUTIFY] = B_BEAUTIFY, [TB_ACT_CLOSE] = B_CLOSE, [TB_ACT_COPY] = B_OK,
 };
 extern uint32_t ovp_scale_key;
-extern uint8_t ov_picture;
+extern uint8_t ov_picture, ov_replaying;
 
 /* What a given picture has no use for: it is a pin already and keeps its size. */
 #define TB_PICTURE_OFF (1u << TB_ACT_PIN | 1u << TB_ACT_OCRCOPY | 1u << TB_ACT_LONG | 1u << TB_ACT_REC | \
@@ -118,6 +118,8 @@ void ov_toolbar_begin(void)
         actions = (actions & ~TB_PICTURE_OFF) | (1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY);
         action_folded &= ~((1u << TB_ACT_CLOSE) | (1u << TB_ACT_COPY));
     }
+    if (ov_replaying) /* these need what is on the screen now */
+        actions &= ~(1u << TB_ACT_LONG | 1u << TB_ACT_REC | 1u << TB_ACT_GIF);
     toolbar_resolve_keys(tb, &tb_keys);
     for (int tool = T_RECT; tool <= T_LAST; tool++)
         format_tb_tip(tb_tool_tips[tool], COUNTOF(tb_tool_tips[tool]), g_tr[S_TIP_TOOL1 + tool - T_RECT],

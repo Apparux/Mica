@@ -8,7 +8,7 @@
 - `src/app/main.c` → `build/Mica.exe`：托盘常驻进程，负责热键、截图、贴图、命令分发与生命周期；同一可执行文件也承载设置、保存对话框、OCR、翻译、贴图架、录屏、更新与卸载等辅助进程模式。
 - `src/core/role_exe.c`：辅助进程的名称。安装目录（`Mica.exe` 旁有 `Mica.com`）内按角色创建 `Mica.exe` 的硬链接 `Mica.Shelf.exe`、`Mica.Settings.exe`、`Mica.OCR.exe`、`Mica.Translate.exe`、`Mica.Record.exe`，更新后自动重建；无法创建时回退到 `Mica.exe`。启动这些角色用 `helper_exe`；需要主程序自身路径（自启动项、安装目录、卸载等）用 `app_exe`，不要直接用 `GetModuleFileNameW`，因为当前进程可能运行在链接名下。新增角色时，卸载按同一张表清理。
 - 贴图架进程按需运行：常驻进程仅在缓存目录有图片、用户打开贴图架或收入图片时启动它；架子为空且收起 `SHELF_IDLE_MS` 后自行退出。向它发送消息须使用 `shelf_send`，返回失败表示进程正在退出，应重新启动后再发。
-- 由 Mica 自己保管的图片（贴图架的 `Shelf`）放在图片保存目录的子文件夹里，统一用 `config_keep_dir` 取得；目录不可用时不保存，**不得改存到 `%LOCALAPPDATA%`**，也只能删除自己命名的文件。
+- 由 Mica 自己保管的图片（贴图架的 `Shelf`、截图记录的 `History`）放在图片保存目录的子文件夹里，统一用 `config_keep_dir` 取得；目录不可用时不保存，**不得改存到 `%LOCALAPPDATA%`**，也只能删除自己命名的文件。
 - `src/app/cli.c` → `build/Mica.com`：控制台前端，按需启动常驻进程，通过 `src/core/ipc.c` 的 `WM_COPYDATA` 协议收发命令与结果；协议与退出码定义见 `src/core/common.h`。
 - `src/app/setup.c` → `build/Mica_win_setup_amd64.exe`：安装程序，将 `Mica.exe` 与 `Mica.com` 压缩后作为资源嵌入（`tools/pack/pack_setup.ps1` 压缩，安装时由 `module_inflate` 解压），因此必须最后构建。
 
@@ -25,7 +25,7 @@
 | L1 基础能力 | `src/image/` | `image.h`/`image.S`（编解码、剪贴板、保存对话框）、`image_clip.c`（剪贴板 PNG 编码） |
 | L1 基础能力 | `src/ui/` | `ui_chrome.h`/`.c`（统一圆角浮窗与主题色表）、`ui_dropdown.h`/`.c`（圆角下拉浮层）、`notice.h`/`.c`（更新/保存等通用通知卡片）、`font_list.h`/`.c`（系统字体目录与标注字体表）、`ripple.h`/`.c` |
 | L1 基础能力 | `src/capture/` | `shot.h`/`shot.S`（DXGI/GDI 多屏捕获）、`shot_layout.inc`（捕获共享偏移）、`delay.h`/`.c`（延时倒计时） |
-| L2 业务域 | `src/overlay/` | `ov_base.S`/`ov_edit.S`/`ov_text_edit.S`/`ov_input.S`/`ov_paint.S`/`ov_paint_layout.S`/`ov_paint_widgets.S`/`ov_show.S`/`ov_action.S`/`present.S`、`ov_layout.inc`/`ov_paint_internal.inc`、`overlay.h`/`ov_internal.h`/`ov_popup_internal.h`/`ov_number_internal.h`、`ov_style.h`/`.c`/`ov_style_popup.c`/`ov_font_popup.c`、`ov_toolbar.c`/`ov_dialogs.c`/`ov_shapes.c`/`ov_preview.c`/`ov_quickmark.c`、`ov_number.c`/`ov_number_edit.c`、`ov_marker.c`、`ov_text.h`/`.c`、`ov_cursor.h`/`.c`、`ov_more.h`/`.c`、`ov_beautify.c`、`ov_picture.c`（在覆盖层中标注给定图片，供贴图使用）、`ov_live_text.c`、`ov_qr.c`、`snap.h`/`.c`/`snap_internal.h`/`snap_panels.c`/`snap_tree.c`、`annotate.h`/`.c` |
+| L2 业务域 | `src/overlay/` | `ov_base.S`/`ov_edit.S`/`ov_text_edit.S`/`ov_input.S`/`ov_paint.S`/`ov_paint_layout.S`/`ov_paint_widgets.S`/`ov_show.S`/`ov_action.S`/`present.S`、`ov_layout.inc`/`ov_paint_internal.inc`、`overlay.h`/`ov_internal.h`/`ov_popup_internal.h`/`ov_number_internal.h`、`ov_style.h`/`.c`/`ov_style_popup.c`/`ov_font_popup.c`、`ov_toolbar.c`/`ov_dialogs.c`/`ov_shapes.c`/`ov_preview.c`/`ov_quickmark.c`、`ov_number.c`/`ov_number_edit.c`、`ov_marker.c`、`ov_text.h`/`.c`、`ov_cursor.h`/`.c`、`ov_more.h`/`.c`、`ov_beautify.c`、`ov_picture.c`（在覆盖层中标注给定图片，供贴图使用）、`ov_history.h`/`ov_history_internal.h`/`ov_history.c`（截图记录：换画面、选区与标注的存取）/`ov_history_file.c`（记录文件的压缩、读写与清理，首选项和卸载也用）、`ov_live_text.c`、`ov_qr.c`、`snap.h`/`.c`/`snap_internal.h`/`snap_panels.c`/`snap_tree.c`、`annotate.h`/`.c` |
 | L2 业务域 | `src/scroll/` | `scroll.h`、`scroll_internal.h`、`scroll_grab.c`（为共用拼接引擎读屏）、`scroll_render.c`、`scroll_ui.c`、`scroll_cli.c`、`scroll_edit.c`/`scroll_edit_render.c`/`scroll_edit_internal.h`（长图编辑器，也标注屏幕放不下的贴图） |
 | L2 业务域 | `src/record/` | `rec.h`、`rec_internal.h`、`rec.c`/`rec_ui.c`/`rec_cli.c`（准备、控制条与 CLI）、`rec_av.c`/`rec_av_internal.h`/`rec_capture.c`/`rec_audio.c`/`rec_encode.c`（DXGI/GDI 捕获、WASAPI 音频与 MP4/GIF 编码） |
 | L2 业务域 | `src/ruler/` | `ruler_win.h`/`.c`（屏幕标尺、边缘刻度尺与十字线） |

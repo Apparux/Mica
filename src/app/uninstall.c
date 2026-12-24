@@ -7,6 +7,7 @@
 #include "core/common.h"
 #include "core/install.h"
 #include "core/lang.h"
+#include "overlay/ov_history.h"
 #include "settings/settings.h"
 #include "translate/translate.h"
 #include "translate/translate_offline.h"
@@ -125,6 +126,9 @@ int uninstall_main(bool silent)
     for (int i = 0; i < 20 && !ocr_remove(); i++) /* the text recognition module; its helper may take a moment to leave */
         Sleep(100);
     tr_offline_remove();
+    Config cfg; /* past captures are whole screens: not left in the pictures folder, which only the settings tell */
+    config_load(&cfg);
+    ov_history_clear(cfg.save_dir);
     static const WCHAR *files[] = {L"Mica.com", L"Mica.ini", L"translate.ini", L"Mica.exe.new", L"Mica.com.new"};
     for (int i = 0; i < COUNTOF(files); i++)
         if (join(p, dir, files[i]))

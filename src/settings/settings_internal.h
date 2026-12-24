@@ -8,6 +8,7 @@
 #include "resource.h"
 #include "ui/ripple.h"
 #include "ui/ui_dropdown.h"
+#include "overlay/ov_history.h"
 #include "overlay/ov_layout.inc"
 #include <commctrl.h>
 
@@ -52,7 +53,7 @@ typedef struct {
     HINSTANCE inst;
     Config cfg, saved;
     HWND dlg, viewport, page[PG_COUNT], nav[PG_COUNT], scroll_bar;
-    WCHAR ini_path[MAX_PATH], shared_path[MAX_PATH], ocr_state[160];
+    WCHAR ini_path[MAX_PATH], shared_path[MAX_PATH], history_path[MAX_PATH], ocr_state[160];
     WCHAR agent_cli_path[MAX_PATH], agent_cli_dir[MAX_PATH], agent_path_state[160], agent_skill_summary[64];
     bool agent_cli_exists, agent_in_path;
     int active_page, last_width, page_width[PG_COUNT], page_height[PG_COUNT];
@@ -145,6 +146,7 @@ void pref_hk_record(HWND h, HkField *f, bool on);
 LRESULT CALLBACK pref_hk_proc(HWND h, UINT m, WPARAM wp, LPARAM lp);
 void pref_resolve_save_dirs(bool make_save, bool make_rec, WCHAR *dir, WCHAR *rec);
 void pref_show_save_dir(void);
+void pref_history_ask_clear(void);
 void pref_show_rec_dir(void);
 void pref_location_expected_text(bool record, WCHAR *out, int cap);
 void pref_normalize_location_input(WCHAR *path);

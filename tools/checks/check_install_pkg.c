@@ -1,8 +1,10 @@
 /* Isolated test for HKCU ARP uninstall registration, lookup, and removal.
  * Compiled with -DMICA_ARP_TEST_KEY so the real Uninstall\Mica key is untouched. */
 #include "core/common.h"
+#include "core/config.h"
 #include "core/install.h"
 #include "ocr/ocr.h"
+#include "overlay/ov_history.h"
 #include "translate/translate_offline.h"
 
 const WCHAR *const *g_tr = NULL;
@@ -20,6 +22,8 @@ HWND ipc_find_dialog(const WCHAR *mark) { (void)mark; return NULL; }
 bool ipc_close(HWND w) { (void)w; return false; }
 bool ocr_remove(void) { return true; }
 void tr_offline_remove(void) {}
+bool config_load(Config *c) { (void)c; return false; }
+void ov_history_clear(const WCHAR *save_dir) { (void)save_dir; }
 
 static int g_checks, g_failures;
 

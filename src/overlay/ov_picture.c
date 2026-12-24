@@ -22,25 +22,6 @@ static RECT picture_rc(const Shot *sh)
     return (RECT){x, y, x + P.src->w, y + P.src->h};
 }
 
-/* The tile's pixels in memory of our own, to be written to. */
-static bool tile_own(Tile *t)
-{
-    Img im = {0};
-    int w = t->rc.right - t->rc.left, h = t->rc.bottom - t->rc.top;
-    if (t->gdi.px)
-        return true;
-    if (!img_create(&im, w, h))
-        return false;
-    if (t->bits)
-        for (int y = 0; y < h; y++)
-            memcpy(im.px + (size_t)y * w, t->bits + (size_t)y * t->pitch, (size_t)w * 4);
-    shot_tile_drop(t);
-    t->gdi = im;
-    t->bits = (const uint8_t *)im.px;
-    t->pitch = w * 4;
-    return true;
-}
-
 /* ov_begin_ex: the picture into the frozen screen, before any of it is shown. On failure the shot is let go. */
 bool ov_picture_put(void)
 {
@@ -53,7 +34,7 @@ bool ov_picture_put(void)
         RECT in = rect_isect(pic, t->rc);
         if (rect_empty(&in))
             continue;
-        if (!tile_own(t)) {
+        if (!ov_tile_own(t)) {
             shot_free(sh);
             return false;
         }

@@ -2,6 +2,7 @@
 #pragma once
 #include "overlay/ov_style.h"
 #include "ui/ui_chrome.h"
+#include "capture/shot.h"
 
 extern unsigned char O[OV_BYTES];
 extern uint32_t kColors[9];
@@ -127,6 +128,13 @@ bool ov_picture_put(void);
 void ov_picture_edit(void);
 bool ov_picture_finish(int act, Img *out);
 void ov_picture_leave(void);
+
+/* Past captures (ov_history.c). ov_replaying: one of them is in front. */
+extern uint8_t ov_replaying;
+bool ov_tile_own(Tile *t);
+void ov_history_note(void);
+bool ov_history_key(UINT vk, UINT mods);
+void ov_history_leave(void);
 
 /* Assembly overlay routines (ov_base.S, ov_edit.S, ov_paint.S, ov_show.S). */
 extern bool edit_state(const RECT *r);

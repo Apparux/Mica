@@ -165,7 +165,7 @@ bool ov_tool_is_freehand(void)
 
 bool ov_quick_mark_enabled(void)
 {
-    return !ov_picture && ov_style_prefs()->quick_mark == ANNO_QUICK_ON; /* a given picture has no windows in it */
+    return !ov_picture && !ov_replaying && ov_style_prefs()->quick_mark == ANNO_QUICK_ON; /* no windows are in those */
 }
 
 bool ov_quick_mark_tool_ok(void)

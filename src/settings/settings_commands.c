@@ -25,6 +25,7 @@ bool settings_set_switch(Config *cfg, int id, bool on)
     case IDC_CLI_CAPTURE: cfg->cli_capture = on; break;
     case IDC_HK_FULLSCREEN: cfg->block_fullscreen = on; break;
     case IDC_ALSO_SAVE: cfg->also_save = on; break;
+    case IDC_HISTORY: cfg->history = on; break;
     case IDC_APP_NAME: cfg->app_name = on; break;
     case PREF_COUNTDOWN: cfg->rec_countdown = on ? 3 : 0; break;
     case PREF_CURSOR: cfg->rec_cursor = on; break;
@@ -101,6 +102,8 @@ void pref_populate_page(int i)
         EnableWindow(GetDlgItem(p, IDC_APP_TITLE), g_pref.cfg.app_name);
         CheckDlgButton(p, IDC_APP_NAME, g_pref.cfg.app_name);
         CheckDlgButton(p, IDC_ALSO_SAVE, g_pref.cfg.also_save);
+        CheckDlgButton(p, IDC_HISTORY, g_pref.cfg.history);
+        pref_add_tip(p, PREF_HISTORY_DIR, g_pref.history_path);
         CheckDlgButton(p, IDC_EXIT_ASK, g_pref.cfg.exit_ask);
         CheckDlgButton(p, IDC_CAPTURE_LIVE_TEXT, g_pref.cfg.capture_live_text);
         CheckRadioButton(p, IDC_DXGI, IDC_GDI, g_pref.cfg.gdi ? IDC_GDI : IDC_DXGI);
@@ -311,8 +314,11 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
                 if (pv)
                     InvalidateRect(pv, NULL, FALSE);
             }
-            if (pref_save_settings())
+            if (pref_save_settings()) {
                 pref_notify_daemon(id, on);
+                if (id == IDC_HISTORY && !on)
+                    pref_history_ask_clear();
+            }
             return;
         }
     }
@@ -508,6 +514,11 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
         }
         break;
     }
+    case IDC_HISTORY_CLEAR:
+        pref_history_ask_clear();
+        if (!ov_history_count(g_pref.cfg.save_dir))
+            pref_show_tip(ctl, T(C_HISTORY_NONE), true);
+        break;
     case IDC_REC_PICK: {
         const WCHAR *init = (g_pref.custom && g_pref.cfg.rec_dir[0]) ? g_pref.cfg.rec_dir : g_pref.shared_path;
         if (pref_pick_path(g_pref.dlg, g_pref.cfg.rec_dir, COUNTOF(g_pref.cfg.rec_dir), false, init, T(C_REC_DIR))) {
@@ -561,6 +572,8 @@ void pref_page_command(HWND page, int id, int code, HWND ctl)
             CheckDlgButton(page, IDC_EXIT_ASK, d.exit_ask ? BST_CHECKED : BST_UNCHECKED);
             g_pref.cfg.capture_live_text = d.capture_live_text;
             CheckDlgButton(page, IDC_CAPTURE_LIVE_TEXT, d.capture_live_text ? BST_CHECKED : BST_UNCHECKED);
+            g_pref.cfg.history = d.history;
+            CheckDlgButton(page, IDC_HISTORY, d.history ? BST_CHECKED : BST_UNCHECKED);
             g_pref.cfg.save_dir[0] = 0;
             pref_show_save_dir();
             g_pref.cfg.name = d.name;

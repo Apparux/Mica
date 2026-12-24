@@ -73,6 +73,15 @@ int pref_compose_page(int which, int width, bool create)
         pref_flow_line_pair_text(f, IDC_NAME_LABEL, T(C_NAME), IDC_NAME, ROW_COMBO);
         pref_flow_line_pair(f, IDC_APP_NAME, ROW_CHECK, T(C_APP_NAME), IDC_APP_TITLE, ROW_COMBO, NULL);
         pref_flow_card_close(f);
+        pref_flow_head(f, T(C_HISTORY_HEAD));
+        pref_flow_card_open(f);
+        pref_flow_line_switch(f, IDC_HISTORY, T(C_HISTORY), S_C_HISTORY_TIP);
+        pref_flow_line_location(f, &(PrefLocation){
+            .field_id = PREF_HISTORY_DIR, .icon = IC_FOLDER_CLOSED, .editable = false, .text = g_pref.history_path,
+        });
+        pref_flow_line_row_action(f, PREF_HISTORY_NOTE, T(C_HISTORY_NOTE), LOOK_MUTED, IDC_HISTORY_CLEAR,
+                                  T(C_HISTORY_CLEAR), LOOK_PLAIN);
+        pref_flow_card_close(f);
         pref_flow_head(f, T(TAB_CAPTURE));
         pref_flow_card_open(f);
         pref_flow_line_switch(f, IDC_EXIT_ASK, T(C_EXIT_ASK), 0);
