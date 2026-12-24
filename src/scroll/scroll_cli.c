@@ -1,5 +1,6 @@
 /* Headless CLI auto-scroll helper (`Mica.exe --scroll-cli`). */
 #include "scroll/scroll_internal.h"
+#include "shared/platform.h"
 #include "image/image.h"
 #include "core/lang.h"
 
@@ -91,8 +92,8 @@ static bool scroll_parse_target(const WCHAR *s, HWND *out)
 typedef struct {
     bool window_mode;
     HWND root;
-    Img buf;
-    int crop_x, crop_y;
+    RECT bounds; /* of root */
+    Img buf;     /* all of it, when that is more than is read */
 } ScrollGrab;
 
 /* Find the deepest visible, enabled child at screen_pt inside root without relying on screen Z-order. */
@@ -125,26 +126,42 @@ static bool scroll_cli_grab(const ScrollGrab *sg)
 {
     if (!sg->window_mode)
         return scroll_grab();
-    HDC dst = sg->buf.px ? sg->buf.dc : L.shot.dc;
+    RECT at;
+    Img *im = scroll_frame(&at);
+    HDC dst = sg->buf.px ? sg->buf.dc : im->dc;
     BOOL ok = PrintWindow(sg->root, dst, PW_RENDERFULLCONTENT);
     if (!ok)
         ok = PrintWindow(sg->root, dst, 0);
     if (!ok)
         return false;
     GdiFlush();
-    if (sg->buf.px) {
-        for (int y = 0; y < L.h; y++) {
-            const uint32_t *src = sg->buf.px + (size_t)(sg->crop_y + y) * sg->buf.w + sg->crop_x;
-            uint32_t *out = L.shot.px + (size_t)y * L.w;
-            for (int x = 0; x < L.w; x++)
-                out[x] = src[x] | 0xFF000000u;
-        }
-    } else {
-        size_t npx = (size_t)L.w * L.h;
-        for (size_t i = 0; i < npx; i++)
-            L.shot.px[i] |= 0xFF000000u;
+    const Img *from = sg->buf.px ? &sg->buf : im;
+    int left = sg->buf.px ? at.left - sg->bounds.left : 0, top = sg->buf.px ? at.top - sg->bounds.top : 0;
+    for (int y = 0; y < im->h; y++) {
+        const uint32_t *src = from->px + (size_t)(top + y) * from->w + left;
+        uint32_t *out = im->px + (size_t)y * im->w;
+        for (int x = 0; x < im->w; x++)
+            out[x] = src[x] | 0xFF000000u;
     }
+    scroll_frame_done();
     return true;
+}
+
+/* Get ready to stitch L.rc. Sideways the page around it helps, which only a window read by itself
+ * shows for certain: on the screen something else may stand there. */
+static bool scroll_cli_open(ScrollGrab *sg, bool across)
+{
+    if (!scroll_stitch_start(L.rc.right - L.rc.left, L.rc.bottom - L.rc.top))
+        return false;
+    if (across) {
+        scroll_track_open(sg->window_mode ? rect_isect(scroll_track_area(), sg->bounds) : L.rc);
+        if (!scroll_stitch_across())
+            return false;
+    }
+    RECT at;
+    scroll_frame(&at);
+    return !sg->window_mode || rect_eq(&at, &sg->bounds) ||
+           img_create(&sg->buf, sg->bounds.right - sg->bounds.left, sg->bounds.bottom - sg->bounds.top);
 }
 
 static void scroll_cli_cleanup(ScrollGrab *sg)
@@ -153,11 +170,19 @@ static void scroll_cli_cleanup(ScrollGrab *sg)
     scroll_stitch_free();
 }
 
-/* Mica.exe --scroll-cli x y w h sx sy steps wheel delay_ms max_h max_w timeout_s out root [--json] */
+/* Mica.exe --scroll-cli x y w h sx sy steps wheel delay_ms max_h max_w timeout_s out root [--horizontal] [--json] */
 int scroll_cli_main(int argc, WCHAR **argv)
 {
-    bool json = argc > 16 && arg_eq(argv[16], L"--json");
-    if (argc < 16 || argc > 17 || (argc == 17 && !json)) {
+    bool json = false, across = false, known = argc >= 16;
+    for (int i = 16; i < argc; i++) {
+        if (arg_eq(argv[i], L"--json"))
+            json = true;
+        else if (arg_eq(argv[i], L"--horizontal"))
+            across = true;
+        else
+            known = false;
+    }
+    if (!known) {
         scroll_cli_err(json, EXIT_USAGE, L"usage", L"Invalid --scroll-cli arguments\n");
         return EXIT_USAGE;
     }
@@ -246,27 +271,22 @@ bad_usage:
     ScrollGrab sg = {0};
     sg.window_mode = window_mode;
     sg.root = root;
+    sg.bounds = bounds;
     memset(&L, 0, sizeof L);
     L.rc = rc;
-    if (!scroll_stitch_start(w, h)) {
+    if (!scroll_cli_open(&sg, across)) {
         scroll_cli_cleanup(&sg);
         scroll_cli_err(json, EXIT_FAIL, L"no_memory", T(NO_MEMORY));
         return EXIT_FAIL;
     }
-    if (window_mode) {
-        int wr_w = (int)(bounds.right - bounds.left), wr_h = (int)(bounds.bottom - bounds.top);
-        sg.crop_x = (int)(rc.left - bounds.left);
-        sg.crop_y = (int)(rc.top - bounds.top);
-        if (sg.crop_x != 0 || sg.crop_y != 0 || wr_w != w || wr_h != h) {
-            if (!img_create(&sg.buf, wr_w, wr_h)) {
-                scroll_cli_cleanup(&sg);
-                scroll_cli_err(json, EXIT_FAIL, L"no_memory", T(NO_MEMORY));
-                return EXIT_FAIL;
-            }
-        }
-    }
-    if (max_height > 0)
-        L.max_rows = MAXI(h, MINI(L.max_rows, max_height));
+    /* One limit ends the scrolling, the other is what the finished picture is scaled down to. */
+    int longest = across ? max_width : max_height, thickest = across ? max_height : max_width;
+    const WCHAR *at_limit = across ? L"max_width" : L"max_height";
+    if (longest > 0)
+        L.max_rows = MAXI(L.h, MINI(L.max_rows, longest));
+    /* A negative wheel goes on through the page either way; sideways the message counts the other way. */
+    UINT wheel_msg = across ? WM_MOUSEHWHEEL : WM_MOUSEWHEEL;
+    int notches = across ? -wheel : wheel;
 
     if (!scroll_cli_grab(&sg)) {
         scroll_cli_cleanup(&sg);
@@ -282,7 +302,7 @@ bad_usage:
 
     for (int step = 0; step < max_steps; step++) {
         if (L.rows >= L.max_rows) {
-            stop_reason = L"max_height";
+            stop_reason = at_limit;
             break;
         }
         if ((GetTickCount64() - t0) >= (ULONGLONG)timeout_s * 1000ull) {
@@ -295,7 +315,7 @@ bad_usage:
             break;
         }
         DWORD_PTR result;
-        if (!SendMessageTimeoutW(target, WM_MOUSEWHEEL, MAKEWPARAM(0, wheel * WHEEL_DELTA),
+        if (!SendMessageTimeoutW(target, wheel_msg, MAKEWPARAM(0, notches * WHEEL_DELTA),
                                  MAKELPARAM(sx, sy), SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result)) {
             error = L"scroll_input_failed";
             message = T(ERR_SCROLL_INPUT);
@@ -322,14 +342,14 @@ bad_usage:
         }
         if (L.pos == prev_pos) {
             if (++unchanged >= 3) {
-                stop_reason = L"bottom_reached";
+                stop_reason = across ? L"right_reached" : L"bottom_reached";
                 break;
             }
         } else {
             unchanged = 0;
         }
         if (L.rows >= L.max_rows) {
-            stop_reason = L"max_height";
+            stop_reason = at_limit;
             break;
         }
         if ((GetTickCount64() - t0) >= (ULONGLONG)timeout_s * 1000ull) {
@@ -344,27 +364,29 @@ bad_usage:
     }
 
     scroll_stitch_finish();
-    int out_w = L.w, out_h = L.rows;
-    if (out_w <= 0 || out_h <= 0 || !L.canvas) {
-        scroll_cli_cleanup(&sg);
-        scroll_cli_err(json, EXIT_FAIL, L"scroll_failed", T(CAP_FAILED));
-        return EXIT_FAIL;
-    }
-    if (out_h <= h) {
+    if (L.rows <= L.h) {
         scroll_cli_cleanup(&sg);
         scroll_cli_err(json, EXIT_FAIL, L"scroll_no_progress", T(ERR_SCROLL_PROGRESS));
+        return EXIT_FAIL;
+    }
+    int out_w, out_h;
+    uint32_t *px = scroll_picture(&out_w, &out_h);
+    if (!px) {
+        scroll_cli_cleanup(&sg);
+        scroll_cli_err(json, EXIT_FAIL, L"no_memory", T(NO_MEMORY));
         return EXIT_FAIL;
     }
 
     size_t npx = (size_t)out_w * (size_t)out_h;
     for (size_t i = 0; i < npx; i++)
-        L.canvas[i] |= 0xFF000000u;
+        px[i] |= 0xFF000000u;
 
     int save_w = out_w, save_h = out_h;
     bool saved = false;
-    if (max_width > 0 && out_w > max_width) {
-        int sw = max_width;
-        int sh = MAXI(1, (int)((int64_t)out_h * sw / out_w));
+    int thick = across ? out_h : out_w;
+    if (thickest > 0 && thick > thickest) {
+        int sw = across ? MAXI(1, (int)((int64_t)out_w * thickest / out_h)) : thickest;
+        int sh = across ? thickest : MAXI(1, (int)((int64_t)out_h * thickest / out_w));
         Img scaled = {0};
         if (img_create(&scaled, sw, sh)) {
             BITMAPINFO bmi = {0};
@@ -376,7 +398,7 @@ bad_usage:
             bmi.bmiHeader.biCompression = BI_RGB;
             SetStretchBltMode(scaled.dc, HALFTONE);
             SetBrushOrgEx(scaled.dc, 0, 0, NULL);
-            StretchDIBits(scaled.dc, 0, 0, sw, sh, 0, 0, out_w, out_h, L.canvas, &bmi, DIB_RGB_COLORS, SRCCOPY);
+            StretchDIBits(scaled.dc, 0, 0, sw, sh, 0, 0, out_w, out_h, px, &bmi, DIB_RGB_COLORS, SRCCOPY);
             GdiFlush();
             size_t snpx = (size_t)sw * (size_t)sh;
             for (size_t i = 0; i < snpx; i++)
@@ -389,8 +411,10 @@ bad_usage:
             }
         }
     } else {
-        saved = image_save(out_path, L.canvas, out_w, out_w, out_h);
+        saved = image_save(out_path, px, out_w, out_w, out_h);
     }
+    if (px != L.canvas)
+        mem_release(px, npx * 4);
     scroll_cli_cleanup(&sg);
 
     if (!saved) {

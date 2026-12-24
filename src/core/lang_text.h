@@ -541,35 +541,35 @@ X(HELP_ANNOTATE,
 X(HELP_SCROLL,
   "用法：Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                   [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
-  "                   [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
+  "                   [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal]\n"
   "                   [--out FILE|DIR\\ | --temp] [--json]\n",
   "用法：Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                   [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
-  "                   [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
+  "                   [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal]\n"
   "                   [--out FILE|DIR\\ | --temp] [--json]\n",
   "Usage: Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                    [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
-  "                    [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
+  "                    [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal]\n"
   "                    [--out FILE|DIR\\ | --temp] [--json]\n",
   "使い方：Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                     [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
-  "                     [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
+  "                     [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal]\n"
   "                     [--out FILE|DIR\\ | --temp] [--json]\n",
   "사용법: Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                     [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
-  "                     [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
+  "                     [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal]\n"
   "                     [--out FILE|DIR\\ | --temp] [--json]\n",
   "Usage : Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                     [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
-  "                     [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
+  "                     [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal]\n"
   "                     [--out FILE|DIR\\ | --temp] [--json]\n",
   "Aufruf: Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                     [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
-  "                     [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
+  "                     [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal]\n"
   "                     [--out FILE|DIR\\ | --temp] [--json]\n",
   "Uso: Mica scroll (--window TARGET | --rect X,Y,W,H | --full [--monitor N])\n"
   "                  [--steps N] [--wheel N] [--delay MS] [--max-height PX]\n"
-  "                  [--max-width PX] [--timeout S] [--scroll-at X,Y]\n"
+  "                  [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal]\n"
   "                  [--out FILE|DIR\\ | --temp] [--json]\n")
 X(MONITORS_EMPTY,
   "未检测到显示器\n", "未偵測到顯示器\n", "No monitors detected\n", "モニターが検出されません\n",

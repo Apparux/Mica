@@ -15,6 +15,7 @@ static uint32_t *page;
 static bool frozen;   /* a column at the left of the screen that stays, as in a spreadsheet */
 static RECT slider;   /* a strip on the screen that slides by itself */
 static int slid;
+static bool decided;  /* sideways from the start, not by the first move */
 static int torn = -1, torn_from; /* caught while the page repaints: rows from torn on still stand at torn_from */
 
 static void check(bool ok, const char *what, const char *tag)
@@ -97,6 +98,8 @@ static void begin(RECT rc, const char *tag)
     check(scroll_stitch_start(rc.right - rc.left, rc.bottom - rc.top), "stitch_start", tag);
     scroll_track_open(rect_isect(scroll_track_area(), (RECT){0, 0, SW, SH}));
     check(track_two[0].on && track_two[1].on, "both trackers start", tag);
+    if (decided)
+        check(scroll_stitch_across() && L.w == rc.bottom - rc.top && L.h == rc.right - rc.left, "starts turned", tag);
 }
 
 /* The picture is the page from (px, py) on, w by h. */
@@ -212,6 +215,26 @@ static void test_frozen(void)
     mem_release(got, (size_t)w * h * 4);
     scroll_stitch_free();
     frozen = false;
+}
+
+/* Told to go sideways: nothing turns the picture back, and a page that goes down is lost. */
+static void test_decided(void)
+{
+    const char *tag = "decided";
+    decided = true;
+    begin((RECT){200, 150, 700, 550}, tag);
+    read_screen(600, 400);
+    read_screen(600, 490);
+    check(L.across && L.rows == L.h && L.lost, "down is not followed", tag);
+    read_screen(600, 400);
+    read_screen(700, 400);
+    read_screen(780, 400);
+    verify(800, 550, 680, 400, tag);
+    scroll_stitch_free();
+    run_right((RECT){200, 150, 700, 550}, 150, true, "decided 500x400");
+    run_right((RECT){300, 300, 420, 340}, 60, false, "decided 120x40");
+    test_frozen();
+    decided = false;
 }
 
 /* A strip of pictures that slides by itself does not make the picture wide. */
@@ -347,6 +370,7 @@ int main(void)
     test_torn((RECT){300, 200, 460, 400}, "torn 160x200");
     test_torn((RECT){100, 50, 900, 750}, "torn 800x700");
     test_alone();
+    test_decided();
     make_plan(false);
     run_right((RECT){100, 100, 900, 700}, 120, true, "plan 800x600");
     run_right((RECT){100, 100, 900, 700}, 6, false, "plan 800x600, slowly");

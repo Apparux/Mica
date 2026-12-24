@@ -119,6 +119,7 @@ enum {
 
 static int mode, sent, saved, save_w, save_h, forbidden, failures, checks;
 static int pw_calls, pw_fallback_seen, blit_calls, hit_calls, child_calls;
+static bool across; /* --horizontal: the page is turned over its diagonal */
 static char output[4096];
 static DWORD output_len;
 static const HWND root = (HWND)(uintptr_t)0x100, child = (HWND)(uintptr_t)0x101;
@@ -145,6 +146,12 @@ static RECT current_bounds(void)
 static uint32_t expected_color(int y, int offset)
 {
     return (uint32_t)(y + offset + 1) * 2654435761u;
+}
+
+/* What the region shows at x, y. Sideways the lines are not of one color, as on a real page. */
+static uint32_t page_color(int x, int y, int offset)
+{
+    return across ? expected_color(x, offset) ^ (uint32_t)(y / 3) * 0x9E3779u : expected_color(y, offset);
 }
 
 static int current_offset(void)
@@ -237,6 +244,14 @@ static HWND fake_child_from_point(HWND parent, POINT pt, UINT flags)
     return NULL;
 }
 
+static bool dc_bits(HDC dc, DIBSECTION *ds)
+{
+    HBITMAP bmp = (HBITMAP)GetCurrentObject(dc, OBJ_BITMAP);
+    bool ok = bmp && GetObjectW(bmp, sizeof *ds, ds) == (int)sizeof *ds && ds->dsBm.bmBits;
+    check(ok, "the target DC has a backing DIB section");
+    return ok;
+}
+
 static BOOL fake_print_window(HWND w, HDC dc, UINT flags)
 {
     pw_calls++;
@@ -249,11 +264,8 @@ static BOOL fake_print_window(HWND w, HDC dc, UINT flags)
     if (mode == WIN_PW_FAIL)
         return FALSE;
 
-    HBITMAP bmp = (HBITMAP)GetCurrentObject(dc, OBJ_BITMAP);
-    DIBSECTION ds = {0};
-    int got = bmp ? GetObjectW(bmp, sizeof ds, &ds) : 0;
-    check(got == (int)sizeof ds && ds.dsBm.bmBits != NULL, "PrintWindow DC has a backing DIB section");
-    if (got != (int)sizeof ds || !ds.dsBm.bmBits)
+    DIBSECTION ds;
+    if (!dc_bits(dc, &ds))
         return FALSE;
 
     int bw = ds.dsBm.bmWidth;
@@ -267,11 +279,9 @@ static BOOL fake_print_window(HWND w, HDC dc, UINT flags)
         px[i] = 0xAA112233u; /* sentinel margin value outside cropped region */
 
     int offset = current_offset();
-    for (int y = 0; y < 64; y++) {
-        uint32_t c = expected_color(y, offset) & 0x00FFFFFFu; /* leave alpha 0 to verify normalization */
-        for (int x = 0; x < 64; x++)
-            px[(size_t)(cy + y) * bw + (cx + x)] = c;
-    }
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) /* leave alpha 0 to verify normalization */
+            px[(size_t)(cy + y) * bw + (cx + x)] = page_color(x, y, offset) & 0x00FFFFFFu;
     if (mode == WIN_ANIMATION && sent)
         px[(size_t)(cy + 32) * bw + (cx + 32)] ^= (uint32_t)sent;
     return TRUE;
@@ -279,8 +289,8 @@ static BOOL fake_print_window(HWND w, HDC dc, UINT flags)
 
 static LRESULT fake_wheel(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT flags, UINT timeout, PDWORD_PTR result)
 {
-    check(w == child && msg == WM_MOUSEWHEEL, "wheel is sent to the fixed child HWND");
-    check((short)HIWORD(wp) == -3 * WHEEL_DELTA && LOWORD(wp) == 0, "wheel delta and modifiers");
+    check(w == child && msg == (across ? WM_MOUSEHWHEEL : WM_MOUSEWHEEL), "wheel is sent to the fixed child HWND");
+    check((short)HIWORD(wp) == (across ? 3 : -3) * WHEEL_DELTA && LOWORD(wp) == 0, "wheel delta and modifiers");
     check((short)LOWORD(lp) == -10 && (short)HIWORD(lp) == -10, "signed screen coordinates");
     check((flags & SMTO_ABORTIFHUNG) && timeout <= 200, "wheel dispatch has a bounded timeout");
     if (mode == WIN_INPUT_FAIL)
@@ -292,16 +302,18 @@ static LRESULT fake_wheel(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT flags, UI
 
 static BOOL fake_blit(HDC dst, int dx, int dy, int w, int h, HDC src, int sx, int sy, DWORD rop)
 {
-    (void)dst; (void)dx; (void)dy; (void)src; (void)sx; (void)sy; (void)rop;
+    (void)dx; (void)dy; (void)src; (void)sx; (void)sy; (void)rop;
     blit_calls++;
     if (mode == RECT_GRAB_FAIL && sent)
         return FALSE;
+    DIBSECTION ds;
+    if (!dc_bits(dst, &ds))
+        return FALSE;
+    check(ds.dsBm.bmWidth == w && ds.dsBm.bmHeight == h && w == 64 && h == 64, "the screen is read inside the region only");
     int offset = current_offset();
-    for (int y = 0; y < h; y++) {
-        uint32_t color = expected_color(y, offset);
+    for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)
-            L.shot.px[(size_t)y * w + x] = color;
-    }
+            ((uint32_t *)ds.dsBm.bmBits)[(size_t)y * w + x] = page_color(x, y, offset);
     return TRUE;
 }
 
@@ -311,17 +323,13 @@ bool image_save(const WCHAR *path, const uint32_t *pixels, int stride, int w, in
     saved++;
     save_w = w;
     save_h = h;
-    if (mode == WIN_CROP && w == 64 && h == 96) {
-        for (int y = 0; y < h; y++) {
-            uint32_t want = expected_color(y, 0) | 0xFF000000u;
-            for (int x = 0; x < w; x++) {
-                uint32_t got = pixels[(size_t)y * stride + x];
-                if (got == 0xFF112233u || got != want) {
-                    check(false, "WIN_CROP output excludes shadow margins and matches expected rows");
+    if ((mode == WIN_CROP || across) && w * h == 64 * 96) {
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if (pixels[(size_t)y * stride + x] != (page_color(x, y, 0) | 0xFF000000u)) {
+                    check(false, "output excludes shadow margins and is the page pixel by pixel");
                     return true;
                 }
-            }
-        }
     } else if (is_window_mode() && w == 64) {
         for (int y = 0; y < h; y++) {
             if ((pixels[(size_t)y * stride] >> 24) != 0xFFu) {
@@ -355,10 +363,15 @@ static void run(int scenario, const char *error, bool scale)
     WCHAR handle[32];
     wsprintfW(handle, L"%p", is_window_mode() ? root : NULL);
     WCHAR *argv[] = {L"Mica.exe", L"--scroll-cli", L"-42", L"-42", L"64", L"64", L"-10", L"-10",
-                     L"8", L"-3", L"50", L"96", scale ? L"32" : L"0", L"10", L"unused.png", handle, L"--json"};
+                     L"8", L"-3", L"50", L"96", scale ? L"32" : L"0", L"10", L"unused.png", handle, L"--json",
+                     L"--horizontal"};
+    if (across) { /* the limits change places */
+        WCHAR *limit = argv[11];
+        argv[11] = argv[12], argv[12] = limit;
+    }
     if (mode == WIN_STATIC)
         argv[8] = L"2"; /* Even a short run must not report a single viewport as success. */
-    int rc = scroll_cli_main(COUNTOF(argv), argv);
+    int rc = scroll_cli_main(COUNTOF(argv) - !across, argv);
     check(forbidden == 0, "never move cursor, inject input, activate window, or check foreground focus");
     check(!L.canvas && !L.shot.px && !L.chash && !L.vote && live_imgs == 0, "all stitch and Img resources released");
     if (is_window_mode()) {
@@ -376,13 +389,16 @@ static void run(int scenario, const char *error, bool scale)
         check(saved == 0, "failure never saves an incomplete image");
     } else {
         check(rc == EXIT_OK && strstr(output, "\"ok\":true") && strstr(output, "\"lost\":false"), "successful result");
-        check(saved == 1 && save_w == (scale ? 32 : 64) && save_h == (scale ? 48 : 96), "actual stitched growth and optional scaling");
-        check(sent == 2, "height limit stops after two steps");
+        int thick = scale ? 32 : 64, length = scale ? 48 : 96;
+        check(saved == 1 && save_w == (across ? length : thick) && save_h == (across ? thick : length),
+              "actual stitched growth and optional scaling");
+        check(sent == 2 && strstr(output, across ? "\"max_width\"" : "\"max_height\""), "the limit stops after two steps");
     }
 }
 
-int main(void)
+static void run_all(bool sideways)
 {
+    across = sideways;
     run(WIN_NORMAL, NULL, false);
     run(WIN_NORMAL, NULL, true);
     run(WIN_CROP, NULL, false);
@@ -402,6 +418,12 @@ int main(void)
     run(RECT_SWITCH, NULL, false);
     run(RECT_COVER, "scroll_target_changed", false);
     run(RECT_GRAB_FAIL, "scroll_failed", false);
+}
+
+int main(void)
+{
+    run_all(false);
+    run_all(true);
     printf("Scroll CLI: %d checks, %d failures (synthetic pixels; no user input or desktop capture).\n", checks, failures);
     return failures ? 1 : 0;
 }

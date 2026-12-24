@@ -16,7 +16,7 @@ void scroll_stitch_release(void); /* what scroll_stitch_start took, not the trac
 
 /* scroll_axis.c: which way the picture grows */
 /* While nothing was stitched, the first move decides; so it does again back at the start. */
-static inline bool scroll_axis_open(void) { return L.rows <= L.h; }
+static inline bool scroll_axis_open(void) { return !L.decided && L.rows <= L.h; }
 /* The page moved the other way: start over that way from the last frame that fitted. True: the
  * frame just read is in L.shot again, turned, and lies moved rows further on. */
 bool scroll_axis_turn(bool tracked, int *moved);
@@ -25,6 +25,7 @@ void scroll_transpose(uint32_t *dst, int dstride, const uint32_t *src, int sstri
 
 /* scroll_track.c: how far the page moved, from the region and the page around it */
 void scroll_track_close(void);
+bool scroll_track_across(void);
 bool scroll_track_hash(void);
 bool scroll_track_find(int *d_out);
 bool scroll_track_turns(bool tracked, int *d_out);

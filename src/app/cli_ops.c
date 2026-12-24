@@ -430,7 +430,7 @@ int cli_cmd_scroll(int ac, WCHAR **av, bool json)
     const WCHAR *monitor = NULL, *window = NULL, *rect = NULL, *steps_s = NULL, *wheel_s = NULL,
                 *delay_s = NULL, *max_h_s = NULL, *max_w_s = NULL, *timeout_s = NULL,
                 *scroll_at_s = NULL, *out_arg = NULL;
-    bool full = false, temp = false;
+    bool full = false, temp = false, horizontal = false;
     for (int i = 1; i < ac; i++) {
         const WCHAR **val = NULL;
         if (arg_eq(av[i], L"--monitor")) val = &monitor;
@@ -443,6 +443,7 @@ int cli_cmd_scroll(int ac, WCHAR **av, bool json)
         else if (arg_eq(av[i], L"--max-width")) val = &max_w_s;
         else if (arg_eq(av[i], L"--timeout")) val = &timeout_s;
         else if (arg_eq(av[i], L"--scroll-at")) val = &scroll_at_s;
+        else if (arg_eq(av[i], L"--horizontal") && !horizontal) { horizontal = true; continue; }
         else if (arg_eq(av[i], L"--out")) val = &out_arg;
         else if (arg_eq(av[i], L"--full") && !full) { full = true; continue; }
         else if (arg_eq(av[i], L"--temp") && !temp) { temp = true; continue; }
@@ -533,6 +534,8 @@ int cli_cmd_scroll(int ac, WCHAR **av, bool json)
              (int)scroll_pt.x, (int)scroll_pt.y, steps, wheel, delay_ms, max_h, max_w, timeout);
     str_add_quoted(&args, out_path);
     str_addf(&args, L" %p", target);
+    if (horizontal)
+        str_add(&args, L" --horizontal");
     if (json)
         str_add(&args, L" --json");
     int code = cli_spawn_helper_pipe(args.p, &out, (DWORD)(timeout + 30) * 1000u);

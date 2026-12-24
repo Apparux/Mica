@@ -3,12 +3,14 @@
  *   scroll_state.rc = the region on the screen, .s = the screen's scaling (1 = 100%)
  *   scroll_stitch_start(w, h);
  *   scroll_track_open(area)          optional, once: helps with low regions and fast scrolling
+ *   scroll_stitch_across()           optional, after it: sideways from the first frame on
  *   every tick:  im = scroll_frame(&at); read the screen at `at` into im; scroll_frame_done();
  *                scroll_stitch_frame(): did anything change? then scroll_thumb_update()
  *   scroll_stitch_finish();          the picture: scroll_picture(&w, &h)
  *   scroll_stitch_free();
  *
- * With scroll_track_open the first move decides whether the picture grows down or to the right.
+ * With scroll_track_open the first move decides whether the picture grows down or to the right,
+ * unless scroll_stitch_across did.
  * Sideways (across), everything here is turned over the diagonal: w is the region's height, h
  * its width, rows count the picture's columns, and thumb is the turned copy as well. across may
  * change in scroll_stitch_frame as long as rows <= h; tw is 0 then, and thumb wants a new size.
@@ -36,6 +38,7 @@ typedef struct {
     bool first;       /* no frame yet */
     bool lost;        /* the last frame fits nowhere: scroll back a little */
     bool across;      /* the picture grows to the right */
+    bool decided;     /* the program said so: no move changes it */
     int w, h;
     uint32_t *canvas; /* the picture; reserved for max_rows, committed as it grows */
     int rows, max_rows;
@@ -70,6 +73,9 @@ extern ScrollState scroll_state;
 
 bool scroll_stitch_start(int w, int h); /* false: out of memory; free it all the same */
 void scroll_stitch_free(void);
+/* The page is known to scroll sideways. After scroll_track_open, before the first frame; false:
+ * out of memory. */
+bool scroll_stitch_across(void);
 /* Adds the frame just read. False when it shows nothing new. */
 bool scroll_stitch_frame(void);
 void scroll_stitch_finish(void);

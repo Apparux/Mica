@@ -177,18 +177,22 @@ Mica.com record --stop --json
 **Opt-in, not passive inspection.** Only use this when the user explicitly requests automatic scrolling / a long screenshot. It changes the target app's scroll position. Do not silently substitute `scroll` for a normal capture.
 
 - Older installed builds use `SetCursorPos` + `SendInput` and can take over the real pointer / scroll the wrong app. If the installed build's non-global-input implementation has not been verified, do not run `scroll`; use a normal capture or ask the user to update first.
-- The current implementation sends bounded `WM_MOUSEWHEEL` messages to a fixed target window, without moving the pointer or activating a window. It never falls back to global input. Some UWP / custom controls do not support these messages; report failure instead of trying clicks, focus changes, or `SendInput`.
+- The current implementation sends bounded `WM_MOUSEWHEEL` (`WM_MOUSEHWHEEL` with `--horizontal`) messages to a fixed target window, without moving the pointer or activating a window. It never falls back to global input. Some UWP / custom controls do not support these messages; report failure instead of trying clicks, focus changes, or `SendInput`.
 - Enumerate windows first and use the intended `hwnd`, not `active` across a multi-step workflow:
-  - `--window` uses `PrintWindow` off-screen window capture and internal child targeting (`ChildWindowFromPointEx`), so the target window does **not** need to stay in the foreground or unobstructed — the user can keep working in other windows. Boundaries: the target cannot be minimized, moving/resizing/closing it aborts with `scroll_target_changed`, and some Chromium/Electron apps pause redrawing when 100% covered (returning `scroll_no_progress`; exposing a corner of the window resolves it). Keep in mind `--window` can capture occluded non-minimized windows.
+  - `--window` uses `PrintWindow` off-screen window capture and internal child targeting (`ChildWindowFromPointEx`), so the target window does **not** need to stay in the foreground or unobstructed — the user can keep working in other windows. Boundaries: the target cannot be minimized, moving/resizing/closing it aborts with `scroll_target_changed`, and some Chromium/Electron apps pause redrawing when 100% covered (returning `scroll_no_progress`; exposing a corner of the window resolves it). Chromium also ignores wheel messages while another window covers the scroll point; pick an uncovered `--scroll-at`. Keep in mind `--window` can capture occluded non-minimized windows.
   - `--rect` and `--full` still sample from the screen: switching foreground windows is allowed, as long as the scroll point stays uncovered and the target window stays stationary (`scroll_target_changed` if covered, moved, minimized, or closed).
 
 ```powershell
 Mica.com windows --json
 # Substitute the chosen HWND and a point inside its scrollable content (screen coordinates).
 Mica.com scroll --window 0x001A0B2C --scroll-at 500,400 --steps 20 --delay 250 --temp --json
+# Sideways: a wide table or timeline, starting at its left end. Frame only the part that moves.
+Mica.com scroll --rect 200,200,900,500 --horizontal --steps 20 --temp --json
 ```
 
-Success returns `{"ok":true,"path":"...","width":...,"height":...,"steps":<n>,"stop_reason":"max_steps|bottom_reached|max_height|timeout","lost":false}`. A limit / timeout is not proof that the whole page was captured; describe it as a bounded capture. Alignment loss (`scroll_lost`), no growth beyond the initial viewport (`scroll_no_progress`), changed target (`scroll_target_changed`), or message failure (`scroll_input_failed`) returns exit `1`, `ok:false`, and does not save an incomplete long image. Do not retry automatically. For legacy responses, treat `lost:true` or an unscaled height no greater than the viewport as failure even when `ok:true`; do not claim success based only on the output file's existence.
+With `--horizontal` the picture grows to the right, a negative `--wheel` still means onward, and the size options trade places: `--max-width` stops the scrolling, `--max-height` scales the result. In a narrow region use a smaller step such as `--wheel -1`; a step wider than the region ends in `scroll_lost`. An unknown-argument error means the installed build predates `--horizontal`.
+
+Success returns `{"ok":true,"path":"...","width":...,"height":...,"steps":<n>,"stop_reason":"max_steps|bottom_reached|max_height|right_reached|max_width|timeout","lost":false}`. A limit / timeout is not proof that the whole page was captured; describe it as a bounded capture. Alignment loss (`scroll_lost`), no growth beyond the initial viewport (`scroll_no_progress`), changed target (`scroll_target_changed`), or message failure (`scroll_input_failed`) returns exit `1`, `ok:false`, and does not save an incomplete long image. Do not retry automatically. For legacy responses, treat `lost:true` or an unscaled height (width with `--horizontal`) no greater than the viewport as failure even when `ok:true`; do not claim success based only on the output file's existence.
 
 ## 4. Exit Codes & Fallbacks
 

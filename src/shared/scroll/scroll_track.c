@@ -136,6 +136,13 @@ bool scroll_track_open(RECT area)
     return trk.w > L.w || trk.h > L.h;
 }
 
+/* The sideways tracker does the work from now on. False when there is none. */
+bool scroll_track_across(void)
+{
+    track_now = &track_two[1];
+    return trk.on;
+}
+
 Img *scroll_frame(RECT *at)
 {
     *at = trk.on ? track_two[0].rc : L.rc;

@@ -255,17 +255,23 @@ Mica.com record --stop [--json]
 Mica.com scroll (--window <TARGET> | --rect X,Y,W,H | --full [--monitor <N>])
                  [--steps <1..500>] [--wheel <-50..50>] [--delay <50..5000>]
                  [--max-height <64..32000>] [--max-width <16..16384>]
-                 [--timeout <1..300>] [--scroll-at X,Y] [--out <FILE|DIR\> | --temp] [--json]
+                 [--timeout <1..300>] [--scroll-at X,Y] [--horizontal] [--out <FILE|DIR\> | --temp] [--json]
 ```
 
-向首次确定的目标窗口发送有超时限制的 `WM_MOUSEWHEEL` 消息，并按行哈希拼接长图；不移动真实鼠标、不激活窗口，也不回退到 `SendInput`。`--scroll-at` 为截图区域内的屏幕坐标（各轴范围 `-32768..32767`），默认取区域中心，建议显式指定可滚动正文位置。区域最小 `32×32`。
+向首次确定的目标窗口发送有超时限制的 `WM_MOUSEWHEEL` 消息（`--horizontal` 时为 `WM_MOUSEHWHEEL`），并按行哈希拼接长图；不移动真实鼠标、不激活窗口，也不回退到 `SendInput`。`--scroll-at` 为截图区域内的屏幕坐标（各轴范围 `-32768..32767`），默认取区域中心，建议显式指定可滚动正文位置。区域最小 `32×32`。
 
 - **窗口后台与非前台支持**：
   - `--window` 通过 `PrintWindow` 离屏抓取目标窗口，并在窗口树内定位滚动控件（`ChildWindowFromPointEx`）：目标窗口**无需保持在前台或不被遮挡**，用户可正常切换到其他窗口继续操作。限制：窗口不能处于最小化状态，位置或尺寸变化/关闭会返回 `1 / scroll_target_changed`；部分 Chromium/Electron 应用在被 **100% 完全遮挡**时会暂停重绘以节能（此时返回 `1 / scroll_no_progress`，露出窗口一角即可恢复）。注意开启 `cli_capture` 后，`--window` 可采集被其他窗口遮挡但未最小化的窗口画面。
   - `--rect` / `--full` 仍采用屏幕采样（根据滚动点锁定窗口）：允许切换前台窗口，但滚动点须保持不被遮挡且目标窗口位置固定；若目标移动、关闭、最小化或滚动点被遮挡则返回 `1 / scroll_target_changed`。不要通过抢焦点或全局输入来绕过失败。
+- **横向长截图（`--horizontal`）**：从当前位置向右滚动并向右拼接，适合宽表格、时间线和看板；先把内容滚到最左边再开始。
+  - `--wheel` 的正负含义不变，负数表示继续往后（向右）。
+  - 两个尺寸选项的作用互换：`--max-width` 是停止滚动的宽度上限，`--max-height` 是成品的缩放高度。竖向时 `--max-height` 是停止上限，`--max-width` 是缩放宽度。
+  - 建议用 `--rect` 只框住会横向移动的内容。`--window` 会截整个窗口，标题栏按钮和滚动条会在长图中留下重复痕迹。
+  - 每步移动的距离须小于区域宽度。区域较窄时减小步幅，例如 `--wheel -1`，否则可能返回 `scroll_lost`。
+- **Chromium 类窗口**：滚动点被其他窗口盖住时，Edge 等浏览器会忽略滚轮消息，横向和竖向都一样，结果为 `scroll_no_progress`。请露出滚动点，或用 `--scroll-at` 指定一个没有被盖住的位置。
 - **支持范围**：部分 UWP / 自绘控件不接受滚轮消息。消息发送失败返回 `1 / scroll_input_failed`；目标未响应、已在边界、因完全遮挡暂停重绘或未拼出超出首屏的内容时返回 `1 / scroll_no_progress`，不将一张首屏图报成长截图成功。
 - **拼接失败**：一旦丢失对齐，返回 `1 / scroll_lost`。这些失败均为 `ok:false`，不保存不完整长图，也不自动重试。
-- 成功 JSON 保留 `path`、`width`、`height`、`steps`、`stop_reason` 和 `lost:false`。连续三步没有位置变化时停止；`stop_reason` 可为 `bottom_reached` / `max_steps` / `max_height` / `timeout`。因步数、高度或时间上限结束只表示得到有界长图，不保证截完整页。
+- 成功 JSON 保留 `path`、`width`、`height`、`steps`、`stop_reason` 和 `lost:false`。连续三步没有位置变化时停止；`stop_reason` 可为 `bottom_reached` / `max_steps` / `max_height` / `timeout`，横向时以 `right_reached` / `max_width` 代替 `bottom_reached` / `max_height`。因步数、高度或时间上限结束只表示得到有界长图，不保证截完整页。
 - **Skill 使用限制**：只有用户明确要求自动滚动 / 长截图时才调用；普通截图、OCR 或检查已有附件不应触发滚动。旧版实现会移动真实光标并注入全局滚轮，未确认已更新到非全局输入实现时不要自动调用。
 
 ### `status` — 状态检查

@@ -175,8 +175,9 @@ static void scroll(Hash *h)
     img_destroy(&page);
 }
 
-/* A page wider than its window, moved sideways: the picture grows to the right. */
-static void scroll_across(Hash *h)
+/* A page wider than its window, moved sideways: the picture grows to the right, because of the
+ * first move or because the program said so. */
+static void stitch_across(Hash *h, bool decided)
 {
     enum { WIDE = 2400, HIGH = 700, SCREEN = 900 };
     static const int steps[] = {0, 40, 97, 150, -60, 210, 120, 3, 90, 180, 240, 110};
@@ -197,6 +198,8 @@ static void scroll_across(Hash *h)
     s->s = 1.f;
     if (scroll_stitch_start(500, 330)) {
         scroll_track_open(rect_isect(scroll_track_area(), (RECT){0, 0, SCREEN, HIGH}));
+        if (decided)
+            hash_int(h, scroll_stitch_across());
         for (int i = 0, at = 0; i < COUNTOF(steps); i++) {
             RECT where;
             Img *im = scroll_frame(&where);
@@ -223,6 +226,9 @@ static void scroll_across(Hash *h)
     scroll_stitch_free();
     img_destroy(&page);
 }
+
+static void scroll_across(Hash *h) { stitch_across(h, false); }
+static void scroll_across_set(Hash *h) { stitch_across(h, true); }
 
 static void scroll_view(Hash *h)
 {
@@ -378,7 +384,7 @@ static void codes(Hash *h)
 const SharedCase kPictureCases[] = {
     {"beautify", beautify}, {"image_scale", scale}, {"image_turn", turn},
     {"image_edit_place", edit_place}, {"image_zoom", zoom},
-    {"scroll_stitch", scroll}, {"scroll_across", scroll_across}, {"scroll_view", scroll_view},
+    {"scroll_stitch", scroll}, {"scroll_across", scroll_across}, {"scroll_across_set", scroll_across_set}, {"scroll_view", scroll_view},
     {"scroll_view_across", scroll_view_across}, {"detect_panels", panels}, {"detect_cuts", cuts},
     {"qr_codes", codes},
     {NULL, NULL},

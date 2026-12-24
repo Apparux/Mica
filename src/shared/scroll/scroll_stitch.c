@@ -1134,7 +1134,7 @@ void scroll_stitch_release(void)
 bool scroll_stitch_start(int w, int h)
 {
     L.w = w, L.h = h;
-    L.first = true, L.lost = L.across = false;
+    L.first = true, L.lost = L.across = L.decided = false;
     L.rows = L.pos = 0, L.committed = 0;
     L.ref_pos = L.foot_est = L.head_est = L.last_vel = 0;
     L.healed_any = false;

@@ -68,6 +68,16 @@ bool scroll_axis_turn(bool tracked, int *moved)
     return true;
 }
 
+bool scroll_stitch_across(void)
+{
+    int w = L.w, h = L.h;
+    scroll_stitch_release();
+    if (!scroll_stitch_start(h, w) || !scroll_track_across())
+        return false;
+    L.across = L.decided = true;
+    return true;
+}
+
 uint32_t *scroll_picture(int *w, int *h)
 {
     *w = L.across ? L.rows : L.w, *h = L.across ? L.w : L.rows;
