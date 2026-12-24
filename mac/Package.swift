@@ -1,0 +1,34 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "MicaMac",
+    platforms: [.macOS(.v14)],
+    dependencies: [.package(path: "..")],
+    targets: [
+        .executableTarget(
+            name: "Mica",
+            dependencies: [.product(name: "MicaCore", package: "Mica")],
+            path: "Mica",
+            exclude: ["Resources"],
+            linkerSettings: [
+                .linkedFramework("AppKit"), .linkedFramework("QuartzCore"),
+                .linkedFramework("CoreVideo"), .linkedFramework("CoreGraphics"),
+                .linkedFramework("ImageIO")
+            ]
+        ),
+        .executableTarget(
+            name: "MicaProbes",
+            dependencies: [.product(name: "MicaCore", package: "Mica")],
+            path: "Probes",
+            linkerSettings: [
+                .linkedFramework("AppKit"), .linkedFramework("QuartzCore"),
+                .linkedFramework("ScreenCaptureKit"), .linkedFramework("Vision"),
+                .linkedFramework("Carbon"), .linkedFramework("ApplicationServices"),
+                .linkedFramework("CoreText"), .linkedFramework("ImageIO"),
+                .linkedFramework("UniformTypeIdentifiers")
+            ]
+        ),
+    ],
+    swiftLanguageModes: [.v5]
+)
