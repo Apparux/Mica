@@ -368,7 +368,7 @@ bool pin_text_word_range(const PinText *t, float x, float y, PinPos *start, PinP
 
 static POINT between(POINT a, POINT b, float u)
 {
-    return (POINT){lroundf(a.x + (b.x - a.x) * u), lroundf(a.y + (b.y - a.y) * u)};
+    return (POINT){(LONG)lroundf(a.x + (b.x - a.x) * u), (LONG)lroundf(a.y + (b.y - a.y) * u)};
 }
 
 void pin_text_select(PinText *t, PinPos anchor, PinPos focus)
