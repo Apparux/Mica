@@ -279,6 +279,30 @@ bool config_default_dir(bool record, bool make, WCHAR *dir)
     return ok;
 }
 
+bool config_keep_dir(const WCHAR *save_dir, const WCHAR *name, bool make, WCHAR *dir)
+{
+    lstrcpynW(dir, save_dir, MAX_PATH);
+    if (!dir[0] && !config_default_dir(false, make, dir))
+        return false;
+    int n = lstrlenW(dir);
+    while (n > 0 && dir[n - 1] == L'\\')
+        dir[--n] = 0;
+    bool ok = n + 1 + lstrlenW(name) < MAX_PATH;
+    if (ok) {
+        if (make)
+            CreateDirectoryW(dir, NULL); /* the folder itself, not those above it: a drive may be away */
+        lstrcatW(dir, L"\\");
+        lstrcatW(dir, name);
+        if (make)
+            CreateDirectoryW(dir, NULL);
+        DWORD a = GetFileAttributesW(dir);
+        ok = a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+    }
+    if (!ok)
+        dir[0] = 0;
+    return ok;
+}
+
 static const WCHAR *kHkKeys[HK_COUNT] = {
     [HK_CAPTURE] = L"hotkey",
     [HK_COPY] = L"copy_hotkey",

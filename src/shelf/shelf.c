@@ -5,6 +5,7 @@
 #include "core/lang.h"
 #include "ocr/ocr.h"
 #include "pin/pin.h"
+#include "ui/notice.h"
 #include <dwmapi.h>
 #include <math.h>
 #include <windowsx.h>
@@ -378,6 +379,12 @@ static void shelf_clear_all(void)
     shelf_close();
 }
 
+static void shelf_open_dir(void)
+{
+    if (config_keep_dir(g_shelf.save_dir, SHELF_DIR, true, g_shelf.cache_dir))
+        shell_open(g_shelf.cache_dir, NULL);
+}
+
 static void shelf_context_menu(POINT screen_pt)
 {
     POINT client_pt = screen_pt;
@@ -442,8 +449,8 @@ static void shelf_context_menu(POINT screen_pt)
     case CM_OPEN_DIR:
         if (idx >= 0)
             shell_reveal_file(g_shelf.items[idx].path);
-        else if (g_shelf.cache_dir[0])
-            shell_open(g_shelf.cache_dir, NULL);
+        else
+            shelf_open_dir();
         shelf_close();
         break;
     case CM_REMOVE:
@@ -470,10 +477,12 @@ static LRESULT shelf_handle_copydata(const COPYDATASTRUCT *cd)
         if (w->w <= 0 || w->h <= 0 || sizeof *w + (uint64_t)w->w * (uint64_t)w->h * 4 != cd->cbData)
             return 0;
         WCHAR path[MAX_PATH];
-        if (!shelf_make_png_path(path, COUNTOF(path)))
+        if (!shelf_make_png_path(path, COUNTOF(path)) || !image_save(path, w->pixels, w->w, w->w, w->h)) {
+            POINT at = {0, 0};
+            GetCursorPos(&at);
+            notice_corner(T(OV_SAVE_FAILED), g_shelf.cache_dir[0] ? g_shelf.cache_dir : g_shelf.save_dir, at, 4000);
             return 0;
-        if (!image_save(path, w->pixels, w->w, w->w, w->h))
-            return 0;
+        }
         if (!shelf_insert_item(path, w->pixels, w->w, w->h))
             return 0;
         g_shelf.drop_cue = false;
@@ -501,6 +510,8 @@ static LRESULT shelf_handle_copydata(const COPYDATASTRUCT *cd)
         Config latest;
         config_load(&latest);
         shelf_set_hotkey_hint(&latest);
+        if (lstrcmpiW(g_shelf.save_dir, latest.save_dir)) /* what is on the shelf stays there, until it closes */
+            shelf_cache_open(latest.save_dir);
         shelf_prune_limit();
         if (theme_changed || ui_changed || IsWindowVisible(g_shelf.hwnd)) {
             shelf_layout(&g_shelf);
@@ -671,8 +682,7 @@ static LRESULT CALLBACK shelf_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (g_shelf.drop_cue)
             return 0;
         if (down_hdr == 1 && PtInRect(&g_shelf.btn_dir_rc, pt)) {
-            if (g_shelf.cache_dir[0])
-                shell_open(g_shelf.cache_dir, NULL);
+            shelf_open_dir();
             shelf_close();
         } else if (down_hdr == 2 && PtInRect(&g_shelf.btn_clear_rc, pt)) {
             shelf_clear_all();
@@ -903,7 +913,7 @@ int shelf_main(HINSTANCE inst, int argc, WCHAR **argv)
     g_shelf.dwm_dark = -1;
     g_shelf.preview_dwm_dark = -1;
     ocr_refresh(NULL);
-    shelf_cache_dir(g_shelf.cache_dir, COUNTOF(g_shelf.cache_dir));
+    shelf_cache_open(cfg.save_dir);
     shelf_scan_cache();
 
     WNDCLASSW wc = {0};

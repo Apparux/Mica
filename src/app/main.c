@@ -288,7 +288,7 @@ static void apply_config(const Config *in, bool force_keys)
     ov_qr_set_enabled(c->qr_detect);
     pin_qr_set_enabled(c->qr_detect);
     pin_set_shelf(c->shelf_enabled, c->shelf_auto_capture && !D.once, c->shelf_max_items, c->theme);
-    shelf_sync_config(c->shelf_enabled, c->shelf_max_items, c->theme, D.once);
+    shelf_sync_config(c->shelf_enabled, c->save_dir, c->shelf_max_items, c->theme, D.once);
     if (c->gdi && gpu_enabled())
         gpu_stop();
     else if (!c->gdi && !gpu_enabled())
@@ -506,7 +506,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_SETTINGCHANGE: /* Windows went dark or light */
         if (lp && !lstrcmpW((const WCHAR *)lp, L"ImmersiveColorSet")) {
             theme_apply();
-            shelf_sync_config(D.cfg.shelf_enabled, D.cfg.shelf_max_items, D.cfg.theme, D.once);
+            shelf_sync_config(D.cfg.shelf_enabled, D.cfg.save_dir, D.cfg.shelf_max_items, D.cfg.theme, D.once);
         }
         return 0;
     case WM_FONTCHANGE:
@@ -566,7 +566,7 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             if (id == IDC_SHELF_ENABLED) {
                 hotkey_apply(HK_SHELF_TOGGLE, D.hk[HK_SHELF_TOGGLE].mod, D.hk[HK_SHELF_TOGGLE].vk);
                 hotkey_apply(HK_SHELF_ADD, D.hk[HK_SHELF_ADD].mod, D.hk[HK_SHELF_ADD].vk);
-                shelf_sync_config(D.cfg.shelf_enabled, D.cfg.shelf_max_items, D.cfg.theme, D.once);
+                shelf_sync_config(D.cfg.shelf_enabled, D.cfg.save_dir, D.cfg.shelf_max_items, D.cfg.theme, D.once);
                 watch_apply();
             }
             if (id == IDC_TRAY) {

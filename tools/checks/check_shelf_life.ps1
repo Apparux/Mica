@@ -27,6 +27,28 @@ function Show-State {
     Get-ChildItem $dir -File | ForEach-Object { Write-Host "  file $($_.Name)" }
 }
 
+function Set-SaveDir([string]$path) {
+    [IO.File]::WriteAllText((Join-Path (Resolve-Path $dir) 'Mica.ini'), "[Mica]`r`nsave_dir=$path`r`n", [Text.UTF8Encoding]::new($false))
+}
+
+# A picture handed to the shelf as the resident process does it (ShelfPixWire); true when it was taken.
+Add-Type -Namespace MicaCheck -Name Wire -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] struct CopyData { public IntPtr id; public int size; public IntPtr data; }
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+[DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr w, uint m, IntPtr wp, ref CopyData lp, uint flags, uint ms, out IntPtr res);
+public static bool Add(string cls) {
+    int[] wire = new int[3 + 8 * 6];
+    wire[0] = 8; wire[1] = 6;
+    for (int i = 3; i < wire.Length; i++) wire[i] = 0x336699;
+    GCHandle h = GCHandle.Alloc(wire, GCHandleType.Pinned);
+    CopyData cd = new CopyData { id = (IntPtr)0x4C534E10, size = wire.Length * 4, data = h.AddrOfPinnedObject() };
+    IntPtr res;
+    SendMessageTimeoutW(FindWindowW(cls, null), 0x4A, IntPtr.Zero, ref cd, 2, 5000, out res);
+    h.Free();
+    return res != IntPtr.Zero;
+}
+'@
+
 function Start-Mica([string[]]$arguments) {
     $p = Start-Process $script:exe $arguments -PassThru
     $started.Add($p)
@@ -57,7 +79,9 @@ try {
     Set-Content "$dir/Mica.com" 'stands for the installed copy'
     $script:exe = (Resolve-Path "$dir/Mica.exe").Path
     $env:LOCALAPPDATA = (New-Item -ItemType Directory "$dir/local").FullName
-    $cache = "$env:LOCALAPPDATA/Mica/Shelf"
+    $save = (New-Item -ItemType Directory "$dir/pictures").FullName
+    Set-SaveDir $save
+    $cache = "$save/Shelf"
 
     # --daemon: started as Mica.com does it, without the message about hotkeys the user's Mica holds
     $daemon = Start-Mica @('start', '--daemon')
@@ -93,6 +117,22 @@ try {
     $first = $started[$started.Count - 1]
     Check (-not $first.HasExited) 'an empty shelf that was started waits for its picture'
     Check ($first.WaitForExit(6000)) 'and leaves when none comes'
+
+    $p = Start-Mica @('--shelf')
+    Start-Sleep -Milliseconds 700
+    Check ([MicaCheck.Wire]::Add('Mica.shelf_check.shelf')) 'a picture is taken'
+    Check (@(Get-ChildItem $cache -Filter 'shelf_*.png').Count -eq 1) 'and kept in the folder pictures are saved in'
+    $p | Stop-Process -Force; $p.WaitForExit()
+
+    # a folder on a drive that is not there: nothing is kept, and nowhere else either
+    $used = @(Get-PSDrive -PSProvider FileSystem).Name
+    $free = @('Z', 'Y', 'X', 'W', 'V', 'U') | Where-Object { $used -notcontains $_ -and -not (Test-Path "${_}:\") } | Select-Object -First 1
+    Set-SaveDir "${free}:\pictures"
+    Start-Mica @('--shelf') | Out-Null
+    Start-Sleep -Milliseconds 700
+    Check (-not [MicaCheck.Wire]::Add('Mica.shelf_check.shelf')) 'without its folder the picture is refused'
+    Check (@(Get-ChildItem $cache -Filter 'shelf_*.png').Count -eq 1) 'and the other folder is left as it was'
+    Check (-not (Test-Path "$env:LOCALAPPDATA/Mica")) 'nothing is written to LOCALAPPDATA'
 } finally {
     $env:LOCALAPPDATA = $localAppData
     foreach ($p in $started) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }

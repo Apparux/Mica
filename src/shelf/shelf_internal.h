@@ -129,7 +129,8 @@ typedef struct {
     bool dark;
     int dwm_dark;
     int preview_dwm_dark;
-    WCHAR cache_dir[MAX_PATH];
+    WCHAR save_dir[MAX_PATH];  /* as in Config */
+    WCHAR cache_dir[MAX_PATH]; /* SHELF_DIR in it; empty while it is not there */
 } Shelf;
 
 extern Shelf g_shelf;
@@ -167,7 +168,7 @@ void shelf_close(void);
 void shelf_position_window(bool repaint);
 
 /* shelf_cache.c */
-bool shelf_cache_dir(WCHAR *out, int cap);
+void shelf_cache_open(const WCHAR *save_dir); /* where new pictures go from now on */
 bool shelf_make_png_path(WCHAR *out, int cap);
 void shelf_free_item(ShelfItem *it);
 void shelf_remove_at(int idx, bool delete_file);
@@ -175,7 +176,7 @@ void shelf_prune_limit(void);
 void shelf_ensure_all_thumbs(void);
 bool shelf_insert_item(const WCHAR *path, const uint32_t *px, int w, int h);
 void shelf_scan_cache(void);
-bool shelf_cache_any(void);        /* is a picture kept on disk? */
+bool shelf_cache_any(const WCHAR *save_dir); /* is a picture kept on disk? */
 bool shelf_cache_sweep(void);      /* deletes the files kept for a drag; false: too early for that */
 
 /* shelf_edge.c */

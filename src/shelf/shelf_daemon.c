@@ -46,7 +46,7 @@ static bool shelf_send(HWND hw, ULONG_PTR id, void *data, DWORD size, UINT timeo
     return true;
 }
 
-void shelf_sync_config(bool enabled, int max_items, int theme, bool once)
+void shelf_sync_config(bool enabled, const WCHAR *save_dir, int max_items, int theme, bool once)
 {
     HWND hw = FindWindowW(SHELF_CLASS, NULL);
     if (!enabled || once) {
@@ -59,7 +59,7 @@ void shelf_sync_config(bool enabled, int max_items, int theme, bool once)
         COPYDATASTRUCT cd = {IPC_SHELF_CONFIG, sizeof cfg, &cfg};
         DWORD_PTR res = 0;
         SendMessageTimeoutW(hw, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, 300, &res);
-    } else if (shelf_cache_any()) {
+    } else if (shelf_cache_any(save_dir)) {
         shelf_spawn_helper(NULL);
     }
 }

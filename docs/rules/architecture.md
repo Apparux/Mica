@@ -8,6 +8,7 @@
 - `src/app/main.c` → `build/Mica.exe`：托盘常驻进程，负责热键、截图、贴图、命令分发与生命周期；同一可执行文件也承载设置、保存对话框、OCR、翻译、贴图架、录屏、更新与卸载等辅助进程模式。
 - `src/core/role_exe.c`：辅助进程的名称。安装目录（`Mica.exe` 旁有 `Mica.com`）内按角色创建 `Mica.exe` 的硬链接 `Mica.Shelf.exe`、`Mica.Settings.exe`、`Mica.OCR.exe`、`Mica.Translate.exe`、`Mica.Record.exe`，更新后自动重建；无法创建时回退到 `Mica.exe`。启动这些角色用 `helper_exe`；需要主程序自身路径（自启动项、安装目录、卸载等）用 `app_exe`，不要直接用 `GetModuleFileNameW`，因为当前进程可能运行在链接名下。新增角色时，卸载按同一张表清理。
 - 贴图架进程按需运行：常驻进程仅在缓存目录有图片、用户打开贴图架或收入图片时启动它；架子为空且收起 `SHELF_IDLE_MS` 后自行退出。向它发送消息须使用 `shelf_send`，返回失败表示进程正在退出，应重新启动后再发。
+- 由 Mica 自己保管的图片（贴图架的 `Shelf`）放在图片保存目录的子文件夹里，统一用 `config_keep_dir` 取得；目录不可用时不保存，**不得改存到 `%LOCALAPPDATA%`**，也只能删除自己命名的文件。
 - `src/app/cli.c` → `build/Mica.com`：控制台前端，按需启动常驻进程，通过 `src/core/ipc.c` 的 `WM_COPYDATA` 协议收发命令与结果；协议与退出码定义见 `src/core/common.h`。
 - `src/app/setup.c` → `build/Mica_win_setup_amd64.exe`：安装程序，将 `Mica.exe` 与 `Mica.com` 压缩后作为资源嵌入（`tools/pack/pack_setup.ps1` 压缩，安装时由 `module_inflate` 解压），因此必须最后构建。
 

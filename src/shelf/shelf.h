@@ -24,7 +24,9 @@
 #define IPC_SHELF_TOGGLE     0x4C534E12u /* no payload */
 #define IPC_SHELF_PIN_DRAG   0x4C534E13u /* ShelfDragWire */
 
-void shelf_sync_config(bool enabled, int max_items, int theme, bool once);
+#define SHELF_DIR L"Shelf" /* the pictures, in the folder pictures are saved in (config_keep_dir) */
+
+void shelf_sync_config(bool enabled, const WCHAR *save_dir, int max_items, int theme, bool once);
 void shelf_shutdown(void);
 void shelf_toggle(bool enabled, int max_items, int theme);
 bool shelf_add_pixels(const uint32_t *px, int stride, int w, int h, bool auto_peek,

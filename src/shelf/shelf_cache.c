@@ -1,30 +1,19 @@
 /* Pin Shelf disk cache, LRU pruning, and thumbnail generation. */
 #include "shelf/shelf_internal.h"
+#include "core/config.h"
 #include "image/image.h"
 #include <math.h>
 
-bool shelf_cache_dir(WCHAR *out, int cap)
+void shelf_cache_open(const WCHAR *save_dir)
 {
-    WCHAR base[MAX_PATH];
-    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", base, COUNTOF(base));
-    if (!n || n >= COUNTOF(base))
-        n = GetTempPathW(COUNTOF(base), base);
-    if (!n || n >= COUNTOF(base))
-        return false;
-    while (n > 0 && base[n - 1] == L'\\')
-        base[--n] = 0;
-    if ((int)n + 16 >= cap)
-        return false;
-    wsprintfW(out, L"%s\\Mica", base);
-    CreateDirectoryW(out, NULL);
-    lstrcatW(out, L"\\Shelf");
-    CreateDirectoryW(out, NULL);
-    return GetFileAttributesW(out) != INVALID_FILE_ATTRIBUTES;
+    lstrcpynW(g_shelf.save_dir, save_dir, COUNTOF(g_shelf.save_dir));
+    config_keep_dir(save_dir, SHELF_DIR, false, g_shelf.cache_dir);
 }
 
 bool shelf_make_png_path(WCHAR *out, int cap)
 {
-    if (!g_shelf.cache_dir[0] && !shelf_cache_dir(g_shelf.cache_dir, COUNTOF(g_shelf.cache_dir)))
+    /* made, and looked for, every time: a drive may have come or gone */
+    if (!config_keep_dir(g_shelf.save_dir, SHELF_DIR, true, g_shelf.cache_dir))
         return false;
     if (lstrlenW(g_shelf.cache_dir) + 48 >= cap)
         return false;
@@ -186,7 +175,7 @@ typedef struct {
 
 void shelf_scan_cache(void)
 {
-    if (!g_shelf.cache_dir[0] && !shelf_cache_dir(g_shelf.cache_dir, COUNTOF(g_shelf.cache_dir)))
+    if (!g_shelf.cache_dir[0])
         return;
     WCHAR pat[MAX_PATH];
     if (lstrlenW(g_shelf.cache_dir) + 16 >= COUNTOF(pat))
@@ -246,20 +235,20 @@ void shelf_scan_cache(void)
     mem_free(list);
 }
 
-static bool shelf_cache_pattern(WCHAR *pat, int cap)
+static bool shelf_cache_pattern(const WCHAR *dir, WCHAR *pat, int cap)
 {
-    WCHAR dir[MAX_PATH];
-    if (!shelf_cache_dir(dir, COUNTOF(dir)) || lstrlenW(dir) + 16 >= cap)
+    if (!dir[0] || lstrlenW(dir) + 16 >= cap)
         return false;
     wsprintfW(pat, L"%s\\shelf_*.png", dir);
     return true;
 }
 
-bool shelf_cache_any(void)
+bool shelf_cache_any(const WCHAR *save_dir)
 {
-    WCHAR pat[MAX_PATH];
+    WCHAR dir[MAX_PATH], pat[MAX_PATH];
     WIN32_FIND_DATAW fd;
-    HANDLE fh = shelf_cache_pattern(pat, COUNTOF(pat)) ? FindFirstFileW(pat, &fd) : INVALID_HANDLE_VALUE;
+    config_keep_dir(save_dir, SHELF_DIR, false, dir);
+    HANDLE fh = shelf_cache_pattern(dir, pat, COUNTOF(pat)) ? FindFirstFileW(pat, &fd) : INVALID_HANDLE_VALUE;
     if (fh == INVALID_HANDLE_VALUE)
         return false;
     FindClose(fh);
@@ -276,7 +265,7 @@ bool shelf_cache_sweep(void)
         return false;
     WCHAR path[MAX_PATH];
     WIN32_FIND_DATAW fd;
-    HANDLE fh = shelf_cache_pattern(path, COUNTOF(path)) ? FindFirstFileW(path, &fd) : INVALID_HANDLE_VALUE;
+    HANDLE fh = shelf_cache_pattern(g_shelf.cache_dir, path, COUNTOF(path)) ? FindFirstFileW(path, &fd) : INVALID_HANDLE_VALUE;
     if (fh != INVALID_HANDLE_VALUE) {
         int dir = (int)(wcsrchr(path, L'\\') + 1 - path);
         do

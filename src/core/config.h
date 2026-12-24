@@ -169,6 +169,9 @@ void config_log_path(WCHAR *out, int cap);
 /* Where captures (record: recordings) go when the settings name no folder: Downloads\Mica\Screenshots or
  * \Recordings, made when make is set. dir: MAX_PATH characters; false (and empty) when Downloads is not known. */
 bool config_default_dir(bool record, bool make, WCHAR *dir);
+/* The folder name in the one pictures are saved in (save_dir as in Config), for what Mica keeps there itself. False
+ * (and empty) when it is not there, or cannot be made while make is set: then nothing is kept, here or elsewhere. */
+bool config_keep_dir(const WCHAR *save_dir, const WCHAR *name, bool make, WCHAR *dir);
 /* The name of a file made at that time, without its ending. app: a program's file name or a window's title to put in
  * front of it with a "_", or NULL; as name_app makes it. out: NAME_CAP characters; returns its length. */
 int name_format(int name, const SYSTEMTIME *t, const WCHAR *app, WCHAR *out);
