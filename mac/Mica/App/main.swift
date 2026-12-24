@@ -53,12 +53,18 @@ if let index = args.firstIndex(of: "--s0-export") {
     defer { guide.close() }
     guard let window = guide.window, let content = window.contentView,
           let stack = content.subviews.first as? NSStackView else { throw Failure(check: "permission window") }
+    let granted = PermissionState.granted
     var titles = Set<String>()
     for language in L10n.languages {
         config.lang = language
         window.layoutIfNeeded()
-        let labels = stack.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue }
-        try expect(labels == [L10n.tr("MAC_PERM_TITLE"), L10n.tr("MAC_PERM_BODY")], "live refresh \(language)")
+        let visible = stack.arrangedSubviews.filter { !$0.isHidden }
+        let labels = visible.compactMap { ($0 as? NSTextField)?.stringValue }
+        let expected = granted ? ["MAC_PERM_TITLE"] : ["MAC_PERM_TITLE", "MAC_PERM_BODY"]
+        try expect(labels == expected.map(L10n.tr), "live refresh \(language)")
+        let buttons = visible.flatMap { $0.subviews }.compactMap { $0 as? NSButton }
+        try expect(buttons.contains { $0.title == L10n.tr("MAC_PERM_OPEN_SETTINGS") && !$0.isHidden },
+                   "settings link \(language)")
         for view in stack.arrangedSubviews where !view.isHidden {
             try expect(content.bounds.contains(view.convert(view.bounds, to: content)), "guide layout \(language)")
         }

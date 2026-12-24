@@ -5,9 +5,9 @@ import AppKit
     private let body = NSTextField(wrappingLabelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private lazy var grant = NSButton(title: "", target: self, action: #selector(authorize))
+    private lazy var settings = NSButton(title: "", target: self, action: #selector(openSettings))
     private lazy var recheck = NSButton(title: "", target: self, action: #selector(checkAgain))
     private lazy var later = NSButton(title: "", target: self, action: #selector(close))
-    private var requested = false
     private let onRestart: () -> Void
 
     init(onRestart: @escaping () -> Void) {
@@ -38,8 +38,9 @@ import AppKit
 
         grant.keyEquivalent = "\r"
         later.keyEquivalent = "\u{1b}"
-        let secondary = NSStackView(views: [later, recheck])
-        let content = NSStackView(views: [icon, heading, body, badge, grant, secondary])
+        let actions = NSStackView(views: [later, settings, grant])
+        actions.alignment = .firstBaseline
+        let content = NSStackView(views: [icon, heading, body, badge, actions, recheck])
         content.orientation = .vertical
         content.alignment = .centerX
         content.spacing = 12
@@ -74,25 +75,27 @@ import AppKit
         let granted = PermissionState.granted
         heading.stringValue = L10n.tr("MAC_PERM_TITLE")
         body.stringValue = L10n.tr("MAC_PERM_BODY")
+        body.isHidden = granted
         status.stringValue = L10n.tr(granted ? "MAC_PERM_STATUS_OK" : "MAC_PERM_STATUS_DENIED")
         status.textColor = granted ? .systemGreen : .labelColor
-        grant.title = L10n.tr(requested ? "MAC_PERM_OPEN_SETTINGS" : "MAC_PERM_GRANT_BTN")
-        grant.isHidden = granted
+        grant.title = L10n.tr(granted ? "OK_BTN" : "MAC_PERM_GRANT_BTN")
+        grant.action = granted ? #selector(close) : #selector(authorize)
+        settings.title = L10n.tr("MAC_PERM_OPEN_SETTINGS")
         recheck.title = L10n.tr("MAC_PERM_RECHECK")
         recheck.isHidden = granted
-        later.title = L10n.tr(granted ? "OK_BTN" : "MAC_PERM_LATER")
+        later.title = L10n.tr("MAC_PERM_LATER")
+        later.isHidden = granted
         let panel = window!
         panel.setContentSize(panel.contentView!.fittingSize)
     }
 
     @objc private func authorize() {
-        if requested {
-            PermissionState.openSettings()
-            return
-        }
-        requested = true
-        if !PermissionState.request() { PermissionState.openSettings() }
+        if !PermissionState.request() { openSettings() }
         refresh()
+    }
+
+    @objc private func openSettings() {
+        PermissionState.openSettings()
     }
 
     @objc private func checkAgain() {

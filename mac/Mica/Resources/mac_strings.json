@@ -1,7 +1,7 @@
 {
     "MAC_PERM_TITLE": [
-        "允许 Mica 截取屏幕", "允許 Mica 擷取螢幕", "Allow Mica to capture your screen", "Mica に画面の収録を許可", "Mica에 화면 캡처 허용",
-        "Autoriser Mica à capturer l’écran", "Bildschirmaufnahme für Mica erlauben", "Permitir que Mica capture la pantalla"
+        "屏幕录制权限", "螢幕錄製權限", "Screen Recording Permission", "画面収録の許可", "화면 기록 권한",
+        "Autorisation d’enregistrer l’écran", "Berechtigung zur Bildschirmaufnahme", "Permiso de grabación de pantalla"
     ],
     "MAC_PERM_BODY": [
         "macOS 需要屏幕录制权限才能截图。请在系统设置的「隐私与安全性」中为 Mica 开启此权限。",
