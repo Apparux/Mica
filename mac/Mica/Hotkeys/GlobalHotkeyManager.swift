@@ -45,19 +45,28 @@ import Carbon
     func registerHotkeys() {
         for ref in registrations.values { UnregisterEventHotKey(ref) }
         registrations.removeAll()
+        status = Dictionary(uniqueKeysWithValues: HotkeyAction.allCases.map { ($0, .unset) })
+        if isTemporarilyDisabled { return }
+
+        var systemKeys: Unmanaged<CFArray>?
+        let result = CopySymbolicHotKeys(&systemKeys)
+        let shortcuts = systemKeys?.takeRetainedValue() as? [NSDictionary]
+        let reserved = shortcuts?.filter { $0[kHISymbolicHotKeyEnabled] as? Bool == true }
+        if result != noErr { NSLog("CopySymbolicHotKeys failed (%d)", result) }
+
         let config = AppConfig.shared
         var warned = Set(config.hotkeysWarned.split(separator: ",").map(String.init))
         var conflicts = [String]()
         var activeWarnings = [String]()
         for (index, action) in HotkeyAction.allCases.enumerated() {
-            status[action] = .unset
-            if isTemporarilyDisabled { continue }
             let raw = config[action]
             let binding = HotkeyBinding(raw)
             if binding?.isUnset == true { continue }
             let id = EventHotKeyID(signature: 0x4D494341, id: UInt32(index))
             var ref: EventHotKeyRef?
-            if handler != nil, let binding, let code = binding.keyCode,
+            if handler != nil, let binding, let code = binding.keyCode, let reserved,
+               !reserved.contains(where: { $0[kHISymbolicHotKeyCode] as? UInt32 == code &&
+                   $0[kHISymbolicHotKeyModifiers] as? UInt32 == binding.carbonModifiers }),
                RegisterEventHotKey(code, binding.carbonModifiers, id, GetApplicationEventTarget(),
                                    OptionBits(kEventHotKeyExclusive), &ref) == noErr, let ref {
                 registrations[action] = ref
@@ -70,7 +79,6 @@ import Carbon
             }
             if warned.contains(name) && !activeWarnings.contains(name) { activeWarnings.append(name) }
         }
-        if isTemporarilyDisabled { return }
         config.hotkeysWarned = activeWarnings.joined(separator: ",")
         if !conflicts.isEmpty { onConflict?(conflicts) }
     }
