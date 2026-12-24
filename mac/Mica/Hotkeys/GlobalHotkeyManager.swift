@@ -1,0 +1,99 @@
+import AppKit
+import Carbon
+
+@MainActor final class GlobalHotkeyManager: NSObject {
+    enum Status { case unset, registered, conflict }
+
+    private var handler: EventHandlerRef?
+    private var registrations = [HotkeyAction: EventHotKeyRef]()
+    private(set) var status = [HotkeyAction: Status]()
+    var onTrigger: ((HotkeyAction) -> Void)?
+    var onConflict: (([String]) -> Void)?
+    var isTemporarilyDisabled = false {
+        didSet { registerHotkeys() }
+    }
+
+    override init() {
+        super.init()
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let result = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            var key = EventHotKeyID()
+            let result = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                           EventParamType(typeEventHotKeyID), nil,
+                                           MemoryLayout<EventHotKeyID>.size, nil, &key)
+            guard result == noErr, key.signature == 0x4D494341,
+                  HotkeyAction.allCases.indices.contains(Int(key.id)) else { return OSStatus(eventNotHandledErr) }
+            let manager = Unmanaged<GlobalHotkeyManager>.fromOpaque(context!).takeUnretainedValue()
+            MainActor.assumeIsolated { manager.trigger(HotkeyAction.allCases[Int(key.id)]) }
+            return noErr
+        }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        if result != noErr { NSLog("InstallEventHandler failed (%d)", result) }
+        NotificationCenter.default.addObserver(self, selector: #selector(configChanged),
+                                               name: .micaConfigDidChange, object: nil)
+    }
+
+    deinit {
+        for ref in registrations.values { UnregisterEventHotKey(ref) }
+        if let handler { RemoveEventHandler(handler) }
+    }
+
+    @objc private func configChanged(_ note: Notification) {
+        guard let key = note.userInfo?["key"] as? String, HotkeyAction(rawValue: key) != nil else { return }
+        registerHotkeys()
+    }
+
+    func registerHotkeys() {
+        for ref in registrations.values { UnregisterEventHotKey(ref) }
+        registrations.removeAll()
+        let config = AppConfig.shared
+        var warned = Set(config.hotkeysWarned.split(separator: ",").map(String.init))
+        var conflicts = [String]()
+        var activeWarnings = [String]()
+        for (index, action) in HotkeyAction.allCases.enumerated() {
+            status[action] = .unset
+            if isTemporarilyDisabled { continue }
+            let raw = config[action]
+            let binding = HotkeyBinding(raw)
+            if binding?.isUnset == true { continue }
+            let id = EventHotKeyID(signature: 0x4D494341, id: UInt32(index))
+            var ref: EventHotKeyRef?
+            if handler != nil, let binding, let code = binding.keyCode,
+               RegisterEventHotKey(code, binding.carbonModifiers, id, GetApplicationEventTarget(),
+                                   OptionBits(kEventHotKeyExclusive), &ref) == noErr, let ref {
+                registrations[action] = ref
+                status[action] = .registered
+            }
+            let name = binding?.iniString ?? raw
+            if registrations[action] == nil {
+                status[action] = .conflict
+                if warned.insert(name).inserted { conflicts.append(binding?.displayString ?? raw) }
+            }
+            if warned.contains(name) && !activeWarnings.contains(name) { activeWarnings.append(name) }
+        }
+        if isTemporarilyDisabled { return }
+        config.hotkeysWarned = activeWarnings.joined(separator: ",")
+        if !conflicts.isEmpty { onConflict?(conflicts) }
+    }
+
+    private func trigger(_ action: HotkeyAction) {
+        guard registrations[action] != nil else { return }
+        if AppConfig.shared.blockFullscreen && frontWindowIsFullscreen() { return }
+        onTrigger?(action)
+    }
+
+    private func frontWindowIsFullscreen() -> Bool {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                        kCGNullWindowID) as? [NSDictionary] else { return false }
+        for window in windows where window[kCGWindowOwnerPID] as? pid_t == pid {
+            guard window[kCGWindowLayer] as? Int == 0,
+                  let bounds = window[kCGWindowBounds] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { continue }
+            return NSScreen.screens.contains { screen in
+                let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber
+                return rect == CGDisplayBounds(number.uint32Value)
+            }
+        }
+        return false
+    }
+}

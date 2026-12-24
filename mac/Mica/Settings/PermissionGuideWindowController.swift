@@ -1,0 +1,105 @@
+import AppKit
+
+@MainActor final class PermissionGuideWindowController: NSWindowController {
+    private let heading = NSTextField(labelWithString: "")
+    private let body = NSTextField(wrappingLabelWithString: "")
+    private let status = NSTextField(labelWithString: "")
+    private lazy var grant = NSButton(title: "", target: self, action: #selector(authorize))
+    private lazy var recheck = NSButton(title: "", target: self, action: #selector(checkAgain))
+    private lazy var later = NSButton(title: "", target: self, action: #selector(close))
+    private var requested = false
+    private let onRestart: () -> Void
+
+    init(onRestart: @escaping () -> Void) {
+        self.onRestart = onRestart
+        let panel = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView],
+                             backing: .buffered, defer: true)
+        super.init(window: panel)
+        panel.title = "Mica"
+        panel.titlebarAppearsTransparent = true
+        panel.titleVisibility = .hidden
+        panel.isReleasedWhenClosed = false
+
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 64).isActive = true
+
+        heading.font = .systemFont(ofSize: 20, weight: .semibold)
+        body.alignment = .center
+        body.textColor = .secondaryLabelColor
+        body.widthAnchor.constraint(equalToConstant: 408).isActive = true
+        status.font = .systemFont(ofSize: 12, weight: .medium)
+        let badge = NSStackView(views: [status])
+        badge.edgeInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+        badge.wantsLayer = true
+        badge.layer?.cornerRadius = 11
+        badge.layer?.backgroundColor = NSColor.systemGray.withAlphaComponent(0.13).cgColor
+
+        grant.keyEquivalent = "\r"
+        later.keyEquivalent = "\u{1b}"
+        let secondary = NSStackView(views: [later, recheck])
+        let content = NSStackView(views: [icon, heading, body, badge, grant, secondary])
+        content.orientation = .vertical
+        content.alignment = .centerX
+        content.spacing = 12
+        content.setCustomSpacing(20, after: badge)
+        let container = panel.contentView!
+        content.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: container.topAnchor, constant: 32),
+            content.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 32),
+            container.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: 32),
+            container.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: 24)
+        ])
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh),
+                                               name: .micaLanguageDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
+        refresh()
+        panel.center()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func present() {
+        NSApp.activate()
+        refresh()
+        showWindow(nil)
+    }
+
+    @objc private func refresh() {
+        let granted = PermissionState.granted
+        heading.stringValue = L10n.tr("MAC_PERM_TITLE")
+        body.stringValue = L10n.tr("MAC_PERM_BODY")
+        status.stringValue = L10n.tr(granted ? "MAC_PERM_STATUS_OK" : "MAC_PERM_STATUS_DENIED")
+        status.textColor = granted ? .systemGreen : .labelColor
+        grant.title = L10n.tr(requested ? "MAC_PERM_OPEN_SETTINGS" : "MAC_PERM_GRANT_BTN")
+        grant.isHidden = granted
+        recheck.title = L10n.tr("MAC_PERM_RECHECK")
+        recheck.isHidden = granted
+        later.title = L10n.tr(granted ? "OK_BTN" : "MAC_PERM_LATER")
+        let panel = window!
+        panel.setContentSize(panel.contentView!.fittingSize)
+    }
+
+    @objc private func authorize() {
+        if requested {
+            PermissionState.openSettings()
+            return
+        }
+        requested = true
+        if !PermissionState.request() { PermissionState.openSettings() }
+        refresh()
+    }
+
+    @objc private func checkAgain() {
+        if PermissionState.granted {
+            refresh()
+            return
+        }
+        onRestart()
+    }
+}

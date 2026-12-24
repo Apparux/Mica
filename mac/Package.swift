@@ -14,7 +14,9 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit"), .linkedFramework("QuartzCore"),
                 .linkedFramework("CoreVideo"), .linkedFramework("CoreGraphics"),
-                .linkedFramework("ImageIO")
+                .linkedFramework("ImageIO"), .linkedFramework("UniformTypeIdentifiers"),
+                .linkedFramework("ScreenCaptureKit"), .linkedFramework("Carbon"),
+                .linkedFramework("ServiceManagement")
             ]
         ),
         .executableTarget(
