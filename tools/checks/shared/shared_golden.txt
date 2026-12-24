@@ -50,3 +50,6 @@ base_memory a5fb95e5f7057f25
 system_spaces 821b4f4322cb6e03
 system_letters 93acca62fb2971c6
 system_han e8b20fc8297c3a64
+history_meta ae1bbb02428125ba
+history_file a4ae1ab124ede403
+history_names 04fc036ab206701d

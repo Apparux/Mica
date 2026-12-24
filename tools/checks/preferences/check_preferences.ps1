@@ -14,6 +14,7 @@ try {
         'src/shared/beautify/beautify_frame.c',
         'src/translate/translate_ui.c',
         'src/overlay/ov_history_file.c',
+        'src/shared/history/history.c',
         'src/ocr/ocr_get.c',
         'src/ocr/ocr.c',
         'src/shared/ocr/ocr_lines.c',

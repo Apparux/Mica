@@ -1,5 +1,6 @@
-/* macOS' answers to base.h and platform.h: memory, time, pictures and code pages. */
+/* macOS' answers to base.h and platform.h: memory, time, compression, pictures and code pages. */
 #include "platform.h"
+#include <compression.h>
 #include <iconv.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -65,6 +66,16 @@ void mem_release(void *p, size_t n)
 {
     if (p)
         munmap(p, n);
+}
+
+size_t mem_pack(const void *from, size_t n, void *to, size_t cap)
+{
+    return compression_encode_buffer(to, cap, from, n, NULL, COMPRESSION_LZFSE);
+}
+
+bool mem_unpack(const void *from, size_t used, void *to, size_t n)
+{
+    return compression_decode_buffer(to, n, from, used, NULL, COMPRESSION_LZFSE) == n;
 }
 
 double now_ms(void)

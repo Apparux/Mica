@@ -90,16 +90,14 @@ static void imgs_free(Img *px)
 
 /* ---- what a record says of its capture ---- */
 
-/* The monitors: a record fits only the arrangement it was made on. */
 static void add_layout(Blob *b)
 {
     const Shot *sh = shot();
-    blob_add(b, &sh->vx, 4 * sizeof(int));
-    blob_add(b, &sh->ntile, sizeof(int));
-    for (int i = 0; i < sh->ntile; i++) {
-        blob_add(b, &sh->tile[i].rc, sizeof(RECT));
-        blob_add(b, &sh->tile[i].scale, sizeof(float));
-    }
+    const int area[4] = {sh->vx, sh->vy, sh->vw, sh->vh};
+    HistoryScreen at[SHOT_MAX_TILES];
+    for (int i = 0; i < sh->ntile; i++)
+        at[i] = (HistoryScreen){sh->tile[i].rc, sh->tile[i].scale};
+    history_add_layout(b, area, at, sh->ntile);
 }
 
 /* The font of a text or a number is an id of this process: the file has its name. */
@@ -109,70 +107,34 @@ static bool has_font(const OvAnno *a) { return a->tool == T_TEXT || a->tool == T
 static void add_scene(Blob *b)
 {
     const OvAnno *ann;
+    RECT sel = ov_get_rc(OV_SEL);
     int n = ov_get_int(OV_NANN);
     memcpy(&ann, O + OV_ANN, sizeof ann);
-    blob_add(b, O + OV_SEL, sizeof(RECT));
-    blob_add(b, &n, sizeof n);
+    history_add_scene(b, &sel, n);
     for (int i = 0; i < n; i++) {
         OvAnno a = ann[i];
-        WCHAR font[LF_FACESIZE] = {0};
+        const WCHAR *font = L"";
         if (has_font(&a)) {
-            lstrcpynW(font, annot_font_name((uint16_t)((unsigned)a.style >> AN_FONT_SHIFT & AN_FONT_MASK)), LF_FACESIZE);
+            font = annot_font_name((uint16_t)((unsigned)a.style >> AN_FONT_SHIFT & AN_FONT_MASK));
             a.style &= ~FONT_BITS;
         }
-        a.pt = NULL;
-        a.text = NULL;
-        a.cap = 0;
-        blob_add(b, &a, sizeof a);
-        blob_add(b, font, sizeof font);
-        blob_add(b, ann[i].pt, (size_t)a.npt * sizeof(POINT));
-        blob_add(b, ann[i].text, (size_t)a.ntext * sizeof(WCHAR));
+        history_add_anno(b, &a, font);
     }
-}
-
-static bool take(const Blob *b, size_t *at, void *to, size_t n)
-{
-    if (b->n - *at < n)
-        return false;
-    memcpy(to, b->p + *at, n);
-    *at += n;
-    return true;
-}
-
-static bool take_anno(const Blob *b, size_t *at, OvAnno *a)
-{
-    WCHAR font[LF_FACESIZE];
-    if (!take(b, at, a, sizeof *a) || !take(b, at, font, sizeof font)) {
-        *a = (OvAnno){0};
-        return false;
-    }
-    a->pt = NULL;
-    a->text = NULL;
-    a->cap = 0;
-    font[LF_FACESIZE - 1] = 0;
-    if (a->tool < T_RECT || a->tool > T_HIGHLIGHT || a->npt < 1 || a->npt > (1 << 20) || a->ntext < 0 || a->ntext > TEXT_MAX)
-        return false;
-    if (has_font(a))
-        a->style = (a->style & ~FONT_BITS) | (annot_font_intern(font) & AN_FONT_MASK) << AN_FONT_SHIFT;
-    a->pt = mem_alloc((size_t)a->npt * sizeof(POINT));
-    a->cap = a->pt ? a->npt : 0;
-    if (!a->pt || !take(b, at, a->pt, (size_t)a->npt * sizeof(POINT)))
-        return false;
-    if (!a->ntext)
-        return true;
-    a->text = mem_alloc(((size_t)a->ntext + 1) * sizeof(WCHAR));
-    return a->text && take(b, at, a->text, (size_t)a->ntext * sizeof(WCHAR));
 }
 
 /* The annotations of the record, each a step that can be undone. */
 static void put_scene(const Blob *b, size_t at, RECT *sel)
 {
     int n = 0;
-    if (!take(b, &at, sel, sizeof *sel) || !take(b, &at, &n, sizeof n))
+    if (!history_take_scene(b, &at, sel, &n))
         return;
     for (int i = 0; i < n; i++) {
-        OvAnno a = {0};
-        if (!take_anno(b, &at, &a) || !list_insert(i, &a)) {
+        OvAnno a;
+        WCHAR font[HISTORY_FONT];
+        bool ok = history_take_anno(b, &at, &a, font, TEXT_MAX);
+        if (ok && has_font(&a))
+            a.style = (a.style & ~FONT_BITS) | (annot_font_intern(font) & AN_FONT_MASK) << AN_FONT_SHIFT;
+        if (!ok || !list_insert(i, &a)) {
             anno_free(&a);
             return;
         }
@@ -343,7 +305,7 @@ static void step(int dir, const WCHAR *save_dir)
             px[i].w = sh->tile[i].rc.right - sh->tile[i].rc.left;
             px[i].h = sh->tile[i].rc.bottom - sh->tile[i].rc.top;
         }
-        if (!history_read(save_dir, H.id[at], layout.p, layout.n, &meta, px, sh->ntile))
+        if (!history_read(save_dir, H.id[at], &layout, &meta, px, sh->ntile))
             continue;
         if (!frame_own()) {
             imgs_free(px);

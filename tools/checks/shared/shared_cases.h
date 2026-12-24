@@ -11,7 +11,7 @@ typedef struct {
     void (*run)(Hash *h);
 } SharedCase;
 
-extern const SharedCase kDrawCases[], kPictureCases[], kTextCases[]; /* each ends with a NULL name */
+extern const SharedCase kDrawCases[], kPictureCases[], kTextCases[], kHistoryCases[]; /* each ends with a NULL name */
 
 static inline void hash_bytes(Hash *h, const void *p, size_t n)
 {

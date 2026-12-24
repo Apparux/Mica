@@ -18,11 +18,11 @@
 swift run -c release check_shared | diff - tools/checks/shared/shared_golden.txt
 ```
 
-没有任何输出就是通过。它用固定输入跑 49 个用例，并核对每个结果的哈希。
+没有任何输出就是通过。它用固定输入跑 55 个用例，并核对每个结果的哈希。
 
 - 编译失败：多半是工具链差异，请直接修 `Package.swift`、`module.modulemap` 或 `platform_posix.c`。
 - 某几行不同：运行 `swift run -c release check_shared <用例名>` 单独看。**不要改基准文件**，先找出两端为什么不同。
-- 只有编码相关的二维码用例不同：先检查 `platform_posix.c` 里的 `iconv`，它是唯一没有在 macOS 上运行过的系统调用转换。
+- 只有编码相关的二维码用例不同：先检查 `platform_posix.c` 里的 `iconv`；只有 `history_file` 不同：检查同一文件里的 `mem_pack` 和 `mem_unpack`（系统的 Compression 库）。这两处是还没有在 macOS 上运行过的系统调用。
 
 通过后再开始写界面。
 
@@ -84,6 +84,7 @@ Swift 里的几个小坑：
 | 标尺 | `annotate/ruler.h` | `ruler_move`、`ruler_label`、`ruler_draw`、`ruler_tick_step` |
 | 截图美化 | `beautify/beautify.h` | `beautify_apply`，以及设置页用的预览和色卡 |
 | 面板检测 | `detect/panels.h` | `panel_detect` 从像素找面板和控件，`panel_cuts` 判断一个框的边缘是否切过内容 |
+| 截图记录 | `history/history.h` | `history_add_layout`、`history_add_scene`、`history_add_anno`、`history_pack` 写，`history_unpack`、`history_take_scene`、`history_take_anno` 读，`history_name`、`history_name_id`、`history_newest` 管文件名与先后 |
 | 缩放与旋转 | `image/pin_scale.h`、`pin_xform.h`、`zoom.h` | `pin_resample`、`pin_resample_fast`、`pin_img_rotate_90`、`zoom_wheel`、`zoom_step` |
 | 长截图 | `scroll/scroll_stitch.h`、`scroll_layout.h` | 见下文 |
 | 二维码与条形码 | `qr/qr.h` | `qr_gray_snap_bgra`、`qr_scan_gray`、`qr_format_open_url` |
@@ -154,7 +155,7 @@ scroll_stitch_free()                无论是否成功都要调用
 | 窗口与控件识别 | `src/overlay/snap.c`，控件查询见 `snap_tree.c`，像素检测的调用见 `snap_panels.c` |
 | 贴图窗口 | `src/pin/` |
 | 贴图继续标注 | `src/pin/pin_edit.c`、`src/overlay/ov_picture.c` |
-| 截图记录回放 | `src/overlay/ov_history.c`，文件存取见 `ov_history_file.c` |
+| 截图记录回放 | `src/overlay/ov_history.c`，目录与后台写入见 `ov_history_file.c`，记录的内容用 `history/history.h` |
 | 贴图架 | `src/shelf/` |
 | 长截图界面与裁剪编辑 | `src/scroll/scroll_ui.c`、`scroll_edit.c` |
 | 录屏与音频 | `src/record/` |
@@ -175,7 +176,9 @@ scroll_stitch_free()                无论是否成功都要调用
 
 贴图架开启自动放入后，用户主动关闭的贴图（双击、`Esc`、菜单）也放入，命令行关闭和退出应用时不放入。
 
-截图记录回放目前只有 Windows 版，Mac 版应具备相同行为：默认关闭；复制、保存或贴图成功后才记录，`Esc` 取消、命令行截图和贴图标注不记录；保留最近 10 次。截图时按 `,` 换成更早一次的整屏画面、选区和标注，按 `.` 往回，到头回到当前屏幕并恢复原来的选区和标注；输入文字时照常输入。原样回看再输出不重复记录，修改后输出则成为新记录。显示器布局不同的记录跳过，回看时停用长截图和录屏。记录放在图片保存目录的 `History` 里，不写入系统盘的应用数据目录，只删除自己命名的文件。记录文件的格式不要求两端互通。
+截图记录回放目前只有 Windows 版，Mac 版应具备相同行为：默认关闭；复制、保存或贴图成功后才记录，`Esc` 取消、命令行截图和贴图标注不记录；保留最近 10 次。截图时按 `,` 换成更早一次的整屏画面、选区和标注，按 `.` 往回，到头回到当前屏幕并恢复原来的选区和标注；输入文字时照常输入。原样回看再输出不重复记录，修改后输出则成为新记录。显示器布局不同的记录跳过，回看时停用长截图和录屏。记录放在图片保存目录的 `History` 里，不写入系统盘的应用数据目录，只删除自己命名的文件。
+
+记录的内容、无损压缩前的像素处理、完整性校验、命名与先后次序都在 `src/shared/history/`，直接使用；Mac 端只需实现换画面、按键、目录和后台写入。`history_unpack` 会拒绝损坏、版本不同或显示器布局不同的文件，返回 `false` 时跳到下一条即可。标注里的字体用名称保存，写入前要清掉 `style` 中的字体编号，读出后再换成本次运行的编号。压缩用各自系统自带的算法（Windows 为 ntdll，macOS 为 Compression 库的 LZFSE），所以记录文件两端不能互相打开。
 
 工具栏右侧功能按钮包含「退出」（`close`）与「复制」（`copy`）：默认排在右侧动作末尾且在主栏显示，开启折叠时「…」按钮紧邻末尾连续的退出/复制按钮之前；两者的快捷键（`Esc` 与 `Enter / Ctrl+C`）保持只读不可改绑。在贴图继续标注模式下，即使平时停用或折叠了这两项，也始终在主栏保留「退出」与「写回贴图」。
 

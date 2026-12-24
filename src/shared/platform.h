@@ -14,6 +14,12 @@ void *mem_reserve(size_t n);
 bool mem_commit(void *p, size_t n);
 void mem_release(void *p, size_t n);
 
+/* Lossless compression the system brings along; each has a form of its own. Returns how many bytes it made, 0 when it
+ * cannot be done or they are more than cap. */
+size_t mem_pack(const void *from, size_t n, void *to, size_t cap);
+/* False unless the used bytes at from become exactly n. */
+bool mem_unpack(const void *from, size_t used, void *to, size_t n);
+
 /* Character classes, for the whole of Unicode's first plane. */
 bool ch_space(WCHAR c);
 bool ch_alnum(WCHAR c);

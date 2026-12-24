@@ -13,7 +13,7 @@ let package = Package(
             name: "MicaCore",
             path: "src/shared",
             publicHeadersPath: ".",
-            linkerSettings: [.linkedLibrary("iconv")]
+            linkerSettings: [.linkedLibrary("iconv"), .linkedLibrary("compression")]
         ),
         // swift run -c release check_shared | diff - tools/checks/shared/shared_golden.txt
         .executableTarget(

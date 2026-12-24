@@ -10,6 +10,7 @@ module MicaCore {
     header "beautify/beautify.h"
     header "detect/panels.h"
     header "draw/draw.h"
+    header "history/history.h"
     header "image/pin_scale.h"
     header "image/pin_xform.h"
     header "image/zoom.h"

@@ -10,7 +10,7 @@
 
 int main(int argc, char **argv)
 {
-    const SharedCase *const groups[] = {kDrawCases, kPictureCases, kTextCases};
+    const SharedCase *const groups[] = {kDrawCases, kPictureCases, kTextCases, kHistoryCases};
     for (int g = 0; g < COUNTOF(groups); g++)
         for (const SharedCase *c = groups[g]; c->name; c++) {
             if (argc > 1 && strncmp(c->name, argv[1], strlen(argv[1])))

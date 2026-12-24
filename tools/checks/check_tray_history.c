@@ -7,6 +7,7 @@
 #include "overlay/overlay.h"
 #include "pin/pin.h"
 #include "pin/pin_internal.h"
+#include "shared/history/history.h"
 #include "ui/font_list.h"
 
 extern void tray_check(bool ok, const char *message);

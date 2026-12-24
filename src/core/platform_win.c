@@ -23,6 +23,45 @@ void mem_release(void *p, size_t n)
         VirtualFree(p, 0, MEM_RELEASE);
 }
 
+/* ntdll's own compression (documented in the driver kit): nothing of it is carried in the program. */
+#define XPRESS_HUFF 4
+typedef LONG(NTAPI *PFN_WorkSize)(USHORT format, ULONG *pack, ULONG *fragment);
+typedef LONG(NTAPI *PFN_Pack)(USHORT format, const void *from, ULONG n, void *to, ULONG cap, ULONG chunk, ULONG *used, void *work);
+typedef LONG(NTAPI *PFN_Unpack)(USHORT format, void *to, ULONG n, const void *from, ULONG used, ULONG *got, void *work);
+
+/* That function of ntdll, and the memory it works in. NULL when this Windows cannot do it. */
+static void *pack_begin(const char *name, void **work)
+{
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    PFN_WorkSize size = (PFN_WorkSize)(void *)GetProcAddress(nt, "RtlGetCompressionWorkSpaceSize");
+    void *fn = (void *)GetProcAddress(nt, name);
+    ULONG a = 0, b = 0;
+    *work = fn && size && size(XPRESS_HUFF, &a, &b) >= 0 ? mem_raw(MAXI(a, b)) : NULL;
+    return *work ? fn : NULL;
+}
+
+size_t mem_pack(const void *from, size_t n, void *to, size_t cap)
+{
+    void *work;
+    PFN_Pack pack = (PFN_Pack)pack_begin("RtlCompressBuffer", &work);
+    ULONG used = 0;
+    if (!pack || n > MAXDWORD || pack(XPRESS_HUFF, from, (ULONG)n, to, (ULONG)MINI(cap, MAXDWORD), 4096, &used, work) < 0)
+        used = 0;
+    mem_free(work);
+    return used;
+}
+
+bool mem_unpack(const void *from, size_t used, void *to, size_t n)
+{
+    void *work;
+    PFN_Unpack unpack = (PFN_Unpack)pack_begin("RtlDecompressBufferEx", &work);
+    ULONG got = 0;
+    bool ok = unpack && used <= MAXDWORD && n <= MAXDWORD &&
+              unpack(XPRESS_HUFF, to, (ULONG)n, from, (ULONG)used, &got, work) >= 0 && got == n;
+    mem_free(work);
+    return ok;
+}
+
 static WORD char_type(DWORD kind, WCHAR c)
 {
     WORD type;

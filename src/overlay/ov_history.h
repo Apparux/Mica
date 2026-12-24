@@ -3,7 +3,6 @@
 #include "core/common.h"
 
 #define HISTORY_DIR L"History" /* in the folder pictures are saved in */
-#define HISTORY_KEEP 10        /* the newest that many are kept */
 
 /* How many records there are; save_dir as in Config. */
 int ov_history_count(const WCHAR *save_dir);
