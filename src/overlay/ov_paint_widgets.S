@@ -12,6 +12,7 @@
 #define W_DT_LABEL 0x825                /* DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX */
 #define DIC_RECT 0
 #define DIC_UNDO 11
+#define DIC_CHECK 66
 
 /* ---- constant data ------------------------------------------------------------------ */
 
@@ -1996,6 +1997,11 @@ FUNC draw_toolbar
         jnz 10f
         mov eax, 0xFFFFFF
 10:     lea edx, [rcx + DIC_UNDO]
+        cmp ebp, B_OK                           /* it copies a capture, and only gives back a given picture */
+        jne 8f
+        cmp byte ptr [rip + ov_picture], 0
+        je 8f
+        mov edx, DIC_CHECK
 8:      mov dword ptr [rsp + 40], eax
         xorps xmm0, xmm0
         cvtsi2ss xmm0, dword ptr [rip + ovp_st + ST_S18]

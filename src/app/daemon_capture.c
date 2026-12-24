@@ -392,10 +392,11 @@ static void also_save_ex(const uint32_t *px, int w, int h, int x, int y, bool rg
 
 void also_save(const uint32_t *px, int w, int h, int x, int y) { also_save_ex(px, w, h, x, y, false); }
 
+/* By itself, after a capture: the shelf takes it without opening. */
 static void shelf_add_maybe_rgba(const uint32_t *px, int stride, int w, int h, bool rgba)
 {
     if (!rgba) {
-        shelf_add_pixels(px, stride, w, h, true, true, D.cfg.shelf_max_items, D.cfg.theme);
+        shelf_add_pixels(px, stride, w, h, false, true, D.cfg.shelf_max_items, D.cfg.theme);
         return;
     }
     uint32_t *flat = mem_alloc((size_t)w * (size_t)h * 4u);
@@ -404,7 +405,7 @@ static void shelf_add_maybe_rgba(const uint32_t *px, int stride, int w, int h, b
     for (int y = 0; y < h; y++)
         memcpy(flat + (size_t)y * w, px + (size_t)y * stride, (size_t)w * 4u);
     image_flatten_matte(flat, w, w, h, 0xFFFFFFu);
-    shelf_add_pixels(flat, w, w, h, true, true, D.cfg.shelf_max_items, D.cfg.theme);
+    shelf_add_pixels(flat, w, w, h, false, true, D.cfg.shelf_max_items, D.cfg.theme);
     mem_free(flat);
 }
 

@@ -26,10 +26,12 @@ void pin_seed_next_text(struct PinText *text, int w, int h);
 void pin_qr_set_enabled(bool on);
 void pin_qr_drain(void);
 void pin_seed_next_qr(struct QrResult *res, bool scanned, int w, int h);
-void pin_set_shelf(bool enabled, int max_items, int theme);
+/* keep_closed: what the user closes goes to the shelf, as copied and saved captures do */
+void pin_set_shelf(bool enabled, bool keep_closed, int max_items, int theme);
 bool pin_any_visible(void);
 bool pin_any_through(void);
 void pin_unthrough_all(void);
 void pin_through_hotkey(void);
 void pin_close_all(void);
+void pin_dismiss_all(void); /* the user closes them: see pin_set_shelf */
 int pin_count(void);

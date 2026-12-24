@@ -30,6 +30,7 @@ enum {
     CM_SETTINGS,
     CM_COPY_TEXT,
     CM_LIVE_TEXT,
+    CM_EDIT,
     CM_QR_BASE = 100 /* reserved for Stage 3 pin_qr dynamic menu items */
 };
 
@@ -66,6 +67,21 @@ void pin_save(Pin *p)
     }
 }
 
+/* The user closes p: its picture is kept on the shelf while the settings say so. */
+void pin_dismiss(Pin *p)
+{
+    if (g_pin.shelf_closed)
+        shelf_add_pixels(p->img.px, p->img.w, p->img.w, p->img.h, false, true, g_pin.shelf_max, g_pin.shelf_theme);
+    DestroyWindow(p->hwnd);
+}
+
+void pin_dismiss_all(void)
+{
+    while (g_pin.list)
+        pin_dismiss(g_pin.list);
+    pin_close_all();
+}
+
 void pin_reset_view(Pin *p)
 {
     if (!p || !p->hwnd || p->click_through || (p->zoom == 1.f && p->alpha == 100))
@@ -79,7 +95,7 @@ void pin_reset_view(Pin *p)
     }
 }
 
-static void pin_schedule_rescan(Pin *p)
+void pin_schedule_rescan(Pin *p)
 {
     if (p->ocr_token)
         ocr_pin_cancel(p->ocr_token);
@@ -268,6 +284,7 @@ void pin_menu(Pin *p, POINT at)
         AppendMenuW(m, MF_STRING, CM_COPY_TEXT, T(PM_COPY_TEXT));
     AppendMenuW(m, MF_STRING, CM_COPY, selected ? T(PM_COPY_IMAGE) : T(PM_COPY));
     AppendMenuW(m, MF_STRING, CM_SAVE, T(PM_SAVE));
+    AppendMenuW(m, MF_STRING, CM_EDIT, T(PM_EDIT));
     pin_qr_menu_append(p, m, CM_QR_BASE);
     if (ocr_there)
         AppendMenuW(m, MF_STRING, CM_OCR, T(PM_OCR));
@@ -309,6 +326,7 @@ void pin_menu(Pin *p, POINT at)
     case CM_COPY_TEXT: pin_copy_selection(p); break;
     case CM_COPY: pin_copy(p); break;
     case CM_SAVE: pin_save(p); break;
+    case CM_EDIT: pin_edit(p); break;
     case CM_OCR: { /* the text of the picture as it is currently oriented, to the clipboard */
         RECT wr;
         GetWindowRect(h, &wr);
@@ -343,8 +361,8 @@ void pin_menu(Pin *p, POINT at)
         pin_set_frame(!g_pin.frame);
         config_set_pin_frame(g_pin.frame);
         break;
-    case CM_CLOSE: DestroyWindow(h); break;
-    case CM_CLOSE_ALL: pin_close_all(); break;
+    case CM_CLOSE: pin_dismiss(p); break;
+    case CM_CLOSE_ALL: pin_dismiss_all(); break;
     case CM_SETTINGS: settings_open(NULL); break;
     }
 }

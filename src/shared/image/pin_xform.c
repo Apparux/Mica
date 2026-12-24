@@ -100,3 +100,34 @@ RECT pin_rotate_rect(RECT cur, int nw, int nh, RECT work, bool single_mon)
     }
     return (RECT){nx, ny, nx + nw, ny + nh};
 }
+
+bool pin_edit_place(int w, int h, POINT at, const RECT *screens, int n, POINT *out)
+{
+    RECT pic = {at.x, at.y, at.x + w, at.y + h};
+    int64_t shown = 0, best_area = -1, best_off = 0;
+    const RECT *best = NULL;
+    for (int i = 0; i < n; i++) {
+        const RECT *s = &screens[i];
+        RECT in = rect_isect(pic, *s);
+        int64_t area = rect_empty(&in) ? 0 : (int64_t)(in.right - in.left) * (in.bottom - in.top);
+        shown += area;
+        if (s->right - s->left < w || s->bottom - s->top < h)
+            continue;
+        int64_t dx = (int64_t)s->left + s->right - pic.left - pic.right;
+        int64_t dy = (int64_t)s->top + s->bottom - pic.top - pic.bottom;
+        int64_t off = dx * dx + dy * dy;
+        if (area > best_area || (area == best_area && off < best_off)) {
+            best = s;
+            best_area = area;
+            best_off = off;
+        }
+    }
+    *out = at;
+    if (shown == (int64_t)w * h)
+        return true;
+    if (!best)
+        return false;
+    out->x = CLAMPI(at.x, best->left, best->right - w);
+    out->y = CLAMPI(at.y, best->top, best->bottom - h);
+    return true;
+}

@@ -9,12 +9,15 @@ static bool b_alpha;
 void ov_beautify_begin(void)
 {
     ov_host_beautify(&B);
+    if (ov_picture) /* it goes back as it was given */
+        B.enabled = false;
     b_alpha = false;
 }
 
 void ov_beautify_toggle(void)
 {
-    B.enabled = !B.enabled;
+    if (!ov_picture)
+        B.enabled = !B.enabled;
 }
 
 bool ov_beautify_active(void)

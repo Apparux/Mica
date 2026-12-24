@@ -83,6 +83,7 @@ typedef struct {
     bool live_text, ocr_ready;
     bool frame;   /* the setting: show drop shadow and border */
     bool shelf_enabled;
+    bool shelf_closed; /* a pin the user closes goes to the shelf */
     int shelf_max;
     int shelf_theme;
     PinText *seed_text;
@@ -96,6 +97,7 @@ typedef struct {
 extern PinState g_pin;
 
 /* pin.c */
+void pin_reveal(Pin *first, Pin *end);
 bool pin_is_active(const Pin *p);
 uint32_t pin_border_rgb(const Pin *p);
 void pin_layer(Pin *p);
@@ -113,9 +115,14 @@ void pin_copy(Pin *p);
 void pin_copy_selection(Pin *p);
 void pin_save(Pin *p);
 void pin_reset_view(Pin *p);
+void pin_schedule_rescan(Pin *p);
+void pin_dismiss(Pin *p);
 void pin_apply_xform(Pin *p, PinXform op);
 bool pin_set_through(Pin *p, bool on);
 void pin_menu(Pin *p, POINT at);
+
+/* pin_edit.c */
+void pin_edit(Pin *p);
 
 /* pin_qr.c */
 void pin_qr_init(Pin *p, bool allow_seed);

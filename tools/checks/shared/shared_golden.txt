@@ -27,6 +27,7 @@ ruler_text c5c53432f26f249b
 beautify a94bb3f1f91fb5e0
 image_scale 6c75dc24ed966d73
 image_turn da6ee9d0616b20c4
+image_edit_place 2df0bdcbef2e225a
 image_zoom 5e76029ad4d318f8
 scroll_stitch 1c92c966d4673747
 scroll_view 497d4822ac303337

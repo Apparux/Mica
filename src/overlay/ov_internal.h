@@ -121,7 +121,15 @@ void ov_assist_on_tool_change(void);
 void ov_assist_clear_sel(void);
 void ov_assist_handoff_pin(void);
 
+/* A given picture edited in the overlay (ov_picture.c); the functions are for ov_show.S. */
+extern uint8_t ov_picture;
+bool ov_picture_put(void);
+void ov_picture_edit(void);
+bool ov_picture_finish(int act, Img *out);
+void ov_picture_leave(void);
+
 /* Assembly overlay routines (ov_base.S, ov_edit.S, ov_paint.S, ov_show.S). */
+extern bool edit_state(const RECT *r);
 extern void release_capture(void);
 extern bool anno_copy(OvAnno *dst, const OvAnno *src);
 extern void anno_free(OvAnno *a);

@@ -18,7 +18,7 @@
 swift run -c release check_shared | diff - tools/checks/shared/shared_golden.txt
 ```
 
-没有任何输出就是通过。它用固定输入跑 48 个用例，并核对每个结果的哈希。
+没有任何输出就是通过。它用固定输入跑 49 个用例，并核对每个结果的哈希。
 
 - 编译失败：多半是工具链差异，请直接修 `Package.swift`、`module.modulemap` 或 `platform_posix.c`。
 - 某几行不同：运行 `swift run -c release check_shared <用例名>` 单独看。**不要改基准文件**，先找出两端为什么不同。
@@ -147,6 +147,7 @@ scroll_stitch_free()                无论是否成功都要调用
 | 选区覆盖层、工具栏、属性栏、撤销重做 | `src/overlay/` |
 | 窗口与控件识别 | `src/overlay/snap.c`，控件查询见 `snap_tree.c`，像素检测的调用见 `snap_panels.c` |
 | 贴图窗口 | `src/pin/` |
+| 贴图继续标注 | `src/pin/pin_edit.c`、`src/overlay/ov_picture.c` |
 | 贴图架 | `src/shelf/` |
 | 长截图界面与裁剪编辑 | `src/scroll/scroll_ui.c`、`scroll_edit.c` |
 | 录屏与音频 | `src/record/` |
@@ -162,6 +163,10 @@ scroll_stitch_free()                无论是否成功都要调用
 - 截图层盖在最上面，按坐标查元素可能查到截图层自己，应从目标窗口逐层向下找。
 - 网页的元素可能在首次查询之后才生成，得到空结果时稍后再查。
 - 只起容纳作用的元素（如 `AXGroup`）可能看不见边界，选中前用 `panel_cuts` 对照冻结的画面，切过内容的不选。
+
+贴图继续标注的行为两端一致：空格或右键菜单进入；`Enter` 写回贴图，复制和保存同时写回，`Esc` 放弃，已有标注时先询问；写回后标注合入图片，贴图的位置、缩放和不透明度不变；标注期间贴图被关闭，画好的内容另存为一张新贴图。进入方式可以不同：Windows 版借用截图覆盖层，所以要按 100% 摆放图片（`pin_edit_place`）；Mac 版直接在贴图窗口里编辑，不需要这一步。
+
+贴图架开启自动放入后，用户主动关闭的贴图（双击、`Esc`、菜单）也放入，命令行关闭和退出应用时不放入。
 
 八种语言的界面文案集中在 `src/core/lang_text.h`。建议写一个 `tools/gen/` 下的 Python 脚本，从它生成 Mac 的字符串资源，不要另外维护一份翻译。Mac 独有的文案放在 `mac/` 内。
 

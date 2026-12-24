@@ -632,7 +632,7 @@ static void long_done(int button)
         int w = L.w, h = L.rows;
         POINT mid = {(L.rc.left + L.rc.right) / 2, (L.rc.top + L.rc.bottom) / 2};
         L.canvas = NULL;
-        if (scroll_edit_open(canvas, w, h, mid, daemon)) {
+        if (scroll_edit_open(canvas, w, h, mid, daemon, NULL)) {
             long_end_ex(false);
             return;
         }

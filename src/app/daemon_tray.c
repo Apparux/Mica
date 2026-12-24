@@ -295,7 +295,7 @@ static void tray_menu(POINT at)
         pin_toggle_all();
         break;
     case TM_CLOSE_PINS:
-        pin_close_all();
+        pin_dismiss_all();
         break;
     case TM_UNTHROUGH_PINS:
         pin_unthrough_all();

@@ -966,10 +966,10 @@ X(G_SHELF_ENABLED,
   "Obere Pin-Ablage aktivieren (oberer Rand, Herausziehen, Andocken)",
   "Activar estante superior (borde superior, arrastrar y acoplar)")
 X(G_SHELF_AUTO,
-  "每次截图后自动放入贴图架", "每次截圖後自動放入貼圖架", "Automatically add captures to pin shelf",
-  "キャプチャ後に自動でシェルフへ追加", "캡처 후 자동으로 핀 선반에 추가",
-  "Ajouter automatiquement chaque capture à la tablette", "Aufnahmen automatisch in die Pin-Ablage legen",
-  "Añadir capturas automáticamente al estante")
+  "截图和关闭的贴图自动放入贴图架", "截圖和關閉的貼圖自動放入貼圖架", "Automatically add captures and closed pins to the shelf",
+  "キャプチャと閉じたピンを自動でシェルフへ追加", "캡처와 닫은 핀을 자동으로 선반에 추가",
+  "Ajouter les captures et épingles fermées à la tablette", "Aufnahmen und geschlossene Pins automatisch ablegen",
+  "Añadir capturas y pines cerrados al estante")
 X(G_SHELF_MAX,
   "最多保留图片数量:", "最多保留圖片數量:", "Maximum stored images:", "最大保存枚数:",
   "최대 보관 이미지 수:", "Nombre maximal d'images :", "Maximale Bilderanzahl:", "Máximo de imágenes:")
@@ -1720,6 +1720,21 @@ X(PM_FLIP_V, "垂直翻转\tCtrl+Shift+V", "垂直翻轉\tCtrl+Shift+V", "Flip v
   "Vertikal spiegeln\tCtrl+Shift+V", "Voltear verticalmente\tCtrl+Shift+V")
 X(PM_THROUGH, "鼠标穿透\tCtrl+T", "滑鼠穿透\tCtrl+T", "Click-through\tCtrl+T", "クリック透過\tCtrl+T",
   "클릭 통과\tCtrl+T", "Clic traversant\tCtrl+T", "Klick-Durchlass\tCtrl+T", "Clic pasante\tCtrl+T")
+X(PM_EDIT, "标注\t空格", "標註\t空白鍵", "Annotate\tSpace", "注釈を付ける\tSpace", "주석 달기\tSpace", "Annoter\tEspace",
+  "Beschriften\tLeertaste", "Anotar\tEspacio")
+X(PIN_EDIT_TITLE, "贴图标注", "貼圖標註", "Annotate pin", "ピンに注釈", "핀 주석", "Annoter l'épingle", "Pin beschriften",
+  "Anotar imagen fijada")
+X(PIN_EDIT_DONE, "写回贴图  Enter", "寫回貼圖  Enter", "Update the pin  Enter", "ピンに反映  Enter", "핀에 반영  Enter",
+  "Mettre à jour l'épingle  Enter", "Pin aktualisieren  Enter", "Actualizar la imagen fijada  Enter")
+X(PIN_EDIT_HINT,
+  "滚轮滚动 · Ctrl+滚轮缩放 · Ctrl+Z 撤销 · Enter 写回贴图",
+  "滾輪捲動 · Ctrl+滾輪縮放 · Ctrl+Z 復原 · Enter 寫回貼圖",
+  "Wheel scroll · Ctrl+Wheel zoom · Ctrl+Z undo · Enter update the pin",
+  "ホイールでスクロール · Ctrl+ホイールで拡大縮小 · Ctrl+Z 元に戻す · Enter ピンに反映",
+  "휠 스크롤 · Ctrl+휠 확대/축소 · Ctrl+Z 실행 취소 · Enter 핀에 반영",
+  "Molette défiler · Ctrl+Molette zoomer · Ctrl+Z annuler · Entrée mettre à jour l'épingle",
+  "Mausrad scrollen · Strg+Rad zoomen · Strg+Z rückgängig · Enter Pin aktualisieren",
+  "Rueda desplazar · Ctrl+Rueda zoom · Ctrl+Z deshacer · Enter actualizar la imagen")
 X(PM_CLOSE, "关闭\tEsc", "關閉\tEsc", "Close\tEsc", "閉じる\tEsc", "닫기\tEsc", "Fermer\tEsc", "Schließen\tEsc",
   "Cerrar\tEsc")
 X(PM_OCR, "复制文字", "複製文字", "Copy text", "テキストをコピー", "텍스트 복사", "Copier le texte", "Text kopieren",

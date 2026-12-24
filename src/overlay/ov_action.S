@@ -125,27 +125,42 @@ SFUNC take_sel
         ret
 ENDF
 
-/* void enter_edit(const RECT *r): editing begins with r as the selection */
-FUNC enter_edit
+/* bool edit_state(const RECT *r): editing with r as the selection, nothing painted yet */
+FUNC edit_state
         ALLOC 40
         ENDPROLOG
         call take_sel
         test al, al
-        jz .Lee_ret
+        jz .Les_ret
         cmp byte ptr OV(OV_RECORD), 0
-        jne .Lee_record
+        jne .Les_true
         call update_scale
         cmp byte ptr OV(OV_PICKER), 0
-        jne .Lee_ref
+        jne .Les_true
         cmp byte ptr OV(OV_RULER), 0
-        jne .Lee_ref
+        jne .Les_true
         call ov_style_restore_last_tool
         test eax, eax
-        jz .Lee_ref
+        jz .Les_true
         mov dword ptr OV(OV_TOOL), eax
         mov ecx, eax
         call ov_style_on_tool_change
-.Lee_ref:
+.Les_true:
+        mov al, 1
+.Les_ret:
+        add rsp, 40
+        ret
+ENDF
+
+/* void enter_edit(const RECT *r): editing begins with r as the selection */
+FUNC enter_edit
+        ALLOC 40
+        ENDPROLOG
+        call edit_state
+        test al, al
+        jz .Lee_ret
+        cmp byte ptr OV(OV_RECORD), 0
+        jne .Lee_record
         call ov_assist_on_state_change
         add rsp, 40
         jmp refresh
@@ -174,10 +189,15 @@ FUNC enter_copy
         ret
 ENDF
 
-/* void back_to_select(void) */
+/* void back_to_select(void); a given picture has nothing to choose again: leaves */
 FUNC back_to_select
         ALLOC 40
         ENDPROLOG
+        cmp byte ptr [rip + ov_picture], 0
+        je 1f
+        add rsp, 40
+        jmp ov_leave
+1:
         call ov_popup_hide_all
         call ov_preview_hide
         call ov_quick_mark_cancel
@@ -330,12 +350,43 @@ FUNC set_tool
         ret
 ENDF
 
-/* int hit_edges(POINT p): the selection's handles, then (without a tool) its edges */
+/* void size_dialog(void): the selection's position and size typed in or picked (main.c, size_ask). Confirmed,
+ * it is taken as Ctrl+A takes a monitor: while choosing, editing begins with it; else it is O.sel, which the
+ * rest follows (sel_changed), as when a handle is dragged. */
+FUNC size_dialog
+        ALLOC 56                        /* RECT at 32 */
+        ENDPROLOG
+        cmp byte ptr [rip + ov_picture], 0
+        jne 2f
+        call release_capture
+        lea rcx, [rsp + 32]
+        call size_ask
+        test al, al
+        jz 2f
+        cmp dword ptr OV(OV_PHASE), PH_SELECT
+        jne 1f
+        lea rcx, [rsp + 32]
+        call enter_edit
+        jmp 2f
+1:      movups xmm0, xmmword ptr [rsp + 32]
+        movups xmmword ptr OV(OV_SEL), xmm0
+        call sel_changed
+        add rsp, 56
+        jmp refresh
+2:      add rsp, 56
+        ret
+ENDF
+
+/* int hit_edges(POINT p): the selection's handles, then (without a tool) its edges.
+ * A given picture is not resized: none. */
 FUNC hit_edges
         PUSHREG rbx
         PUSHREG rsi
         PUSHREG rdi
         ENDPROLOG
+        xor eax, eax
+        cmp byte ptr [rip + ov_picture], 0
+        jne .Lhe_ret
         mov r8, rcx
         shr r8, 32                      /* p.y */
         SPX r9d, .Lf7
@@ -863,6 +914,8 @@ HFUNC cursor_for, 48
         jnz .Lcf_ibeam_raw
         jmp .Lcf_cross
 .Lcf_outside:
+        cmp byte ptr [rip + ov_picture], 0
+        jne .Lcf_arrow
         cmp byte ptr OV(OV_TE_ON), 0    /* typing text or an annotation is picked: click won't expand */
         jne .Lcf_arrow
         cmp dword ptr OV(OV_PICK), 0
@@ -1831,7 +1884,7 @@ FUNC on_button
         mov ecx, ACT_SAVE
         cmp ebx, B_SAVE
         je .Lob_finish
-        mov ecx, ACT_COPY
+        movzx ecx, byte ptr [rip + ov_picture]  /* ACT_COPY, or ACT_PIN for a given picture */
         cmp ebx, B_OK
         je .Lob_finish
         cmp ebx, B_CLOSE

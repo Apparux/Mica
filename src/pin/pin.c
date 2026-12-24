@@ -47,7 +47,7 @@ static void pin_seed_clear(void)
 
 /* Paint while cloaked. WM_PAINT can finish before DWM picks up the GDI
  * surface, leaving a white frame if the cloak comes off immediately. */
-static void pin_reveal(Pin *first, Pin *end)
+void pin_reveal(Pin *first, Pin *end)
 {
     BOOL on = TRUE, off = FALSE;
     for (Pin *p = first; p != end; p = p->next) {
@@ -166,10 +166,11 @@ void pin_set_frame(bool on)
         pin_apply_frame(p, true);
 }
 
-void pin_set_shelf(bool enabled, int max_items, int theme)
+void pin_set_shelf(bool enabled, bool keep_closed, int max_items, int theme)
 {
     bool theme_changed = g_pin.shelf_theme != theme;
     g_pin.shelf_enabled = enabled;
+    g_pin.shelf_closed = enabled && keep_closed;
     g_pin.shelf_max = max_items;
     g_pin.shelf_theme = theme;
     if (theme_changed) {
@@ -653,7 +654,7 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         float x, y;
         PinPos a, b;
         if (!text_point(p, pt, &x, &y) || !pin_text_word_range(p->text, x, y, &a, &b)) {
-            DestroyWindow(h);
+            pin_dismiss(p);
             return 0;
         }
         RECT before = pin_text_sel_bounds(p->text);
@@ -693,6 +694,8 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 p->esc_down = !p->selecting && !pin_text_has_sel(p->text);
                 if (!p->esc_down) pin_clear_selection(p);
             }
+        } else if (!ctrl && !alt && !shift && wp == VK_SPACE) {
+            if (!(lp & (1L << 30))) pin_edit(p);
         } else if (ctrl && !alt && wp == 'C') {
             if (pin_text_has_sel(p->text)) pin_copy_selection(p);
             else pin_copy(p);
@@ -722,7 +725,7 @@ static LRESULT CALLBACK pin_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             return 0;
         if (wp == VK_ESCAPE && p->esc_down) {
             p->esc_down = false;
-            DestroyWindow(h);
+            pin_dismiss(p);
         }
         return 0;
     case WM_CONTEXTMENU: {

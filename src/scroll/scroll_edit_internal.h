@@ -20,7 +20,7 @@ enum {
 enum {
     SE_B_BASE = 100,
     SE_B_UNDO = 100, SE_B_REDO,
-    SE_B_PIN, SE_B_SAVE, SE_B_CLOSE, SE_B_OK,
+    SE_B_PIN, SE_B_SAVE, SE_B_CLOSE, SE_B_COPY, SE_B_OK,
     SE_B_SIZE0 = 200, SE_B_SIZE1, SE_B_SIZE2,
     SE_B_COLOR0 = 300,
     SE_B_ZOOM = 400
@@ -51,6 +51,8 @@ typedef struct {
 
 typedef struct {
     HWND hwnd, view, daemon;
+    bool given;             /* a picture to give back, not a long screenshot */
+    void (*done)(Img *img); /* who to; NULL once it was given back */
     HICON icon_big, icon_small;
     uint32_t *orig;
     int w, h;

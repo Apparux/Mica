@@ -50,7 +50,7 @@ bool ov_privacy_add(const RECT *boxes, int count, RECT selection)
 
 bool ov_clip_selection(void)
 {
-    return ov_style_prefs()->clip_selection;
+    return ov_picture || ov_style_prefs()->clip_selection;
 }
 
 POINT ov_clamp_sel_pt(POINT p)
@@ -165,7 +165,7 @@ bool ov_tool_is_freehand(void)
 
 bool ov_quick_mark_enabled(void)
 {
-    return ov_style_prefs()->quick_mark == ANNO_QUICK_ON;
+    return !ov_picture && ov_style_prefs()->quick_mark == ANNO_QUICK_ON; /* a given picture has no windows in it */
 }
 
 bool ov_quick_mark_tool_ok(void)

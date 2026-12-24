@@ -547,7 +547,12 @@ FUNC ov_cancel
         mov ecx, dword ptr OV(OV_PHASE)
         call log_ov_cancel
 .Lca_nolog:
-        call capture_closing            /* for the caller of `capture` (main.c) */
+        cmp byte ptr [rip + ov_picture], 0
+        je 1f
+        call ov_picture_leave           /* what was edited is back before the overlay goes */
+        jmp 2f
+1:      call capture_closing            /* for the caller of `capture` (main.c) */
+2:
         cmp byte ptr OV(OV_PICKER), 0   /* only the picker hides the overlay from captures */
         je .Lca_wda
         mov rcx, qword ptr OV(OV_HWND_GDI)
@@ -640,6 +645,7 @@ FUNC ov_cancel
         call free_fonts
         call draw_release
         mov byte ptr [rip + ov_auto_copy], 0
+        mov byte ptr [rip + ov_picture], 0
         mov byte ptr OV(OV_ACTIVE), 0
 .Lca_ret:
         add rsp, 56
@@ -845,6 +851,8 @@ FUNC ov_begin_ex
         xor r8d, r8d
         test edi, edi
         jz 1f
+        cmp byte ptr [rip + ov_picture], 0      /* its pixels go in first: uploaded below */
+        jne 1f
         lea r8, [rip + frame_cb]
 1:
         xor r9d, r9d
@@ -852,6 +860,13 @@ FUNC ov_begin_ex
         movzx esi, al                   /* ok */
         test esi, esi
         jz .Lbg_wait
+        cmp byte ptr [rip + ov_picture], 0
+        je 3f
+        call ov_picture_put             /* frees the shot when it fails */
+        movzx esi, al
+        test esi, esi
+        jz .Lbg_wait
+3:
         test edi, edi
         jz .Lbg_map
         /* monitors captured with GDI or on another GPU: upload their pixels */
@@ -981,7 +996,11 @@ FUNC ov_begin_ex
         call pick_track
         mov byte ptr OV(OV_PIXELS), 1
 .Lbg_scale2:
-        call update_scale
+        cmp byte ptr [rip + ov_picture], 0
+        je 3f
+        call ov_picture_edit            /* nothing to choose: the first thing seen is the editor */
+        jmp 4f
+3:      call update_scale
         cmp byte ptr OV(OV_PICKER), 0
         jne 4f
         cmp byte ptr OV(OV_RULER), 0
@@ -997,6 +1016,8 @@ FUNC ov_begin_ex
         cmp byte ptr OV(OV_PICKER), 0
         jne 5f
         cmp byte ptr OV(OV_RULER), 0
+        jne 5f
+        cmp byte ptr [rip + ov_picture], 0
         jne 5f
         call snap_begin                 /* its thread starts now, not on the way to visible */
 5:
@@ -1211,7 +1232,11 @@ FUNC finish
 .Lfi_nolog:
         test esi, esi
         jnz .Lfi_ret
-        cmp dword ptr OV(OV_PHASE), PH_SELECT
+        cmp byte ptr [rip + ov_picture], 0
+        je 1f
+        cmp ebx, ACT_PIN                /* a given picture is only copied, saved or put back */
+        ja .Lfi_ret
+1:      cmp dword ptr OV(OV_PHASE), PH_SELECT
         jne .Lfi_edit
         mov eax, dword ptr OV(OV_HL + RC_R)
         cmp eax, dword ptr OV(OV_HL + RC_L)
@@ -1261,11 +1286,15 @@ FUNC finish
         call record_begin_gif
         jmp .Lfi_cancel
 .Lfi_picture:
-        /* gone from the screen first: nothing is painted until the next message */
+        cmp byte ptr [rip + ov_picture], 0
+        je 1f
+        cmp ebx, ACT_SAVE               /* a pin comes back under the overlay; the dialog needs the screen */
+        jne 2f
+1:      /* gone from the screen first: nothing is painted until the next message */
         mov rcx, qword ptr OV(OV_HWND)
         xor edx, edx
         API ShowWindow
-        mov ecx, 1
+2:      mov ecx, 1
         call text_end
         cmp dword ptr OV(OV_DRAG), DR_DRAW      /* e.g. Ctrl+C mid-drag: keep what is shown */
         jne 1f
@@ -1278,6 +1307,8 @@ FUNC finish
         jz .Lfi_cancel
         lea rcx, [rsp + FI_OUT]
         call ov_beautify_finish
+        cmp byte ptr [rip + ov_picture], 0
+        jne .Lfi_given
         mov esi, dword ptr OV(OV_SHOT + SHOT_VX)
         add esi, dword ptr OV(OV_SEL + RC_L)    /* sx */
         mov edi, dword ptr OV(OV_SHOT + SHOT_VY)
@@ -1359,6 +1390,14 @@ FUNC finish
         lea rcx, [rsp + FI_OUT]
         call img_destroy
         call show_overlay
+        jmp .Lfi_ret
+.Lfi_given:
+        mov ecx, ebx
+        lea rdx, [rsp + FI_OUT]
+        call ov_picture_finish
+        test al, al
+        jnz .Lfi_ret
+        call show_overlay               /* not saved: back to editing */
         jmp .Lfi_ret
 .Lfi_drop:
         lea rcx, [rsp + FI_OUT]
@@ -1493,6 +1532,8 @@ FUNC copy_color
 .Lcc_put:
         cmp byte ptr OV(OV_PICKER), 0
         jne .Lcc_pick
+        cmp byte ptr [rip + ov_picture], 0
+        jne .Lcc_pick
         mov rcx, qword ptr OV(OV_HWND)  /* hide_overlay() */
         xor edx, edx
         API ShowWindow
@@ -1501,7 +1542,7 @@ FUNC copy_color
         call clip_put_text
         add rsp, 120
         jmp ov_cancel
-.Lcc_pick:                              /* the picker stays open: pick again and again */
+.Lcc_pick:                              /* the picker and the editor of a given picture stay open */
         mov rcx, qword ptr OV(OV_DAEMON)
         lea rdx, [rsp + CC_TEXT]
         call clip_put_text

@@ -287,7 +287,7 @@ static void apply_config(const Config *in, bool force_keys)
     ov_live_text_set_enabled(c->capture_live_text);
     ov_qr_set_enabled(c->qr_detect);
     pin_qr_set_enabled(c->qr_detect);
-    pin_set_shelf(c->shelf_enabled, c->shelf_max_items, c->theme);
+    pin_set_shelf(c->shelf_enabled, c->shelf_auto_capture && !D.once, c->shelf_max_items, c->theme);
     shelf_sync_config(c->shelf_enabled, c->shelf_max_items, c->theme, D.once);
     if (c->gdi && gpu_enabled())
         gpu_stop();
@@ -560,8 +560,10 @@ static LRESULT CALLBACK daemon_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 pin_set_live_text(on);
             if (id == IDC_CAPTURE_LIVE_TEXT)
                 ov_live_text_set_enabled(on);
+            if (id == IDC_SHELF_ENABLED || id == IDC_SHELF_AUTO)
+                pin_set_shelf(D.cfg.shelf_enabled, D.cfg.shelf_auto_capture && !D.once, D.cfg.shelf_max_items,
+                              D.cfg.theme);
             if (id == IDC_SHELF_ENABLED) {
-                pin_set_shelf(D.cfg.shelf_enabled, D.cfg.shelf_max_items, D.cfg.theme);
                 hotkey_apply(HK_SHELF_TOGGLE, D.hk[HK_SHELF_TOGGLE].mod, D.hk[HK_SHELF_TOGGLE].vk);
                 hotkey_apply(HK_SHELF_ADD, D.hk[HK_SHELF_ADD].mod, D.hk[HK_SHELF_ADD].vk);
                 shelf_sync_config(D.cfg.shelf_enabled, D.cfg.shelf_max_items, D.cfg.theme, D.once);

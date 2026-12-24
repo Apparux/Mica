@@ -789,6 +789,8 @@ FUNC on_lbutton_down
         jmp .Lld_refresh
 .Lld_move_go:
         call ov_assist_clear_sel
+        cmp byte ptr [rip + ov_picture], 0      /* a given picture stays in its place */
+        jne .Lld_refresh
         mov dword ptr [rip + O + OV_DRAG], DR_MOVE
 .Lld_drag0:
         movups xmm0, xmmword ptr [rip + O + OV_SEL]
@@ -798,6 +800,8 @@ FUNC on_lbutton_down
 .Lld_expand:                            /* outside the selection (no tool): expand unless just deselecting */
         cmp dword ptr [rsp + LD_A], 0
         jge .Lld_refresh
+        cmp byte ptr [rip + ov_picture], 0
+        jne .Lld_refresh
         mov edx, dword ptr [rip + O + OV_SHOT + SHOT_VW]
         dec edx
         CLAMP0 ecx, ebx, edx, r8d       /* cx kept in [0, vw - 1] */
@@ -840,9 +844,7 @@ FUNC on_lbutton_down
         jmp .Lld_drag0
 .Lld_number:                            /* the number tool begins placing or dragging a callout */
         SEL_HAS_RBX .Lld_refresh
-        mov rcx, rbx
-        call begin_draw
-        jmp .Lld_refresh
+        jmp .Lld_begin_draw
 .Lld_refresh:
         add rsp, 80
         pop rbx
@@ -1131,7 +1133,7 @@ FUNC on_dblclick
         call pick_grab_at
         test eax, eax
         jnz .Ldc_down
-        xor ecx, ecx                    /* ACT_COPY */
+        movzx ecx, byte ptr [rip + ov_picture]  /* ACT_COPY, or ACT_PIN for a given picture */
         add rsp, 40
         pop rsi
         pop rbx
@@ -1347,6 +1349,8 @@ FUNC arrow_key
         call pick_nudge
         jmp .Lak_refresh
 .Lak_sel:                               /* the selection: eax, ecx, r9d, r10d = l, t, r, b */
+        cmp byte ptr [rip + ov_picture], 0
+        jne .Lak_ret
         mov eax, dword ptr [rip + O + OV_SEL + RC_L]
         mov ecx, dword ptr [rip + O + OV_SEL + RC_T]
         mov r9d, dword ptr [rip + O + OV_SEL + RC_R]
@@ -1649,7 +1653,7 @@ FUNC on_key
         test al, al
         jnz .Lky_refresh
         cmp ebx, W_VK_RETURN
-        je .Lky_copy
+        je .Lky_done
         cmp ebx, W_VK_DELETE
         je .Lky_delete
         cmp ebx, W_VK_BACK
@@ -1752,6 +1756,9 @@ FUNC on_key
         jc .Lky_ret
         call ov_beautify_toggle
         jmp .Lky_refresh
+.Lky_done:                              /* Enter copies, or puts a given picture back */
+        movzx ecx, byte ptr [rip + ov_picture]
+        jmp .Lky_finish
 .Lky_copy:
         mov ecx, ACT_COPY
 .Lky_finish:
@@ -1931,6 +1938,8 @@ FUNC on_key
         test al, al
         jnz .Lky_refresh
 .Lky_all_mon:
+        cmp byte ptr [rip + ov_picture], 0
+        jne .Lky_ret
         lea rcx, [rsp + KY_R]
         mov edx, dword ptr [rip + O + OV_CUR + PT_X]
         mov r8d, dword ptr [rip + O + OV_CUR + PT_Y]
@@ -1958,31 +1967,6 @@ FUNC on_key
         pop rdi
         pop rsi
         pop rbx
-        ret
-ENDF
-
-/* void size_dialog(void): the selection's position and size typed in or picked (main.c, size_ask). Confirmed,
- * it is taken as Ctrl+A takes a monitor: while choosing, editing begins with it; else it is O.sel, which the
- * rest follows (sel_changed), as when a handle is dragged. */
-SFUNC size_dialog
-        ALLOC 56                        /* RECT at 32 */
-        ENDPROLOG
-        call release_capture
-        lea rcx, [rsp + 32]
-        call size_ask
-        test al, al
-        jz 2f
-        cmp dword ptr [rip + O + OV_PHASE], PH_SELECT
-        jne 1f
-        lea rcx, [rsp + 32]
-        call enter_edit
-        jmp 2f
-1:      movups xmm0, xmmword ptr [rsp + 32]
-        movups xmmword ptr [rip + O + OV_SEL], xmm0
-        call sel_changed
-        add rsp, 56
-        jmp refresh
-2:      add rsp, 56
         ret
 ENDF
 

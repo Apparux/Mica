@@ -1625,7 +1625,8 @@ FUNC compute_visual
         jmp .Lcv_ret
 .Lcv_edit:
         RCOPY([rbx+VIS_BRIGHT], Ov(OV_SEL))
-        mov byte ptr [rbx + VIS_HANDLES], 1
+        cmp byte ptr [rip + ov_picture], 0
+        sete byte ptr [rbx + VIS_HANDLES]       /* a given picture is not resized */
         mov rcx, rbx
         call place_label
         mov rcx, rbx

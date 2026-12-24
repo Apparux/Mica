@@ -10,6 +10,8 @@ bool long_active(void);
 int scroll_cli_main(int argc, WCHAR **argv);
 
 /* scroll_edit.c: scrollable annotation window for a finished long screenshot. */
-bool scroll_edit_open(uint32_t *canvas, int w, int h, POINT center, HWND daemon);
+/* canvas (VirtualAlloc) is taken when it opens. done NULL: a long screenshot. Else a picture of someone who wants it back:
+ * done gets it with what was drawn on it and takes it, or NULL when it is to stay as it was. */
+bool scroll_edit_open(uint32_t *canvas, int w, int h, POINT center, HWND daemon, void (*done)(Img *img));
 bool scroll_edit_active(void);
 void scroll_edit_close(void);

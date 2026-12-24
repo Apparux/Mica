@@ -518,7 +518,10 @@ bool leave_ok(HWND owner)
 /* The user leaves the capture: Esc, the close button. With a selection made there is work to lose. */
 void ov_leave(void)
 {
-    if (*(int32_t *)(O + OV_PHASE) == PH_EDIT && !leave_ok(*(HWND *)(O + OV_HWND)))
+    bool work = *(int32_t *)(O + OV_PHASE) == PH_EDIT;
+    if (ov_picture) /* nothing is lost with a given picture unless something was drawn on it */
+        work = *(int32_t *)(O + OV_NANN) > 0 || O[OV_TE_ON];
+    if (work && !leave_ok(*(HWND *)(O + OV_HWND)))
         return;
     ov_cancel();
 }

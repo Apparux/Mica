@@ -22,6 +22,11 @@ static const int kTbActionBtn[TB_ACT_COUNT] = {
     [TB_ACT_BEAUTIFY] = B_BEAUTIFY,
 };
 extern uint32_t ovp_scale_key;
+extern uint8_t ov_picture;
+
+/* What a given picture has no use for: it is a pin already and keeps its size. */
+#define TB_PICTURE_OFF (1u << TB_ACT_PIN | 1u << TB_ACT_OCRCOPY | 1u << TB_ACT_LONG | 1u << TB_ACT_REC | \
+                        1u << TB_ACT_GIF | 1u << TB_ACT_BEAUTIFY)
 
 static void format_tb_tip(WCHAR *dst, int cap, const WCHAR *raw, TbKey key, const WCHAR *extra_sc)
 {
@@ -67,6 +72,8 @@ const WCHAR *ov_toolbar_tip(int id)
 {
     if (id >= T_RECT && id <= T_LAST)
         return tb_tool_tips[id][0] ? tb_tool_tips[id] : g_tr[S_TIP_TOOL1 + id - T_RECT];
+    if (id == B_OK && ov_picture)
+        return T(PIN_EDIT_DONE);
     if (id >= B_UNDO && id <= B_LAST) {
         for (int act = 0; act < TB_ACT_COUNT; act++)
             if (kTbActionBtn[act] == id)
@@ -103,6 +110,7 @@ void ov_toolbar_begin(void)
     tb_more_tools_count = 0;
     tb_more_actions_count = 0;
     tb_enabled = tb->enabled;
+    unsigned actions = tb->action_enabled & ~(ov_picture ? TB_PICTURE_OFF : 0u);
     toolbar_resolve_keys(tb, &tb_keys);
     for (int tool = T_RECT; tool <= T_LAST; tool++)
         format_tb_tip(tb_tool_tips[tool], COUNTOF(tb_tool_tips[tool]), g_tr[S_TIP_TOOL1 + tool - T_RECT],
@@ -131,7 +139,7 @@ void ov_toolbar_begin(void)
             int act = tb->action_order[i];
             unsigned bit = 1u << act;
             int id = kTbActionBtn[act];
-            if (!(tb->action_enabled & bit))
+            if (!(actions & bit))
                 continue;
             if (!ocr_there && (id == B_OCR || id == B_OCRCOPY))
                 continue;
@@ -157,7 +165,7 @@ void ov_toolbar_begin(void)
         for (int i = 0; i < TB_ACT_COUNT; i++) {
             int act = tb->action_order[i];
             int id = kTbActionBtn[act];
-            if (!(tb->action_enabled & (1u << act)))
+            if (!(actions & (1u << act)))
                 continue;
             if (ocr_there || (id != B_OCR && id != B_OCRCOPY))
                 tb_order[tb_count++] = id;

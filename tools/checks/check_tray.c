@@ -60,6 +60,7 @@ void check_overlay_and_pin_qr(HWND fixture_hwnd);
 void check_scheme_a_reedit(void);
 void check_handles_and_chrome(void);
 void check_auto_update(HWND window);
+void check_pin_edit(void);
 
 typedef struct { int id; RECT rc; } ToolbarItem;
 extern int tb_items(const void *visual, ToolbarItem *items);
@@ -495,6 +496,7 @@ static DWORD WINAPI check_pin_zoom(void *arg)
     }
     if (!result && !check_pin_xform_and_through()) result = 8;
     pin_close_all();
+    if (!result) check_pin_edit();
     ocr_there = saved_ocr;
     check_translation_card();
     return result;

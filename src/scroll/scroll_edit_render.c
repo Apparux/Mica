@@ -192,13 +192,13 @@ void se_layout_header(void)
     lx += bs + pad;
     SE.card_left = (RECT){l_start, y1 - se_px(4), lx, y1 + bs + se_px(4)};
 
-    /* Row 1 right card: Pin, Save, Cancel | primary Copy OK */
+    /* Row 1 right card: Pin, Save, Cancel | primary Copy OK; for a pin: Copy, Save, Cancel | Done */
     int ok_w = se_px(42);
     int r_w = pad * 2 + step * 3 + (sep_w - (step - bs)) + ok_w;
     int rx0 = MAXI(SE.card_left.right + se_px(12), w - margin - r_w);
     SE.card_right = (RECT){rx0, y1 - se_px(4), rx0 + r_w, y1 + bs + se_px(4)};
     int rx = rx0 + pad;
-    SE.items[SE.nitems++] = (SeItem){SE_B_PIN, {rx, y1, rx + bs, y1 + bs}};
+    SE.items[SE.nitems++] = (SeItem){SE.given ? SE_B_COPY : SE_B_PIN, {rx, y1, rx + bs, y1 + bs}};
     rx += step;
     SE.items[SE.nitems++] = (SeItem){SE_B_SAVE, {rx, y1, rx + bs, y1 + bs}};
     rx += step;
@@ -261,10 +261,11 @@ static const WCHAR *header_status_text(void)
     case SE_B_UNDO: return T(TIP_UNDO);
     case SE_B_REDO: return T(TIP_REDO);
     case SE_B_PIN: return T(TIP_PIN);
+    case SE_B_COPY: return T(SC_COPY); /* TIP_COPY names Enter, which does not copy here */
     case SE_B_SAVE: return T(TIP_SAVE);
     case SE_B_CLOSE: return T(TIP_QUIT);
-    case SE_B_OK: return T(TIP_COPY);
-    default: return T(LONG_EDIT_HINT);
+    case SE_B_OK: return SE.given ? T(PIN_EDIT_DONE) : T(TIP_COPY);
+    default: return SE.given ? T(PIN_EDIT_HINT) : T(LONG_EDIT_HINT);
     }
 }
 
@@ -326,7 +327,8 @@ void se_paint_header(HWND h)
                 ui_round_box(&s, r, btn_rad, 0.f, c, c);
             }
             int ic = id == SE_B_UNDO ? IC_UNDO : id == SE_B_REDO ? IC_REDO : id == SE_B_PIN ? IC_PIN
-                     : id == SE_B_SAVE ? IC_SAVE : id == SE_B_CLOSE ? IC_CLOSE : IC_OK;
+                     : id == SE_B_SAVE ? IC_SAVE : id == SE_B_CLOSE ? IC_CLOSE
+                     : id == SE_B_OK && SE.given ? IC_CHECK : IC_OK;
             uint32_t fg = dis ? th.disabled : id == SE_B_OK ? th.on_accent : th.ink;
             float ix = (float)(r.left + r.right - isz) * 0.5f;
             float iy = (float)(r.top + r.bottom - isz) * 0.5f;

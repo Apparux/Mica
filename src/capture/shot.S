@@ -1825,6 +1825,32 @@ FUNC shot_map
         ret
 ENDF
 
+/* void shot_tile_drop(Tile *t): the GPU's copy of t let go, and t->bits with it */
+FUNC shot_tile_drop
+        PUSHREG rbx
+        ALLOC 32
+        ENDPROLOG
+        mov rbx, rcx
+        mov rdx, qword ptr [rbx + TILE_TEX]
+        test rdx, rdx
+        jz 2f
+        cmp qword ptr [rbx + TILE_BITS], 0
+        je 1f
+        mov rcx, qword ptr [rbx + TILE_CTX]
+        xor r8d, r8d
+        COM V_Context_Unmap
+1:      mov rcx, qword ptr [rbx + TILE_TEX]
+        COM V_Release
+        mov rcx, qword ptr [rbx + TILE_CTX]
+        COM V_Release
+        mov qword ptr [rbx + TILE_TEX], 0
+        mov qword ptr [rbx + TILE_CTX], 0
+        mov qword ptr [rbx + TILE_BITS], 0
+2:      add rsp, 32
+        pop rbx
+        ret
+ENDF
+
 /* void shot_free(Shot *sh) */
 FUNC shot_free
         PUSHREG rbx
@@ -1835,26 +1861,15 @@ FUNC shot_free
         ENDPROLOG
         mov rbx, rcx
         call held_drop
-        xor r12d, r12d                  /* GPU tiles released */
+        mov r12d, dword ptr [rbx + SHOT_NDXGI]
         mov esi, dword ptr [rbx + SHOT_NTILE]
         lea rdi, [rbx + SHOT_TILE]
 .Lsf2_tile:
         dec esi
         js .Lsf2_clear
-        mov rdx, qword ptr [rdi + TILE_TEX]
-        test rdx, rdx
-        jz 2f
-        cmp qword ptr [rdi + TILE_BITS], 0
-        je 1f
-        mov rcx, qword ptr [rdi + TILE_CTX]
-        xor r8d, r8d
-        COM V_Context_Unmap
-1:      mov rcx, qword ptr [rdi + TILE_TEX]
-        COM V_Release
-        mov rcx, qword ptr [rdi + TILE_CTX]
-        COM V_Release
-        mov r12d, 1
-2:      lea rcx, [rdi + TILE_GDI]
+        mov rcx, rdi
+        call shot_tile_drop
+        lea rcx, [rdi + TILE_GDI]
         call img_destroy
         add rdi, TILE_BYTES
         jmp .Lsf2_tile

@@ -26,6 +26,9 @@ bool ov_begin(void);      /* start an interactive capture; false if busy or fail
 bool ov_begin_pick(void); /* the color picker: the same overlay, no selection */
 bool ov_begin_ruler(void); /* the screen ruler: the same overlay, no selection */
 bool ov_begin_record(void); /* pick an area, then record it to a video file */
+/* im edited in place, its top-left at x, y on the screen, as a capture's selection is. done, once it is over: im with what
+ * was drawn on it, which done takes, or NULL when it is to stay as it was. im is needed during the call only. */
+bool ov_begin_picture(const Img *im, int x, int y, void (*done)(Img *img));
 bool ov_active(void);
 void ov_pin_hotkey(void); /* pin hotkey pressed while capturing */
 void ruler_copy(void);    /* the ruler's readout as text, without leaving it */

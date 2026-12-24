@@ -245,6 +245,15 @@ static bool export_image(Img *out)
     return true;
 }
 
+/* The picture goes back to its owner, which takes it; the editor is over. */
+static void give_back(Img *out)
+{
+    void (*done)(Img *) = SE.done;
+    SE.done = NULL;
+    done(out);
+    scroll_edit_close();
+}
+
 static void se_command(int id)
 {
     if (id >= 0 && id < SE_TOOL_COUNT) {
@@ -295,7 +304,7 @@ static void se_command(int id)
         scroll_edit_close();
         return;
     }
-    if (id == SE_B_PIN || id == SE_B_SAVE || id == SE_B_OK) {
+    if (id == SE_B_PIN || id == SE_B_SAVE || id == SE_B_OK || id == SE_B_COPY) {
         Img out = {0};
         if (!export_image(&out)) {
             MessageBeep(MB_ICONWARNING);
@@ -304,6 +313,12 @@ static void se_command(int id)
         RECT wr = {0};
         GetWindowRect(SE.hwnd, &wr);
         POINT at = {(wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2};
+        if (SE.given && id != SE_B_SAVE) {
+            if (id == SE_B_COPY)
+                clip_put_image(SE.daemon, out.px, out.w, out.w, out.h);
+            give_back(&out);
+            return;
+        }
         if (id == SE_B_PIN) {
             Img copy = {0};
             bool ok = img_create(&copy, out.w, out.h);
@@ -336,11 +351,15 @@ static void se_command(int id)
                 SetForegroundWindow(SE.hwnd);
                 return;
             }
-            if (!capture_saved(path, out.px, out.w, out.w, out.h)) {
+            if (!(SE.given ? image_save : capture_saved)(path, out.px, out.w, out.w, out.h)) {
                 img_destroy(&out);
                 ShowWindow(SE.hwnd, SW_SHOW);
                 SetForegroundWindow(SE.hwnd);
                 MessageBoxW(SE.hwnd, T(OV_SAVE_FAILED), L"Mica", MB_OK | MB_ICONWARNING);
+                return;
+            }
+            if (SE.given) {
+                give_back(&out);
                 return;
             }
             img_destroy(&out);
@@ -696,7 +715,7 @@ static LRESULT CALLBACK se_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (ctrl && wp == 'C' && !SE.te_wnd) {
-            se_command(SE_B_OK);
+            se_command(SE_B_COPY);
             return 0;
         }
         if (ctrl && wp == 'S') {
@@ -748,9 +767,14 @@ static LRESULT CALLBACK se_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             DestroyIcon(SE.icon_big);
         if (SE.icon_small)
             DestroyIcon(SE.icon_small);
+        bool given = SE.given;
+        void (*done)(Img *) = SE.done;
         memset(&SE, 0, sizeof SE);
         (void)notify;
-        capture_note(END_LONG_DONE, NULL, true);
+        if (!given)
+            capture_note(END_LONG_DONE, NULL, true);
+        else if (done)
+            done(NULL);
         return 0;
     }
     }
@@ -765,7 +789,7 @@ void scroll_edit_close(void)
         DestroyWindow(SE.hwnd);
 }
 
-bool scroll_edit_open(uint32_t *canvas, int w, int h, POINT center, HWND daemon)
+bool scroll_edit_open(uint32_t *canvas, int w, int h, POINT center, HWND daemon, void (*done)(Img *img))
 {
     if (!canvas || w <= 0 || h <= 0)
         return false;
@@ -803,6 +827,7 @@ bool scroll_edit_open(uint32_t *canvas, int w, int h, POINT center, HWND daemon)
     SE.w = w;
     SE.h = h;
     SE.daemon = daemon;
+    SE.given = done != NULL;
     SE.s = dpi_scale_at(center);
     SE.zoom = 1.0f;
     SE.tool = SE_T_RECT;
@@ -820,8 +845,8 @@ bool scroll_edit_open(uint32_t *canvas, int w, int h, POINT center, HWND daemon)
     int x = CLAMPI(center.x - win_w / 2, work.left, MAXI(work.left, work.right - win_w));
     int y = CLAMPI(center.y - win_h / 2, work.top, MAXI(work.top, work.bottom - win_h));
 
-    SE.hwnd = CreateWindowExW(0, SE_CLASS, T(LONG_EDIT_TITLE), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                              x, y, win_w, win_h, NULL, NULL, inst, NULL);
+    SE.hwnd = CreateWindowExW(0, SE_CLASS, done ? T(PIN_EDIT_TITLE) : T(LONG_EDIT_TITLE),
+                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, win_w, win_h, NULL, NULL, inst, NULL);
     if (!SE.hwnd) {
         if (icon_big) DestroyIcon(icon_big);
         if (icon_small) DestroyIcon(icon_small);
@@ -849,6 +874,7 @@ bool scroll_edit_open(uint32_t *canvas, int w, int h, POINT center, HWND daemon)
         DestroyWindow(SE.hwnd);
         return false;
     }
+    SE.done = done;
     sync_scrollbars();
     ShowWindow(SE.hwnd, SW_SHOW);
     SetForegroundWindow(SE.hwnd);

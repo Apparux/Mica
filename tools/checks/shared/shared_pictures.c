@@ -93,6 +93,20 @@ static void turn(Hash *h)
     }
 }
 
+/* Where a pin is edited: two screens of different heights, one of them left of the origin. */
+static void edit_place(Hash *h)
+{
+    static const RECT screens[] = {{0, 0, 1920, 1080}, {-1280, 200, 0, 1000}};
+    Dice d = {8128};
+    for (int i = 0; i < 400; i++) {
+        int w = between(&d, 1, i % 4 ? 900 : 3400), t = between(&d, 1, i % 4 ? 700 : 1300);
+        POINT at = {between(&d, -2600, 2600), between(&d, -900, 1500)}, to = {0};
+        hash_int(h, pin_edit_place(w, t, at, screens, COUNTOF(screens), &to));
+        hash_int(h, to.x);
+        hash_int(h, to.y);
+    }
+}
+
 static void zoom(Hash *h)
 {
     Dice d = {90210};
@@ -298,7 +312,8 @@ static void codes(Hash *h)
 }
 
 const SharedCase kPictureCases[] = {
-    {"beautify", beautify}, {"image_scale", scale}, {"image_turn", turn}, {"image_zoom", zoom},
+    {"beautify", beautify}, {"image_scale", scale}, {"image_turn", turn},
+    {"image_edit_place", edit_place}, {"image_zoom", zoom},
     {"scroll_stitch", scroll}, {"scroll_view", scroll_view}, {"detect_panels", panels}, {"detect_cuts", cuts},
     {"qr_codes", codes},
     {NULL, NULL},
