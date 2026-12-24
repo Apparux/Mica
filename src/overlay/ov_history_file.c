@@ -7,7 +7,7 @@
 #define REC_EXT L".micarec"
 #define TMP_EXT L".micatmp" /* being written; left over when the program ended meanwhile */
 #define REC_MAGIC 0x5248434Du
-#define REC_VERSION 1u
+#define REC_VERSION 2u
 #define META_MAX (64u << 20)
 
 typedef struct {
@@ -26,9 +26,9 @@ typedef struct {
 
 static HANDLE g_last; /* the thread writing the newest record */
 
-/* ntdll's own compression (documented in the driver kit): nothing of it is carried in the program. The plain LZ77
- * form is about three times as fast as a PNG of the same picture to pack, and twice to unpack. */
-#define XPRESS 3
+/* ntdll's own compression (documented in the driver kit): nothing of it is carried in the program. With the pixels
+ * split as below, a screen takes about as much as in a PNG, and a fraction of the time. */
+#define XPRESS_HUFF 4
 typedef LONG(NTAPI *PFN_WorkSize)(USHORT format, ULONG *pack, ULONG *fragment);
 typedef LONG(NTAPI *PFN_Pack)(USHORT format, const void *from, ULONG n, void *to, ULONG cap, ULONG chunk, ULONG *used, void *work);
 typedef LONG(NTAPI *PFN_Unpack)(USHORT format, void *to, ULONG n, const void *from, ULONG used, ULONG *got, void *work);
@@ -47,9 +47,33 @@ static void *pack_begin(void)
     N.pack = (PFN_Pack)(void *)GetProcAddress(nt, "RtlCompressBuffer");
     N.unpack = (PFN_Unpack)(void *)GetProcAddress(nt, "RtlDecompressBufferEx");
     ULONG a = 0, b = 0;
-    if (!N.size || !N.pack || !N.unpack || N.size(XPRESS, &a, &b) < 0)
+    if (!N.size || !N.pack || !N.unpack || N.size(XPRESS_HUFF, &a, &b) < 0)
         return NULL;
     return mem_alloc(MAXI(a, b));
+}
+
+/* What a screen packs best as: green, red, blue and alpha apart, each as the difference to the pixel above, red and
+ * blue less that of green. Every value is modulo 256, so nothing is lost. */
+static void split(const uint32_t *px, int w, int h, uint8_t *to)
+{
+    size_t n = (size_t)w * (size_t)h;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t a = px[i], b = i >= (size_t)w ? px[i - w] : 0, g = (a >> 8) - (b >> 8);
+        to[i] = (uint8_t)g;
+        to[n + i] = (uint8_t)((a >> 16) - (b >> 16) - g);
+        to[2 * n + i] = (uint8_t)(a - b - g);
+        to[3 * n + i] = (uint8_t)((a >> 24) - (b >> 24));
+    }
+}
+
+static void join(const uint8_t *from, int w, int h, uint32_t *px)
+{
+    size_t n = (size_t)w * (size_t)h;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t b = i >= (size_t)w ? px[i - w] : 0, g = from[i];
+        px[i] = (uint32_t)(uint8_t)(b + from[2 * n + i] + g) | (uint32_t)(uint8_t)((b >> 8) + g) << 8 |
+                (uint32_t)(uint8_t)((b >> 16) + from[n + i] + g) << 16 | ((b >> 24) + from[3 * n + i]) << 24;
+    }
 }
 
 /* Tells a damaged file from a whole one. */
@@ -195,9 +219,12 @@ static bool write_file(HANDLE f, const Job *j, void *work)
     for (int i = 0; ok && i < j->n; i++) {
         uint64_t raw = (uint64_t)j->px[i].w * (uint64_t)j->px[i].h * 4, cap = raw + raw / 8 + 4096;
         ULONG used = 0;
-        uint8_t *to = cap < 0x7FFFFFFF ? mem_alloc((size_t)cap) : NULL;
-        ok = to && N.pack(XPRESS, j->px[i].px, (ULONG)raw, to, (ULONG)cap, 4096, &used, work) >= 0 &&
+        uint8_t *apart = cap < 0x7FFFFFFF ? mem_alloc((size_t)raw) : NULL, *to = apart ? mem_alloc((size_t)cap) : NULL;
+        if (to)
+            split(j->px[i].px, j->px[i].w, j->px[i].h, apart);
+        ok = to && N.pack(XPRESS_HUFF, apart, (ULONG)raw, to, (ULONG)cap, 4096, &used, work) >= 0 &&
              put(f, &used, sizeof used, &head.sum) && put(f, to, used, &head.sum);
+        mem_free(apart);
         mem_free(to);
     }
     return ok && SetFilePointer(f, 0, NULL, FILE_BEGIN) == 0 && put(f, &head, sizeof head, &none);
@@ -320,8 +347,12 @@ static bool unpack_all(const uint8_t *p, size_t size, Img *px, int n)
         memcpy(&used, p, sizeof used);
         p += sizeof used;
         size -= sizeof used;
-        ok = used <= size && img_create(&px[i], px[i].w, px[i].h) &&
-             N.unpack(XPRESS, px[i].px, raw, p, used, &got, work) >= 0 && got == raw;
+        uint8_t *apart = used <= size ? mem_alloc(raw) : NULL;
+        ok = apart && img_create(&px[i], px[i].w, px[i].h) &&
+             N.unpack(XPRESS_HUFF, apart, raw, p, used, &got, work) >= 0 && got == raw;
+        if (ok)
+            join(apart, px[i].w, px[i].h, px[i].px);
+        mem_free(apart);
         p += used;
         size -= used;
     }
