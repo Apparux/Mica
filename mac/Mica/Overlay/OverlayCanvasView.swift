@@ -12,6 +12,7 @@ final class OverlayCanvasView: NSView {
     private let label = NSView()
     private let text = NSTextField(labelWithString: "")
     private var labelClickable = false
+    private var magnifier: MagnifierView?
     private lazy var capsule = makeCapsule()
     private let blue = NSColor(srgbRed: 37/255, green: 99/255, blue: 235/255, alpha: 1)
 
@@ -36,6 +37,8 @@ final class OverlayCanvasView: NSView {
         label.layer?.cornerRadius = 6
         label.layer?.masksToBounds = true
         label.addSubview(text)
+        label.isHidden = true
+        capsule.isHidden = true
         addSubview(label)
         addSubview(capsule)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited,
@@ -94,6 +97,9 @@ final class OverlayCanvasView: NSView {
     }
 
     func show(_ snapshot: DisplaySnapshot) {
+        let lens = MagnifierView(snapshot)
+        addSubview(lens, positioned: .below, relativeTo: capsule)
+        magnifier = lens
         layer?.contentsScale = snapshot.scale
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -108,12 +114,27 @@ final class OverlayCanvasView: NSView {
     }
 
     func clear() {
+        magnifier?.removeFromSuperview()
+        magnifier = nil
         session = nil
         background.contents = nil
         layer?.contents = nil
         for shape in [shade, border, handles] { shape.path = nil }
         label.isHidden = true
         capsule.isHidden = true
+    }
+
+    func updateMagnifier(at point: CGPoint?) {
+        guard let point, capsule.isHidden || !capsule.frame.contains(point) else {
+            magnifier?.isHidden = true
+            return
+        }
+        magnifier?.follow(point, in: bounds, avoiding: capsule.isHidden ? .null : capsule.frame)
+    }
+
+    var sampledColor: String? {
+        guard let magnifier, !magnifier.isHidden else { return nil }
+        return magnifier.color
     }
 
     func render(rect: CGRect, editing: Bool, dimensions: String?, showActions: Bool, safeTop: CGFloat) {
@@ -181,15 +202,14 @@ final class OverlayCanvasView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        session?.move(event)
         if onLabel(event) {
             NSCursor.pointingHand.set()
             return
         }
         if !capsule.isHidden && capsule.frame.contains(convert(event.locationInWindow, from: nil)) {
             NSCursor.arrow.set()
-            return
         }
-        session?.move(event)
     }
 
     override func mouseDown(with event: NSEvent) {
