@@ -63,15 +63,8 @@ final class HotkeysSettingsView: SettingsPage {
 
     @objc private func showBuiltIn() {
         window?.makeFirstResponder(nil)
-        let languages = config.lang == "auto" ? Locale.preferredLanguages : [config.lang]
-        let locale = Bundle.preferredLocalizations(from: L10n.languages, forPreferences: languages).first!
-        let selectDisplay = [
-            "en": "Select entire display", "zh-Hans": "选中整个屏幕", "zh-Hant": "選取整個螢幕",
-            "ja": "画面全体を選択", "ko": "전체 화면 선택", "fr": "Sélectionner tout l’écran",
-            "de": "Gesamten Bildschirm auswählen", "es": "Seleccionar toda la pantalla"
-        ]
         let commands = [
-            ("Enter / ⌘C", title("SC_COPY")), ("⌘S", title("SC_SAVE")), ("⌘A", selectDisplay[locale]!),
+            ("Enter / ⌘C", title("SC_COPY")), ("⌘S", title("SC_SAVE")), ("⌘A", title("MAC_SELECT_DISPLAY")),
             ("⌘R", title("SC_SIZE")), ("C", title("SC_COLOR")), ("Shift", "HEX ↔ RGB"),
             ("← ↑ ↓ → / WASD", title("SC_NUDGE")), ("Esc", title("SC_CANCEL"))
         ]

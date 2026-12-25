@@ -57,6 +57,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func begin(geometry: DisplayGeometry, desktop: CGRect, mode: OverlayMode) {
+        if handler != nil || monitor != nil || escapeHotKeyRef != nil || !snapshots.isEmpty {
+            resetSession()
+        }
         self.geometry = geometry
         self.desktop = desktop
         self.mode = mode
@@ -90,16 +93,17 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func resumeEscapeHotKey() {
-        guard handler != nil else { return }
+        guard handler != nil, escapeHotKeyRef == nil else { return }
         let id = EventHotKeyID(signature: 0x4D455343, id: 1)
         let result = RegisterEventHotKey(UInt32(kVK_Escape), 0, id, GetApplicationEventTarget(),
                                          OptionBits(kEventHotKeyExclusive), &escapeHotKeyRef)
         if result != noErr { NSLog("Escape registration failed (%d)", result) }
     }
 
-    func teardown() {
+    private func resetSession() {
         suspendEscapeHotKey()
         if modal { NSApp.abortModal() }
+        modal = false
         if let handler { RemoveEventHandler(handler) }
         handler = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
@@ -113,13 +117,22 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         warpedPosition = nil
         wholeScreen = false
         NSCursor.arrow.set()
+    }
+
+    func teardown() {
+        resetSession()
         onEnd?()
     }
 
     func present(_ snapshot: DisplaySnapshot) {
         if snapshots.isEmpty { pointer = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point }
+        snapshots.removeAll { $0.displayID == snapshot.displayID }
         snapshots.append(snapshot)
-        let panel = panels[snapshot.displayID]!
+        let panel = panels[snapshot.displayID] ?? {
+            let created = OverlayPanel()
+            panels[snapshot.displayID] = created
+            return created
+        }()
         panel.mount(snapshot, session: self)
         render()
         focus()
@@ -432,7 +445,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         suspendEscapeHotKey()
         NSCursor.arrow.set()
         for screen in snapshots {
-            let panel = panels[screen.displayID]!
+            guard let panel = panels[screen.displayID] else { continue }
             panel.level = .floating
             if hide { panel.orderOut(nil) }
         }

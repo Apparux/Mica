@@ -1,5 +1,10 @@
 import AppKit
 
+@objc private protocol EditActions {
+    func undo(_ sender: Any?)
+    func redo(_ sender: Any?)
+}
+
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private lazy var screenshot = NSMenuItem()
@@ -19,6 +24,7 @@ import AppKit
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = AppConfig.shared
         config.applyTheme()
+        installMainMenu()
         let icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Mica")
         icon?.isTemplate = true
         item.button?.image = icon
@@ -121,7 +127,38 @@ import AppKit
         quit.title = L10n.tr("M_EXIT")
     }
 
-    @objc private func showSettings() { presentSettings() }
+    func installMainMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        let prefs = appMenu.addItem(withTitle: L10n.tr("M_SETTINGS").replacingOccurrences(of: "...", with: "…"),
+                                    action: #selector(showSettings), keyEquivalent: ",")
+        prefs.target = self
+        appMenu.addItem(withTitle: L10n.tr("SC_CANCEL"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: L10n.tr("M_EXIT"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: #selector(EditActions.undo(_:)), keyEquivalent: "z")
+        let redo = editMenu.addItem(withTitle: "Redo", action: #selector(EditActions.redo(_:)), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        main.addItem(editItem)
+        NSApp.mainMenu = main
+    }
+
+    @objc func showSettings() {
+        guard !coordinator.isOverlayActive else { return }
+        presentSettings()
+    }
 
     private func presentSettings(_ tab: SettingsWindowController.Tab? = nil) {
         if let settings {

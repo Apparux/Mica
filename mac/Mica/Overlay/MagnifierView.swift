@@ -13,24 +13,47 @@ extension AppConfig {
 extension DisplaySnapshot {
     final class Pixels {
         let image: CGImage
-        private lazy var data = image.dataProvider!.data!
-        private let redOffset: Int
-        private let blueOffset: Int
+        private lazy var storage: (data: CFData, stride: Int, red: Int, blue: Int) = {
+            let validAlpha: [CGImageAlphaInfo] = [
+                .first, .premultipliedFirst, .noneSkipFirst,
+                .last, .premultipliedLast, .noneSkipLast
+            ]
+            let validOrder: [CGImageByteOrderInfo] = [
+                .orderDefault, .order32Little, .order32Big
+            ]
+            if image.bitsPerComponent == 8, image.bitsPerPixel == 32,
+               !image.bitmapInfo.contains(.floatComponents), image.pixelFormatInfo == .packed,
+               validAlpha.contains(image.alphaInfo), validOrder.contains(image.byteOrderInfo),
+               let raw = image.dataProvider?.data {
+                let little = image.byteOrderInfo == .order32Little
+                let first = [.first, .premultipliedFirst, .noneSkipFirst].contains(image.alphaInfo)
+                let red = first ? 1 : 0
+                return (raw, image.bytesPerRow, little ? 3 - red : red, little ? 1 - red : red + 2)
+            }
+            let space = (image.colorSpace?.model == .rgb ? image.colorSpace : nil)
+                ?? CGColorSpace(name: CGColorSpace.sRGB)!
+            let stride = image.width * 4
+            var buffer = Data(count: image.height * stride)
+            buffer.withUnsafeMutableBytes { ptr in
+                let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
+                let context = CGContext(data: ptr.baseAddress, width: image.width, height: image.height,
+                                        bitsPerComponent: 8, bytesPerRow: stride, space: space, bitmapInfo: info)!
+                context.interpolationQuality = .none
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            return (buffer as CFData, stride, 2, 0)
+        }()
 
         init(_ image: CGImage) {
             self.image = image
-            let little = image.bitmapInfo.contains(.byteOrder32Little)
-            let first = [.first, .premultipliedFirst, .noneSkipFirst].contains(image.alphaInfo)
-            let red = first ? 1 : 0
-            redOffset = little ? 3 - red : red
-            blueOffset = little ? 1 - red : red + 2
         }
 
         func color(x: Int, y: Int, hex: Bool) -> String {
-            let bytes = CFDataGetBytePtr(data) + y * image.bytesPerRow + x * 4
-            let red = bytes[redOffset]
-            let green = bytes[(redOffset + blueOffset) / 2]
-            let blue = bytes[blueOffset]
+            let s = storage
+            let bytes = CFDataGetBytePtr(s.data) + y * s.stride + x * 4
+            let red = bytes[s.red]
+            let green = bytes[(s.red + s.blue) / 2]
+            let blue = bytes[s.blue]
             return hex ? String(format: "#%02X%02X%02X", red, green, blue) : "\(red), \(green), \(blue)"
         }
     }

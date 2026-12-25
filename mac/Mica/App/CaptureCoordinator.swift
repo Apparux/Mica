@@ -7,6 +7,8 @@ import os
     private let capturer = ScreenCapturer()
     private let session = OverlaySessionController()
     private var capture: Task<Void, Never>?
+    private(set) var isQuickCapturing = false
+    var isOverlayActive: Bool { capture != nil }
     private var layout = [CGDirectDisplayID: CGRect]()
     private let files = DispatchQueue(label: "io.github.dark-hxx.Mica.save", qos: .utility)
 
@@ -37,7 +39,7 @@ import os
     }
 
     func startCountdown(seconds: Int) {
-        guard capture == nil else { return }
+        guard capture == nil, !isQuickCapturing else { return }
         if countdown.secondsRemaining > 0 {
             countdown.captureNow()
             return
@@ -48,13 +50,14 @@ import os
     }
 
     private func refreshCaptureFilter() {
-        // ScreenCaptureKit omits a windowless menu bar app from the launch-time exclusion list.
+        guard !capturer.hasExcludedSelf else { return }
+        // Ensure self-exclusion is populated if launch-time enumeration ran before permission was granted.
         CATransaction.flush()
         capturer.warmUpTopologyIfPermitted()
     }
 
     func startCapture(mode: OverlayMode = .selection) {
-        guard capture == nil else { return }
+        guard capture == nil, !isQuickCapturing else { return }
         if countdown.secondsRemaining > 0 { countdown.cancel() }
         let screens = NSScreen.screens
         guard let cursor = DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: screens) else { return }
@@ -75,13 +78,16 @@ import os
     }
 
     func quickCapture() {
-        guard capture == nil else { return }
+        guard capture == nil, !isQuickCapturing else { return }
+        if countdown.secondsRemaining > 0 { countdown.cancel() }
         let point = NSEvent.mouseLocation
         let screens = NSScreen.screens
         guard let screen = DisplayGeometry.screenUnderPoint(point, in: screens) else { return }
         let geometry = DisplayGeometry(screens: screens)
         let date = Date()
+        isQuickCapturing = true
         Task(priority: .high) {
+            defer { isQuickCapturing = false }
             do {
                 let (snapshot, window) = try await capturer.captureCursorScreen(screen, at: point, geometry: geometry)
                 let name = FileNaming(defaults: AppConfig.shared.defaults, window: window, date: date)
@@ -91,6 +97,10 @@ import os
                 refreshCaptureFilter()
             }
         }
+    }
+
+    func flushSaves() {
+        files.sync {}
     }
 
     private func savePNG(_ image: CGImage, name: FileNaming, notifyOn screen: NSScreen?) {

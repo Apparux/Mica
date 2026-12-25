@@ -68,7 +68,7 @@ final class CaptureSettingsView: SettingsPage {
         alsoSave.state = defaults.bool(forKey: "also_save") ? .on : .off
         prefix.state = defaults.bool(forKey: "app_name") ? .on : .off
         source.isEnabled = prefix.state == .on
-        source.selectItem(at: defaults.integer(forKey: "app_title"))
+        source.selectItem(at: defaults.integer(forKey: "app_title") == 0 ? 0 : 1)
         confirm.state = defaults.bool(forKey: "exit_ask") ? .on : .off
         delay.selectItem(at: delays.firstIndex(of: defaults.integer(forKey: "capture_delay")) ?? 2)
         color.selectItem(at: defaults.bool(forKey: "color_hex") ? 0 : 1)
