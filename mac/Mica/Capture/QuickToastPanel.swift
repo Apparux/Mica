@@ -5,6 +5,10 @@ final class QuickToastPanel: NSPanel {
     private var timeout: Timer?
     private let url: URL?
 
+    static func dismiss() {
+        current?.close()
+    }
+
     static func show(on screen: NSScreen, saved url: URL?) {
         current?.close()
         let toast = QuickToastPanel(on: screen, saved: url)

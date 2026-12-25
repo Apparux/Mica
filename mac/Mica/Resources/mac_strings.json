@@ -62,5 +62,9 @@
     ],
     "MAC_COPY_RGB": [
         "复制 RGB", "拷貝 RGB", "Copy RGB", "RGB をコピー", "RGB 복사", "Copier RVB", "RGB kopieren", "Copiar RGB"
+    ],
+    "MAC_SELECT_DISPLAY": [
+        "选中整个屏幕", "選取整個螢幕", "Select entire display", "画面全体を選択", "전체 화면 선택",
+        "Sélectionner tout l’écran", "Gesamten Bildschirm auswählen", "Seleccionar toda la pantalla"
     ]
 }

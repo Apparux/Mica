@@ -55,7 +55,8 @@ let args = CommandLine.arguments
             try expect(content.bounds.contains(view.convert(view.bounds, to: content)), "guide layout \(language)")
         }
         titles.insert(L10n.tr("MAC_PERM_TITLE"))
-        try expect(L10n.tr("M_EXIT") != "M_EXIT" && L10n.format("M_UPDATE_AVAIL", "1.2").contains("1.2") &&
+        try expect(L10n.tr("M_EXIT") != "M_EXIT" && L10n.tr("MAC_SELECT_DISPLAY") != "MAC_SELECT_DISPLAY" &&
+                   L10n.format("M_UPDATE_AVAIL", "1.2").contains("1.2") &&
                    L10n.format("C_DELAY_SEC", 12).contains("12"), "strings for \(language)")
     }
     try expect(titles.count == 8, "distinct localized titles")
@@ -94,7 +95,48 @@ let args = CommandLine.arguments
     try expect(manager.status.values.allSatisfy { $0 == .unset }, "disable")
     manager.isTemporarilyDisabled = false
     try expect(manager.status[.capture] == .registered && warnings == [["⌃⌥⇧⌘9"]], "restore and warn once")
+    manager.isTemporarilyDisabled = true
     print("PASS Carbon registration, conflict notification, disable and restore")
+
+    do {
+        let delegate = AppDelegate()
+        delegate.installMainMenu()
+        defer { NSApp.mainMenu = nil }
+        guard let main = NSApp.mainMenu, main.items.count == 2,
+              let appMenu = main.items[0].submenu,
+              let editMenu = main.items[1].submenu else { throw Failure(check: "mainMenu structure") }
+        let appItems = appMenu.items.filter { !$0.isSeparatorItem }
+        try expect(appItems.count == 3 &&
+                   appItems[0].keyEquivalent == "," && appItems[0].keyEquivalentModifierMask == .command &&
+                   appItems[0].action == #selector(AppDelegate.showSettings) &&
+                   appItems[0].target as AnyObject? === delegate &&
+                   appItems[1].keyEquivalent == "w" && appItems[1].keyEquivalentModifierMask == .command &&
+                   appItems[1].action == #selector(NSWindow.performClose(_:)) &&
+                   appItems[2].keyEquivalent == "q" && appItems[2].keyEquivalentModifierMask == .command &&
+                   appItems[2].action == #selector(NSApplication.terminate(_:)),
+                   "Application menu shortcuts")
+        let probeWindow = NSWindow()
+        let editor = NSTextView()
+        let editItems = editMenu.items.filter { !$0.isSeparatorItem }
+        let expectedEdit: [(String, NSEvent.ModifierFlags, Selector)] = [
+            ("z", .command, Selector(("undo:"))),
+            ("z", [.command, .shift], Selector(("redo:"))),
+            ("x", .command, #selector(NSText.cut(_:))),
+            ("c", .command, #selector(NSText.copy(_:))),
+            ("v", .command, #selector(NSText.paste(_:))),
+            ("a", .command, #selector(NSText.selectAll(_:)))
+        ]
+        try expect(editItems.count == expectedEdit.count, "Edit menu count")
+        for (item, expected) in zip(editItems, expectedEdit) {
+            try expect(item.target == nil &&
+                       item.keyEquivalent == expected.0 &&
+                       item.keyEquivalentModifierMask == expected.1 &&
+                       item.action == expected.2 &&
+                       (editor.responds(to: expected.2) || probeWindow.responds(to: expected.2)),
+                       "Edit action \(expected.2)")
+        }
+    }
+    print("PASS accessory NSApp.mainMenu Cmd+, Cmd+W Cmd+Q and Edit responder actions")
 }
 
 @MainActor private func checkS1B(suite: String) throws {
@@ -193,13 +235,18 @@ let args = CommandLine.arguments
     try expect(!session.hasActiveEscapeHotKey, "inactive")
     session.begin(geometry: geometry, desktop: top, mode: .selection)
     try expect(session.hasActiveEscapeHotKey, "session Escape")
+    session.resumeEscapeHotKey()
+    try expect(session.hasActiveEscapeHotKey, "idempotent resume")
+    session.begin(geometry: geometry, desktop: top, mode: .selection)
+    try expect(session.hasActiveEscapeHotKey, "idempotent begin")
+    session.present(right)
     session.suspendEscapeHotKey()
     try expect(!session.hasActiveEscapeHotKey, "modal suspension")
     session.resumeEscapeHotKey()
     try expect(session.hasActiveEscapeHotKey, "modal resume")
     session.teardown()
     try expect(!session.hasActiveEscapeHotKey, "Escape release")
-    print("PASS Carbon Escape registration, modal suspension, resume and teardown")
+    print("PASS Carbon Escape registration, idempotent begin/resume, lazy panel mount and teardown")
 }
 
 @MainActor private func checkS1C(suite: String) throws {
@@ -229,11 +276,16 @@ let args = CommandLine.arguments
     let defaults = AppConfig.shared.defaults
     let saved = defaults.persistentDomain(forName: suite)
     defer {
-        for key in ["color_hex", "app_name", "app_title"] { defaults.set(saved?[key], forKey: key) }
+        for key in ["color_hex", "app_name", "app_title", "lang", "save_dir"] {
+            defaults.set(saved?[key], forKey: key)
+        }
+        L10n.reload()
     }
+    let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+    let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
     let format = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
     let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 32,
-                            space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: format)!
+                            space: p3, bitmapInfo: format)!
     context.data!.storeBytes(of: UInt32(0xFF0ABC42), toByteOffset: 32 + 8, as: UInt32.self)
     let frame = CGRect(x: 0, y: 0, width: 2, height: 2)
     let snapshot = DisplaySnapshot(displayID: 1, appKitFrame: frame, quartzFrame: frame, safeTopInset: 0,
@@ -245,7 +297,61 @@ let args = CommandLine.arguments
     AppConfig.shared.colorHex.toggle()
     lens.follow(CGPoint(x: 1, y: 0.5), in: bounds)
     try expect(lens.color == "10, 188, 66" && !defaults.bool(forKey: "color_hex"), "RGB")
-    print("PASS Retina pixel, padded BGRA row, Display P3, uppercase HEX and persisted RGB")
+
+    let big32Info = CGBitmapInfo([.byteOrder32Big, CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue)])
+    let big32Image = CGImage(width: 1, height: 1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4,
+                             space: srgb, bitmapInfo: big32Info,
+                             provider: CGDataProvider(data: Data([0xFF, 0x12, 0x34, 0x56]) as CFData)!,
+                             decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    let big32Pixels = DisplaySnapshot.Pixels(big32Image)
+    try expect(big32Pixels.color(x: 0, y: 0, hex: true) == "#123456" &&
+               big32Pixels.color(x: 0, y: 0, hex: false) == "18, 52, 86", "byteOrder32Big 8-bpc XRGB")
+
+    let rgbaInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
+    let rgbaImage = CGImage(width: 1, height: 1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4,
+                            space: srgb, bitmapInfo: rgbaInfo,
+                            provider: CGDataProvider(data: Data([0xCA, 0xFE, 0x09, 0xFF]) as CFData)!,
+                            decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    try expect(DisplaySnapshot.Pixels(rgbaImage).color(x: 0, y: 0, hex: true) == "#CAFE09", "default RGBA")
+
+    let big16Info = CGBitmapInfo([.byteOrder16Big, CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue)])
+    try expect(big16Info.contains(.byteOrder32Little), "CGBitmapInfo bit overlap precondition")
+    let deep16Data = Data([0x24, 0x24, 0x68, 0x68, 0xAC, 0xAC, 0xFF, 0xFF])
+    let deep16Image = CGImage(width: 1, height: 1, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: 8,
+                              space: p3, bitmapInfo: big16Info,
+                              provider: CGDataProvider(data: deep16Data as CFData)!,
+                              decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    try expect(deep16Image.byteOrderInfo == .order16Big && deep16Image.byteOrderInfo != .order32Little,
+               "byteOrderInfo disambiguates byteOrder16Big")
+    let deep16Pixels = DisplaySnapshot.Pixels(deep16Image)
+    try expect(deep16Pixels.color(x: 0, y: 0, hex: true) == "#2468AC" &&
+               deep16Pixels.color(x: 0, y: 0, hex: false) == "36, 104, 172", "byteOrder16Big 16-bpc Display P3")
+    print("PASS Retina BGRA, byteOrder32Big, RGBA and byteOrder16Big 16-bpc Display P3 pixel sampling")
+
+    let pooled = OverlayPanel()
+    defer { pooled.park() }
+    pooled.setFrame(bounds, display: false)
+    pooled.canvas.show(snapshot)
+    pooled.canvas.render(rect: CGRect(x: 40, y: 40, width: 240, height: 160), editing: true,
+                         dimensions: "480 × 320", showActions: true, safeTop: 0)
+    let visibleOrigin = pooled.canvas.capsuleState.origin
+    var distinctCapsules = Set<String>()
+    for language in L10n.languages {
+        AppConfig.shared.lang = language
+        let expectedTitles = ["SC_SAVE", "SC_CANCEL", "SC_COPY"].map(L10n.tr)
+        let state = pooled.canvas.capsuleState
+        try expect(pooled.canvas.actionTitles == expectedTitles &&
+                   !state.isHidden && state.origin == visibleOrigin && state.isAboveMagnifier,
+                   "pooled capsule refresh \(language)")
+        distinctCapsules.insert(expectedTitles.joined(separator: "|"))
+    }
+    try expect(distinctCapsules.count == 8, "eight distinct capsule localizations")
+    pooled.canvas.clear()
+    AppConfig.shared.lang = "en"
+    try expect(pooled.canvas.capsuleState.isHidden &&
+               pooled.canvas.actionTitles == ["SC_SAVE", "SC_CANCEL", "SC_COPY"].map(L10n.tr),
+               "hidden capsule language refresh")
+    print("PASS pooled OverlayCanvasView capsule live refresh across 8 languages")
 
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
@@ -260,6 +366,10 @@ let args = CommandLine.arguments
     try expect(name.baseName.hasPrefix("Sample_") && next.lastPathComponent == name.baseName + "_2.png", "collision")
     print("PASS quick PNG with application prefix and same-second _2.png")
 
+    defaults.set(99, forKey: "app_title")
+    _ = CaptureSettingsView()
+    defaults.set(0, forKey: "app_title")
+
     let timer = DelayCountdownController()
     var captures = 0
     timer.onCapture = {
@@ -269,6 +379,8 @@ let args = CommandLine.arguments
     let panel = timer.start(seconds: 5, on: screen)
     try expect(timer.hasActiveEscapeHotKey && timer.secondsRemaining == 5 &&
                panel.styleMask.contains(.nonactivatingPanel) && !panel.canBecomeKey, "countdown start")
+    _ = timer.start(seconds: 4, on: screen)
+    try expect(timer.hasActiveEscapeHotKey && timer.secondsRemaining == 4 && captures == 0, "idempotent countdown start")
     timer.cancel()
     try expect(!timer.hasActiveEscapeHotKey && timer.secondsRemaining == 0 && captures == 0, "cancel")
     _ = timer.start(seconds: 3, on: screen)
@@ -276,7 +388,32 @@ let args = CommandLine.arguments
     timer.captureNow()
     try expect(captures == 1 && !timer.hasActiveEscapeHotKey, "clean handoff")
     timer.onCapture = nil
-    print("PASS nonactivating countdown, cancellation, Escape release before single capture")
+
+    defaults.set(dir.path, forKey: "save_dir")
+    let coordinator = CaptureCoordinator()
+    coordinator.startCountdown(seconds: 5)
+    try expect(coordinator.countdown.secondsRemaining == 5 && coordinator.countdown.hasActiveEscapeHotKey,
+               "coordinator countdown active")
+    coordinator.quickCapture()
+    try expect(coordinator.countdown.secondsRemaining == 0 && !coordinator.countdown.hasActiveEscapeHotKey &&
+               coordinator.isQuickCapturing, "quickCapture cancels countdown and guards re-entry")
+    coordinator.quickCapture()
+    coordinator.startCountdown(seconds: 5)
+    try expect(coordinator.countdown.secondsRemaining == 0, "re-entry blocked during quickCapture")
+    let deadline = Date(timeIntervalSinceNow: 5)
+    while coordinator.isQuickCapturing && Date() < deadline {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+    }
+    coordinator.flushSaves()
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+    QuickToastPanel.dismiss()
+    try expect(!coordinator.isQuickCapturing && !coordinator.countdown.hasActiveEscapeHotKey,
+               "quickCapture finished cleanly")
+    let probeSession = OverlaySessionController()
+    probeSession.begin(geometry: DisplayGeometry(screens: [screen]), desktop: screen.frame, mode: .selection)
+    try expect(probeSession.hasActiveEscapeHotKey, "no leaked exclusive Escape hotkey")
+    probeSession.teardown()
+    print("PASS nonactivating countdown, idempotent restart, quickCapture race cancellation and Escape release")
 }
 
 @MainActor func measureS1(_ mode: String, capture: () -> Void, preferences: () -> SettingsWindowController) async throws {

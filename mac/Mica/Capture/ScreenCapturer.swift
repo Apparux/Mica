@@ -22,21 +22,28 @@ import os
 
     private var topology: Topology?
     private var warmup: Task<Void, Never>?
+    private var excludedApps = [SCRunningApplication]()
+    var hasExcludedSelf: Bool { !excludedApps.isEmpty }
 
     func warmUpTopologyIfPermitted() {
         warmup?.cancel()
         topology = nil
         guard PermissionState.granted else { return }
+        let fallback = excludedApps
         warmup = Task {
-            let result = try? await Self.enumerate()
+            guard let result = try? await Self.enumerate(fallbackExcluded: fallback) else { return }
+            if !result.excluded.isEmpty { excludedApps = result.excluded }
             if !Task.isCancelled { topology = result }
         }
     }
 
-    private nonisolated static func enumerate() async throws -> Topology {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        return Topology(displays: Dictionary(uniqueKeysWithValues: content.displays.map { ($0.displayID, $0) }),
-                        excluded: content.applications.filter { $0.processID == getpid() })
+    private nonisolated static func enumerate(fallbackExcluded: [SCRunningApplication]) async throws -> Topology {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        return autoreleasepool {
+            let current = content.applications.filter { $0.processID == getpid() }
+            return Topology(displays: Dictionary(uniqueKeysWithValues: content.displays.map { ($0.displayID, $0) }),
+                            excluded: current.isEmpty ? fallbackExcluded : current)
+        }
     }
 
     private nonisolated static func windows() -> [WindowCandidate] {
@@ -94,7 +101,8 @@ import os
             defer { poster.endInterval("Enumerate", enumeration) }
             if topology?.matches(screens) != true {
                 warmup?.cancel()
-                let fresh = try await Self.enumerate()
+                let fresh = try await Self.enumerate(fallbackExcluded: excludedApps)
+                if !fresh.excluded.isEmpty { excludedApps = fresh.excluded }
                 try Task.checkCancellation()
                 topology = fresh
             }

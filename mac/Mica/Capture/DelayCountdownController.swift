@@ -15,6 +15,9 @@ import Carbon
     var onCapture: (() -> Void)?
 
     func start(seconds: Int, on screen: NSScreen) -> NSPanel {
+        if panel != nil || tip != nil || link != nil || escape != nil || handler != nil {
+            cancel()
+        }
         let frame = CGRect(x: screen.frame.midX - 36, y: screen.frame.maxY - screen.safeAreaInsets.top - 88,
                            width: 72, height: 72)
         let window = Self.makePanel(frame)

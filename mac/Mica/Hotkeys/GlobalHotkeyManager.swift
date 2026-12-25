@@ -50,9 +50,10 @@ import Carbon
 
         var systemKeys: Unmanaged<CFArray>?
         let result = CopySymbolicHotKeys(&systemKeys)
-        let shortcuts = systemKeys?.takeRetainedValue() as? [NSDictionary]
-        let reserved = shortcuts?.filter { $0[kHISymbolicHotKeyEnabled] as? Bool == true }
+        let rawKeys = systemKeys?.takeRetainedValue()
         if result != noErr { NSLog("CopySymbolicHotKeys failed (%d)", result) }
+        let shortcuts = result == noErr ? (rawKeys as? [NSDictionary]) : nil
+        let reserved = shortcuts?.filter { ($0[kHISymbolicHotKeyEnabled] as? Bool) == true } ?? []
 
         let config = AppConfig.shared
         var warned = Set(config.hotkeysWarned.split(separator: ",").map(String.init))
@@ -64,9 +65,9 @@ import Carbon
             if binding?.isUnset == true { continue }
             let id = EventHotKeyID(signature: 0x4D494341, id: UInt32(index))
             var ref: EventHotKeyRef?
-            if handler != nil, let binding, let code = binding.keyCode, let reserved,
-               !reserved.contains(where: { $0[kHISymbolicHotKeyCode] as? UInt32 == code &&
-                   $0[kHISymbolicHotKeyModifiers] as? UInt32 == binding.carbonModifiers }),
+            if handler != nil, let binding, let code = binding.keyCode,
+               !reserved.contains(where: { ($0[kHISymbolicHotKeyCode] as? NSNumber)?.uint32Value == code &&
+                   ($0[kHISymbolicHotKeyModifiers] as? NSNumber)?.uint32Value == binding.carbonModifiers }),
                RegisterEventHotKey(code, binding.carbonModifiers, id, GetApplicationEventTarget(),
                                    OptionBits(kEventHotKeyExclusive), &ref) == noErr, let ref {
                 registrations[action] = ref

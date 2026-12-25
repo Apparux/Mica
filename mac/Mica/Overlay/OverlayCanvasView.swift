@@ -44,9 +44,46 @@ final class OverlayCanvasView: NSView {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited,
                                                                .mouseMoved, .enabledDuringMouseDrag],
                                        owner: self))
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadCapsule),
+                                               name: .micaLanguageDidChange, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func reloadCapsule() {
+        let hidden = capsule.isHidden
+        let origin = capsule.frame.origin
+        capsule.removeFromSuperview()
+        capsule = makeCapsule()
+        capsule.setFrameOrigin(origin)
+        capsule.isHidden = hidden
+        if let magnifier {
+            addSubview(capsule, positioned: .above, relativeTo: magnifier)
+        } else {
+            addSubview(capsule)
+        }
+    }
+
+    var actionTitles: [String] {
+        let row: NSView?
+        if #available(macOS 26.0, *), let glass = capsule as? NSGlassEffectView {
+            row = glass.contentView
+        } else {
+            row = capsule.subviews.first
+        }
+        return row?.subviews.compactMap { ($0 as? NSButton)?.title } ?? []
+    }
+
+    var capsuleState: (isHidden: Bool, origin: CGPoint, isAboveMagnifier: Bool) {
+        let above: Bool
+        if let magnifier, let mIndex = subviews.firstIndex(of: magnifier),
+           let cIndex = subviews.firstIndex(of: capsule) {
+            above = cIndex > mIndex
+        } else {
+            above = subviews.contains(capsule)
+        }
+        return (capsule.isHidden, capsule.frame.origin, above)
+    }
 
     private func makeCapsule() -> NSView {
         let actions = [("SC_SAVE", "square.and.arrow.down", "⌘S", #selector(saveImage)),
