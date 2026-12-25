@@ -3,7 +3,7 @@
 
 #include "shared/base.h"
 
-#define MICA_VERSION L"2.3.1"
+#define MICA_VERSION L"2.3.2"
 
 #ifndef DAEMON_CLASS
 #define DAEMON_CLASS L"Mica.daemon"
