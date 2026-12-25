@@ -279,6 +279,82 @@ let args = CommandLine.arguments
     print("PASS nonactivating countdown, cancellation, Escape release before single capture")
 }
 
+@MainActor func measureS1(_ mode: String, capture: () -> Void, preferences: () -> SettingsWindowController) async throws {
+    enum Failure: Error { case mode, handshake, timeout, selection, teardown }
+    func sample(_ phase: String) async throws {
+        print("PHASE=\(phase) pid=\(getpid())")
+        fflush(stdout)
+        let ack = await Task.detached { readLine() }.value
+        guard ack == "sampled" else { throw Failure.handshake }
+    }
+
+    func freeze() async throws -> OverlayPanel {
+        capture()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while .now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            let panels = NSApp.windows.compactMap { $0 as? OverlayPanel }.filter(\.isVisible)
+            if panels.count == NSScreen.screens.count,
+               let panel = panels.first(where: { $0.canvas.sampledColor != nil }) { return panel }
+        }
+        throw Failure.timeout
+    }
+
+    func select(_ panel: OverlayPanel) throws {
+        let start = CGPoint(x: panel.frame.width / 3, y: panel.frame.height / 2)
+        let end = CGPoint(x: start.x + 240, y: start.y + 140)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: type == .leftMouseDown ? start : end,
+                                          modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: panel.windowNumber, context: nil, eventNumber: 0,
+                                          clickCount: 1, pressure: 1)!
+            panel.sendEvent(event)
+            if type == .leftMouseDragged && panel.canvas.sampledColor == nil { throw Failure.selection }
+        }
+    }
+
+    if mode == "latency" {
+        try await Task.sleep(for: .seconds(1))
+        for _ in 1...10 {
+            let panel = try await freeze()
+            panel.canvas.session!.escape()
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        return
+    }
+    guard mode == "stress" else { throw Failure.mode }
+    AppConfig.shared.defaults.set(false, forKey: "exit_ask")
+    try await Task.sleep(for: .seconds(10))
+    try await sample("BASELINE")
+    let file = URL(filePath: "build/s1-metrics/selection-\(getpid()).png")
+    for round in 1...20 {
+        let panel = try await freeze()
+        let session = panel.canvas.session!
+        try select(panel)
+        try await Task.sleep(for: .milliseconds(50))
+        if round == 20 { try await sample("PEAK") }
+        if round.isMultiple(of: 2) { session.escape() }
+        if !round.isMultiple(of: 2) {
+            session.onSave = { image, _ in
+                try MicaSurface.writeImage(image, format: .png, to: file)
+                return true
+            }
+            session.save()
+            try FileManager.default.removeItem(at: file)
+        }
+        guard !session.hasActiveEscapeHotKey, !panel.isVisible else { throw Failure.teardown }
+        let settings = preferences()
+        try await Task.sleep(for: .milliseconds(100))
+        settings.close()
+        print("ROUND=\(round) screens=\(NSScreen.screens.count) result=\(round.isMultiple(of: 2) ? "cancel" : "png")")
+    }
+    let end = ContinuousClock.now
+    try await Task.sleep(until: end + .seconds(5), clock: .continuous)
+    try await sample("IDLE_5S")
+    try await Task.sleep(until: end + .seconds(30), clock: .continuous)
+    try await sample("IDLE_30S")
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
