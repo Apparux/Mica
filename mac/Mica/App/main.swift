@@ -2,20 +2,6 @@ import AppKit
 
 let args = CommandLine.arguments
 
-if let index = args.firstIndex(of: "--s0-export") {
-    guard index + 2 == args.count else {
-        FileHandle.standardError.write(Data("Usage: Mica --s0-export <path>\n".utf8))
-        exit(1)
-    }
-    do {
-        try S0AnnotationPreview.exportPNG(to: args[index + 1])
-        exit(0)
-    } catch {
-        FileHandle.standardError.write(Data("Mica: \(error)\n".utf8))
-        exit(1)
-    }
-}
-
 @MainActor private func checkS1A(suite: String) throws {
     struct Failure: Error { let check: String }
     func expect(_ ok: Bool, _ check: String) throws {
@@ -111,20 +97,130 @@ if let index = args.firstIndex(of: "--s0-export") {
     print("PASS Carbon registration, conflict notification, disable and restore")
 }
 
+@MainActor private func checkS1B(suite: String) throws {
+    struct Failure: Error { let check: String }
+    func expect(_ ok: Bool, _ check: String) throws {
+        if !ok { throw Failure(check: check) }
+    }
+
+    let geometry = DisplayGeometry(primaryHeight: 982)
+    let point = AppKitPt(point: CGPoint(x: -79.5, y: 1024))
+    let quartz = geometry.toQuartz(point)
+    try expect(quartz.point == CGPoint(x: -79.5, y: -42) && geometry.toAppKit(quartz).point == point.point,
+               "negative display point")
+    let above = CGRect(x: -800, y: 982, width: 1920, height: 1080)
+    let top = geometry.toQuartz(above)
+    try expect(top.minY == -1080 && geometry.toAppKit(top) == above, "display above primary")
+    let screen = NSScreen.screens[0]
+    let outer = CGPoint(x: screen.frame.maxX, y: screen.frame.maxY)
+    try expect(DisplayGeometry.screenUnderPoint(outer, in: [screen]) == screen, "open corner")
+    print("PASS AppKit/Quartz round trips, negative origins and nearest screen at open corner")
+
+    let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+    func snapshot(id: CGDirectDisplayID, frame: CGRect, scale: CGFloat, space: CGColorSpace) -> DisplaySnapshot {
+        let context = CGContext(data: nil, width: Int(frame.width * scale), height: Int(frame.height * scale),
+                                bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: context.width, height: 1))
+        return DisplaySnapshot(displayID: id, appKitFrame: geometry.toAppKit(frame), quartzFrame: frame,
+                               safeTopInset: 0, scale: scale, colorSpace: NSColorSpace(cgColorSpace: space),
+                               cgImage: context.makeImage()!)
+    }
+
+    let left = snapshot(id: 1, frame: CGRect(x: -6, y: -2, width: 6, height: 4), scale: 1,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!)
+    let right = snapshot(id: 2, frame: CGRect(x: 0, y: 0, width: 6, height: 4), scale: 2, space: p3)
+    let rect = CGRect(x: 0.5, y: 1.5, width: 3.5, height: 2)
+    let pixels = right.pixels(rect).clip
+    try expect(pixels.left == 1 && pixels.top == 3 && pixels.right == 8 && pixels.bottom == 7, "half-open clip")
+    let frames = [left, right]
+    let cross = CGRect(x: -2.5, y: -1, width: 5, height: 4)
+    guard let crop = MicaSurface.cropSelection(rect, from: frames),
+          let composite = MicaSurface.cropSelection(cross, from: frames)
+    else { throw Failure(check: "crop") }
+    try expect(crop.image.width == 7 && crop.image.height == 4 && crop.pointSize == rect.size &&
+               crop.image.colorSpace == right.cgImage.colorSpace, "native crop and profile")
+    let image = composite.image
+    try expect(image.width == 10 && image.height == 8 && image.colorSpace == p3, "mixed scale output")
+    let data = image.dataProvider!.data!
+    func red(_ x: Int, _ y: Int) -> UInt8 { CFDataGetBytePtr(data)[y * image.bytesPerRow + x * 4] }
+    try expect(red(4, 0) == 255 && red(5, 0) == 0 && red(5, 2) == 255 && red(4, 4) == 0 &&
+               red(4, 7) == 0 && red(5, 7) == 255, "vertical orientation, seam and black gaps")
+    print("PASS 1:1 Retina clip, 1x/2x composition, Display P3, half-pixel seam and black gaps")
+
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let formats: [(String, MicaSurface.ImageFormat)] = [("png", .png), ("jpg", .jpeg(quality: 0.92))]
+    for (ext, format) in formats {
+        let url = dir.appendingPathComponent("capture.\(ext)")
+        try MicaSurface.writeImage(crop.image, format: format, to: url)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure(check: ext) }
+        try expect(decoded.colorSpace == p3 && decoded.width == 7 && decoded.height == 4, "\(ext) profile")
+    }
+    print("PASS PNG and JPEG ImageIO round trips with native ICC and dimensions")
+
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defer { defaults.set(saved?["file_name"], forKey: "file_name") }
+    let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 4, day: 5,
+                                                                        hour: 6, minute: 7, second: 8))!
+    let expected = ["Mica_2026-04-05_06-07-08", "Mica_20260405_060708", "Screenshot_2026-04-05_06-07-08",
+                    "Screenshot_20260405_060708", "2026-04-05_06-07-08", "20260405_060708", "20260405060708"]
+    for (index, template) in FileNaming.templates.enumerated() {
+        defaults.set(template, forKey: "file_name")
+        try expect(FileNaming(defaults: defaults, window: nil, date: date).baseName == expected[index], template)
+    }
+    let long = String(repeating: "a", count: 39)
+    try expect(FileNaming.sanitizeAppPrefix(" ...A\u{3000} B:*?/.ApP") == "A B" &&
+               FileNaming.sanitizeAppPrefix(long + "😀.EXE") == long, "UTF-16 and forbidden characters")
+    for index in 2...99 {
+        let url = try FileNaming.resolveUniqueFileURL(dir: dir, baseName: "capture", ext: "png")
+        try expect(url.lastPathComponent == "capture_\(index).png", "collision \(index)")
+        try Data().write(to: url)
+    }
+    do {
+        _ = try FileNaming.resolveUniqueFileURL(dir: dir, baseName: "capture", ext: "png")
+        throw Failure(check: "exhausted names")
+    } catch CocoaError.fileWriteFileExists {}
+    print("PASS seven filename formats, UTF-16 prefix and collision range _2..._99")
+
+    let session = OverlaySessionController()
+    try expect(!session.hasActiveEscapeHotKey, "inactive")
+    session.begin(geometry: geometry, desktop: top, copyOnSelect: false)
+    try expect(session.hasActiveEscapeHotKey, "session Escape")
+    session.suspendEscapeHotKey()
+    try expect(!session.hasActiveEscapeHotKey, "modal suspension")
+    session.resumeEscapeHotKey()
+    try expect(session.hasActiveEscapeHotKey, "modal resume")
+    session.teardown()
+    try expect(!session.hasActiveEscapeHotKey, "Escape release")
+    print("PASS Carbon Escape registration, modal suspension, resume and teardown")
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        guard index + 1 < args.count, args[index + 1] == "s1a", let suite = AppConfig.defaultsSuite else {
-            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a\n".utf8))
+        guard index + 1 < args.count, ["s1a", "s1b"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
+            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b\n".utf8))
             exit(1)
         }
         do {
+            if args[index + 1] == "s1b" {
+                try checkS1B(suite: suite)
+                print("S1B_SELF_TEST_OK")
+                exit(0)
+            }
             try checkS1A(suite: suite)
             print("S1A_SELF_TEST_OK")
             exit(0)
         } catch {
-            FileHandle.standardError.write(Data("S1-A failed: \(error)\n".utf8))
+            FileHandle.standardError.write(Data("\(args[index + 1]) failed: \(error)\n".utf8))
             exit(1)
         }
     }

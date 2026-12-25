@@ -1,0 +1,143 @@
+import AppKit
+import ScreenCaptureKit
+import os
+
+@MainActor final class ScreenCapturer {
+    static let poster = OSSignposter(subsystem: "io.github.dark-hxx.Mica", category: "Capture")
+
+    private struct Topology {
+        let displays: [CGDirectDisplayID: SCDisplay]
+        let excluded: [SCRunningApplication]
+
+        func matches(_ screens: [NSScreen]) -> Bool {
+            screens.allSatisfy { screen in
+                guard let display = displays[screen.displayID] else { return false }
+                let mode = CGDisplayCopyDisplayMode(display.displayID)
+                return display.frame == CGDisplayBounds(display.displayID) &&
+                    mode?.pixelWidth == Int(screen.frame.width * screen.backingScaleFactor) &&
+                    mode?.pixelHeight == Int(screen.frame.height * screen.backingScaleFactor)
+            }
+        }
+    }
+
+    private var topology: Topology?
+    private var warmup: Task<Void, Never>?
+
+    func warmUpTopologyIfPermitted() {
+        warmup?.cancel()
+        topology = nil
+        guard PermissionState.granted else { return }
+        warmup = Task {
+            let result = try? await Self.enumerate()
+            if !Task.isCancelled { topology = result }
+        }
+    }
+
+    private nonisolated static func enumerate() async throws -> Topology {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        return Topology(displays: Dictionary(uniqueKeysWithValues: content.displays.map { ($0.displayID, $0) }),
+                        excluded: content.applications.filter { $0.processID == getpid() })
+    }
+
+    private nonisolated static func windows() -> [WindowCandidate] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [NSDictionary] ?? []
+        return list.compactMap { info in
+            guard let id = info[kCGWindowNumber] as? CGWindowID,
+                  let pid = info[kCGWindowOwnerPID] as? pid_t, pid != getpid(),
+                  let layer = info[kCGWindowLayer] as? Int, layer >= 0, layer < CGWindowLevelForKey(.screenSaverWindow),
+                  let alpha = info[kCGWindowAlpha] as? Double, alpha > 0.01,
+                  info[kCGWindowIsOnscreen] as? Bool == true,
+                  let bounds = info[kCGWindowBounds] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds), rect.width >= 2, rect.height >= 2
+            else { return nil }
+            let owner = info[kCGWindowOwnerName] as? String ?? ""
+            if owner == "Dock" && layer == 0 { return nil }
+            return WindowCandidate(windowID: id, ownerPID: pid, ownerName: owner,
+                                   title: info[kCGWindowName] as? String ?? "", quartzBounds: rect)
+        }
+    }
+
+    private nonisolated static func freeze(_ display: SCDisplay, excluding apps: [SCRunningApplication]) async throws -> CGImage {
+        let filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
+        if #available(macOS 14.2, *) { filter.includeMenuBar = true }
+        let config = SCStreamConfiguration()
+        config.width = Int(Float(display.width) * filter.pointPixelScale)
+        config.height = Int(Float(display.height) * filter.pointPixelScale)
+        config.showsCursor = false
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    func capture(interval: OSSignpostIntervalState, geometry: DisplayGeometry, screens: [NSScreen],
+                 cursor: NSScreen, present: (DisplaySnapshot) -> Void,
+                 candidates: ([WindowCandidate]) -> Void) async throws {
+        let poster = Self.poster
+        var presented = false
+        defer {
+            if !presented { poster.endInterval("HotkeyToFreeze", interval, "cancelled") }
+        }
+        let enumeration = poster.beginInterval("Enumerate")
+        do {
+            defer { poster.endInterval("Enumerate", enumeration) }
+            if topology?.matches(screens) != true {
+                warmup?.cancel()
+                let fresh = try await Self.enumerate()
+                try Task.checkCancellation()
+                topology = fresh
+            }
+        }
+        guard let topology, screens.allSatisfy({ topology.displays[$0.displayID] != nil })
+        else { throw CocoaError(.fileReadUnknown) }
+
+        enum Result {
+            case image(CGDirectDisplayID, CGImage)
+            case windows([WindowCandidate])
+        }
+
+        let cursorID = cursor.displayID
+        try await withThrowingTaskGroup(of: Result.self) { group in
+            for screen in screens.sorted(by: { $0 == cursor && $1 != cursor }) {
+                let display = topology.displays[screen.displayID]!
+                group.addTask(priority: screen == cursor ? .high : .userInitiated) {
+                    let timing = display.displayID == cursorID ? poster.beginInterval("CursorCapture") : nil
+                    defer {
+                        if let timing { poster.endInterval("CursorCapture", timing) }
+                    }
+                    let image = try await Self.freeze(display, excluding: topology.excluded)
+                    return .image(display.displayID, image)
+                }
+            }
+            group.addTask { .windows(Self.windows()) }
+            var pending = [DisplaySnapshot]()
+            for try await result in group {
+                try Task.checkCancellation()
+                switch result {
+                case .windows(let list):
+                    candidates(list)
+                case .image(let id, let image):
+                    let screen = screens.first { $0.displayID == id }!
+                    let snapshot = DisplaySnapshot(displayID: id, appKitFrame: screen.frame,
+                                                   quartzFrame: geometry.toQuartz(screen.frame),
+                                                   safeTopInset: screen.safeAreaInsets.top,
+                                                   scale: screen.backingScaleFactor, colorSpace: screen.colorSpace,
+                                                   cgImage: image)
+                    if presented {
+                        present(snapshot)
+                        continue
+                    }
+                    if id != cursorID {
+                        pending.append(snapshot)
+                        continue
+                    }
+                    let timing = poster.beginInterval("Present")
+                    present(snapshot)
+                    CATransaction.flush()
+                    poster.endInterval("Present", timing)
+                    poster.endInterval("HotkeyToFreeze", interval)
+                    presented = true
+                    pending.forEach(present)
+                }
+            }
+        }
+    }
+}
