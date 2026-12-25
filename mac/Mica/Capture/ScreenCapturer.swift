@@ -61,9 +61,22 @@ import os
     private nonisolated static func freeze(_ display: SCDisplay, excluding apps: [SCRunningApplication]) async throws -> CGImage {
         let filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
         if #available(macOS 14.2, *) { filter.includeMenuBar = true }
+        let width = Int(Float(display.width) * filter.pointPixelScale)
+        let height = Int(Float(display.height) * filter.pointPixelScale)
+        if #available(macOS 26.0, *) {
+            let config = SCScreenshotConfiguration()
+            config.width = width
+            config.height = height
+            config.showsCursor = false
+            config.displayIntent = .local
+            config.dynamicRange = .sdr
+            let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: config)
+            guard let image = output.sdrImage else { throw CocoaError(.fileReadUnknown) }
+            return image
+        }
         let config = SCStreamConfiguration()
-        config.width = Int(Float(display.width) * filter.pointPixelScale)
-        config.height = Int(Float(display.height) * filter.pointPixelScale)
+        config.width = width
+        config.height = height
         config.showsCursor = false
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
@@ -94,21 +107,14 @@ import os
             case windows([WindowCandidate])
         }
 
-        let cursorID = cursor.displayID
+        let primary = topology.displays[cursor.displayID]!
         try await withThrowingTaskGroup(of: Result.self) { group in
-            for screen in screens.sorted(by: { $0 == cursor && $1 != cursor }) {
-                let display = topology.displays[screen.displayID]!
-                group.addTask(priority: screen == cursor ? .high : .userInitiated) {
-                    let timing = display.displayID == cursorID ? poster.beginInterval("CursorCapture") : nil
-                    defer {
-                        if let timing { poster.endInterval("CursorCapture", timing) }
-                    }
-                    let image = try await Self.freeze(display, excluding: topology.excluded)
-                    return .image(display.displayID, image)
-                }
+            group.addTask(priority: .high) {
+                let timing = poster.beginInterval("CursorCapture")
+                defer { poster.endInterval("CursorCapture", timing) }
+                return .image(primary.displayID, try await Self.freeze(primary, excluding: topology.excluded))
             }
             group.addTask { .windows(Self.windows()) }
-            var pending = [DisplaySnapshot]()
             for try await result in group {
                 try Task.checkCancellation()
                 switch result {
@@ -125,17 +131,19 @@ import os
                         present(snapshot)
                         continue
                     }
-                    if id != cursorID {
-                        pending.append(snapshot)
-                        continue
-                    }
                     let timing = poster.beginInterval("Present")
                     present(snapshot)
                     CATransaction.flush()
                     poster.endInterval("Present", timing)
                     poster.endInterval("HotkeyToFreeze", interval)
                     presented = true
-                    pending.forEach(present)
+                    // Keep secondary capture requests out of the cursor display's WindowServer transaction.
+                    for other in screens where other != cursor {
+                        let display = topology.displays[other.displayID]!
+                        group.addTask {
+                            .image(display.displayID, try await Self.freeze(display, excluding: topology.excluded))
+                        }
+                    }
                 }
             }
         }

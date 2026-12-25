@@ -2,15 +2,18 @@ import AppKit
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private let screenshot = NSMenuItem()
-    private let quick = NSMenuItem()
-    private let delay = NSMenuItem()
-    private let picker = NSMenuItem()
-    private let permission = NSMenuItem()
-    private let disable = NSMenuItem()
-    private let quit = NSMenuItem()
+    private lazy var screenshot = NSMenuItem()
+    private lazy var quick = NSMenuItem()
+    private lazy var delay = NSMenuItem()
+    private lazy var picker = NSMenuItem()
+    private lazy var permission = NSMenuItem()
+    private lazy var disable = NSMenuItem()
+    private lazy var preferences = NSMenuItem()
+    private var settings: SettingsWindowController?
+    private var disabledBeforeRecording: Bool?
+    private lazy var quit = NSMenuItem()
     private let hotkeys = GlobalHotkeyManager()
-    private let coordinator = CaptureCoordinator()
+    private lazy var coordinator = CaptureCoordinator()
     private lazy var guide = PermissionGuideWindowController { [weak self] in self?.restart() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -22,34 +25,59 @@ import AppKit
 
         let menu = NSMenu()
         menu.delegate = self
-        for (entry, action) in [(screenshot, HotkeyAction.capture), (quick, .quickCapture), (picker, .colorPicker)] {
-            entry.target = self
-            entry.action = #selector(menuCapture(_:))
-            entry.representedObject = action
-        }
-        delay.target = self
         coordinator.countdown.onChange = { [weak self] in self?.refreshDelay() }
-        permission.target = self
-        permission.action = #selector(showGuide)
-        disable.target = self
-        disable.action = #selector(toggleHotkeys)
-        quit.action = #selector(NSApplication.terminate(_:))
-        quit.keyEquivalent = "q"
-        menu.items = [screenshot, quick, delay, picker, .separator(), permission, disable, .separator(), quit]
         item.menu = menu
         NotificationCenter.default.addObserver(self, selector: #selector(refreshMenu),
                                                name: .micaLanguageDidChange, object: nil)
         hotkeys.onTrigger = { [weak self] action in self?.handle(action) }
         hotkeys.onConflict = { [weak self] keys in self?.warn(keys) }
         hotkeys.registerHotkeys()
-        refreshMenu()
+
+        if let index = args.firstIndex(of: "--measure-s1") {
+            guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1), PermissionState.granted else {
+                FileHandle.standardError.write(Data("Measurement needs an isolated suite and screen recording access.\n".utf8))
+                exit(1)
+            }
+            Task {
+                do {
+                    try await measureS1(args[index + 1], capture: { self.handle(.capture) }, preferences: {
+                        self.presentSettings(.general)
+                        return self.settings!
+                    })
+                    NSApp.terminate(nil)
+                } catch {
+                    FileHandle.standardError.write(Data("S1 measurement failed: \(error)\n".utf8))
+                    exit(1)
+                }
+            }
+            return
+        }
 
         if CommandLine.arguments.contains("--recheck") || (!config.onboardingShown && !PermissionState.granted) {
             showGuide()
         }
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) { refreshMenu() }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        defer { refreshMenu() }
+        guard menu.items.isEmpty else { return }
+        for (entry, action) in [(screenshot, HotkeyAction.capture), (quick, .quickCapture), (picker, .colorPicker)] {
+            entry.target = self
+            entry.action = #selector(menuCapture(_:))
+            entry.representedObject = action
+        }
+        delay.target = self
+        permission.target = self
+        permission.action = #selector(showGuide)
+        disable.target = self
+        disable.action = #selector(toggleHotkeys)
+        preferences.target = self
+        preferences.action = #selector(showSettings)
+        preferences.keyEquivalent = ","
+        quit.action = #selector(NSApplication.terminate(_:))
+        quit.keyEquivalent = "q"
+        menu.items = [screenshot, quick, delay, picker, .separator(), permission, disable, preferences, .separator(), quit]
+    }
 
     private func title(_ key: String, for action: HotkeyAction) -> String {
         let binding = HotkeyBinding(AppConfig.shared[action])?.displayString ?? ""
@@ -89,7 +117,33 @@ import AppKit
         permission.isHidden = PermissionState.granted
         disable.title = L10n.tr("M_DISABLE_HK")
         disable.state = hotkeys.isTemporarilyDisabled ? .on : .off
+        preferences.title = L10n.tr("M_SETTINGS").replacingOccurrences(of: "...", with: "…")
         quit.title = L10n.tr("M_EXIT")
+    }
+
+    @objc private func showSettings() { presentSettings() }
+
+    private func presentSettings(_ tab: SettingsWindowController.Tab? = nil) {
+        if let settings {
+            settings.present(tab)
+            return
+        }
+        let controller = SettingsWindowController()
+        controller.onClose = { [weak self] in self?.settings = nil }
+        controller.conflict = { [weak self] action in self?.hotkeys.status[action] == .conflict }
+        controller.onRecording = { [weak self] active in
+            guard let self else { return }
+            if active {
+                disabledBeforeRecording = hotkeys.isTemporarilyDisabled
+                hotkeys.isTemporarilyDisabled = true
+                return
+            }
+            hotkeys.isTemporarilyDisabled = disabledBeforeRecording!
+            disabledBeforeRecording = nil
+            refreshMenu()
+        }
+        settings = controller
+        controller.present(tab)
     }
 
     @objc private func showGuide() {
@@ -140,11 +194,13 @@ import AppKit
     }
 
     private func warn(_ keys: [String]) {
+        if disabledBeforeRecording != nil { return }
         let alert = NSAlert()
         alert.messageText = L10n.tr("HK_WARN_TITLE")
         alert.informativeText = L10n.tr("HK_WARN_HINT") + "\n\n" + keys.joined(separator: "\n")
         alert.addButton(withTitle: L10n.tr("OK_BTN"))
+        alert.addButton(withTitle: L10n.tr("HK_WARN_EDIT"))
         NSApp.activate()
-        alert.runModal()
+        if alert.runModal() == .alertSecondButtonReturn { presentSettings(.hotkeys) }
     }
 }
