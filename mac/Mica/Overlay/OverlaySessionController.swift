@@ -1,6 +1,8 @@
 import AppKit
 import Carbon
 
+enum OverlayMode { case selection, copyOnSelect, colorPicker }
+
 @MainActor final class OverlaySessionController: NSObject {
     private struct Edges: OptionSet {
         let rawValue: Int
@@ -39,7 +41,8 @@ import Carbon
     private var pointer = CGPoint.zero
     private var warpedPosition: CGPoint?
     private var wholeScreen = false
-    private var copyOnSelect = false
+    private var mode = OverlayMode.selection
+    private var shiftDown = false
     private var modal = false
     private var escapeHotKeyRef: EventHotKeyRef?
     private var handler: EventHandlerRef?
@@ -53,10 +56,11 @@ import Carbon
         panels = Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, panels[$0.displayID] ?? OverlayPanel()) })
     }
 
-    func begin(geometry: DisplayGeometry, desktop: CGRect, copyOnSelect: Bool) {
+    func begin(geometry: DisplayGeometry, desktop: CGRect, mode: OverlayMode) {
         self.geometry = geometry
         self.desktop = desktop
-        self.copyOnSelect = copyOnSelect
+        self.mode = mode
+        shiftDown = NSEvent.modifierFlags.contains(.shift)
         pointer = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point
         var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
@@ -113,6 +117,7 @@ import Carbon
     }
 
     func present(_ snapshot: DisplaySnapshot) {
+        if snapshots.isEmpty { pointer = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point }
         snapshots.append(snapshot)
         let panel = panels[snapshot.displayID]!
         panel.mount(snapshot, session: self)
@@ -122,7 +127,7 @@ import Carbon
 
     func updateWindows(_ candidates: [WindowCandidate]) {
         windows = candidates
-        if selection == nil && !snapshots.isEmpty { render() }
+        if mode != .colorPicker && selection == nil && !snapshots.isEmpty { render() }
     }
 
     @objc func focus() {
@@ -160,6 +165,8 @@ import Carbon
     }
 
     private func render() {
+        defer { updateMagnifier() }
+        if mode == .colorPicker { return }
         let rect = selection ?? highlight
         let scale = DisplayGeometry.scale(for: rect, in: snapshots)
         let dimensions = "\(Int((rect.width * scale).rounded())) × \(Int((rect.height * scale).rounded()))"
@@ -179,6 +186,28 @@ import Carbon
                                                     showActions: editing && drag == nil && screen.displayID == end?.displayID,
                                                     safeTop: screen.safeTopInset)
         }
+    }
+
+    private func updateMagnifier() {
+        let current = display(at: pointer)
+        let visible = selecting || selection.map { drag == nil && edges(at: pointer, of: $0).isEmpty } ?? true
+        for screen in snapshots {
+            let local = CGPoint(x: pointer.x - screen.quartzFrame.minX, y: pointer.y - screen.quartzFrame.minY)
+            let show = visible && screen.displayID == current.displayID
+            panels[screen.displayID]?.canvas.updateMagnifier(at: show ? local : nil)
+        }
+    }
+
+    private var sampledColor: String? {
+        panels[display(at: pointer).displayID]?.canvas.sampledColor
+    }
+
+    private func copyColor() {
+        guard let sampledColor else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(sampledColor, forType: .string)
+        teardown()
     }
 
     private var selecting: Bool {
@@ -227,6 +256,11 @@ import Carbon
     func down(_ event: NSEvent) {
         pointer = location(event)
         warpedPosition = nil
+        if mode == .colorPicker {
+            updateMagnifier()
+            copyColor()
+            return
+        }
         guard let rect = selection else {
             drag = .select(pointer)
             return
@@ -236,6 +270,7 @@ import Carbon
             return
         }
         let sides = edges(at: pointer, of: rect)
+        panels[display(at: pointer).displayID]?.canvas.updateMagnifier(at: nil)
         if sides.isEmpty {
             drag = .move(pointer, rect)
             NSCursor.closedHand.set()
@@ -251,7 +286,10 @@ import Carbon
         pointer = location(event)
         switch drag {
         case .select(let origin):
-            guard selection != nil || hypot(pointer.x - origin.x, pointer.y - origin.y) > 3 else { return }
+            guard selection != nil || hypot(pointer.x - origin.x, pointer.y - origin.y) > 3 else {
+                updateMagnifier()
+                return
+            }
             selection = aligned(CGRect(x: origin.x, y: origin.y, width: pointer.x - origin.x,
                                        height: pointer.y - origin.y).standardized)
         case .move(let origin, let rect):
@@ -270,6 +308,7 @@ import Carbon
             if warpedPosition != nil { return }
             if let selection {
                 edges(at: pointer, of: selection).cursor.set()
+                updateMagnifier()
                 return
             }
             NSCursor.crosshair.set()
@@ -284,7 +323,7 @@ import Carbon
         move(event)
         if selection == nil { selection = highlight }
         drag = nil
-        if newSelection && copyOnSelect {
+        if newSelection && mode == .copyOnSelect {
             copyImage()
             return
         }
@@ -304,22 +343,39 @@ import Carbon
     }
 
     func scroll(_ event: NSEvent) {
-        guard selection == nil, drag == nil, event.scrollingDeltaY != 0 else { return }
+        guard mode != .colorPicker, selection == nil, drag == nil, event.scrollingDeltaY != 0 else { return }
         wholeScreen = event.scrollingDeltaY > 0
         render()
     }
 
     func keyDown(_ event: NSEvent) -> Bool {
+        if event.type == .flagsChanged {
+            let pressed = event.modifierFlags.contains(.shift)
+            defer { shiftDown = pressed }
+            if pressed && !shiftDown && !modal && !snapshots.isEmpty && sampledColor != nil {
+                AppConfig.shared.colorHex.toggle()
+                updateMagnifier()
+            }
+            return false
+        }
         guard !modal, event.type == .keyDown else { return false }
         let code = Int(event.keyCode)
         if code == kVK_Escape {
             escape()
             return true
         }
-        guard !snapshots.isEmpty, drag == nil else { return false }
+        guard !snapshots.isEmpty else { return false }
         let control = event.modifierFlags.contains(.control)
         let shift = event.modifierFlags.contains(.shift)
+        let enter = code == kVK_Return || code == kVK_ANSI_KeypadEnter
+        let plainC = code == kVK_ANSI_C && event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        if plainC || (mode == .colorPicker && enter) {
+            copyColor()
+            return true
+        }
+        guard drag == nil else { return false }
         if control || event.modifierFlags.contains(.command) {
+            if mode == .colorPicker { return true }
             switch code {
             case kVK_ANSI_A:
                 selection = display(at: pointer).quartzFrame
@@ -337,7 +393,7 @@ import Carbon
             default: break
             }
         }
-        if code == kVK_Return || code == kVK_ANSI_KeypadEnter {
+        if enter {
             copyImage()
             return true
         }

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import os
 
 @MainActor final class CaptureCoordinator: NSObject {
+    let countdown = DelayCountdownController()
     private let capturer = ScreenCapturer()
     private let session = OverlaySessionController()
     private var capture: Task<Void, Never>?
@@ -16,16 +17,10 @@ import os
             self?.capture = nil
         }
         session.onSave = { [weak self] image, name in try self?.save(image, name: name) == true }
-        session.onAutoSave = { [files] image, name in
-            files.async {
-                do {
-                    let url = try FileNaming.resolveUniqueFileURL(dir: name.directory(), baseName: name.baseName, ext: "png")
-                    try MicaSurface.writeImage(image, format: .png, to: url)
-                } catch {
-                    DispatchQueue.main.async { NSApp.presentError(error) }
-                }
-            }
+        session.onAutoSave = { [weak self] image, name in
+            self?.savePNG(image, name: name, notifyOn: nil)
         }
+        countdown.onCapture = { [weak self] in self?.startCapture() }
         NotificationCenter.default.addObserver(self, selector: #selector(updateDisplays),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         updateDisplays()
@@ -35,19 +30,38 @@ import os
         let screens = NSScreen.screens
         let frames = Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, $0.frame) })
         if capture != nil && frames != layout { session.teardown() }
+        if countdown.secondsRemaining > 0 && frames != layout { countdown.cancel() }
         layout = frames
         session.prepare(screens: screens)
         capturer.warmUpTopologyIfPermitted()
     }
 
-    func startCapture(copyOnSelect: Bool) {
+    func startCountdown(seconds: Int) {
         guard capture == nil else { return }
+        if countdown.secondsRemaining > 0 {
+            countdown.captureNow()
+            return
+        }
+        guard let cursor = DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: NSScreen.screens) else { return }
+        countdown.start(seconds: seconds, on: cursor).orderFrontRegardless()
+        refreshCaptureFilter()
+    }
+
+    private func refreshCaptureFilter() {
+        // ScreenCaptureKit omits a windowless menu bar app from the launch-time exclusion list.
+        CATransaction.flush()
+        capturer.warmUpTopologyIfPermitted()
+    }
+
+    func startCapture(mode: OverlayMode = .selection) {
+        guard capture == nil else { return }
+        if countdown.secondsRemaining > 0 { countdown.cancel() }
         let screens = NSScreen.screens
         guard let cursor = DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: screens) else { return }
         let interval = ScreenCapturer.poster.beginInterval("HotkeyToFreeze")
         let geometry = DisplayGeometry(screens: screens)
         let desktop = screens.reduce(CGRect.null) { $0.union(geometry.toQuartz($1.frame)) }
-        session.begin(geometry: geometry, desktop: desktop, copyOnSelect: copyOnSelect)
+        session.begin(geometry: geometry, desktop: desktop, mode: mode)
         capture = Task(priority: .high) {
             do {
                 try await capturer.capture(interval: interval, geometry: geometry, screens: screens, cursor: cursor,
@@ -56,6 +70,44 @@ import os
                 if Task.isCancelled { return }
                 session.teardown()
                 NSApp.presentError(error)
+            }
+        }
+    }
+
+    func quickCapture() {
+        guard capture == nil else { return }
+        let point = NSEvent.mouseLocation
+        let screens = NSScreen.screens
+        guard let screen = DisplayGeometry.screenUnderPoint(point, in: screens) else { return }
+        let geometry = DisplayGeometry(screens: screens)
+        let date = Date()
+        Task(priority: .high) {
+            do {
+                let (snapshot, window) = try await capturer.captureCursorScreen(screen, at: point, geometry: geometry)
+                let name = FileNaming(defaults: AppConfig.shared.defaults, window: window, date: date)
+                savePNG(snapshot.cgImage, name: name, notifyOn: screen)
+            } catch {
+                QuickToastPanel.show(on: screen, saved: nil)
+                refreshCaptureFilter()
+            }
+        }
+    }
+
+    private func savePNG(_ image: CGImage, name: FileNaming, notifyOn screen: NSScreen?) {
+        let finish: @MainActor @Sendable (URL?) -> Void = { url in
+            if screen == nil && url != nil { return }
+            if let target = screen ?? DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: NSScreen.screens) {
+                QuickToastPanel.show(on: target, saved: url)
+                self.refreshCaptureFilter()
+            }
+        }
+        files.async {
+            do {
+                let url = try FileNaming.resolveUniqueFileURL(dir: name.directory(), baseName: name.baseName, ext: "png")
+                try MicaSurface.writeImage(image, format: .png, to: url)
+                DispatchQueue.main.async { finish(url) }
+            } catch {
+                DispatchQueue.main.async { finish(nil) }
             }
         }
     }
@@ -81,6 +133,19 @@ import os
         try MicaSurface.writeImage(image, format: format, to: url)
         defaults.set(url.deletingLastPathComponent().path, forKey: "last_dir")
         return true
+    }
+}
+
+private extension ScreenCapturer {
+    func captureCursorScreen(_ screen: NSScreen, at point: CGPoint, geometry: DisplayGeometry) async throws
+        -> (DisplaySnapshot, WindowCandidate?) {
+        let cursor = geometry.toQuartz(AppKitPt(point: point)).point
+        var snapshot: DisplaySnapshot?
+        var window: WindowCandidate?
+        try await capture(interval: Self.poster.beginInterval("HotkeyToFreeze"), geometry: geometry,
+                          screens: [screen], cursor: screen, present: { snapshot = $0 },
+                          candidates: { window = $0.first { $0.quartzBounds.contains(cursor) } })
+        return (snapshot!, window)
     }
 }
 

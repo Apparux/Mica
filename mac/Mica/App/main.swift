@@ -191,7 +191,7 @@ let args = CommandLine.arguments
 
     let session = OverlaySessionController()
     try expect(!session.hasActiveEscapeHotKey, "inactive")
-    session.begin(geometry: geometry, desktop: top, copyOnSelect: false)
+    session.begin(geometry: geometry, desktop: top, mode: .selection)
     try expect(session.hasActiveEscapeHotKey, "session Escape")
     session.suspendEscapeHotKey()
     try expect(!session.hasActiveEscapeHotKey, "modal suspension")
@@ -202,15 +202,97 @@ let args = CommandLine.arguments
     print("PASS Carbon Escape registration, modal suspension, resume and teardown")
 }
 
+@MainActor private func checkS1C(suite: String) throws {
+    struct Failure: Error { let check: String }
+    func expect(_ ok: Bool, _ check: String) throws {
+        if !ok { throw Failure(check: check) }
+    }
+
+    let bounds = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let size = CGSize(width: 145, height: 202)
+    for x in [0, 756, 1511] {
+        for y in [0, 400, 981] {
+            let point = CGPoint(x: x, y: y)
+            let origin = MagnifierView.origin(at: point, size: size, bounds: bounds, safeTop: 32)
+            let card = CGRect(origin: origin, size: size)
+            try expect(bounds.contains(card) && card.minY >= 32 && !card.contains(point), "safe area")
+            try expect(x == 1511 ? card.maxX == point.x - 20 : card.minX == point.x + 20, "horizontal flip")
+            try expect(y == 981 ? card.maxY == point.y - 24 : card.minY == max(32, point.y + 24), "vertical flip")
+        }
+    }
+    let actions = CGRect(x: 740, y: 588, width: 230, height: 42)
+    let origin = MagnifierView.origin(at: CGPoint(x: 925, y: 560), size: size, bounds: bounds, safeTop: 32,
+                                      avoiding: actions)
+    try expect(!CGRect(origin: origin, size: size).intersects(actions), "action capsule overlap")
+    print("PASS magnifier offsets, four corners, edges, notch inset and action capsule")
+
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defer {
+        for key in ["color_hex", "app_name", "app_title"] { defaults.set(saved?[key], forKey: key) }
+    }
+    let format = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+    let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 32,
+                            space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: format)!
+    context.data!.storeBytes(of: UInt32(0xFF0ABC42), toByteOffset: 32 + 8, as: UInt32.self)
+    let frame = CGRect(x: 0, y: 0, width: 2, height: 2)
+    let snapshot = DisplaySnapshot(displayID: 1, appKitFrame: frame, quartzFrame: frame, safeTopInset: 0,
+                                   scale: 2, colorSpace: .displayP3, cgImage: context.makeImage()!)
+    let lens = MagnifierView(snapshot)
+    AppConfig.shared.colorHex = true
+    lens.follow(CGPoint(x: 1, y: 0.5), in: bounds)
+    try expect(lens.color == "#0ABC42", "HEX")
+    AppConfig.shared.colorHex.toggle()
+    lens.follow(CGPoint(x: 1, y: 0.5), in: bounds)
+    try expect(lens.color == "10, 188, 66" && !defaults.bool(forKey: "color_hex"), "RGB")
+    print("PASS Retina pixel, padded BGRA row, Display P3, uppercase HEX and persisted RGB")
+
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    defaults.set(true, forKey: "app_name")
+    defaults.set(0, forKey: "app_title")
+    let window = WindowCandidate(windowID: 1, ownerPID: 1, ownerName: "Sample.app", title: "", quartzBounds: frame)
+    let name = FileNaming(defaults: defaults, window: window)
+    let first = try FileNaming.resolveUniqueFileURL(dir: dir, baseName: name.baseName, ext: "png")
+    try MicaSurface.writeImage(snapshot.cgImage, format: .png, to: first)
+    let next = try FileNaming.resolveUniqueFileURL(dir: dir, baseName: name.baseName, ext: "png")
+    try expect(name.baseName.hasPrefix("Sample_") && next.lastPathComponent == name.baseName + "_2.png", "collision")
+    print("PASS quick PNG with application prefix and same-second _2.png")
+
+    let timer = DelayCountdownController()
+    var captures = 0
+    timer.onCapture = {
+        if !timer.hasActiveEscapeHotKey && timer.secondsRemaining == 0 { captures += 1 }
+    }
+    let screen = NSScreen.screens[0]
+    let panel = timer.start(seconds: 5, on: screen)
+    try expect(timer.hasActiveEscapeHotKey && timer.secondsRemaining == 5 &&
+               panel.styleMask.contains(.nonactivatingPanel) && !panel.canBecomeKey, "countdown start")
+    timer.cancel()
+    try expect(!timer.hasActiveEscapeHotKey && timer.secondsRemaining == 0 && captures == 0, "cancel")
+    _ = timer.start(seconds: 3, on: screen)
+    timer.captureNow()
+    timer.captureNow()
+    try expect(captures == 1 && !timer.hasActiveEscapeHotKey, "clean handoff")
+    timer.onCapture = nil
+    print("PASS nonactivating countdown, cancellation, Escape release before single capture")
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        guard index + 1 < args.count, ["s1a", "s1b"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
-            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b\n".utf8))
+        guard index + 1 < args.count, ["s1a", "s1b", "s1c"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
+            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c\n".utf8))
             exit(1)
         }
         do {
+            if args[index + 1] == "s1c" {
+                try checkS1C(suite: suite)
+                print("S1C_SELF_TEST_OK")
+                exit(0)
+            }
             if args[index + 1] == "s1b" {
                 try checkS1B(suite: suite)
                 print("S1B_SELF_TEST_OK")
