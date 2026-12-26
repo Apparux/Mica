@@ -6,8 +6,8 @@ class AnnotationBar: NSView {
     private var x: CGFloat = 6
     var buttons: [NSButton] { row.subviews.compactMap { $0 as? NSButton } }
 
-    func append(_ view: NSView, width: CGFloat = 30) {
-        view.frame = CGRect(x: x, y: 5, width: width, height: 30)
+    func append(_ view: NSView, width: CGFloat = 30, height: CGFloat = 30) {
+        view.frame = CGRect(x: x, y: 5, width: width, height: height)
         row.addSubview(view)
         x += width + 2
     }
@@ -19,6 +19,7 @@ class AnnotationBar: NSView {
         button.image = image
         button.imagePosition = image == nil ? .noImage : .imageOnly
         button.isBordered = false
+        button.refusesFirstResponder = true
         button.bezelStyle = .inline
         if image == nil { button.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium) }
         button.tag = tag
@@ -47,8 +48,8 @@ class AnnotationBar: NSView {
         x += 11
     }
 
-    func finish() {
-        setFrameSize(CGSize(width: x + 4, height: 40))
+    func finish(height: CGFloat = 40) {
+        setFrameSize(CGSize(width: x + 4, height: height))
         row.frame = bounds
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: bounds)
@@ -70,7 +71,7 @@ class AnnotationBar: NSView {
 }
 
 final class AnnotationToolbarView: NSView {
-    static let tools = [T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MARKER, T_MOSAIC, T_SPOT, T_LENS]
+    static let tools = [T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MARKER, T_MOSAIC, T_TEXT, T_NUMBER, T_SPOT, T_LENS]
     private static let actions = ["SC_UNDO", "TIP_REDO", "SC_SAVE", "SC_CANCEL", "SC_COPY"]
     let main = AnnotationBar()
     private(set) var properties: AnnotationPropertyBarView?
@@ -109,7 +110,7 @@ final class AnnotationToolbarView: NSView {
         for (index, button) in main.buttons.enumerated() {
             let key = button.tag > 0 ? "TIP_TOOL\(button.tag)" : Self.actions[-button.tag - 1]
             let title = L10n.tr(key).components(separatedBy: "  ").first!
-            let shortcut = button.tag > 0 ? "  ⌘\(index + 1)" : shortcuts[button.tag]!
+            let shortcut = index < 9 ? "  ⌘\(index + 1)" : shortcuts[button.tag] ?? ""
             button.toolTip = title + shortcut
             button.setAccessibilityLabel(title)
         }
@@ -123,6 +124,7 @@ final class AnnotationToolbarView: NSView {
     }
 
     @objc private func performAction(_ button: NSButton) {
+        guard session?.commitTextEdit() == true else { return }
         showPopup(nil)
         switch button.tag {
         case -1: session?.undo()
@@ -179,7 +181,7 @@ final class AnnotationToolbarView: NSView {
     private func placeBars() {
         let bars = [main, properties, popup].compactMap { $0 }
         let safe = CGRect(x: 8, y: safeTop + 6, width: bounds.width - 16, height: bounds.height - safeTop - 12)
-        let height = CGFloat(bars.count * 46 - 6)
+        let height = bars.reduce(CGFloat(-6)) { $0 + $1.frame.height + 6 }
         let above = selection.minY - height - 8
         let below = selection.maxY + 8
         let inside = selection.maxY - height - 8
@@ -188,7 +190,7 @@ final class AnnotationToolbarView: NSView {
             let reverse = y == above
             let frames = bars.enumerated().map { index, bar in
                 let x = min(max(safe.minX, selection.maxX - bar.frame.width), safe.maxX - bar.frame.width)
-                let offset = CGFloat(reverse ? bars.count - 1 - index : index) * 46
+                let offset = reverse ? height - CGFloat(index) * 46 - bar.frame.height : CGFloat(index) * 46
                 return CGRect(origin: CGPoint(x: x, y: y + offset), size: bar.frame.size)
             }
             if frames.contains(where: { $0.intersects(label) }) { continue }

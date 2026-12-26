@@ -1,9 +1,12 @@
 import CoreGraphics
+import MicaCore
 
 final class AnnotationHistory {
     private enum Operation {
         case add(Int)
         case delete(Int, OwnedAnno)
+        case deleteRenumber(Int, OwnedAnno)
+        case restoreRenumber(Int)
         case edit(Int, OwnedAnno)
         case selection(CGRect)
     }
@@ -35,11 +38,31 @@ final class AnnotationHistory {
     }
 
     func delete(_ index: Int) {
-        record(.delete(index, annotations.remove(at: index)))
+        let item = annotations.remove(at: index)
+        let number = item.number
+        if item.raw.tool == T_NUMBER,
+           !annotations.contains(where: { $0.raw.tool == T_NUMBER && $0.number == number }),
+           annotations.contains(where: { $0.raw.tool == T_NUMBER && $0.number > number }) {
+            shiftNumbers(from: number + 1, by: -1)
+            record(.deleteRenumber(index, item))
+            return
+        }
+        record(.delete(index, item))
+    }
+
+    private func shiftNumbers(from number: Int32, by delta: Int32) {
+        for item in annotations where item.raw.tool == T_NUMBER && item.number >= number {
+            item.number += delta
+        }
     }
 
     func edit(_ index: Int, original: OwnedAnno) {
         record(.edit(index, original))
+    }
+
+    func replace(_ index: Int, with item: OwnedAnno) {
+        edit(index, original: annotations[index])
+        annotations[index] = item
     }
 
     func beginNudge(_ index: Int) {
@@ -69,6 +92,14 @@ final class AnnotationHistory {
         case .delete(let index, let item):
             annotations.insert(item, at: index)
             return .add(index)
+        case .deleteRenumber(let index, let item):
+            shiftNumbers(from: item.number, by: 1)
+            annotations.insert(item, at: index)
+            return .restoreRenumber(index)
+        case .restoreRenumber(let index):
+            let item = annotations.remove(at: index)
+            shiftNumbers(from: item.number + 1, by: -1)
+            return .deleteRenumber(index, item)
         case .edit(let index, var snapshot):
             swap(&annotations[index], &snapshot)
             return .edit(index, snapshot)

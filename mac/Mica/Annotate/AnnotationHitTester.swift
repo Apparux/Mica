@@ -45,6 +45,15 @@ struct AnnotationHitTester {
             var hole: Int?
             for index in items.indices.reversed() {
                 var a = items[index].raw
+                if a.tool == T_TEXT {
+                    let box = AnnotationTextRenderer(items[index]).bounds(at: a.pt[0])
+                    if rect_inflate(box, pixels(3)).contains(p) { return index }
+                    continue
+                }
+                if a.tool == T_NUMBER {
+                    if AnnotationNumberController.hit(items[index], at: p, margin: pixels(3)) != nil { return index }
+                    continue
+                }
                 if outlinesOnly {
                     if a.isFreehand { continue }
                     if a.tool == T_MOSAIC || a.tool == T_LENS || a.tool == T_HIGHLIGHT ||
@@ -108,7 +117,7 @@ struct AnnotationHitTester {
     }
 
     func handles(_ item: OvAnno) -> [Handle] {
-        if item.isFreehand { return [] }
+        if item.isFreehand || item.tool == T_TEXT || item.tool == T_NUMBER { return [] }
         let half = (pixels(7) | 1) / 2
         if item.tool == T_ARROW {
             var a = item
@@ -153,9 +162,10 @@ struct AnnotationHitTester {
         }
     }
 
-    func translation(_ delta: POINT, for item: OvAnno, in limit: RECT) -> POINT {
-        let bounds = AnnotationRenderer.pointBounds(item)
-        let first = item.pt[0]
+    func translation(_ delta: POINT, for item: OwnedAnno, in limit: RECT) -> POINT {
+        let first = item.raw.pt[0]
+        let bounds = item.raw.tool == T_TEXT ? AnnotationTextRenderer(item).bounds(at: first) :
+            AnnotationRenderer.pointBounds(item.raw)
         let fitsX = bounds.right - bounds.left <= limit.right - limit.left
         let fitsY = bounds.bottom - bounds.top <= limit.bottom - limit.top
         let lowX = limit.left - (fitsX ? bounds.left : first.x)
@@ -187,7 +197,7 @@ struct AnnotationHitTester {
         }
         switch code {
         case 0:
-            let offset = translation(delta, for: a, in: limit)
+            let offset = translation(delta, for: original, in: limit)
             for i in 0..<Int(a.npt) {
                 current.raw.pt[i] = POINT(x: a.pt[i].x + offset.x, y: a.pt[i].y + offset.y)
             }
@@ -201,6 +211,10 @@ struct AnnotationHitTester {
                 current.raw.pt[index] = limit.clamp(current.raw.pt[index])
             }
         case END_A, END_B:
+            if a.tool == T_NUMBER {
+                AnnotationNumberController.drag(current, from: original, code: code, delta: delta, shift: shift, in: limit)
+                return
+            }
             let index = code == END_A ? 0 : Int(a.npt) - 1
             let fixed = a.pt[Int(a.npt) - 1 - index]
             let end = moved(a.pt[index])

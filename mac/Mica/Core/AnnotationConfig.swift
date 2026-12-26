@@ -13,7 +13,7 @@ import MicaCore
     private var toolColors = [String: UInt32]()
     private let names = [T_RECT: "rect", T_ELLIPSE: "ellipse", T_LINE: "line", T_ARROW: "arrow",
                          T_PEN: "pen", T_MARKER: "marker", T_MOSAIC: "mosaic",
-                         T_SPOT: "spotlight", T_LENS: "magnifier"]
+                         T_TEXT: "text", T_NUMBER: "number", T_SPOT: "spotlight", T_LENS: "magnifier"]
 
     enum Reedit: String {
         case on, off, never, textOnly = "text_only"
@@ -47,6 +47,14 @@ import MicaCore
     var mosaic: Int32 { didSet { defaults.set(mosaic, forKey: "anno_mosaic") } }
     var marker: Int32 { didSet { defaults.set(marker, forKey: "anno_marker") } }
     var highlight: Bool { didSet { defaults.set(highlight, forKey: "anno_highlight") } }
+    var numberStyle: Int32 { didSet { defaults.set(numberStyle, forKey: "anno_number") } }
+    var textStyle: Int32 { didSet { defaults.set(textStyle, forKey: "anno_text_style") } }
+    var fontName: String { didSet { defaults.set(fontName, forKey: "anno_font") } }
+    var numberTextColor: UInt32? {
+        didSet {
+            defaults.set(numberTextColor.map { String(format: "%06X", $0) } ?? "auto", forKey: "anno_number_text_color")
+        }
+    }
 
     private init() {
         let palette = "EF4444,F59E0B,16A34A,2563EB,7C3AED,0F172A,FFFFFF,06B6D4"
@@ -57,6 +65,7 @@ import MicaCore
             "anno_same_color": true, "anno_color_idx": 0, "anno_custom_color": "2563EB",
             "anno_tool_colors": "", "anno_marker_color": "FFFF00", "anno_fill": 0, "anno_stroke": 0,
             "anno_mosaic": 0, "anno_marker": 0, "anno_highlight": false,
+            "anno_number": 1, "anno_text_style": 0, "anno_number_text_color": "auto", "anno_font": "",
             "anno_reedit": "on", "anno_quick_mark": "on", "anno_pen_cursor": "cross_dot",
             "anno_capture_remember_tool": false, "anno_clip_selection": true, "anno_last_tool": "none"
         ])
@@ -80,7 +89,7 @@ import MicaCore
         }
         let storedSizes = store.string(forKey: "anno_sizes")!.split(separator: ",").compactMap { Int($0) }
         sizes = storedSizes.count == initial.count ? storedSizes : initial
-        for tool in [T_PEN, T_MARKER, T_MOSAIC, T_LENS] {
+        for tool in [T_PEN, T_MARKER, T_MOSAIC, T_TEXT, T_NUMBER, T_LENS] {
             let spec = Self.spec(tool)
             sizes[spec.index] = min(spec.range.upperBound, max(spec.range.lowerBound, sizes[spec.index]))
         }
@@ -91,12 +100,20 @@ import MicaCore
         mosaic = mode("anno_mosaic")
         marker = mode("anno_marker")
         highlight = store.bool(forKey: "anno_highlight")
+        numberStyle = mode("anno_number")
+        textStyle = Int32(store.integer(forKey: "anno_text_style") & 7)
+        fontName = store.string(forKey: "anno_font")!
+        numberTextColor = UInt32(store.string(forKey: "anno_number_text_color")!, radix: 16).flatMap {
+            $0 <= 0xffffff ? $0 : nil
+        }
     }
 
     static func spec(_ tool: Int32) -> (index: Int, range: ClosedRange<Int>, step: Int, presets: [Int]) {
         switch tool {
         case T_MARKER: return (1, 4...60, 2, [8, 16, 28, 44])
         case T_MOSAIC: return (2, 3...40, 1, [6, 10, 18, 30])
+        case T_TEXT: return (3, 10...72, 1, [12, 18, 24, 36])
+        case T_NUMBER: return (4, 8...32, 1, [8, 13, 20, 28])
         case T_LENS: return (5, 2...6, 1, [2, 3, 4, 6])
         default: return (0, 1...30, 1, [2, 4, 8, 16])
         }

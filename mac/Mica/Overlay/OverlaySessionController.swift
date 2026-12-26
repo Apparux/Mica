@@ -89,7 +89,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func resumeEscapeHotKey() {
-        guard handler != nil, escapeHotKeyRef == nil else { return }
+        guard !modal, editor?.isEditingText != true, handler != nil, escapeHotKeyRef == nil else { return }
         let id = EventHotKeyID(signature: 0x4D455343, id: 1)
         let result = RegisterEventHotKey(UInt32(kVK_Escape), 0, id, GetApplicationEventTarget(),
                                          OptionBits(kEventHotKeyExclusive), &escapeHotKeyRef)
@@ -148,6 +148,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     @objc func focus() {
         guard !modal, !snapshots.isEmpty else { return }
         for screen in snapshots { panels[screen.displayID]?.orderFrontRegardless() }
+        if editor?.isEditingText == true { return }
         let point = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point
         panels[display(at: point).displayID]?.makeKey()
     }
@@ -200,6 +201,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return
         }
         self.editor = editor
+        editor.onTextEditingChanged = { [weak self] editing in
+            editing ? self?.suspendEscapeHotKey() : self?.resumeEscapeHotKey()
+        }
         editorOrigin = rect.origin
         let space = base.colorSpace
         editor.attach(AnnotationDesktop(initial: rect, bounds: desktop, frozen: { [weak self] area in
@@ -519,6 +523,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func keyDown(_ event: NSEvent) -> Bool {
+        if let editor, editor.isEditingText && !isSampling {
+            if event.type == .flagsChanged { shiftDown = event.modifierFlags.contains(.shift) }
+            return event.type == .keyDown && editor.keyDown(event)
+        }
         if event.type == .flagsChanged {
             let pressed = event.modifierFlags.contains(.shift)
             defer { shiftDown = pressed }
@@ -641,7 +649,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func escape() {
-        guard !modal else { return }
+        guard !modal, isSampling || editor?.isEditingText != true else { return }
         if editor?.isDrawing == true {
             editor?.cancelStroke()
             return

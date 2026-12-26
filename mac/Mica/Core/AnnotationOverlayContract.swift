@@ -36,6 +36,8 @@ struct AnnotationDesktop {
 
 @MainActor protocol AnnotationSessionControlling: AnyObject {
     var onAction: ((AnnotationAction) -> Void)? { get set }
+    var onTextEditingChanged: ((Bool) -> Void)? { get set }
+    var isEditingText: Bool { get }
     var scale: CGFloat { get }
     var hasSelection: Bool { get }
     var hasTool: Bool { get }
