@@ -22,6 +22,11 @@ import MicaCore
     private var previews = [AnnotationPreview]()
     private var link: CADisplayLink?
     private var active: OwnedAnno?
+    private var numbers = AnnotationNumberController()
+    private(set) var textEditor: AnnotationTextEditor?
+    var isEditingText: Bool { textEditor != nil }
+    var onTextEditingChanged: ((Bool) -> Void)?
+    var displayedNumber: Int32 { selected?.number ?? numbers.next(in: history.annotations) }
     private var samples = [POINT]()
     private var holes = [RECT]()
     private var flags: NSEvent.ModifierFlags = []
@@ -36,9 +41,9 @@ import MicaCore
     var scale: CGFloat { renderer.scale }
     var hasMarks: Bool { !history.annotations.isEmpty }
     var hasTool: Bool { toolbar.tool != T_NONE }
-    var hasSelection: Bool { picked != nil }
+    var hasSelection: Bool { picked != nil || isEditingText }
     var isDrawing: Bool { active != nil || grab != nil || quick != nil }
-    var selected: OwnedAnno? { picked.map { history.annotations[$0] } }
+    var selected: OwnedAnno? { textEditor?.item ?? picked.map { history.annotations[$0] } }
     private let clipped: Bool
     private var limit: RECT { clipped ? selectionRect : desktopRect }
     private var visible: RECT { clipped ? selectionRect : canvasRect }
@@ -112,9 +117,9 @@ import MicaCore
         guard let desktop else { return .unchanged }
         var bounds = selectionRect
         for item in history.annotations {
-            bounds = rect_union(bounds, AnnotationRenderer.bounds(item.raw))
+            bounds = rect_union(bounds, AnnotationRenderer.bounds(item))
         }
-        if let stroke { bounds = rect_union(bounds, AnnotationRenderer.bounds(stroke.raw)) }
+        if let stroke { bounds = rect_union(bounds, AnnotationRenderer.bounds(stroke)) }
         var target = rect_isect(bounds, desktopRect)
         if !force && rect_eq(&target, &canvasRect) { return .unchanged }
         let rect = CGRect(x: CGFloat(anchorOriginPx.x + target.left) / scale,
@@ -141,7 +146,7 @@ import MicaCore
         if !previews.contains(where: { $0 === preview }) { previews.append(preview) }
         preview.position(selection, pixels: selectionRect)
         preview.display(ioSurface!, canvas: canvasRect, visible: visible)
-        preview.decorate(selected, quick: quick, visible: visible, tester: tester)
+        preview.decorate(isEditingText ? nil : selected, quick: quick, visible: visible, tester: tester)
         guard let host else { return }
         toolbar.frame = host.bounds
         if toolbar.superview !== host { host.addSubview(toolbar) }
@@ -153,7 +158,7 @@ import MicaCore
         CATransaction.setDisableActions(true)
         for preview in previews {
             if pixels { preview.display(ioSurface!, canvas: canvasRect, visible: visible) }
-            preview.decorate(selected, quick: quick, visible: visible, tester: tester)
+            preview.decorate(isEditingText ? nil : selected, quick: quick, visible: visible, tester: tester)
         }
         CATransaction.commit()
     }
@@ -168,6 +173,7 @@ import MicaCore
     }
 
     func selectTool(_ id: Int32) {
+        guard commitTextEdit() else { return }
         history.endNudge()
         picked = nil
         updatePreviews()
@@ -186,6 +192,7 @@ import MicaCore
 
     func sampled(_ rgb: UInt32?) {
         toolbar.isHidden = false
+        textEditor?.isHidden = false
         guard let rgb else { return }
         setColor(rgb)
         toolbar.properties?.refreshColors()
@@ -221,14 +228,152 @@ import MicaCore
     }
 
     func changeStyle(_ change: (inout OvAnno) -> Void) {
+        changeItem { change(&$0.raw) }
+    }
+
+    private func changeItem(_ change: (OwnedAnno) -> Void) {
+        if let textEditor {
+            change(textEditor.item)
+            textEditor.applyStyle()
+            updateTextPreview()
+            return
+        }
         guard let picked, let selected else { return }
         let original = selected.clone()
-        change(&selected.raw)
+        change(selected)
         let old = original.raw, new = selected.raw
         if old.color == new.color && old.size == new.size && old.style == new.style && old.tool == new.tool &&
-            old.radius == new.radius { return }
+            old.radius == new.radius && old.npt == new.npt && original.fontName == selected.fontName { return }
         history.edit(picked, original: original)
-        redrawEdit(previousBounds: AnnotationRenderer.bounds(old))
+        redrawEdit(previousBounds: AnnotationRenderer.bounds(original))
+    }
+
+    func toggleTextStyle(_ bit: Int32) {
+        config.textStyle = (selected?.textStyle ?? config.textStyle) ^ bit
+        changeItem { $0.textStyle = config.textStyle }
+        toolbar.reloadProperties()
+    }
+
+    func setFont(_ name: String) {
+        config.fontName = name
+        changeItem { $0.fontName = name }
+        toolbar.reloadProperties()
+    }
+
+    func setNumberTextColor(_ rgb: UInt32?) {
+        config.numberTextColor = rgb
+        changeItem { $0.numberTextColor = rgb }
+    }
+
+    func stepNumber(_ step: Int32) {
+        let value = min(999, max(1, displayedNumber + step))
+        if selected == nil { numbers.step(to: value) }
+        if selected != nil {
+            numbers.reset()
+            changeItem { $0.number = value }
+        }
+        toolbar.reloadProperties()
+    }
+
+    func setNumberStyle(_ style: Int32) {
+        if textEditor?.hasMarkedText() == true { return }
+        config.numberStyle = style
+        guard let selected else { return }
+        if style == NUM_STYLE_PLAIN {
+            if let textEditor {
+                textEditor.string = ""
+                commitTextEdit()
+                return
+            }
+            changeItem { item in
+                item.text = ""
+                item.raw.npt = 1
+                item.raw.radius = 0
+            }
+            return
+        }
+        if selected.raw.npt == 1 {
+            beginTextEdit(selected.clone(), at: picked)
+            return
+        }
+        changeStyle { $0.radius = ($0.radius & ~1) | (style == NUM_STYLE_CARD ? 1 : 0) }
+    }
+
+    private func prepareCallout(_ item: OwnedAnno, drag: POINT? = nil) {
+        item.raw.radius = config.numberStyle == NUM_STYLE_CARD ? 1 : 0
+        item.textStyle = config.textStyle
+        item.numberTextColor = config.numberTextColor
+        item.fontName = config.fontName
+        DrawQueue.sync {
+            AnnotationNumberController.place(item, drag: drag, in: drag == nil ? selectionRect : limit, scale: scale)
+        }
+    }
+
+    private func beginTextEdit(_ item: OwnedAnno, at index: Int?, in canvas: NSView? = nil) {
+        if item.raw.tool == T_NUMBER && item.raw.npt == 1 { prepareCallout(item) }
+        history.endNudge()
+        picked = nil
+        let view = AnnotationTextEditor(item: item, index: index, session: self)
+        textEditor = view
+        onTextEditingChanged?(true)
+        let host = canvas ?? toolbar.superview!
+        let anchor = previews.first { $0.layer.superlayer === host.layer }!.anchor
+        let origin = item.raw.pt[Int(item.raw.npt) - 1]
+        view.setFrameOrigin(CGPoint(x: anchor.x + CGFloat(origin.x) / scale, y: anchor.y + CGFloat(origin.y) / scale))
+        host.addSubview(view, positioned: .below, relativeTo: host === toolbar.superview ? toolbar : nil)
+        toolbar.reloadProperties()
+        if index != nil { redraw() }
+        updateTextPreview()
+        host.window?.makeKey()
+        host.window?.makeFirstResponder(view)
+        view.inputContext?.invalidateCharacterCoordinates()
+    }
+
+    func updateTextPreview() {
+        guard let item = textEditor?.item, item.raw.tool == T_NUMBER else { return }
+        if !clipped {
+            let result = fitCanvas(including: item)
+            if result == .failed { return }
+            if result == .resized { changed = canvasRect }
+        }
+        let bounds = AnnotationRenderer.bounds(item)
+        let dirty = rect_isect(rect_union(changed, bounds), canvasRect)
+        changed = bounds
+        _ = refresh(dirty)
+    }
+
+    @discardableResult
+    func commitTextEdit() -> Bool {
+        guard let view = textEditor else { return true }
+        guard !view.hasMarkedText() else { return false }
+        let item = view.item
+        item.text = view.string
+        textEditor = nil
+        view.removeFromSuperview()
+        onTextEditingChanged?(false)
+        changed = RECT()
+        if item.raw.tool == T_NUMBER && view.isBlank {
+            item.raw.npt = 1
+            item.raw.radius = 0
+            item.text = ""
+        }
+        switch view.index {
+        case _ where item.raw.tool == T_TEXT && view.string.isEmpty:
+            if let index = view.index { history.delete(index) }
+        case let index?:
+            let original = history.annotations[index]
+            let old = original.raw, new = item.raw
+            if old.size != new.size || old.color != new.color || old.style != new.style || old.radius != new.radius ||
+                original.fontName != item.fontName || original.text != item.text || old.npt != new.npt {
+                history.replace(index, with: item)
+            }
+        case nil:
+            history.add(item)
+            if item.raw.tool == T_NUMBER { numbers.placed(item.number) }
+        }
+        toolbar.reloadProperties()
+        redraw()
+        return true
     }
 
     private var freehandTool: Bool {
@@ -242,7 +387,7 @@ import MicaCore
            reedit.allows(history.annotations[index].raw.tool) { return index }
         if let picked, let selected {
             if tester.hit([selected], at: p, outlinesOnly: hasTool) != nil { return picked }
-            if !hasTool && !selected.raw.isSegment && AnnotationRenderer.pointBounds(selected.raw).contains(p) {
+            if !hasTool && selected.raw.tool != T_NUMBER && !selected.raw.isSegment && AnnotationRenderer.pointBounds(selected.raw).contains(p) {
                 return picked
             }
         }
@@ -255,6 +400,11 @@ import MicaCore
 
     func cursor(at point: CGPoint, flags: NSEvent.ModifierFlags, edges: AnnotationEdges) -> NSCursor {
         let p = pixel(point)
+        if let textEditor, let host = textEditor.superview,
+           let preview = previews.first(where: { $0.layer.superlayer === host.layer }),
+           textEditor.frame.contains(CGPoint(x: point.x + preview.anchor.x, y: point.y + preview.anchor.y)) {
+            return .iBeam
+        }
         if !flags.contains(.option), let selected, let handle = tester.handle(selected.raw, at: p) {
             return handle.cursor
         }
@@ -322,7 +472,7 @@ import MicaCore
     func handle(_ event: NSEvent, at point: CGPoint, edges: AnnotationEdges = []) -> Bool {
         let p = pixel(point)
         if event.type == .scrollWheel {
-            if !isDrawing && limit.contains(p), let index = tester.hit(history.annotations, at: p),
+            if !isDrawing && !isEditingText && limit.contains(p), let index = tester.hit(history.annotations, at: p),
                history.annotations[index].raw.isBlur, picked == index || reedit.allows(T_MOSAIC) {
                 pick(index)
                 onAction?(.toolChanged)
@@ -331,6 +481,10 @@ import MicaCore
             return true
         }
         if event.type == .rightMouseDown || event.type == .rightMouseDragged || event.type == .rightMouseUp {
+            if isEditingText {
+                commitTextEdit()
+                return true
+            }
             return quickMark(event, at: point)
         }
         if quick != nil { return true }
@@ -338,6 +492,13 @@ import MicaCore
         if event.type == .leftMouseDown {
             toolbar.showPopup(nil)
             toolbar.properties?.closeColors()
+            if let view = textEditor {
+                if view.item.raw.tool == T_NUMBER && DrawQueue.sync({
+                    AnnotationNumberController.box(view.item, layout: AnnotationTextRenderer(view.item)).contains(p)
+                }) { return true }
+                let passClick = view.index == nil && view.item.raw.tool == T_NUMBER && view.isBlank
+                guard commitTextEdit(), passClick else { return true }
+            }
             let handle = flags.contains(.option) ? nil : selected.flatMap { tester.handle($0.raw, at: p) }
             if handle == nil && !edges.isEmpty && !flags.contains(.option) { return false }
             let index = handle == nil ? target(at: p, flags: flags) : picked
@@ -345,16 +506,23 @@ import MicaCore
                 let current = history.annotations[index]
                 let straighten = index == picked && event.clickCount == 2 && current.raw.tool == T_ARROW &&
                     current.raw.npt == 4
+                if event.clickCount == 2 && (current.raw.tool == T_TEXT || current.raw.tool == T_NUMBER) {
+                    beginTextEdit(current.clone(), at: index, in: event.window?.contentView)
+                    return true
+                }
                 pick(index)
                 if straighten {
                     let original = current.clone()
                     current.raw.pt[1] = current.raw.pt[3]
                     current.raw.npt = 2
                     history.edit(index, original: original)
-                    redrawEdit(previousBounds: AnnotationRenderer.bounds(original.raw))
+                    redrawEdit(previousBounds: AnnotationRenderer.bounds(original))
                     return true
                 }
-                grab = (current.clone(), p, handle?.code ?? 0)
+                let part = current.raw.tool == T_NUMBER ? DrawQueue.sync {
+                    AnnotationNumberController.hit(current, at: p, margin: tester.pixels(3))
+                } : handle?.code
+                grab = (current.clone(), p, part ?? 0)
                 dragPoint = p
                 (handle?.cursor ?? .closedHand).set()
             }
@@ -362,6 +530,16 @@ import MicaCore
                 pick(nil)
                 guard hasTool, limit.contains(p) else { return false }
                 begin(at: p)
+                if tool == T_TEXT {
+                    let item = active!
+                    active = nil
+                    samples.removeAll()
+                    item.appendPoint(p)
+                    item.fontName = config.fontName
+                    item.textStyle = config.textStyle
+                    beginTextEdit(item, at: nil, in: event.window?.contentView)
+                    return true
+                }
             }
             let clock = toolbar.displayLink(target: self, selector: #selector(tick))
             clock.add(to: .main, forMode: .common)
@@ -384,6 +562,26 @@ import MicaCore
             samples.append(next)
         }
         pending = true
+        if active.raw.tool == T_NUMBER {
+            let center = active.raw.pt[0]
+            let distance = hypotf(Float(next.x - center.x), Float(next.y - center.y))
+            if active.raw.npt == 2 || distance > Float(max(active.raw.size, tester.pixels(8))) {
+                prepareCallout(active, drag: next)
+            }
+            if finish {
+                self.active = nil
+                samples.removeAll()
+                if active.raw.npt == 2 || config.numberStyle != NUM_STYLE_PLAIN {
+                    beginTextEdit(active, at: nil, in: event.window?.contentView)
+                    return true
+                }
+                history.add(active)
+                numbers.placed(active.number)
+                toolbar.reloadProperties()
+                redraw()
+            }
+            return true
+        }
         if finish { finishStroke() }
         return true
     }
@@ -392,7 +590,7 @@ import MicaCore
         pending = false
         let grab = grab!, current = selected!
         let delta = POINT(x: dragPoint.x - grab.start.x, y: dragPoint.y - grab.start.y)
-        let previous = AnnotationRenderer.bounds(current.raw)
+        let previous = AnnotationRenderer.bounds(current)
         let moved = delta.x != 0 || delta.y != 0
         DrawQueue.sync {
             if moved {
@@ -464,6 +662,10 @@ import MicaCore
             item.raw.cap = 2
         case T_MARKER: item.raw.fill = config.marker
         case T_MOSAIC: item.raw.fill = config.mosaic
+        case T_NUMBER:
+            item.appendPoint(point)
+            item.number = numbers.next(in: history.annotations)
+            pending = true
         case T_SPOT:
             holes = history.annotations.filter { $0.raw.tool == T_SPOT }.map { AnnotationRenderer.box($0.raw) }
             if !holes.isEmpty { rebuild(canvasRect, includeSpots: false) }
@@ -501,6 +703,7 @@ import MicaCore
     private func paint(_ item: OwnedAnno, finish: Bool) -> Bool {
         pending = false
         let damage = DrawQueue.sync {
+            if item.raw.tool == T_NUMBER { return AnnotationRenderer.bounds(item) }
             let next = points(for: item.raw, finish: finish)
             let oldCount = Int(item.raw.npt)
             var common = 0
@@ -510,14 +713,15 @@ import MicaCore
                 common += 1
             }
             let start = max(0, common - 1)
-            let previous = oldCount > 0 ? AnnotationRenderer.bounds(item.raw, from: start) : RECT()
+            let previous = oldCount > 0 ? AnnotationRenderer.bounds(item, from: start) : RECT()
             item.setPoints(next)
             if item.raw.tool == T_SPOT && oldCount == 0 { return canvasRect }
-            return rect_union(previous, AnnotationRenderer.bounds(item.raw, from: start))
+            return rect_union(previous, AnnotationRenderer.bounds(item, from: start))
         }
         let result = clipped ? CanvasUpdate.unchanged : fitCanvas(including: item)
         if result == .failed { return false }
-        let dirty = result == .resized ? canvasRect : rect_isect(damage, canvasRect)
+        let area = item.raw.tool == T_NUMBER ? rect_union(changed, damage) : damage
+        let dirty = result == .resized ? canvasRect : rect_isect(area, canvasRect)
         changed = rect_union(changed, dirty)
         if !refresh(dirty, commit: finish) {
             if finish {
@@ -539,7 +743,10 @@ import MicaCore
                         if active.raw.tool == T_SPOT {
                             renderer.spot(holes + [AnnotationRenderer.box(active.raw)], on: dst)
                         }
-                        if active.raw.tool != T_SPOT { renderer.draw(active.raw, on: dst, source: source) }
+                        if active.raw.tool != T_SPOT { renderer.draw(active, on: dst, source: source) }
+                    }
+                    if let item = textEditor?.item, item.raw.tool == T_NUMBER {
+                        AnnotationNumberController.draw(item, on: dst, editing: true)
                     }
                     if commit { AnnotationRenderer.copy(changed, from: dst, to: source) }
                 }
@@ -555,13 +762,13 @@ import MicaCore
             committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { dst in
                 baseImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { AnnotationRenderer.copy(rect, from: $0, to: dst) }
                 dst.clip = rect
-                renderer.replay(history.annotations, on: dst, includeSpots: includeSpots)
+                renderer.replay(history.annotations, on: dst, includeSpots: includeSpots, hiding: textEditor?.index)
             }
         }
     }
 
     private func redrawEdit(previousBounds: RECT) {
-        let dirty = rect_union(previousBounds, AnnotationRenderer.bounds(selected!.raw))
+        let dirty = rect_union(previousBounds, AnnotationRenderer.bounds(selected!))
         let region = AnnotationRenderer.editRegion(dirty, index: picked!, in: history.annotations, canvas: canvasRect)
         redraw(region)
     }
@@ -578,7 +785,33 @@ import MicaCore
     func keyDown(_ event: NSEvent) -> Bool {
         let code = Int(event.keyCode)
         let flags = event.modifierFlags
-        if !flags.intersection([.command, .control]).isEmpty && !flags.contains(.option) {
+        let modified = !flags.intersection([.command, .control]).isEmpty && !flags.contains(.option)
+        if textEditor?.hasMarkedText() == true { return false }
+        if modified && !flags.contains(.shift) && (propertyTool == T_TEXT || propertyTool == T_NUMBER) {
+            let styles = [kVK_ANSI_B: OwnedAnno.bold, kVK_ANSI_I: OwnedAnno.italic, kVK_ANSI_U: OwnedAnno.underline]
+            if let bit = styles[code] {
+                if !event.isARepeat { toggleTextStyle(bit) }
+                return true
+            }
+        }
+        if isEditingText {
+            if flags.contains(.command) && (code == kVK_Return || code == kVK_ANSI_KeypadEnter) {
+                return commitTextEdit()
+            }
+            return false
+        }
+        if propertyTool == T_NUMBER && flags.intersection([.command, .control, .option]).isEmpty {
+            switch code {
+            case kVK_ANSI_Equal, kVK_ANSI_KeypadPlus, kVK_ANSI_RightBracket:
+                stepNumber(1)
+                return true
+            case kVK_ANSI_Minus, kVK_ANSI_KeypadMinus, kVK_ANSI_LeftBracket:
+                stepNumber(-1)
+                return true
+            default: break
+            }
+        }
+        if modified {
             if code == kVK_ANSI_Z {
                 flags.contains(.shift) ? redo() : undo()
                 return true
@@ -603,6 +836,10 @@ import MicaCore
         case kVK_Delete, kVK_ForwardDelete:
             pick(nil)
             history.delete(picked)
+            if selected.raw.tool == T_NUMBER {
+                numbers.reset()
+                toolbar.reloadProperties()
+            }
             redraw()
             onAction?(.toolChanged)
             return true
@@ -612,10 +849,10 @@ import MicaCore
         case kVK_DownArrow: delta = POINT(x: 0, y: step)
         default: return false
         }
-        let offset = tester.translation(delta, for: selected.raw, in: limit)
+        let offset = tester.translation(delta, for: selected, in: limit)
         if offset.x == 0 && offset.y == 0 { return true }
         history.beginNudge(picked)
-        let bounds = AnnotationRenderer.bounds(selected.raw)
+        let bounds = AnnotationRenderer.bounds(selected)
         for i in 0..<Int(selected.raw.npt) {
             selected.raw.pt[i].x += offset.x
             selected.raw.pt[i].y += offset.y
@@ -639,6 +876,8 @@ import MicaCore
     }
 
     private func historyChanged(_ previous: CGRect) {
+        numbers.reset()
+        if tool == T_NUMBER { toolbar.reloadProperties() }
         redraw()
         onAction?(previous == history.selection ? .toolChanged : .selection(history.selection))
     }
@@ -661,6 +900,11 @@ import MicaCore
 
     func teardown() {
         stopClock()
+        if let view = textEditor {
+            textEditor = nil
+            view.removeFromSuperview()
+            onTextEditingChanged?(false)
+        }
         active = nil
         picked = nil
         grab = nil

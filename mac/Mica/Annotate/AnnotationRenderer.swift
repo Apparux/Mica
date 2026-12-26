@@ -25,7 +25,19 @@ struct AnnotationRenderer {
         return r
     }
 
-    static func bounds(_ a: OvAnno, from start: Int = 0) -> RECT {
+    static func bounds(_ item: OwnedAnno, from start: Int = 0) -> RECT {
+        let a = item.raw
+        if a.tool == T_TEXT {
+            return rect_inflate(AnnotationTextRenderer(item).bounds(at: a.pt[0]), (a.size + 2) / 3)
+        }
+        if a.tool == T_NUMBER {
+            let circle = rect_inflate(rect_corners(a.pt[0], a.pt[0]), a.size + 2)
+            guard a.npt > 1 else { return circle }
+            return DrawQueue.sync {
+                let frame = AnnotationNumberController.box(item, layout: AnnotationTextRenderer(item))
+                return rect_union(circle, rect_inflate(frame, a.size / 2 + 3))
+            }
+        }
         let r = pointBounds(a, from: start)
         switch a.tool {
         case T_ARROW: return rect_inflate(r, 4 * a.size + 52)
@@ -42,16 +54,17 @@ struct AnnotationRenderer {
             let a = item.raw
             guard a.tool == T_LENS || a.tool == T_MOSAIC else { continue }
             if layer > index && (a.isBlur || blur || a.tool == T_LENS) { return canvas }
-            var overlap = rect_isect(bounds(a), dirty)
+            var overlap = rect_isect(bounds(item), dirty)
             if !rect_empty(&overlap) { return canvas }
         }
         return rect_isect(dirty, canvas)
     }
 
-    func replay(_ annotations: [OwnedAnno], on canvas: Surf, includeSpots: Bool = true) {
+    func replay(_ annotations: [OwnedAnno], on canvas: Surf, includeSpots: Bool = true, hiding: Int? = nil) {
         DrawQueue.assertIsolated()
         let top = annotations.lastIndex { $0.raw.tool == T_SPOT }
         for (index, item) in annotations.enumerated() {
+            if index == hiding { continue }
             if item.raw.tool == T_SPOT {
                 if includeSpots && index == top {
                     let holes = annotations.filter { $0.raw.tool == T_SPOT }.map { Self.box($0.raw) }
@@ -59,7 +72,7 @@ struct AnnotationRenderer {
                 }
                 continue
             }
-            draw(item.raw, on: canvas, source: canvas)
+            draw(item, on: canvas, source: canvas)
         }
     }
 
@@ -74,14 +87,18 @@ struct AnnotationRenderer {
         }
     }
 
-    func draw(_ a: OvAnno, on dst: Surf, source: Surf) {
+    func draw(_ item: OwnedAnno, on dst: Surf, source: Surf) {
         DrawQueue.assertIsolated()
-        var a = a, dst = dst, source = source
+        var a = item.raw, dst = dst, source = source
         let first = a.pt[0]
         let last = a.pt[Int(a.npt) - 1]
         let r = rect_corners(first, last)
         let width = Float(a.size)
         switch a.tool {
+        case T_TEXT:
+            AnnotationTextRenderer(item).draw(at: first, on: dst)
+        case T_NUMBER:
+            AnnotationNumberController.draw(item, on: dst, editing: false)
         case T_RECT where a.radius > 0, T_HIGHLIGHT:
             ov_style_region(&a, &dst)
         case T_RECT where a.fill == SHAPE_GRADIENT, T_ELLIPSE where a.fill == SHAPE_GRADIENT:
@@ -154,7 +171,7 @@ struct AnnotationRenderer {
     let layer: CALayer
     private let outline = CAShapeLayer()
     private let dots = CAShapeLayer()
-    private var anchor = CGPoint.zero
+    private(set) var anchor = CGPoint.zero
 
     init(layer: CALayer, scale: CGFloat) {
         self.layer = layer
@@ -209,10 +226,11 @@ struct AnnotationRenderer {
             outline.path = CGPath(rect: box(quick), transform: nil)
             return
         }
-        guard let a = selected?.raw else {
+        guard let selected else {
             outline.path = nil
             return
         }
+        let a = selected.raw
         let path = CGMutablePath()
         let handles = tester.handles(a)
         if a.tool == T_ARROW {
@@ -221,8 +239,19 @@ struct AnnotationRenderer {
                 path.addLine(to: point(handles[index + 2].center))
             }
         }
-        if !a.isSegment {
-            path.addRect(box(a.isFreehand ? AnnotationRenderer.bounds(a) : AnnotationRenderer.box(a)))
+        switch a.tool {
+        case T_TEXT:
+            path.addRect(box(AnnotationTextRenderer(selected).bounds(at: a.pt[0])).insetBy(dx: -2, dy: -2))
+        case T_NUMBER:
+            path.addEllipse(in: box(rect_inflate(rect_corners(a.pt[0], a.pt[0]), a.size + tester.pixels(3))))
+            if a.npt > 1 {
+                let frame = DrawQueue.sync { AnnotationNumberController.box(selected, layout: AnnotationTextRenderer(selected)) }
+                path.addRect(box(frame).insetBy(dx: -2, dy: -2))
+            }
+        default:
+            if !a.isSegment {
+                path.addRect(box(a.isFreehand ? AnnotationRenderer.bounds(selected) : AnnotationRenderer.box(a)))
+            }
         }
         outline.path = path
         let circles = CGMutablePath()

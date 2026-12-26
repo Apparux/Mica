@@ -9,6 +9,10 @@ final class AnnotationPropertyBarView: AnnotationBar {
     private var selected: OvAnno? { toolbar?.session?.selected?.raw }
     private var size: Int { toolbar!.session!.propertySize }
     private var rgb: UInt32 { selected?.color ?? config[color: tool] }
+    private var numberTextColor: UInt32? {
+        if let item = toolbar?.session?.selected { return item.numberTextColor }
+        return config.numberTextColor
+    }
     private var stroke: Int32 { selected?.stroke ?? config.stroke }
     private let space: NSColorSpace
     private var sizeButton: NSButton?
@@ -16,6 +20,10 @@ final class AnnotationPropertyBarView: AnnotationBar {
     private var swatches = [NSButton]()
     private var custom: NSButton?
     private var colors: NSColorPanel?
+    private var choosingTextColor = false
+    private var textColorButton: NSButton?
+    private var autoColorButton: NSButton?
+    private(set) weak var fontList: NSScrollView?
     private var wheelDelta: CGFloat = 0
 
     init(toolbar: AnnotationToolbarView, session: AnnotationSession) {
@@ -30,12 +38,42 @@ final class AnnotationPropertyBarView: AnnotationBar {
             !(tool == T_MARKER && marker == MARKER_AREA) &&
             !([T_RECT, T_ELLIPSE].contains(tool) && fill == SHAPE_SOLID)
         if hasSize {
-            sizeButton = button(L10n.tr(tool == T_LENS ? "TIP_ZOOM2" : "TIP_SIZE0"), image: nil,
+            let tips = [T_LENS: "TIP_ZOOM2", T_TEXT: "TIP_TEXT_OPT", T_NUMBER: "TIP_NUMBER_OPT"]
+            sizeButton = button(L10n.tr(tips[tool] ?? "TIP_SIZE0"), image: nil,
                                 action: #selector(showSize), width: 40)
             refreshSize()
             separate()
         }
         switch tool {
+        case T_TEXT, T_NUMBER:
+            if tool == T_NUMBER {
+                modes(["NUM_STYLE_PLAIN", "NUM_STYLE_OUTLINE", "NUM_STYLE_CARD"],
+                      ["1.circle", "rectangle", "rectangle.fill"], session.selected?.numberStyle ?? config.numberStyle)
+                separate()
+                button("−", image: symbol("minus"), action: #selector(step), tag: -1, width: 24)
+                let value = NSTextField(labelWithString: String(session.displayedNumber))
+                value.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+                value.alignment = .center
+                value.setAccessibilityLabel(L10n.tr("NUM_VALUE_LABEL"))
+                append(value, width: 32, height: 23)
+                button("+", image: symbol("plus"), action: #selector(step), tag: 1, width: 24)
+                separate()
+            }
+            let style = session.selected?.textStyle ?? config.textStyle
+            for (key, image, bit) in [("B", "bold", OwnedAnno.bold), ("I", "italic", OwnedAnno.italic),
+                                      ("U", "underline", OwnedAnno.underline)] {
+                button("⌘" + key, image: symbol(image), action: #selector(toggleText), tag: Int(bit),
+                       selected: style & bit != 0)
+            }
+            button(L10n.tr("ANNO_FONT"), image: symbol("textformat"), action: #selector(showFonts))
+            if tool == T_NUMBER {
+                textColorButton = button(L10n.tr("COLOR_CUSTOM"), image: symbol("character.square.fill"),
+                                         action: #selector(showTextColors))
+                let title = L10n.tr("NUM_TEXT_AUTO")
+                autoColorButton = button(title, image: nil, action: #selector(resetTextColor),
+                                         width: max(48, CGFloat(title.count * 9 + 12)))
+                autoColorButton?.title = title
+            }
         case T_RECT, T_ELLIPSE:
             let shape = tool == T_RECT ? "square" : "circle"
             modes(["SHAPE_OUTLINE", "SHAPE_FILL", "SHAPE_GRADIENT_OUTLINE"],
@@ -98,6 +136,10 @@ final class AnnotationPropertyBarView: AnnotationBar {
     @objc private func setAnnotationMode(_ sender: NSButton) {
         let mode = Int32(sender.tag)
         switch tool {
+        case T_NUMBER:
+            toolbar?.session?.setNumberStyle(mode)
+            toolbar?.reloadProperties()
+            return
         case T_MARKER: config.marker = mode
         case T_MOSAIC: config.mosaic = mode
         case T_SPOT, T_HIGHLIGHT: config.highlight = mode == 1
@@ -105,6 +147,70 @@ final class AnnotationPropertyBarView: AnnotationBar {
         }
         toolbar?.session?.changeMode(mode)
         toolbar?.reloadProperties()
+    }
+
+    @objc private func step(_ sender: NSButton) {
+        toolbar?.session?.stepNumber(Int32(sender.tag))
+    }
+
+    @objc private func toggleText(_ sender: NSButton) {
+        toolbar?.session?.toggleTextStyle(Int32(sender.tag))
+    }
+
+    @objc private func showFonts() {
+        if fontList != nil {
+            toolbar?.showPopup(nil)
+            return
+        }
+        closeColors()
+        let selected = toolbar!.session!.selected?.fontName ?? config.fontName
+        let families = NSFontManager.shared.availableFontFamilies.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let recommended = ["PingFang SC", "PingFang TC", "Songti SC", "Hiragino Sans", "Apple SD Gothic Neo",
+                           "Helvetica Neue", "Arial", "Georgia", "Menlo"].filter(families.contains)
+        let list = NSStackView()
+        list.orientation = .vertical
+        list.spacing = 2
+        list.alignment = .leading
+        let system = NSFont.systemFont(ofSize: 14).displayName!
+        func addFont(_ name: String) {
+            let title = name.isEmpty ? L10n.format("ANNO_FONT_DEFAULT", system) : name
+            let row = NSButton(title: title, target: self, action: #selector(chooseFont))
+            row.identifier = NSUserInterfaceItemIdentifier(name)
+            row.refusesFirstResponder = true
+            row.isBordered = false
+            row.alignment = .left
+            row.lineBreakMode = .byTruncatingTail
+            row.toolTip = title
+            row.wantsLayer = true
+            row.layer?.cornerRadius = 6
+            mark(row, name == selected)
+            row.widthAnchor.constraint(equalToConstant: 240).isActive = true
+            row.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            list.addArrangedSubview(row)
+        }
+        addFont("")
+        for (title, names) in [("ANNO_FONT_REC", recommended), ("ANNO_FONT_ALL", families)] {
+            let header = NSTextField(labelWithString: L10n.tr(title))
+            header.textColor = .secondaryLabelColor
+            header.font = .systemFont(ofSize: 11, weight: .semibold)
+            list.addArrangedSubview(header)
+            names.forEach(addFont)
+        }
+        list.setFrameSize(list.fittingSize)
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.documentView = list
+        let bar = AnnotationBar()
+        bar.append(scroll, width: 258, height: 294)
+        bar.finish(height: 304)
+        toolbar?.showPopup(bar)
+        list.scroll(.init(x: 0, y: list.isFlipped ? 0 : list.bounds.height - scroll.contentSize.height))
+        fontList = scroll
+    }
+
+    @objc private func chooseFont(_ sender: NSButton) {
+        toolbar?.session?.setFont(sender.identifier!.rawValue)
     }
 
     private func option(_ tip: String, _ name: String, _ flag: Int32) {
@@ -152,6 +258,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
         let control = NSSlider(value: Double(size), minValue: Double(spec.range.lowerBound),
                                maxValue: Double(spec.range.upperBound), target: self, action: #selector(slide))
         control.isContinuous = true
+        control.refusesFirstResponder = true
         control.setAccessibilityLabel(sizeButton?.toolTip)
         bar.append(control, width: 138)
         slider = control
@@ -197,6 +304,10 @@ final class AnnotationPropertyBarView: AnnotationBar {
     }
 
     func refreshColors() {
+        if let autoColorButton, let textColorButton {
+            textColorButton.contentTintColor = color(numberTextColor ?? rgb)
+            mark(autoColorButton, numberTextColor == nil)
+        }
         for button in swatches {
             let selected = button.tag == rgb
             button.setAccessibilitySelected(selected)
@@ -214,10 +325,26 @@ final class AnnotationPropertyBarView: AnnotationBar {
     }
 
     @objc private func showColors() {
+        openColors(rgb, forText: false)
+    }
+
+    @objc private func showTextColors() {
+        openColors(numberTextColor ?? rgb, forText: true)
+    }
+
+    @objc private func resetTextColor() {
+        closeColors()
+        toolbar?.session?.setNumberTextColor(nil)
+        refreshColors()
+    }
+
+    private func openColors(_ initial: UInt32, forText: Bool) {
         toolbar?.showPopup(nil)
+        closeColors()
+        choosingTextColor = forText
         let panel = NSColorPanel.shared
         panel.showsAlpha = false
-        panel.color = color(rgb)
+        panel.color = color(initial)
         panel.setTarget(self)
         panel.setAction(#selector(colorChanged))
         panel.level = NSWindow.Level(rawValue: window!.level.rawValue + 1)
@@ -229,7 +356,9 @@ final class AnnotationPropertyBarView: AnnotationBar {
     @objc private func colorChanged(_ panel: NSColorPanel) {
         guard let rgb = panel.color.usingColorSpace(space) else { return }
         let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
-        toolbar?.session?.setColor(components.reduce(UInt32(0)) { ($0 << 8) | UInt32(($1 * 255).rounded()) })
+        let value = components.reduce(UInt32(0)) { ($0 << 8) | UInt32((min(1, max(0, $1)) * 255).rounded()) }
+        if choosingTextColor { toolbar?.session?.setNumberTextColor(value) }
+        if !choosingTextColor { toolbar?.session?.setColor(value) }
         refreshColors()
     }
 
@@ -244,6 +373,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
     }
 
     @objc private func sample() {
+        toolbar?.session?.textEditor?.isHidden = true
         closeColors()
         toolbar?.showPopup(nil)
         toolbar?.isHidden = true

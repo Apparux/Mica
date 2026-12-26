@@ -514,7 +514,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
                             renderer.spot(holes, on: target)
                             return
                         }
-                        renderer.draw(entry.raw, on: target, source: source)
+                        renderer.draw(entry, on: target, source: source)
                     }
                     full.withSurf { render($0) }
                     tiled.withSurf { target in
@@ -559,7 +559,9 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         let area = CGRect(x: 10, y: 80, width: 193, height: 131)
         canvas.mount(editor, rect: area, controls: true, safeTop: 32)
         let buttons = editor.toolbar.main.buttons
-        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 10, 11, -1, -2, -3, -4, -5] &&
+        let undo = buttons.first { $0.tag == -1 }!
+        let redo = buttons.first { $0.tag == -2 }!
+        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -3, -4, -5] &&
                               buttons.allSatisfy { $0.image != nil && $0.target != nil }, "S2-A controls")
         func choose(_ tool: Int32) throws {
             if editor.toolbar.tool != tool { try press(buttons.first { $0.tag == tool }!) }
@@ -581,11 +583,11 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         drag(nearLine, .option)
         let smooth = editor.history.annotations.last!.raw
         try requireAnnotation(smooth.npt == 4 && smooth.pt[1].y != 80 * scale, "Option smoothing")
-        try press(buttons[9])
+        try press(undo)
         try requireAnnotation(equal(output(), spots), "undo pixels")
         drag(nearLine)
         let line = editor.history.annotations.last!.raw
-        try requireAnnotation(line.npt == 2 && line.pt[0].y == line.pt[1].y && !buttons[10].isEnabled,
+        try requireAnnotation(line.npt == 2 && line.pt[0].y == line.pt[1].y && !redo.isEnabled,
                               "straighten and branch")
         drag(nearLine, .shift)
         try requireAnnotation(editor.history.annotations.last!.raw.npt == 2, "Shift line")
@@ -598,9 +600,9 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
             }
         }
         let final = output()
-        for _ in 0..<10 { try press(buttons[9]) }
+        for _ in 0..<10 { try press(undo) }
         try requireAnnotation(equal(output(), spots), "OP_ADD undo stack")
-        for _ in 0..<10 { try press(buttons[10]) }
+        for _ in 0..<10 { try press(redo) }
         try requireAnnotation(equal(output(), final), "OP_ADD redo stack")
         print("PASS \(scale)x Shift constraints, marker smooth/Option/straighten, top spot Z order, OP_ADD undo/redo pixels")
 
@@ -623,7 +625,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         try requireAnnotation(matching && IOSurfaceGetBytesPerRow(surface) > w * 4 &&
                               profile == (p3.copyICCData()! as Data) && decoded.colorSpace == p3 &&
                               equal(final, MicaSurface.copyToOwnedImg(decoded)!.img), "P3 preview/PNG")
-        for _ in 0..<14 { try press(buttons[9]) }
+        for _ in 0..<14 { try press(undo) }
         try choose(T_RECT)
         config.fill = 0
         drag([CGPoint(x: 30, y: 20), CGPoint(x: 130, y: 78)])
@@ -659,7 +661,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         panel.park()
         try requireAnnotation(canvas.annotationLayer == nil && bar.superview == nil && bar.properties == nil &&
                               bar.popup == nil && editor.ioSurface == nil && !editor.isDrawing, "park")
-        print("PASS \(scale)x 4 corners, bottom, narrow, full screen, safeTop=32, label + bars + popup disjoint, 9 tools + undo/redo + save/exit/copy, park released layers, bars and IOSurface")
+        print("PASS \(scale)x 4 corners, bottom, narrow, full screen, safeTop=32, label + bars + popup disjoint, 11 tools + undo/redo + save/exit/copy, park released layers, bars and IOSurface")
     }
 }
 
@@ -871,9 +873,9 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
             return false
         }
         overlay.pasteboard = board
-        try press(toolbar.main.buttons[11])
+        try press(toolbar.main.buttons.first { $0.tag == -3 }!)
         let file = try Data(contentsOf: png)
-        try press(toolbar.main.buttons[13])
+        try press(toolbar.main.buttons.first { $0.tag == -5 }!)
         let clipboard = board.data(forType: .png)!
         for data in [file, clipboard] {
             let image = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(data as CFData, nil)!, 0, nil)!
@@ -1056,10 +1058,10 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         try press(toolbar.main.buttons[6])
         drag(CGPoint(x: 93, y: 25), CGPoint(x: 176, y: 166), .option)
         try checkpoint("blur")
-        try press(toolbar.main.buttons[8])
+        try press(toolbar.main.buttons.first { $0.tag == T_LENS }!)
         drag(CGPoint(x: 102, y: 36), CGPoint(x: 172, y: 114), .option)
         try checkpoint("lens")
-        try press(toolbar.main.buttons[8])
+        try press(toolbar.main.buttons.first { $0.tag == T_LENS }!)
         wheel(1, at: CGPoint(x: 99, y: 80))
         try requireAnnotation(editor.picked == 2 && editor.selected?.raw.size == 11 * scale, "hover blur wheel, pick \(String(describing: editor.picked)) size \(String(describing: editor.selected?.raw.size))")
         try checkpoint("blur intensity under lens")
@@ -1301,7 +1303,8 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
             let buttons = edit.toolbar.main.buttons
             try requireAnnotation(edit.toolbar.tool == AnnotationToolbarView.tools[i] &&
                                   buttons[i].toolTip!.hasSuffix("⌘\(i + 1)") &&
-                                  buttons[9].toolTip!.hasSuffix("⌘Z") && buttons[10].toolTip!.hasSuffix("⇧⌘Z"),
+                                  buttons.first { $0.tag == -1 }!.toolTip!.hasSuffix("⌘Z") &&
+                                  buttons.first { $0.tag == -2 }!.toolTip!.hasSuffix("⇧⌘Z"),
                                   "tool \(i + 1) shortcut and hints")
             try driver.key(keys[(i + 1) % 9], .control)
             try requireAnnotation(edit.toolbar.tool == AnnotationToolbarView.tools[(i + 1) % 9], "control tool")
@@ -1367,6 +1370,389 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         }
     }
     try requireAnnotation(marked, "no desktop window candidate")
+}
+
+@MainActor private func checkS2C(suite: String) throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer { defaults.setPersistentDomain(saved ?? [:], forName: suite) }
+    let sample = "中文 A\n日本語 B\n한국어 \u{1F600}"
+    let text = OwnedAnno()
+    text.raw.tool = T_TEXT
+    text.raw.color = 0xff0000
+    text.text = sample
+    text.fontName = "PingFang SC"
+    text.appendPoint(POINT(x: 32, y: 32))
+    let clone = text.clone()
+    text.text = "红色 Red"
+    try requireAnnotation(clone.text.utf16.elementsEqual(sample.utf16) && clone.raw.ntext == sample.utf16.count &&
+                          clone.raw.text != text.raw.text && clone.raw.text[sample.utf16.count] == 0, "UTF-16 clone")
+    print("PASS UTF-16 Chinese, Japanese, Korean, emoji surrogate pair, line feeds and deep copy")
+
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    for scale in [1, 2] {
+        let width = 920 * scale, height = 600 * scale
+        let base = OwnedImg(width: width, height: height)!
+        memset(base.raw.px, 255, width * height * 4)
+        text.raw.size = Int32(24 * scale)
+        func render(_ style: Int32) -> OwnedImg {
+            text.textStyle = style
+            let image = base.copy()!
+            DrawQueue.sync {
+                image.withSurf { AnnotationTextRenderer(text).draw(at: text.raw.pt[0], on: $0) }
+            }
+            return image
+        }
+        let bold = render(OwnedAnno.bold)
+        let tilted = render(OwnedAnno.bold | OwnedAnno.italic)
+        let marked = render(OwnedAnno.bold | OwnedAnno.italic | OwnedAnno.underline)
+        let layout = AnnotationTextRenderer(text)
+        let shear = CTFontGetMatrix(layout.font).c
+        try requireAnnotation(abs(shear - 0.212556) < 0.00001 && CTFontGetSymbolicTraits(layout.font).contains(.traitBold),
+                              "PingFang SC bold shear \(shear)")
+        var edges = 0, changed = 0, slanted = 0, underline = 0
+        for i in 0..<(width * height) {
+            let pixel = marked.raw.px[i]
+            if bold.raw.px[i] != tilted.raw.px[i] { slanted += 1 }
+            if marked.raw.px[i] != tilted.raw.px[i] && i / width > 32 + Int(layout.ascentPx) { underline += 1 }
+            if pixel == 0xffffffff { continue }
+            let green = (pixel >> 8) & 255
+            try requireAnnotation((pixel >> 16) == 0xffff && (pixel & 255) == green, "src-over \(String(pixel, radix: 16))")
+            if green > 0 && green < 255 { edges += 1 }
+            changed += 1
+        }
+        try requireAnnotation(edges > 0 && slanted > 0 && underline > Int(layout.widthPx / 2),
+                              "edge \(edges) italic \(slanted) underline \(underline)")
+        print("PASS \(scale)x red on white premultiplied src-over \(changed) changed, \(edges) edges, all R=255 G=B, PingFang SC bold shear=\(shear), italic delta=\(slanted), underline=\(underline)")
+
+        let frame = CGRect(x: 0, y: 0, width: 920, height: 600)
+        let overlay = OverlaySessionController()
+        overlay.makeEditor = { AnnotationSession(baseImg: $0, colorSpace: $1, scale: $2, annotations: [], isPictureMode: false) }
+        overlay.begin(geometry: DisplayGeometry(primaryHeight: frame.height), desktop: frame, mode: .selection)
+        defer { overlay.teardown() }
+        overlay.present(DisplaySnapshot(displayID: 1, appKitFrame: frame.offsetBy(dx: -12000, dy: -12000),
+                                        quartzFrame: frame, safeTopInset: 0, scale: CGFloat(scale),
+                                        colorSpace: .sRGB, cgImage: MicaSurface.makeCGImage(from: base, colorSpace: space)!))
+        let panel = NSApp.windows.compactMap { $0 as? OverlayPanel }.first { $0.canvas.session === overlay }!
+        @discardableResult
+        func key(_ code: Int, _ flags: NSEvent.ModifierFlags = []) -> Bool {
+            overlay.keyDown(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                             windowNumber: panel.windowNumber, context: nil, characters: "",
+                                             charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code))!)
+        }
+        try requireAnnotation(key(kVK_ANSI_8, .command) && overlay.hasActiveEscapeHotKey, "Cmd 8 and Carbon")
+        let session = overlay.editor as! AnnotationSession
+        let driver = EditCheck(panel: panel, editor: session, origin: .zero, desktop: false)
+        let config = AnnotationConfig.shared
+        config[size: T_TEXT] = 24
+        config.fontName = text.fontName
+        config.textStyle = 0
+        let point = CGPoint(x: 40, y: 50)
+        driver.drag(point, point)
+        guard let view = session.textEditor else { throw AnnotationFailure(check: "start text") }
+        try requireAnnotation(session.isEditingText && !overlay.hasActiveEscapeHotKey && panel.firstResponder === view,
+                              "editing / escape suspension")
+        let keys: [(Int, NSEvent.ModifierFlags)] = [
+            (kVK_ANSI_1, .command), (kVK_ANSI_2, .control), (kVK_ANSI_C, []), (kVK_ANSI_W, []),
+            (kVK_ANSI_A, .command), (kVK_ANSI_C, .command), (kVK_ANSI_E, .command), (kVK_Delete, []),
+            (kVK_Return, []), (kVK_LeftArrow, []), (kVK_ANSI_Equal, []), (kVK_ANSI_Z, .command)
+        ]
+        for (code, flags) in keys {
+            try requireAnnotation(!key(code, flags), "key intercepted \(code)")
+        }
+        try requireAnnotation(session.toolbar.tool == T_TEXT && !overlay.isSampling && overlay.editor === session &&
+                              session.history.selection == frame && session.reedit == .on, "typing isolation")
+        view.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0),
+                           replacementRange: NSRange(location: NSNotFound, length: 0))
+        try requireAnnotation(view.hasMarkedText() && !key(kVK_Return, .command) && !key(kVK_Escape), "marked keys")
+        view.cancelOperation(nil)
+        try requireAnnotation(!view.hasMarkedText() && view.string.isEmpty && session.isEditingText &&
+                              !overlay.hasActiveEscapeHotKey, "marked Esc \(view.string)")
+        try driver.property("ANNO_FONT")
+        guard let scroll = session.toolbar.properties?.fontList,
+              let list = scroll.documentView as? NSStackView else { throw AnnotationFailure(check: "font popup") }
+        let families = list.arrangedSubviews.compactMap { $0 as? NSButton }
+        try requireAnnotation(families.count > 20 && list.frame.height > scroll.frame.height &&
+                              panel.firstResponder === view, "font popup focus")
+        try press(families.first { $0.identifier?.rawValue == "PingFang SC" }!)
+        try requireAnnotation(view.item.fontName == "PingFang SC" && panel.firstResponder === view, "font selection")
+        try driver.property("TIP_TEXT_OPT")
+        driver.wheel(1, at: point)
+        try requireAnnotation(session.propertySize == 25 && view.item.raw.size == 25 * scale, "text wheel")
+        try press(session.toolbar.popup!.buttons.first { $0.tag == 24 }!)
+        view.insertText(sample, replacementRange: view.selectedRange())
+        view.breakUndoCoalescing()
+        view.undoManager!.removeAllActions()
+        view.insertText("!", replacementRange: view.selectedRange())
+        view.undoManager!.undo()
+        try requireAnnotation(view.string == sample && !session.history.canUndo, "inline undo \(view.string) redo=\(view.undoManager!.canRedo)")
+        try requireAnnotation(key(kVK_ANSI_B, .command) && key(kVK_ANSI_I, .control) && key(kVK_ANSI_U, .command),
+                              "B/I/U")
+        let metrics = AnnotationTextRenderer(view.item)
+        let manager = view.layoutManager!
+        manager.ensureLayout(for: view.textContainer!)
+        var row = 0
+        var worst: CGFloat = 0
+        manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) {
+            rect, _, _, range, _ in
+            let top = rect.minY * session.scale
+            let baseline = top + manager.location(forGlyphAt: range.location).y * session.scale
+            let expected = CGFloat(row) * metrics.lineHeightPx
+            worst = max(worst, abs(top - expected), abs(baseline - (expected + metrics.ascentPx)))
+            row += 1
+        }
+        let editorFont = view.typingAttributes[.font] as! NSFont
+        try requireAnnotation(row == 3 && worst <= 0.5 && abs(CTFontGetMatrix(editorFont).c - shear) < 0.00001,
+                              "rows \(row), line delta \(worst), editor shear \(CTFontGetMatrix(editorFont).c)")
+        print("PASS \(scale)x TextKit 1 vs Core Text \(row) rows, height \(metrics.lineHeightPx) px, max top/baseline error \(worst) px, editor shear \(shear)")
+        view.cancelOperation(nil)
+        try requireAnnotation(overlay.hasActiveEscapeHotKey && !session.isEditingText &&
+                              session.history.annotations.first?.text == sample, "unmarked Esc commit")
+        print("PASS \(scale)x Carbon Esc suspended, Cmd 1/Ctrl 2/C/W and editing keys isolated, nihao Esc discarded, second Esc committed and restored Carbon")
+        let committed = driver.pixels()
+        driver.mouse(.leftMouseDown, point, clicks: 2)
+        try requireAnnotation(session.isEditingText && driver.pixels() != committed, "hide old text")
+        session.textEditor!.string = ""
+        try requireAnnotation(key(kVK_Return, .command) && !session.hasMarks, "empty text deletes")
+        session.undo()
+        try requireAnnotation(driver.pixels() == committed, "restore text")
+        session.undo()
+        try requireAnnotation(key(kVK_ANSI_9, .control) && session.toolbar.tool == T_NUMBER, "Ctrl 9")
+        try driver.checkCallouts()
+    }
+}
+
+extension EditCheck {
+    func checkCallouts() throws {
+        let config = AnnotationConfig.shared
+        config.numberStyle = NUM_STYLE_OUTLINE
+        config.textStyle = 0
+        config.numberTextColor = nil
+        config[size: T_NUMBER] = 13
+        let first = CGPoint(x: 80, y: 100), second = CGPoint(x: 80, y: 210), third = CGPoint(x: 80, y: 330)
+        func click(_ p: CGPoint, count: Int = 1) {
+            mouse(.leftMouseDown, p, clicks: count)
+            mouse(.leftMouseUp, p, clicks: count)
+        }
+        var items: [OwnedAnno] { editor.history.annotations }
+        var numbers: [Int32] { items.map(\.number) }
+        click(first)
+        try requireAnnotation(editor.selected?.numberStyle == NUM_STYLE_OUTLINE, "outline")
+        editor.textEditor!.insertText(" \n ", replacementRange: editor.textEditor!.selectedRange())
+        click(second)
+        click(third)
+        try requireAnnotation(numbers == [1, 2] && items.allSatisfy { $0.numberStyle == NUM_STYLE_PLAIN } &&
+                              editor.isEditingText && editor.displayedNumber == 3, "blank passthrough \(numbers)")
+        try property("NUM_STYLE_CARD")
+        editor.setNumberTextColor(0xfe1234)
+        editor.textEditor!.insertText("三 Three", replacementRange: editor.textEditor!.selectedRange())
+        editor.textEditor!.cancelOperation(nil)
+        try requireAnnotation(numbers == [1, 2, 3] && items[2].numberStyle == NUM_STYLE_CARD &&
+                              items[2].numberTextColor == 0xfe1234, "card and RGB")
+        click(second, count: 2)
+        try property("NUM_STYLE_OUTLINE")
+        editor.textEditor!.insertText("二 Two", replacementRange: editor.textEditor!.selectedRange())
+        editor.textEditor!.cancelOperation(nil)
+        try requireAnnotation(items[1].numberStyle == NUM_STYLE_OUTLINE, "edit outline")
+        let before = pixels()
+        click(second)
+        try key(kVK_Delete)
+        let after = pixels()
+        try requireAnnotation(numbers == [1, 2] && items[1].text == "三 Three" && editor.displayedNumber == 3,
+                              "delete renumber")
+        editor.undo()
+        try requireAnnotation(numbers == [1, 2, 3] && items[1].text == "二 Two" && items[2].text == "三 Three" &&
+                              pixels() == before, "OP_DEL_RENUM undo")
+        editor.redo()
+        try requireAnnotation(numbers == [1, 2] && pixels() == after, "OP_DEL_RENUM redo")
+        editor.undo()
+        let box = DrawQueue.sync { AnnotationNumberController.box(items[2], layout: AnnotationTextRenderer(items[2])) }
+        let center = CGPoint(x: CGFloat(box.left + box.right) / (2 * editor.scale),
+                             y: CGFloat(box.top + box.bottom) / (2 * editor.scale))
+        let origin = items[2].raw.pt[1]
+        drag(third, CGPoint(x: 58, y: 345), .shift)
+        try requireAnnotation(items[2].raw.pt[0].y == (box.top + box.bottom) / 2 && items[2].raw.pt[1].x == origin.x,
+                              "circle drag")
+        let circle = items[2].raw.pt[0]
+        drag(center, CGPoint(x: 310, y: 370), .shift)
+        let moved = DrawQueue.sync { AnnotationNumberController.box(items[2], layout: AnnotationTextRenderer(items[2])) }
+        try requireAnnotation(moved.left > box.left && (moved.top + moved.bottom) / 2 == circle.y &&
+                              items[2].raw.pt[0].x == circle.x, "box drag")
+        let mid = CGPoint(x: CGFloat(circle.x + moved.left) / (2 * editor.scale), y: CGFloat(circle.y) / editor.scale)
+        drag(mid, CGPoint(x: mid.x + 10, y: mid.y))
+        try requireAnnotation(items[2].raw.pt[0].x == circle.x + Int32(10 * editor.scale), "connector drag")
+        click(first)
+        try key(kVK_ANSI_Equal)
+        try requireAnnotation(numbers == [2, 2, 3], "step up")
+        try key(kVK_Delete)
+        try requireAnnotation(numbers == [2, 3], "duplicate deletion")
+        editor.undo()
+        editor.undo()
+        click(CGPoint(x: CGFloat(circle.x) / editor.scale + 10, y: CGFloat(circle.y) / editor.scale))
+        try key(kVK_ANSI_Minus)
+        try requireAnnotation(numbers == [1, 2, 2], "step down")
+        try key(kVK_Delete)
+        try property("NUM_STYLE_PLAIN")
+        click(third)
+        try requireAnnotation(numbers == [1, 2, 3] && !editor.isEditingText, "plain")
+        try property("NUM_STYLE_OUTLINE")
+        drag(CGPoint(x: 450, y: 120), CGPoint(x: 320, y: 120))
+        try requireAnnotation(editor.isEditingText && editor.selected!.raw.pt[1].x < Int32(320 * editor.scale),
+                              "left drag creates callout")
+        editor.textEditor!.cancelOperation(nil)
+        print("PASS \(Int(editor.scale))x plain/outline/card, blank 1 → 2 → 3, independent RGB, delete 2 → 3 becomes 2, OP_DEL_RENUM undo/redo text + pixels, Shift circle/box, step, duplicate, drag")
+    }
+}
+
+@MainActor private func checkS2CDesktop(suite: String) async throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer { defaults.setPersistentDomain(saved ?? [:], forName: suite) }
+    let coordinator = CaptureCoordinator()
+    let screens = NSScreen.screens
+    let geometry = DisplayGeometry(screens: screens)
+    coordinator.startCapture()
+    let deadline = ContinuousClock.now + .seconds(8)
+    while NSApp.windows.compactMap({ $0 as? OverlayPanel }).filter(\.isVisible).count < screens.count {
+        if .now > deadline { throw AnnotationFailure(check: "desktop capture") }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    let panels = NSApp.windows.compactMap { $0 as? OverlayPanel }.filter(\.isVisible)
+    let overlay = panels[0].canvas.session!
+    defer { overlay.teardown() }
+    let desktop = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    for panel in panels {
+        let screen = panel.screen!
+        let frame = geometry.toQuartz(screen.frame)
+        let scale = screen.backingScaleFactor
+        panel.makeKey()
+        func send(_ type: NSEvent.EventType, _ p: CGPoint) {
+            let location = CGPoint(x: p.x, y: frame.height - p.y)
+            NSApp.sendEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: panel.windowNumber, context: nil,
+                                              eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+        let area = CGRect(x: 50, y: 80, width: frame.width - 100, height: frame.height - 90)
+        send(.leftMouseDown, area.origin)
+        send(.leftMouseDragged, CGPoint(x: area.maxX, y: area.maxY))
+        send(.leftMouseUp, CGPoint(x: area.maxX, y: area.maxY))
+        let editor = overlay.editor as! AnnotationSession
+        let driver = EditCheck(panel: panel, editor: editor, origin: area.origin, desktop: true)
+        try driver.key(kVK_ANSI_9, .command)
+        try driver.checkCallouts()
+        while editor.history.canUndo { editor.undo() }
+        let config = AnnotationConfig.shared
+        config.fill = SHAPE_SOLID
+        editor.selectTool(T_RECT)
+        editor.setColor(0xffffff)
+        driver.drag(CGPoint(x: 10, y: 10), CGPoint(x: 580, y: area.height - 8))
+        try driver.key(kVK_ANSI_8, .command)
+        editor.setColor(0xff0000)
+        editor.setFont("PingFang SC")
+        editor.setSize(24)
+        let display = desktop.displays.first { $0.displayID == screen.displayID }!
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        func redBounds(_ rect: CGRect) async throws -> [CGRect] {
+            CATransaction.flush()
+            try await Task.sleep(for: .milliseconds(180))
+            let capture = SCStreamConfiguration()
+            capture.width = Int(frame.width * scale)
+            capture.height = Int(frame.height * scale)
+            capture.showsCursor = false
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: capture)
+            let clip = MicaSurface.pixelRect(rect, scale: scale)
+            let region = MicaSurface.copyToOwnedImg(image.cropping(to: DisplayPx(clip: clip).rect)!)!.img
+            var bounds = [CGRect]()
+            var row = CGRect.null
+            for y in 0..<Int(region.raw.h) {
+                var line = CGRect.null
+                for x in 0..<Int(region.raw.w) {
+                    let pixel = region.raw.px[y * Int(region.raw.w) + x]
+                    if (pixel >> 16) & 255 > 220 && (pixel >> 8) & 255 < 128 {
+                        line = line.union(CGRect(x: x, y: y, width: 1, height: 1))
+                    }
+                }
+                if line.isNull && !row.isNull {
+                    bounds.append(row)
+                    row = .null
+                }
+                row = row.union(line)
+            }
+            if !row.isNull { bounds.append(row) }
+            return bounds
+        }
+        for (tool, y) in [(T_TEXT, CGFloat(160)), (T_TEXT, area.height - 56), (T_NUMBER, CGFloat(420))] {
+            if tool == T_NUMBER {
+                editor.selectTool(T_NUMBER)
+                editor.setNumberTextColor(nil)
+            }
+            let point = CGPoint(x: 110, y: y)
+            driver.mouse(.leftMouseDown, point)
+            driver.mouse(.leftMouseUp, point)
+            guard let view = editor.textEditor, panel.firstResponder === view else {
+                throw AnnotationFailure(check: "desktop responder")
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            print("LIVE \(screen.localizedName) \(Int(scale))x \(view.inputContext?.selectedKeyboardInputSource ?? "-") key=\(panel.isKeyWindow) level=\(panel.level.rawValue)")
+            func type(_ key: Int) async throws {
+                for down in [true, false] {
+                    let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: down)!
+                    event.flags = []
+                    event.postToPid(getpid())
+                }
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            func pinyin() async throws {
+                for key in [kVK_ANSI_N, kVK_ANSI_I, kVK_ANSI_H, kVK_ANSI_A, kVK_ANSI_O] {
+                    try await type(key)
+                }
+                try await Task.sleep(for: .milliseconds(220))
+            }
+            let identifier = "com.apple.inputmethod.SCIM.ITABC"
+            try requireAnnotation(view.inputContext?.selectedKeyboardInputSource == identifier, "select Simplified Pinyin")
+            try await pinyin()
+            let caret = geometry.toQuartz(view.firstRect(forCharacterRange: view.selectedRange(), actualRange: nil))
+            print("marked=\(view.hasMarkedText()) text=\(view.string) caret=\(caret)")
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as! [[String: Any]]
+            let candidates = windows.compactMap { window -> CGRect? in
+                guard window[kCGWindowOwnerPID as String] as? Int32 == getpid(),
+                      let level = window[kCGWindowLayer as String] as? Int, level > panel.level.rawValue else { return nil }
+                return CGRect(dictionaryRepresentation: window[kCGWindowBounds as String] as! CFDictionary)
+            }
+            let above = y > area.height / 2
+            try requireAnnotation(candidates.contains { rect in
+                let gap = above ? caret.minY - rect.maxY : rect.minY - caret.maxY
+                return frame.contains(rect) && rect.minX <= caret.minX && rect.maxX >= caret.maxX && (0...12).contains(gap)
+            }, "candidate \(candidates) vs \(caret)")
+            print("IME candidates \(candidates) \(above ? "above" : "below")")
+            try requireAnnotation(view.hasMarkedText() && !overlay.hasActiveEscapeHotKey, "live composition")
+            try await type(kVK_Escape)
+            try requireAnnotation(!view.hasMarkedText() && view.string.isEmpty && editor.isEditingText &&
+                                  !overlay.hasActiveEscapeHotKey, "live composition escape \(view.string)")
+            try await pinyin()
+            let choice = tool == T_TEXT ? kVK_Space : kVK_ANSI_1
+            try await type(choice)
+            try requireAnnotation(view.string.contains("你好") && !view.hasMarkedText(), "real candidate \(view.string)")
+            let suffix = above ? " Mica" : " Mica\n中文 Test"
+            view.insertText(suffix, replacementRange: view.selectedRange())
+            let rect = view.frame
+            // Exclude the blinking insertion point at the end of the last line.
+            let insertion = geometry.toQuartz(view.firstRect(forCharacterRange: view.selectedRange(), actualRange: nil))
+            let region = CGRect(x: rect.minX, y: rect.minY,
+                                width: floor(insertion.minX - frame.minX - rect.minX) - 2, height: rect.height)
+            let live = try await redBounds(region)
+            try await type(kVK_Escape)
+            let baked = try await redBounds(region)
+            print("Ink live \(live) committed \(baked)")
+            try requireAnnotation(!live.isEmpty && live == baked, "screen ink bounds changed")
+            try requireAnnotation(overlay.hasActiveEscapeHotKey && !editor.isEditingText, "live commit")
+            print("PASS \(screen.localizedName) \(Int(scale))x y=\(y) candidate, marked Esc, \(tool == T_TEXT ? "space" : "1") → 你好, unmarked Esc, identical ink bounds")
+        }
+        overlay.rightClick()
+    }
 }
 
 @MainActor func measureS1(_ mode: String, capture: () -> Void, preferences: () -> SettingsWindowController) async throws {
@@ -1449,18 +1835,19 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        guard index + 1 < args.count, ["s1a", "s1b", "s1c", "s2a", "s2b"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
-            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c|s2a|s2b\n".utf8))
+        guard index + 1 < args.count, ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
+            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c|s2a|s2b|s2c\n".utf8))
             exit(1)
         }
         do {
             let test = args[index + 1]
-            if test == "s2a" || test == "s2b" {
+            if test == "s2a" || test == "s2b" || test == "s2c" {
                 if args.contains("--desktop") {
                     Task {
                         do {
                             if test == "s2a" { try await checkAnnotationDesktop(suite: suite) }
                             if test == "s2b" { try await checkS2BDesktop(suite: suite) }
+                            if test == "s2c" { try await checkS2CDesktop(suite: suite) }
                             print("\(test.uppercased())_DESKTOP_OK")
                             exit(0)
                         } catch {
@@ -1472,6 +1859,7 @@ MainActor.assumeIsolated {
                 }
                 if test == "s2a" { try checkS2A(suite: suite) }
                 if test == "s2b" { try checkS2B(suite: suite) }
+                if test == "s2c" { try checkS2C(suite: suite) }
                 print("\(test.uppercased())_SELF_TEST_OK")
                 exit(0)
             }
