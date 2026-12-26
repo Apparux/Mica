@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 import MicaCore
 
 struct AnnotationRenderer {
@@ -16,17 +17,35 @@ struct AnnotationRenderer {
         rect_corners(a.pt[0], a.pt[Int(a.npt) - 1])
     }
 
-    static func bounds(_ a: OvAnno, from start: Int = 0) -> RECT {
+    static func pointBounds(_ a: OvAnno, from start: Int = 0) -> RECT {
         var r = rect_corners(a.pt[start], a.pt[start])
         for index in (start + 1)..<Int(a.npt) {
             r = rect_union(r, rect_corners(a.pt[index], a.pt[index]))
         }
+        return r
+    }
+
+    static func bounds(_ a: OvAnno, from start: Int = 0) -> RECT {
+        let r = pointBounds(a, from: start)
         switch a.tool {
         case T_ARROW: return rect_inflate(r, 4 * a.size + 52)
         case T_ELLIPSE: return rect_inflate(r, a.size + 2)
         case T_PEN, T_MARKER, T_LINE, T_MOSAIC: return rect_inflate(r, a.size / 2 + 3)
         default: return r
         }
+    }
+
+    static func editRegion(_ dirty: RECT, index: Int, in items: [OwnedAnno], canvas: RECT) -> RECT {
+        // Rebuild from the frozen frame when a sampler needs pixels outside the dirty band.
+        let blur = items[index].raw.isBlur
+        for (layer, item) in items.enumerated() {
+            let a = item.raw
+            guard a.tool == T_LENS || a.tool == T_MOSAIC else { continue }
+            if layer > index && (a.isBlur || blur || a.tool == T_LENS) { return canvas }
+            var overlap = rect_isect(bounds(a), dirty)
+            if !rect_empty(&overlap) { return canvas }
+        }
+        return rect_isect(dirty, canvas)
     }
 
     func replay(_ annotations: [OwnedAnno], on canvas: Surf, includeSpots: Bool = true) {
@@ -128,5 +147,95 @@ struct AnnotationRenderer {
         let image = NSImage(cgImage: template, size: CGSize(width: 20, height: 20))
         image.isTemplate = true
         return image
+    }
+}
+
+@MainActor final class AnnotationPreview {
+    let layer: CALayer
+    private let outline = CAShapeLayer()
+    private let dots = CAShapeLayer()
+    private var anchor = CGPoint.zero
+
+    init(layer: CALayer, scale: CGFloat) {
+        self.layer = layer
+        layer.contentsScale = scale
+        layer.isOpaque = true
+        layer.magnificationFilter = .nearest
+        outline.lineDashPattern = [4, 3]
+        outline.lineWidth = 1
+        dots.lineWidth = 1.5
+        dots.fillColor = NSColor.white.cgColor
+        for shape in [outline, dots] {
+            shape.contentsScale = scale
+            shape.strokeColor = NSColor.controlAccentColor.cgColor
+            layer.addSublayer(shape)
+        }
+    }
+
+    func position(_ selection: CGRect, pixels: RECT) {
+        let scale = layer.contentsScale
+        anchor = CGPoint(x: selection.minX - CGFloat(pixels.left) / scale,
+                         y: selection.minY - CGFloat(pixels.top) / scale)
+    }
+
+    func display(_ surface: IOSurface, canvas: RECT, visible: RECT) {
+        let scale = layer.contentsScale
+        let area = DisplayPx(clip: visible).rect
+        layer.frame = CGRect(x: anchor.x + area.minX / scale, y: anchor.y + area.minY / scale,
+                             width: area.width / scale, height: area.height / scale)
+        let width = CGFloat(canvas.right - canvas.left), height = CGFloat(canvas.bottom - canvas.top)
+        outline.frame = layer.bounds
+        dots.frame = layer.bounds
+        layer.contentsRect = CGRect(x: (area.minX - CGFloat(canvas.left)) / width,
+                                    y: (area.minY - CGFloat(canvas.top)) / height,
+                                    width: area.width / width, height: area.height / height)
+        layer.contents = nil
+        layer.contents = surface
+    }
+
+    func decorate(_ selected: OwnedAnno?, quick: RECT?, visible: RECT, tester: AnnotationHitTester) {
+        let scale = tester.scale
+        func point(_ p: POINT) -> CGPoint {
+            CGPoint(x: CGFloat(p.x - visible.left) / scale, y: CGFloat(p.y - visible.top) / scale)
+        }
+        func box(_ r: RECT) -> CGRect {
+            CGRect(origin: point(POINT(x: r.left, y: r.top)),
+                   size: CGSize(width: CGFloat(r.right - r.left) / scale, height: CGFloat(r.bottom - r.top) / scale))
+        }
+        dots.path = nil
+        outline.fillColor = nil
+        if let quick {
+            outline.fillColor = NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor
+            outline.path = CGPath(rect: box(quick), transform: nil)
+            return
+        }
+        guard let a = selected?.raw else {
+            outline.path = nil
+            return
+        }
+        let path = CGMutablePath()
+        let handles = tester.handles(a)
+        if a.tool == T_ARROW {
+            for index in 0...1 {
+                path.move(to: point(handles[index].center))
+                path.addLine(to: point(handles[index + 2].center))
+            }
+        }
+        if !a.isSegment {
+            path.addRect(box(a.isFreehand ? AnnotationRenderer.bounds(a) : AnnotationRenderer.box(a)))
+        }
+        outline.path = path
+        let circles = CGMutablePath()
+        for handle in handles {
+            let center = point(handle.center)
+            let radius = (CGFloat(handle.radius) + 0.5) / scale
+            let frame = CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
+            if handle.code == CTRL_A || handle.code == CTRL_B {
+                circles.addRect(frame)
+                continue
+            }
+            circles.addEllipse(in: frame)
+        }
+        dots.path = circles
     }
 }

@@ -1,17 +1,56 @@
 import AppKit
+import MicaCore
+
+struct AnnotationEdges: OptionSet {
+    let rawValue: Int32
+    static let top = AnnotationEdges(rawValue: 1)
+    static let left = AnnotationEdges(rawValue: 2)
+    static let bottom = AnnotationEdges(rawValue: 4)
+    static let right = AnnotationEdges(rawValue: 8)
+
+    var cursor: NSCursor {
+        if isEmpty { return .openHand }
+        if #available(macOS 15.0, *), let position = NSCursor.FrameResizePosition(rawValue: UInt(rawValue)) {
+            return .frameResize(position: position, directions: .all)
+        }
+        if intersection([.left, .right]).isEmpty { return .resizeUpDown }
+        if intersection([.top, .bottom]).isEmpty { return .resizeLeftRight }
+        let symbol = self == [.top, .left] || self == [.bottom, .right] ? "arrow.up.left.and.arrow.down.right" :
+            "arrow.up.right.and.arrow.down.left"
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!
+        return NSCursor(image: image, hotSpot: CGPoint(x: image.size.width / 2, y: image.size.height / 2))
+    }
+}
 
 enum AnnotationAction {
-    case save, exit, copy, sample, toolChanged
+    case save, exit, copy, sample, toolChanged, canvasFailed, cursorChanged
+    case selection(CGRect)
+}
+
+struct AnnotationDesktop {
+    let initial: CGRect
+    let bounds: CGRect
+    let frozen: (CGRect) -> OwnedImg?
+    let windowAt: (CGPoint) -> CGRect?
 }
 
 @MainActor protocol AnnotationSessionControlling: AnyObject {
     var onAction: ((AnnotationAction) -> Void)? { get set }
+    var scale: CGFloat { get }
+    var hasSelection: Bool { get }
     var hasTool: Bool { get }
     var hasMarks: Bool { get }
     var isDrawing: Bool { get }
     var controlsFrame: CGRect { get }
     func mount(layer: CALayer, controlsIn host: NSView?, selection: CGRect, label: CGRect, safeTop: CGFloat)
-    func handle(_ event: NSEvent, at point: CGPoint)
+    func attach(_ desktop: AnnotationDesktop)
+    func setSelection(_ rect: CGRect, final: Bool)
+    func updateFrozenImage()
+    func keyDown(_ event: NSEvent) -> Bool
+    func chooseTool(at index: Int)
+    func cursor(at point: CGPoint, flags: NSEvent.ModifierFlags, edges: AnnotationEdges) -> NSCursor
+    @discardableResult
+    func handle(_ event: NSEvent, at point: CGPoint, edges: AnnotationEdges) -> Bool
     func cancelStroke()
     func sampled(_ rgb: UInt32?)
     func exportImage() -> CGImage?

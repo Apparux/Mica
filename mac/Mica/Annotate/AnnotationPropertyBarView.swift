@@ -6,6 +6,10 @@ final class AnnotationPropertyBarView: AnnotationBar {
     private let config = AnnotationConfig.shared
     private let renderer: AnnotationRenderer
     private let tool: Int32
+    private var selected: OvAnno? { toolbar?.session?.selected?.raw }
+    private var size: Int { toolbar!.session!.propertySize }
+    private var rgb: UInt32 { selected?.color ?? config[color: tool] }
+    private var stroke: Int32 { selected?.stroke ?? config.stroke }
     private let space: NSColorSpace
     private var sizeButton: NSButton?
     private weak var slider: NSSlider?
@@ -17,12 +21,14 @@ final class AnnotationPropertyBarView: AnnotationBar {
     init(toolbar: AnnotationToolbarView, session: AnnotationSession) {
         self.toolbar = toolbar
         renderer = session.renderer
-        tool = toolbar.tool == T_SPOT && config.highlight ? T_HIGHLIGHT : toolbar.tool
+        tool = session.propertyTool
         space = NSColorSpace(cgColorSpace: session.colorSpace)!
         super.init(frame: .zero)
+        let fill = selected?.fill ?? config.fill
+        let marker = selected?.fill ?? config.marker
         let hasSize = tool != T_SPOT && tool != T_HIGHLIGHT &&
-            !(tool == T_MARKER && config.marker == MARKER_AREA) &&
-            !([T_RECT, T_ELLIPSE].contains(tool) && config.fill == SHAPE_SOLID)
+            !(tool == T_MARKER && marker == MARKER_AREA) &&
+            !([T_RECT, T_ELLIPSE].contains(tool) && fill == SHAPE_SOLID)
         if hasSize {
             sizeButton = button(L10n.tr(tool == T_LENS ? "TIP_ZOOM2" : "TIP_SIZE0"), image: nil,
                                 action: #selector(showSize), width: 40)
@@ -33,10 +39,10 @@ final class AnnotationPropertyBarView: AnnotationBar {
         case T_RECT, T_ELLIPSE:
             let shape = tool == T_RECT ? "square" : "circle"
             modes(["SHAPE_OUTLINE", "SHAPE_FILL", "SHAPE_GRADIENT_OUTLINE"],
-                  [shape, shape + ".fill", "rainbow"], config.fill)
+                  [shape, shape + ".fill", "rainbow"], fill)
         case T_ARROW, T_LINE:
             if tool == T_ARROW {
-                let head = config.stroke >> STROKE_HEAD_SHIFT
+                let head = stroke >> STROKE_HEAD_SHIFT
                 button(L10n.tr("ARROW_STYLE"), image: renderer.icon(IC_ARROW, head: head),
                        action: #selector(showHeads))
                 option("ARROW_DASHED", "line.horizontal.3", STROKE_DASHED)
@@ -44,16 +50,16 @@ final class AnnotationPropertyBarView: AnnotationBar {
             option("GRADIENT_STROKE", "rainbow", STROKE_GRADIENT)
         case T_MARKER:
             modes(["MAC_MARKER_FREEHAND", "MARKER_MODE_LINE", "AREA_HIGHLIGHTER"],
-                  ["scribble", "line.diagonal", "rectangle.fill"], config.marker)
+                  ["scribble", "line.diagonal", "rectangle.fill"], marker)
         case T_MOSAIC:
             modes(["MOSAIC_PIXELATE", "MOSAIC_GAUSSIAN", "MOSAIC_BRUSH_LABEL"],
-                  ["square.grid.3x3.fill", "drop.fill", "paintbrush.fill"], config.mosaic)
+                  ["square.grid.3x3.fill", "drop.fill", "paintbrush.fill"], selected?.fill ?? config.mosaic)
         case T_SPOT, T_HIGHLIGHT:
-            modes(["TIP_TOOL10", "AREA_HIGHLIGHTER"], ["flashlight.on.fill", "highlighter"], config.highlight ? 1 : 0)
+            modes(["TIP_TOOL10", "AREA_HIGHLIGHTER"], ["flashlight.on.fill", "highlighter"], tool == T_HIGHLIGHT ? 1 : 0)
         default: break
         }
-        let gradient = ([T_RECT, T_ELLIPSE].contains(tool) && config.fill == SHAPE_GRADIENT) ||
-            ([T_LINE, T_ARROW].contains(tool) && config.stroke & STROKE_GRADIENT != 0)
+        let gradient = ([T_RECT, T_ELLIPSE].contains(tool) && fill == SHAPE_GRADIENT) ||
+            ([T_LINE, T_ARROW].contains(tool) && stroke & STROKE_GRADIENT != 0)
         if tool != T_MOSAIC && tool != T_SPOT && !gradient {
             if tool != T_PEN && tool != T_LENS { separate() }
             for rgb in config.palette(for: tool) {
@@ -97,16 +103,20 @@ final class AnnotationPropertyBarView: AnnotationBar {
         case T_SPOT, T_HIGHLIGHT: config.highlight = mode == 1
         default: config.fill = mode
         }
+        toolbar?.session?.changeMode(mode)
         toolbar?.reloadProperties()
     }
 
     private func option(_ tip: String, _ name: String, _ flag: Int32) {
         button(L10n.tr(tip), image: symbol(name), action: #selector(toggle), tag: Int(flag),
-               selected: config.stroke & flag != 0)
+               selected: stroke & flag != 0)
     }
 
     @objc private func toggle(_ sender: NSButton) {
-        config.stroke ^= Int32(sender.tag)
+        let mask = Int32(sender.tag)
+        let value = stroke ^ mask
+        config.stroke = (config.stroke & ~mask) | (value & mask)
+        toolbar?.session?.changeStyle { $0.stroke = value }
         toolbar?.reloadProperties()
     }
 
@@ -119,7 +129,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
         for head in ARROW_HEAD_TRIANGLE...ARROW_HEAD_DOT {
             let button = bar.button(L10n.tr("ARROW_HEAD_\(head)"), image: renderer.icon(IC_ARROW, head: head),
                                     action: #selector(changeHead), tag: Int(head),
-                                    selected: head == config.stroke >> STROKE_HEAD_SHIFT)
+                                    selected: head == stroke >> STROKE_HEAD_SHIFT)
             button.target = self
         }
         bar.finish()
@@ -127,7 +137,8 @@ final class AnnotationPropertyBarView: AnnotationBar {
     }
 
     @objc private func changeHead(_ sender: NSButton) {
-        config.stroke = (config.stroke & ~STROKE_HEAD_MASK) | (Int32(sender.tag) << STROKE_HEAD_SHIFT)
+        config.stroke = (stroke & ~STROKE_HEAD_MASK) | (Int32(sender.tag) << STROKE_HEAD_SHIFT)
+        toolbar?.session?.changeStyle { $0.stroke = config.stroke }
         toolbar?.reloadProperties()
     }
 
@@ -138,7 +149,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
         }
         let bar = AnnotationBar()
         let spec = AnnotationConfig.spec(tool)
-        let control = NSSlider(value: Double(config[size: tool]), minValue: Double(spec.range.lowerBound),
+        let control = NSSlider(value: Double(size), minValue: Double(spec.range.lowerBound),
                                maxValue: Double(spec.range.upperBound), target: self, action: #selector(slide))
         control.isContinuous = true
         control.setAccessibilityLabel(sizeButton?.toolTip)
@@ -154,12 +165,12 @@ final class AnnotationPropertyBarView: AnnotationBar {
     }
 
     @objc private func slide(_ sender: NSSlider) {
-        config[size: tool] = Int(sender.doubleValue.rounded())
+        toolbar?.session?.setSize(Int(sender.doubleValue.rounded()))
         refreshSize()
     }
 
     @objc private func preset(_ sender: NSButton) {
-        config[size: tool] = sender.tag
+        toolbar?.session?.setSize(sender.tag)
         refreshSize()
     }
 
@@ -170,12 +181,12 @@ final class AnnotationPropertyBarView: AnnotationBar {
         let steps = Int(wheelDelta)
         guard steps != 0 else { return }
         wheelDelta -= CGFloat(steps)
-        config[size: tool] += steps * AnnotationConfig.spec(tool).step
+        toolbar?.session?.setSize(size + steps * AnnotationConfig.spec(tool).step)
         refreshSize()
     }
 
     private func refreshSize() {
-        let value = config[size: tool]
+        let value = size
         sizeButton?.title = String(value) + (tool == T_LENS ? "×" : "")
         slider?.integerValue = value
     }
@@ -186,7 +197,6 @@ final class AnnotationPropertyBarView: AnnotationBar {
     }
 
     func refreshColors() {
-        let rgb = config[color: tool]
         for button in swatches {
             let selected = button.tag == rgb
             button.setAccessibilitySelected(selected)
@@ -199,7 +209,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
 
     @objc private func chooseColor(_ sender: NSButton) {
         closeColors()
-        config[color: tool] = UInt32(sender.tag)
+        toolbar?.session?.setColor(UInt32(sender.tag))
         refreshColors()
     }
 
@@ -207,7 +217,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
         toolbar?.showPopup(nil)
         let panel = NSColorPanel.shared
         panel.showsAlpha = false
-        panel.color = color(config[color: tool])
+        panel.color = color(rgb)
         panel.setTarget(self)
         panel.setAction(#selector(colorChanged))
         panel.level = NSWindow.Level(rawValue: window!.level.rawValue + 1)
@@ -219,7 +229,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
     @objc private func colorChanged(_ panel: NSColorPanel) {
         guard let rgb = panel.color.usingColorSpace(space) else { return }
         let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
-        config[color: tool] = components.reduce(UInt32(0)) { ($0 << 8) | UInt32(($1 * 255).rounded()) }
+        toolbar?.session?.setColor(components.reduce(UInt32(0)) { ($0 << 8) | UInt32(($1 * 255).rounded()) })
         refreshColors()
     }
 

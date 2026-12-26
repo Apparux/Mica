@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import IOSurface
 import MicaCore
 
@@ -8,12 +9,17 @@ import MicaCore
     let isPictureMode: Bool
     let toolbar: AnnotationToolbarView
     let history: AnnotationHistory
+    let tester: AnnotationHitTester
     private let config = AnnotationConfig.shared
-    private let baseImg: OwnedImg
-    private let committedImg: OwnedImg
+    private(set) var reedit = AnnotationConfig.shared.reedit
+    private var baseImg: OwnedImg
+    private var committedImg: OwnedImg
     private(set) var ioSurface: IOSurface?
-    private let full: RECT
-    private var layers = [CALayer]()
+    private var desktop: AnnotationDesktop?
+    private var anchorOriginPx = POINT()
+    private var desktopRect: RECT
+    private(set) var canvasRect: RECT
+    private var previews = [AnnotationPreview]()
     private var link: CADisplayLink?
     private var active: OwnedAnno?
     private var samples = [POINT]()
@@ -21,10 +27,27 @@ import MicaCore
     private var flags: NSEvent.ModifierFlags = []
     private var pending = false
     private var changed = RECT()
+    private var grab: (original: OwnedAnno, start: POINT, code: Int32)?
+    private var dragPoint = POINT()
+    private var quick: RECT?
+    private var penCursor: NSCursor?
+    private(set) var picked: Int?
     var onAction: ((AnnotationAction) -> Void)?
-    var hasMarks: Bool { history.canUndo }
+    var scale: CGFloat { renderer.scale }
+    var hasMarks: Bool { !history.annotations.isEmpty }
     var hasTool: Bool { toolbar.tool != T_NONE }
-    var isDrawing: Bool { active != nil }
+    var hasSelection: Bool { picked != nil }
+    var isDrawing: Bool { active != nil || grab != nil || quick != nil }
+    var selected: OwnedAnno? { picked.map { history.annotations[$0] } }
+    private let clipped: Bool
+    private var limit: RECT { clipped ? selectionRect : desktopRect }
+    private var visible: RECT { clipped ? selectionRect : canvasRect }
+    private var tool: Int32 { toolbar.tool == T_SPOT && config.highlight ? T_HIGHLIGHT : toolbar.tool }
+    var propertyTool: Int32 { selected?.raw.tool ?? tool }
+    var propertySize: Int {
+        guard let a = selected?.raw else { return config[size: tool] }
+        return a.tool == T_LENS ? Int(a.size) : Int((CGFloat(a.size) / scale).rounded())
+    }
 
     init?(baseImg: OwnedImg, colorSpace: CGColorSpace, scale: CGFloat, annotations: [OwnedAnno], isPictureMode: Bool) {
         guard let committed = baseImg.copy(),
@@ -33,34 +56,106 @@ import MicaCore
         self.baseImg = baseImg
         self.colorSpace = colorSpace
         self.isPictureMode = isPictureMode
-        full = RECT(left: 0, top: 0, right: baseImg.raw.w, bottom: baseImg.raw.h)
+        clipped = isPictureMode || AnnotationConfig.shared.clipSelection
+        canvasRect = RECT(left: 0, top: 0, right: baseImg.raw.w, bottom: baseImg.raw.h)
+        desktopRect = canvasRect
         committedImg = committed
         ioSurface = surface
         renderer = AnnotationRenderer(scale: scale)
-        history = AnnotationHistory(annotations)
+        tester = AnnotationHitTester(scale: scale)
+        let initial = CGRect(x: 0, y: 0, width: CGFloat(baseImg.raw.w) / scale, height: CGFloat(baseImg.raw.h) / scale)
+        history = AnnotationHistory(annotations, selection: initial)
         toolbar = AnnotationToolbarView(renderer: renderer)
         super.init()
         toolbar.session = self
-        if hasMarks { rebuild() }
+        if !isPictureMode && config.rememberTool { toolbar.activate(config.lastTool) }
+        if hasMarks { rebuild(canvasRect) }
         toolbar.refreshHistory(history)
-        guard refresh(full) else { return nil }
+        guard refresh(canvasRect) else { return nil }
+    }
+
+    func attach(_ desktop: AnnotationDesktop) {
+        self.desktop = desktop
+        anchorOriginPx = POINT(x: tester.pixels(desktop.initial.minX), y: tester.pixels(desktop.initial.minY))
+        desktopRect = localPixels(desktop.bounds)
+        history.setSelection(desktop.initial, final: true, recordChange: false)
+    }
+
+    private func localPixels(_ rect: CGRect) -> RECT {
+        RECT(left: tester.pixels(rect.minX) - anchorOriginPx.x, top: tester.pixels(rect.minY) - anchorOriginPx.y,
+             right: tester.pixels(rect.maxX) - anchorOriginPx.x, bottom: tester.pixels(rect.maxY) - anchorOriginPx.y)
+    }
+
+    var selectionRect: RECT { localPixels(history.selection) }
+
+    func setSelection(_ rect: CGRect, final: Bool) {
+        let moved = rect != history.selection
+        history.setSelection(rect, final: final)
+        if moved {
+            pick(nil)
+            if fitCanvas() == .resized { _ = refresh(canvasRect) }
+        }
+        if final { toolbar.refreshHistory(history) }
+    }
+
+    func updateFrozenImage() {
+        if let active { _ = paint(active, finish: false) }
+        if fitCanvas(force: true, including: active) == .resized {
+            changed = canvasRect
+            _ = refresh(canvasRect)
+        }
+    }
+
+    private enum CanvasUpdate { case unchanged, resized, failed }
+
+    private func fitCanvas(force: Bool = false, including stroke: OwnedAnno? = nil) -> CanvasUpdate {
+        guard let desktop else { return .unchanged }
+        var bounds = selectionRect
+        for item in history.annotations {
+            bounds = rect_union(bounds, AnnotationRenderer.bounds(item.raw))
+        }
+        if let stroke { bounds = rect_union(bounds, AnnotationRenderer.bounds(stroke.raw)) }
+        var target = rect_isect(bounds, desktopRect)
+        if !force && rect_eq(&target, &canvasRect) { return .unchanged }
+        let rect = CGRect(x: CGFloat(anchorOriginPx.x + target.left) / scale,
+                          y: CGFloat(anchorOriginPx.y + target.top) / scale,
+                          width: CGFloat(target.right - target.left) / scale,
+                          height: CGFloat(target.bottom - target.top) / scale)
+        guard let base = desktop.frozen(rect), let committed = base.copy(),
+              let surface = MicaSurface.makeDisplayIOSurface(width: Int(base.raw.w), height: Int(base.raw.h),
+                                                             colorSpace: colorSpace) else {
+            onAction?(.canvasFailed)
+            return .failed
+        }
+        baseImg = base
+        committedImg = committed
+        ioSurface = surface
+        canvasRect = target
+        changed = RECT()
+        rebuild(canvasRect, includeSpots: holes.isEmpty)
+        return .resized
     }
 
     func mount(layer: CALayer, controlsIn host: NSView?, selection: CGRect, label: CGRect, safeTop: CGFloat) {
-        if !layers.contains(layer) { layers.append(layer) }
-        layer.contentsScale = renderer.scale
-        layer.frame = selection
-        layer.contents = ioSurface
-        layer.isOpaque = true
-        layer.magnificationFilter = .nearest
+        let preview = previews.first { $0.layer === layer } ?? AnnotationPreview(layer: layer, scale: scale)
+        if !previews.contains(where: { $0 === preview }) { previews.append(preview) }
+        preview.position(selection, pixels: selectionRect)
+        preview.display(ioSurface!, canvas: canvasRect, visible: visible)
+        preview.decorate(selected, quick: quick, visible: visible, tester: tester)
         guard let host else { return }
         toolbar.frame = host.bounds
         if toolbar.superview !== host { host.addSubview(toolbar) }
         toolbar.position(selection: selection, label: label, safeTop: safeTop)
     }
 
-    private var tool: Int32 {
-        toolbar.tool == T_SPOT && config.highlight ? T_HIGHLIGHT : toolbar.tool
+    private func updatePreviews(pixels: Bool = false) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for preview in previews {
+            if pixels { preview.display(ioSurface!, canvas: canvasRect, visible: visible) }
+            preview.decorate(selected, quick: quick, visible: visible, tester: tester)
+        }
+        CATransaction.commit()
     }
 
     var controlsFrame: CGRect {
@@ -68,64 +163,290 @@ import MicaCore
         return toolbar.subviews.reduce(CGRect.null) { $0.union($1.frame) }
     }
 
+    func chooseTool(at index: Int) {
+        selectTool(AnnotationToolbarView.tools[index])
+    }
+
+    func selectTool(_ id: Int32) {
+        history.endNudge()
+        picked = nil
+        updatePreviews()
+        toolbar.activate(id)
+        if id != T_NONE && !isPictureMode && config.rememberTool { config.lastTool = id }
+        onAction?(.toolChanged)
+    }
+
+    private func pick(_ index: Int?) {
+        history.endNudge()
+        if picked == index { return }
+        picked = index
+        toolbar.reloadProperties()
+        updatePreviews()
+    }
+
     func sampled(_ rgb: UInt32?) {
         toolbar.isHidden = false
         guard let rgb else { return }
-        config[color: tool] = rgb
+        setColor(rgb)
         toolbar.properties?.refreshColors()
     }
 
-    func handle(_ event: NSEvent, at point: CGPoint) {
-        if event.type == .scrollWheel {
-            toolbar.properties?.scrollWheel(with: event)
+    func setColor(_ color: UInt32) {
+        config[color: propertyTool] = color
+        changeStyle { $0.color = color }
+    }
+
+    func setSize(_ size: Int) {
+        let id = propertyTool
+        config[size: id] = size
+        let value = config[size: id]
+        changeStyle { $0.size = id == T_LENS ? Int32(value) : tester.pixels(CGFloat(value)) }
+        if id == T_PEN {
+            penCursor = nil
+            onAction?(.cursorChanged)
+        }
+    }
+
+    func changeMode(_ mode: Int32) {
+        guard let a = selected?.raw else { return }
+        if a.tool == T_MARKER || (a.tool == T_MOSAIC && (mode == MOSAIC_BRUSH || a.isFreehand)) {
+            selectTool(a.tool)
             return
         }
+        if a.tool == T_SPOT || a.tool == T_HIGHLIGHT {
+            selectTool(T_SPOT)
+            return
+        }
+        changeStyle { $0.fill = mode }
+    }
+
+    func changeStyle(_ change: (inout OvAnno) -> Void) {
+        guard let picked, let selected else { return }
+        let original = selected.clone()
+        change(&selected.raw)
+        let old = original.raw, new = selected.raw
+        if old.color == new.color && old.size == new.size && old.style == new.style && old.tool == new.tool &&
+            old.radius == new.radius { return }
+        history.edit(picked, original: original)
+        redrawEdit(previousBounds: AnnotationRenderer.bounds(old))
+    }
+
+    private var freehandTool: Bool {
+        tool == T_PEN || (tool == T_MARKER && config.marker == MARKER_SMART) ||
+            (tool == T_MOSAIC && config.mosaic == MOSAIC_BRUSH)
+    }
+
+    private func target(at p: POINT, flags: NSEvent.ModifierFlags) -> Int? {
+        guard limit.contains(p), !flags.contains(.option), !freehandTool, reedit != .never else { return nil }
+        if let index = tester.hit(history.annotations, at: p, outlinesOnly: hasTool),
+           reedit.allows(history.annotations[index].raw.tool) { return index }
+        if let picked, let selected {
+            if tester.hit([selected], at: p, outlinesOnly: hasTool) != nil { return picked }
+            if !hasTool && !selected.raw.isSegment && AnnotationRenderer.pointBounds(selected.raw).contains(p) {
+                return picked
+            }
+        }
+        return nil
+    }
+
+    private func pixel(_ point: CGPoint) -> POINT {
+        POINT(x: Int32(floor(point.x * scale)), y: Int32(floor(point.y * scale)))
+    }
+
+    func cursor(at point: CGPoint, flags: NSEvent.ModifierFlags, edges: AnnotationEdges) -> NSCursor {
+        let p = pixel(point)
+        if !flags.contains(.option), let selected, let handle = tester.handle(selected.raw, at: p) {
+            return handle.cursor
+        }
+        if !edges.isEmpty && !flags.contains(.option) { return edges.cursor }
+        if target(at: p, flags: flags) != nil { return .openHand }
+        guard tool == T_PEN && limit.contains(p) else { return hasTool ? .crosshair : edges.cursor }
+        if let penCursor { return penCursor }
+        let mode = config.penCursor
+        if mode == .cross { return .crosshair }
+        let diameter = CGFloat(config[size: T_PEN])
+        let side = max(mode == .dot ? 4 : 24, diameter + 4)
+        let center = CGPoint(x: side / 2, y: side / 2)
+        let image = NSImage(size: CGSize(width: side, height: side), flipped: false) { _ in
+            let inset = (side - diameter) / 2
+            let circle = NSBezierPath(ovalIn: CGRect(x: inset, y: inset, width: diameter, height: diameter))
+            if mode == .crossDot {
+                circle.move(to: CGPoint(x: 1, y: center.y))
+                circle.line(to: CGPoint(x: side - 1, y: center.y))
+                circle.move(to: CGPoint(x: center.x, y: 1))
+                circle.line(to: CGPoint(x: center.x, y: side - 1))
+            }
+            NSColor.white.setStroke()
+            circle.lineWidth = 2.5
+            circle.stroke()
+            NSColor.black.setStroke()
+            circle.lineWidth = 1
+            circle.stroke()
+            return true
+        }
+        let cursor = NSCursor(image: image, hotSpot: center)
+        penCursor = cursor
+        return cursor
+    }
+
+    private func quickMark(_ event: NSEvent, at point: CGPoint) -> Bool {
+        guard let desktop, !isPictureMode, config.quickMark, !hasSelection, toolbar.popup == nil,
+              [T_RECT, T_ELLIPSE, T_SPOT, T_HIGHLIGHT, T_LENS].contains(tool) ||
+              (tool == T_MOSAIC && config.mosaic != MOSAIC_BRUSH) ||
+              (tool == T_MARKER && config.marker == MARKER_AREA) else { return false }
+        let location = CGPoint(x: point.x + desktop.initial.minX, y: point.y + desktop.initial.minY)
+        guard history.selection.contains(location), let window = desktop.windowAt(location) else {
+            let wasActive = quick != nil
+            quick = nil
+            updatePreviews()
+            return wasActive
+        }
+        let area = localPixels(window.intersection(history.selection))
+        if event.type == .rightMouseDown || event.type == .rightMouseDragged {
+            quick = area
+            updatePreviews()
+            return true
+        }
+        quick = nil
+        updatePreviews()
+        if area.right - area.left >= 2 && area.bottom - area.top >= 2 {
+            flags = []
+            begin(at: POINT(x: area.left, y: area.top))
+            samples[1] = POINT(x: area.right - 1, y: area.bottom - 1)
+            finishStroke()
+        }
+        return true
+    }
+
+    @discardableResult
+    func handle(_ event: NSEvent, at point: CGPoint, edges: AnnotationEdges = []) -> Bool {
+        let p = pixel(point)
+        if event.type == .scrollWheel {
+            if !isDrawing && limit.contains(p), let index = tester.hit(history.annotations, at: p),
+               history.annotations[index].raw.isBlur, picked == index || reedit.allows(T_MOSAIC) {
+                pick(index)
+                onAction?(.toolChanged)
+            }
+            toolbar.properties?.scrollWheel(with: event)
+            return true
+        }
+        if event.type == .rightMouseDown || event.type == .rightMouseDragged || event.type == .rightMouseUp {
+            return quickMark(event, at: point)
+        }
+        if quick != nil { return true }
         flags = event.modifierFlags
-        let pixel = POINT(x: min(max(0, Int32(floor(point.x * renderer.scale))), full.right - 1),
-                          y: min(max(0, Int32(floor(point.y * renderer.scale))), full.bottom - 1))
         if event.type == .leftMouseDown {
             toolbar.showPopup(nil)
             toolbar.properties?.closeColors()
-            begin(at: pixel)
+            let handle = flags.contains(.option) ? nil : selected.flatMap { tester.handle($0.raw, at: p) }
+            if handle == nil && !edges.isEmpty && !flags.contains(.option) { return false }
+            let index = handle == nil ? target(at: p, flags: flags) : picked
+            if let index {
+                let current = history.annotations[index]
+                let straighten = index == picked && event.clickCount == 2 && current.raw.tool == T_ARROW &&
+                    current.raw.npt == 4
+                pick(index)
+                if straighten {
+                    let original = current.clone()
+                    current.raw.pt[1] = current.raw.pt[3]
+                    current.raw.npt = 2
+                    history.edit(index, original: original)
+                    redrawEdit(previousBounds: AnnotationRenderer.bounds(original.raw))
+                    return true
+                }
+                grab = (current.clone(), p, handle?.code ?? 0)
+                dragPoint = p
+                (handle?.cursor ?? .closedHand).set()
+            }
+            if index == nil {
+                pick(nil)
+                guard hasTool, limit.contains(p) else { return false }
+                begin(at: p)
+            }
             let clock = toolbar.displayLink(target: self, selector: #selector(tick))
             clock.add(to: .main, forMode: .common)
             link = clock
+            return true
         }
-        guard let active else { return }
+        let finish = event.type == .leftMouseUp
+        if finish { stopClock() }
+        if grab != nil {
+            dragPoint = p
+            pending = true
+            if finish { editGrab(finish: true) }
+            return true
+        }
+        guard let active else { return false }
         let last = samples.last!
-        if last.x != pixel.x || last.y != pixel.y {
-            if !freehand(active.raw) { samples.removeLast() }
-            samples.append(pixel)
+        let next = limit.clamp(p)
+        if last.x != next.x || last.y != next.y {
+            if !active.raw.isFreehand { samples.removeLast() }
+            samples.append(next)
         }
         pending = true
-        if event.type != .leftMouseUp { return }
-        stopClock()
-        if paint(active, finish: true) {
-            history.add(active)
-            toolbar.refreshHistory(history)
+        if finish { finishStroke() }
+        return true
+    }
+
+    private func editGrab(finish: Bool) {
+        pending = false
+        let grab = grab!, current = selected!
+        let delta = POINT(x: dragPoint.x - grab.start.x, y: dragPoint.y - grab.start.y)
+        let previous = AnnotationRenderer.bounds(current.raw)
+        let moved = delta.x != 0 || delta.y != 0
+        DrawQueue.sync {
+            if moved {
+                tester.drag(current, from: grab.original, code: grab.code, delta: delta,
+                            shift: flags.contains(.shift), in: limit)
+                return
+            }
+            current.raw.radius = grab.original.raw.radius
+            current.raw.npt = grab.original.raw.npt
+            current.raw.pt.update(from: grab.original.raw.pt, count: Int(current.raw.npt))
         }
-        self.active = nil
-        samples.removeAll()
-        holes.removeAll()
+        let original = grab.original.raw
+        let same = current.raw.radius == original.radius && current.raw.npt == original.npt &&
+            memcmp(current.raw.pt, original.pt, Int(original.npt) * MemoryLayout<POINT>.stride) == 0
+        if finish {
+            self.grab = nil
+            if !same { history.edit(picked!, original: grab.original) }
+        }
+        redrawEdit(previousBounds: previous)
     }
 
     private func stopClock() {
         link?.invalidate()
         link = nil
+        pending = false
     }
 
     func cancelStroke() {
         stopClock()
+        if let grab, let selected { swap(&selected.raw, &grab.original.raw) }
+        grab = nil
+        quick = nil
         active = nil
         samples.removeAll()
-        if !holes.isEmpty { rebuild() }
         holes.removeAll()
-        _ = refresh(full)
+        redraw()
     }
 
-    private func freehand(_ a: OvAnno) -> Bool {
-        a.tool == T_PEN || (a.tool == T_MARKER && a.fill == MARKER_SMART) ||
-            (a.tool == T_MOSAIC && a.fill == MOSAIC_BRUSH)
+    private func finishStroke() {
+        let item = active!
+        let start = samples.first!, end = samples.last!
+        let dx = abs(end.x - start.x), dy = abs(end.y - start.y)
+        if !item.raw.isFreehand && (item.raw.isSegment ? dx + dy < 3 : dx == 0 || dy == 0) {
+            cancelStroke()
+            return
+        }
+        if paint(item, finish: true) {
+            history.add(item)
+            toolbar.refreshHistory(history)
+            if !item.raw.isFreehand && reedit != .never { pick(history.annotations.count - 1) }
+        }
+        active = nil
+        samples.removeAll()
+        holes.removeAll()
     }
 
     private func begin(at point: POINT) {
@@ -133,50 +454,34 @@ import MicaCore
         item.raw.tool = tool
         item.raw.color = config[color: tool]
         let size = config[size: tool]
-        item.raw.size = tool == T_LENS ? Int32(size) : Int32(lroundf(Float(size) * Float(renderer.scale)))
+        item.raw.size = tool == T_LENS ? Int32(size) : tester.pixels(CGFloat(size))
         switch tool {
         case T_RECT, T_ELLIPSE: item.raw.fill = config.fill
         case T_LINE: item.raw.stroke = config.stroke & STROKE_GRADIENT
-        case T_ARROW: item.raw.stroke = config.stroke
+        case T_ARROW:
+            item.raw.stroke = config.stroke
+            item.raw.pt = mem_alloc(2 * MemoryLayout<POINT>.stride)!.bindMemory(to: POINT.self, capacity: 2)
+            item.raw.cap = 2
         case T_MARKER: item.raw.fill = config.marker
         case T_MOSAIC: item.raw.fill = config.mosaic
         case T_SPOT:
             holes = history.annotations.filter { $0.raw.tool == T_SPOT }.map { AnnotationRenderer.box($0.raw) }
-            // Lift the single dim layer above all lower annotations for the duration of this drag.
-            if !holes.isEmpty { rebuild(includeSpots: false) }
+            if !holes.isEmpty { rebuild(canvasRect, includeSpots: false) }
         default: break
         }
-        if tool == T_HIGHLIGHT || (tool == T_MARKER && item.raw.fill == MARKER_AREA) {
-            item.raw.radius = max(1, Int32(lroundf(4 * Float(renderer.scale))))
-        }
-        samples = freehand(item.raw) ? [point] : [point, point]
+        if item.raw.hasRadius && tool != T_RECT { item.raw.radius = tester.pixels(4) }
+        samples = item.raw.isFreehand ? [point] : [point, point]
         active = item
         changed = RECT()
     }
 
-    private func constrained(_ end: POINT, for tool: Int32) -> POINT {
-        guard flags.contains(.shift) else { return end }
-        let start = samples[0]
-        let dx = end.x - start.x, dy = end.y - start.y
-        let segment = tool == T_LINE || tool == T_ARROW || tool == T_MARKER
-        if segment {
-            let slope = sqrt(2.0) - 1
-            if Double(abs(dx)) < Double(abs(dy)) * slope { return POINT(x: start.x, y: end.y) }
-            if Double(abs(dy)) < Double(abs(dx)) * slope { return POINT(x: end.x, y: start.y) }
-        }
-        guard segment || tool == T_RECT || tool == T_ELLIPSE else { return end }
-        let side = min(max(abs(dx), abs(dy)), dx < 0 ? start.x : full.right - 1 - start.x,
-                       dy < 0 ? start.y : full.bottom - 1 - start.y)
-        return POINT(x: start.x + (dx < 0 ? -side : side), y: start.y + (dy < 0 ? -side : side))
-    }
-
     private func points(for a: OvAnno, finish: Bool) -> [POINT] {
-        if !freehand(a) {
-            if a.tool == T_MARKER && a.fill == MARKER_AREA { return samples }
-            return [samples[0], constrained(samples[1], for: a.tool)]
+        if flags.contains(.shift) && (!a.isFreehand || a.tool == T_MARKER) {
+            let end = tester.constrained(from: samples[0], to: samples.last!,
+                                         segment: a.isSegment || a.isFreehand, in: limit)
+            return [samples[0], end]
         }
-        guard a.tool == T_MARKER else { return samples }
-        if flags.contains(.shift) { return [samples[0], constrained(samples.last!, for: T_MARKER)] }
+        guard a.tool == T_MARKER && a.isFreehand else { return samples }
         let scale = Float(renderer.scale)
         var smoothed = [POINT](repeating: POINT(), count: samples.count)
         let count = ov_marker_smooth_points(samples, Int32(samples.count), scale, &smoothed)
@@ -188,12 +493,14 @@ import MicaCore
     }
 
     @objc private func tick() {
-        if pending, let active { _ = paint(active, finish: false) }
+        guard pending else { return }
+        if grab != nil { editGrab(finish: false) }
+        if let active { _ = paint(active, finish: false) }
     }
 
     private func paint(_ item: OwnedAnno, finish: Bool) -> Bool {
         pending = false
-        let dirty = DrawQueue.sync {
+        let damage = DrawQueue.sync {
             let next = points(for: item.raw, finish: finish)
             let oldCount = Int(item.raw.npt)
             var common = 0
@@ -202,19 +509,20 @@ import MicaCore
                 if old.x != next[common].x || old.y != next[common].y { break }
                 common += 1
             }
-            // Repaint the changed tail, including its join to the last unchanged point.
             let start = max(0, common - 1)
             let previous = oldCount > 0 ? AnnotationRenderer.bounds(item.raw, from: start) : RECT()
             item.setPoints(next)
-            if item.raw.tool == T_SPOT && oldCount == 0 { return full }
-            return rect_isect(rect_union(previous, AnnotationRenderer.bounds(item.raw, from: start)), full)
+            if item.raw.tool == T_SPOT && oldCount == 0 { return canvasRect }
+            return rect_union(previous, AnnotationRenderer.bounds(item.raw, from: start))
         }
+        let result = clipped ? CanvasUpdate.unchanged : fitCanvas(including: item)
+        if result == .failed { return false }
+        let dirty = result == .resized ? canvasRect : rect_isect(damage, canvasRect)
         changed = rect_union(changed, dirty)
         if !refresh(dirty, commit: finish) {
             if finish {
                 active = nil
-                rebuild()
-                _ = refresh(full)
+                redraw()
                 NSSound.beep()
             }
             return false
@@ -224,8 +532,8 @@ import MicaCore
 
     private func refresh(_ rect: RECT, commit: Bool = false) -> Bool {
         let updated = DrawQueue.sync {
-            committedImg.withSurf { source in
-                MicaSurface.withLockedSurf(surface: ioSurface!, clip: rect) { dst in
+            committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { source in
+                MicaSurface.withLockedSurf(surface: ioSurface!, ox: canvasRect.left, oy: canvasRect.top, clip: rect) { dst in
                     AnnotationRenderer.copy(rect, from: source, to: dst)
                     if let active {
                         if active.raw.tool == T_SPOT {
@@ -238,60 +546,135 @@ import MicaCore
             }
         }
         guard updated else { return false }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for annotationLayer in layers {
-            annotationLayer.contents = nil
-            annotationLayer.contents = ioSurface
-        }
-        CATransaction.commit()
+        updatePreviews(pixels: true)
         return true
     }
 
-    private func rebuild(includeSpots: Bool = true) {
+    private func rebuild(_ rect: RECT, includeSpots: Bool = true) {
         DrawQueue.sync {
-            committedImg.withSurf { dst in
-                baseImg.withSurf { AnnotationRenderer.copy(full, from: $0, to: dst) }
+            committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { dst in
+                baseImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { AnnotationRenderer.copy(rect, from: $0, to: dst) }
+                dst.clip = rect
                 renderer.replay(history.annotations, on: dst, includeSpots: includeSpots)
             }
         }
     }
 
+    private func redrawEdit(previousBounds: RECT) {
+        let dirty = rect_union(previousBounds, AnnotationRenderer.bounds(selected!.raw))
+        let region = AnnotationRenderer.editRegion(dirty, index: picked!, in: history.annotations, canvas: canvasRect)
+        redraw(region)
+    }
+
+    private func redraw(_ region: RECT? = nil) {
+        let result = fitCanvas()
+        if result == .failed { return }
+        let damage = result == .resized ? canvasRect : (region ?? canvasRect)
+        if result == .unchanged { rebuild(damage) }
+        _ = refresh(damage)
+        toolbar.refreshHistory(history)
+    }
+
+    func keyDown(_ event: NSEvent) -> Bool {
+        let code = Int(event.keyCode)
+        let flags = event.modifierFlags
+        if !flags.intersection([.command, .control]).isEmpty && !flags.contains(.option) {
+            if code == kVK_ANSI_Z {
+                flags.contains(.shift) ? redo() : undo()
+                return true
+            }
+            if code == kVK_ANSI_Y && !flags.contains(.shift) {
+                redo()
+                return true
+            }
+            if code == kVK_ANSI_E && !flags.contains(.shift) {
+                if !event.isARepeat {
+                    reedit = reedit.toggled
+                    if reedit == .never { pick(nil) }
+                    onAction?(.toolChanged)
+                }
+                return true
+            }
+        }
+        guard let picked, let selected else { return false }
+        let step: Int32 = flags.contains(.shift) ? 10 : 1
+        let delta: POINT
+        switch code {
+        case kVK_Delete, kVK_ForwardDelete:
+            pick(nil)
+            history.delete(picked)
+            redraw()
+            onAction?(.toolChanged)
+            return true
+        case kVK_LeftArrow: delta = POINT(x: -step, y: 0)
+        case kVK_RightArrow: delta = POINT(x: step, y: 0)
+        case kVK_UpArrow: delta = POINT(x: 0, y: -step)
+        case kVK_DownArrow: delta = POINT(x: 0, y: step)
+        default: return false
+        }
+        let offset = tester.translation(delta, for: selected.raw, in: limit)
+        if offset.x == 0 && offset.y == 0 { return true }
+        history.beginNudge(picked)
+        let bounds = AnnotationRenderer.bounds(selected.raw)
+        for i in 0..<Int(selected.raw.npt) {
+            selected.raw.pt[i].x += offset.x
+            selected.raw.pt[i].y += offset.y
+        }
+        redrawEdit(previousBounds: bounds)
+        return true
+    }
+
     func undo() {
+        let previous = history.selection
+        pick(nil)
         history.undo()
-        historyChanged()
+        historyChanged(previous)
     }
 
     func redo() {
+        let previous = history.selection
+        pick(nil)
         history.redo()
-        historyChanged()
+        historyChanged(previous)
     }
 
-    private func historyChanged() {
-        rebuild()
-        toolbar.refreshHistory(history)
-        _ = refresh(full)
-        if !hasTool { onAction?(.toolChanged) }
+    private func historyChanged(_ previous: CGRect) {
+        redraw()
+        onAction?(previous == history.selection ? .toolChanged : .selection(history.selection))
     }
 
     func exportImage() -> CGImage? {
-        MicaSurface.makeCGImage(from: committedImg, colorSpace: colorSpace)
+        let rect = selectionRect
+        if rect.left == canvasRect.left && rect.top == canvasRect.top &&
+            rect.right == canvasRect.right && rect.bottom == canvasRect.bottom {
+            return MicaSurface.makeCGImage(from: committedImg, colorSpace: colorSpace)
+        }
+        guard let output = OwnedImg(width: Int(rect.right - rect.left), height: Int(rect.bottom - rect.top))
+        else { return nil }
+        DrawQueue.sync {
+            committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { source in
+                output.withSurf(ox: rect.left, oy: rect.top) { AnnotationRenderer.copy(rect, from: source, to: $0) }
+            }
+        }
+        return MicaSurface.makeCGImage(from: output, colorSpace: colorSpace)
     }
 
     func teardown() {
         stopClock()
         active = nil
+        picked = nil
+        grab = nil
+        quick = nil
         toolbar.reloadForRemoval()
         toolbar.removeFromSuperview()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for layer in layers {
-            layer.contents = nil
-            layer.removeFromSuperlayer()
+        for preview in previews {
+            preview.layer.contents = nil
+            preview.layer.removeFromSuperlayer()
         }
         CATransaction.commit()
-        layers.removeAll()
-        // WindowServer may still hold the detached surface until its next transaction.
+        previews.removeAll()
         ioSurface?.setPurgeable(.purgeableVolatile, oldState: nil)
         ioSurface = nil
         DrawQueue.sync { DrawQueue.releaseScratch() }

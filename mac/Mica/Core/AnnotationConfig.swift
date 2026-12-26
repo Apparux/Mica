@@ -12,7 +12,35 @@ import MicaCore
     private var markerColor: UInt32
     private var toolColors = [String: UInt32]()
     private let names = [T_RECT: "rect", T_ELLIPSE: "ellipse", T_LINE: "line", T_ARROW: "arrow",
-                         T_PEN: "pen", T_LENS: "magnifier"]
+                         T_PEN: "pen", T_MARKER: "marker", T_MOSAIC: "mosaic",
+                         T_SPOT: "spotlight", T_LENS: "magnifier"]
+
+    enum Reedit: String {
+        case on, off, never, textOnly = "text_only"
+
+        func allows(_ tool: Int32) -> Bool {
+            self == .on || (self == .textOnly && tool == T_TEXT)
+        }
+
+        var toggled: Self { self == .on || self == .textOnly ? .never : .on }
+    }
+
+    enum PenCursor: String {
+        case crossDot = "cross_dot", cross, dot
+    }
+
+    var reedit: Reedit { Reedit(rawValue: defaults.string(forKey: "anno_reedit")!) ?? .on }
+    var quickMark: Bool { defaults.string(forKey: "anno_quick_mark") == "on" }
+    var penCursor: PenCursor { PenCursor(rawValue: defaults.string(forKey: "anno_pen_cursor")!) ?? .crossDot }
+    var clipSelection: Bool { defaults.bool(forKey: "anno_clip_selection") }
+    var rememberTool: Bool { defaults.bool(forKey: "anno_capture_remember_tool") }
+    var lastTool: Int32 {
+        get {
+            let name = defaults.string(forKey: "anno_last_tool")
+            return names.first { $0.value == name }?.key ?? T_NONE
+        }
+        set { defaults.set(names[newValue] ?? "none", forKey: "anno_last_tool") }
+    }
 
     var fill: Int32 { didSet { defaults.set(fill, forKey: "anno_fill") } }
     var stroke: Int32 { didSet { defaults.set(stroke, forKey: "anno_stroke") } }
@@ -28,7 +56,9 @@ import MicaCore
             "anno_sizes": "4,16,10,24,13,3", "anno_palette": palette, "anno_marker_palette": markerPalette,
             "anno_same_color": true, "anno_color_idx": 0, "anno_custom_color": "2563EB",
             "anno_tool_colors": "", "anno_marker_color": "FFFF00", "anno_fill": 0, "anno_stroke": 0,
-            "anno_mosaic": 0, "anno_marker": 0, "anno_highlight": false
+            "anno_mosaic": 0, "anno_marker": 0, "anno_highlight": false,
+            "anno_reedit": "on", "anno_quick_mark": "on", "anno_pen_cursor": "cross_dot",
+            "anno_capture_remember_tool": false, "anno_clip_selection": true, "anno_last_tool": "none"
         ])
         let store = defaults
         func colors(_ key: String, _ fallback: String) -> [UInt32] {
