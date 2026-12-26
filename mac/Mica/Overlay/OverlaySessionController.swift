@@ -4,26 +4,7 @@ import Carbon
 enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
 @MainActor final class OverlaySessionController: NSObject {
-    private struct Edges: OptionSet {
-        let rawValue: Int
-        static let top = Edges(rawValue: 1)
-        static let left = Edges(rawValue: 2)
-        static let bottom = Edges(rawValue: 4)
-        static let right = Edges(rawValue: 8)
-
-        var cursor: NSCursor {
-            if isEmpty { return .openHand }
-            if #available(macOS 15.0, *), let position = NSCursor.FrameResizePosition(rawValue: UInt(rawValue)) {
-                return .frameResize(position: position, directions: .all)
-            }
-            if intersection([.left, .right]).isEmpty { return .resizeUpDown }
-            if intersection([.top, .bottom]).isEmpty { return .resizeLeftRight }
-            let symbol = self == [.top, .left] || self == [.bottom, .right] ? "arrow.up.left.and.arrow.down.right" :
-                "arrow.up.right.and.arrow.down.left"
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!
-            return NSCursor(image: image, hotSpot: CGPoint(x: image.size.width / 2, y: image.size.height / 2))
-        }
-    }
+    private typealias Edges = AnnotationEdges
 
     private enum Drag {
         case select(CGPoint)
@@ -51,7 +32,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     var makeEditor: ((OwnedImg, CGColorSpace, CGFloat) -> AnnotationSessionControlling?)?
     private(set) var editor: AnnotationSessionControlling?
     private(set) var isSampling = false
-    private var editorRect: CGRect?
+    private var editorOrigin = CGPoint.zero
+    private var rightTracking = false
     var onEnd: (() -> Void)?
     var pasteboard: NSPasteboard?
     var onSave: ((CGImage, FileNaming) throws -> Bool)?
@@ -87,8 +69,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
         if status != noErr { NSLog("Escape handler failed (%d)", status) }
         resumeEscapeHotKey()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
-            self?.keyDown(event) == true ? nil : event
+        let events: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .rightMouseDown, .rightMouseDragged, .rightMouseUp]
+        monitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .keyDown || event.type == .flagsChanged {
+                return self.keyDown(event) ? nil : event
+            }
+            return self.trackRight(event) ? nil : event
         }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
@@ -140,8 +127,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if snapshots.isEmpty { pointer = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point }
         snapshots.removeAll { $0.displayID == snapshot.displayID }
         snapshots.append(snapshot)
-        if let editorRect, snapshot.quartzFrame.intersects(editorRect), editor?.hasMarks == false {
-            discardEditor()
+        if let selection, snapshot.quartzFrame.intersects(selection) || editor?.hasMarks == true {
+            editor?.updateFrozenImage()
         }
         let panel = panels[snapshot.displayID] ?? {
             let created = OverlayPanel()
@@ -172,15 +159,19 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }!
     }
 
+    func window(at point: CGPoint) -> CGRect? {
+        windows.first { $0.quartzBounds.contains(point) }?.quartzBounds
+    }
+
     private var highlight: CGRect {
-        if !wholeScreen, let hit = windows.first(where: { $0.quartzBounds.contains(pointer) }) {
-            return aligned(hit.quartzBounds.intersection(desktop))
+        if !wholeScreen, let hit = window(at: pointer) {
+            return aligned(hit.intersection(desktop))
         }
         return display(at: pointer).quartzFrame
     }
 
     private func aligned(_ rect: CGRect) -> CGRect {
-        let scale = rect.isEmpty ? display(at: rect.origin).scale : DisplayGeometry.scale(for: rect, in: snapshots)
+        let scale = editor?.scale ?? (rect.isEmpty ? display(at: rect.origin).scale : DisplayGeometry.scale(for: rect, in: snapshots))
         let width = min(desktop.width, max(1, (rect.width * scale).rounded()) / scale)
         let height = min(desktop.height, max(1, (rect.height * scale).rounded()) / scale)
         let x = min(max((rect.minX * scale).rounded() / scale, desktop.minX), desktop.maxX - width)
@@ -195,7 +186,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private func discardEditor() {
         editor?.teardown()
         editor = nil
-        editorRect = nil
+        rightTracking = false
         isSampling = false
         for panel in panels.values { panel.canvas.unmount() }
     }
@@ -209,7 +200,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return
         }
         self.editor = editor
-        editorRect = rect
+        editorOrigin = rect.origin
+        let space = base.colorSpace
+        editor.attach(AnnotationDesktop(initial: rect, bounds: desktop, frozen: { [weak self] area in
+            self?.frozen(area, scale: scale, colorSpace: space)
+        }, windowAt: { [weak self] point in
+            self?.window(at: point)
+        }))
         editor.onAction = { [weak self] action in
             guard let self else { return }
             switch action {
@@ -219,7 +216,16 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             case .sample:
                 isSampling = true
                 render()
-            case .toolChanged: render()
+            case .toolChanged:
+                render()
+                updateCursor(NSEvent.modifierFlags)
+            case .cursorChanged: updateCursor(NSEvent.modifierFlags)
+            case .selection(let area):
+                selection = area
+                render()
+            case .canvasFailed:
+                teardown()
+                NSApp.presentError(CocoaError(.fileReadUnknown))
             }
         }
     }
@@ -230,16 +236,62 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         render()
     }
 
-    private func annotate(_ event: NSEvent) {
-        let rect = editorRect!
-        editor?.handle(event, at: CGPoint(x: pointer.x - rect.minX, y: pointer.y - rect.minY))
+    private func frozen(_ area: CGRect, scale: CGFloat, colorSpace: CGColorSpace) -> OwnedImg? {
+        let width = Int((area.width * scale).rounded()), height = Int((area.height * scale).rounded())
+        let format = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let base = OwnedImg(width: width, height: height),
+              let context = CGContext(data: base.raw.px, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: colorSpace, bitmapInfo: format) else { return nil }
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.interpolationQuality = .none
+        context.setBlendMode(.copy)
+        for screen in snapshots where screen.quartzFrame.intersects(area) {
+            let part = screen.quartzFrame.intersection(area)
+            guard let crop = MicaSurface.cropSelection(part, from: [screen]) else { return nil }
+            let clip = screen.pixels(part).rect
+            let x = (screen.quartzFrame.minX - area.minX) * scale + clip.minX * scale / screen.scale
+            let y = (area.maxY - screen.quartzFrame.minY) * scale - clip.maxY * scale / screen.scale
+            context.draw(crop.image, in: CGRect(x: x, y: y, width: crop.pointSize.width * scale,
+                                                 height: crop.pointSize.height * scale))
+        }
+        return base
+    }
+
+    private var editorPoint: CGPoint { CGPoint(x: pointer.x - editorOrigin.x, y: pointer.y - editorOrigin.y) }
+
+    @discardableResult
+    private func annotate(_ event: NSEvent, edges: Edges = []) -> Bool {
+        editor?.handle(event, at: editorPoint, edges: edges) == true
+    }
+
+    private func trackRight(_ event: NSEvent) -> Bool {
+        guard !modal, !isSampling, drag == nil, let editor, let panel = event.window as? OverlayPanel,
+              panel.canvas.session === self else { return false }
+        pointer = location(event)
+        if event.type == .rightMouseDown {
+            guard !editor.isDrawing, panel.canvas.hitTest(event.locationInWindow) === panel.canvas else { return false }
+            rightTracking = annotate(event)
+            return rightTracking
+        }
+        guard rightTracking else { return false }
+        if editor.isDrawing { annotate(event) }
+        if event.type == .rightMouseUp { rightTracking = false }
+        return true
+    }
+
+    private func updateCursor(_ flags: NSEvent.ModifierFlags) {
+        guard let editor, let selection, !isSampling else { return }
+        let sides = edges(at: pointer, of: selection)
+        editor.cursor(at: editorPoint, flags: flags, edges: sides).set()
     }
 
     private func render() {
         defer { if !snapshots.isEmpty { updateMagnifier() } }
         if mode == .colorPicker { return }
+        if selection == nil && editor != nil { discardEditor() }
         let rect = selection ?? highlight
-        let scale = DisplayGeometry.scale(for: rect, in: snapshots)
+        let scale = editor?.scale ?? DisplayGeometry.scale(for: rect, in: snapshots)
         let dimensions = "\(Int((rect.width * scale).rounded())) × \(Int((rect.height * scale).rounded()))"
         let visible = snapshots.filter { !$0.quartzFrame.intersection(rect).isEmpty }
         let start = visible.min {
@@ -250,7 +302,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             DisplayGeometry.distanceSquared(corner, $0.quartzFrame) < DisplayGeometry.distanceSquared(corner, $1.quartzFrame)
         }
         let editing = selection != nil && !selecting
-        if editor != nil && (editorRect != selection || drag != nil) { discardEditor() }
+        if editing { editor?.setSelection(rect, final: drag == nil) }
         if editing && drag == nil && editor == nil {
             edit(rect, scale: scale)
             if editor == nil { return }
@@ -258,10 +310,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         for screen in snapshots {
             let local = rect.offsetBy(dx: -screen.quartzFrame.minX, dy: -screen.quartzFrame.minY)
             let canvas = panels[screen.displayID]!.canvas
-            canvas.render(rect: local, editing: editing && editor?.hasTool != true && editor?.hasMarks != true,
+            canvas.render(rect: local, editing: editing,
                           dimensions: screen.displayID == start?.displayID ? dimensions : nil,
                           safeTop: screen.safeTopInset)
-            if let editor, screen.quartzFrame.intersects(rect) {
+            if let editor {
                 canvas.mount(editor, rect: local, controls: screen.displayID == end?.displayID,
                              safeTop: screen.safeTopInset)
                 canvas.annotationLayer?.isHidden = isSampling
@@ -272,7 +324,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private func updateMagnifier() {
         let current = display(at: pointer)
         let free = selection.map { drag == nil && edges(at: pointer, of: $0).isEmpty } ?? true
-        let visible = isSampling || selecting || (editor?.hasTool != true && free)
+        let visible = isSampling || selecting || (editor?.hasTool != true && editor?.hasSelection != true && free)
         for screen in snapshots {
             let local = CGPoint(x: pointer.x - screen.quartzFrame.minX, y: pointer.y - screen.quartzFrame.minY)
             let show = visible && screen.displayID == current.displayID
@@ -298,7 +350,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     private func location(_ event: NSEvent) -> CGPoint {
-        let point = event.window!.convertPoint(toScreen: event.locationInWindow)
+        let point = event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
         let location = geometry.toQuartz(AppKitPt(point: point)).point
         if location == warpedPosition { return pointer }
         warpedPosition = nil
@@ -328,6 +380,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private func edges(at point: CGPoint, of rect: CGRect) -> Edges {
         var result: Edges = []
         let radius: CGFloat = 5
+        if (editor?.hasTool == true || editor?.hasMarks == true) && !rect.insetBy(dx: -radius, dy: -radius).contains(point) { return [] }
         if point.x <= min(rect.minX + radius, rect.midX) { result.insert(.left) }
         if point.x >= max(rect.maxX - radius, rect.midX) && !result.contains(.left) { result.insert(.right) }
         if point.y <= min(rect.minY + radius, rect.midY) { result.insert(.top) }
@@ -357,16 +410,16 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             }
             return
         }
-        if editor?.hasTool == true {
-            if rect.contains(pointer) { annotate(event) }
+        let sides = edges(at: pointer, of: rect)
+        if annotate(event, edges: sides) {
+            updateMagnifier()
             return
         }
+        if sides.isEmpty && (editor?.hasTool == true || !rect.contains(pointer)) { return }
         if rect.contains(pointer) && event.clickCount == 2 {
             copyImage()
             return
         }
-        if editor?.hasMarks == true { return }
-        let sides = edges(at: pointer, of: rect)
         panels[display(at: pointer).displayID]?.canvas.updateMagnifier(at: nil)
         if sides.isEmpty {
             drag = .move(pointer, rect)
@@ -383,11 +436,6 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         pointer = location(event)
         if editor?.isDrawing == true {
             annotate(event)
-            return
-        }
-        if editor?.hasTool == true || editor?.hasMarks == true {
-            NSCursor.crosshair.set()
-            updateMagnifier()
             return
         }
         switch drag {
@@ -412,8 +460,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             edges(at: pointer, of: selection!).cursor.set()
         case nil:
             if warpedPosition != nil { return }
-            if let selection {
-                edges(at: pointer, of: selection).cursor.set()
+            if selection != nil {
+                updateCursor(event.modifierFlags)
                 updateMagnifier()
                 return
             }
@@ -427,6 +475,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if editor?.isDrawing == true {
             pointer = location(event)
             annotate(event)
+            updateCursor(event.modifierFlags)
+            updateMagnifier()
             return
         }
         guard drag != nil else { return }
@@ -458,8 +508,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func scroll(_ event: NSEvent) {
-        if editor?.hasTool == true && !isSampling {
-            annotate(event)
+        if editor != nil && !isSampling && !modal {
+            pointer = location(event)
+            if editor?.isDrawing == false { annotate(event) }
             return
         }
         guard mode != .colorPicker, selection == nil, drag == nil, event.scrollingDeltaY != 0 else { return }
@@ -475,6 +526,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                 annotate(event)
                 return false
             }
+            if !modal { updateCursor(event.modifierFlags) }
             if pressed && !shiftDown && !modal && !snapshots.isEmpty && sampledColor != nil {
                 AppConfig.shared.colorHex.toggle()
                 updateMagnifier()
@@ -498,11 +550,21 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return true
         }
         guard drag == nil else { return false }
+        if editor?.keyDown(event) == true { return true }
         if control || event.modifierFlags.contains(.command) {
             if mode == .colorPicker { return true }
+            let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
+                        kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+            if !shift, !event.modifierFlags.contains(.option), let index = keys.firstIndex(of: code) {
+                if selection == nil {
+                    selection = highlight
+                    render()
+                }
+                if !event.isARepeat { editor?.chooseTool(at: index) }
+                return true
+            }
             switch code {
             case kVK_ANSI_A:
-                if editor?.hasMarks == true { return true }
                 selection = display(at: pointer).quartzFrame
                 render()
                 return true
@@ -534,8 +596,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             stepCursor(delta, fast: shift)
             return true
         }
-        if editor?.hasMarks == true { return true }
-        let pixel = 1 / DisplayGeometry.scale(for: rect, in: snapshots)
+        let pixel = 1 / (editor?.scale ?? DisplayGeometry.scale(for: rect, in: snapshots))
         if control {
             let amount = shift ? -pixel : pixel
             let x = rect.minX + (delta.x * amount < 0 ? pixel * delta.x : 0)
@@ -599,10 +660,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func preciseSize() {
-        if editor?.hasMarks == true { return }
         let rect = selection ?? highlight
         beginDialog()
-        let scale = DisplayGeometry.scale(for: rect, in: snapshots)
+        let scale = editor?.scale ?? DisplayGeometry.scale(for: rect, in: snapshots)
         let dialog = OverlayDialogs()
         if let value = dialog.precision(rect, scale: scale) { selection = aligned(value) }
         endDialog(finish: false)

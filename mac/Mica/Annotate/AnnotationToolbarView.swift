@@ -70,7 +70,7 @@ class AnnotationBar: NSView {
 }
 
 final class AnnotationToolbarView: NSView {
-    private static let tools = [T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MARKER, T_MOSAIC, T_SPOT, T_LENS]
+    static let tools = [T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MARKER, T_MOSAIC, T_SPOT, T_LENS]
     private static let actions = ["SC_UNDO", "TIP_REDO", "SC_SAVE", "SC_CANCEL", "SC_COPY"]
     let main = AnnotationBar()
     private(set) var properties: AnnotationPropertyBarView?
@@ -105,10 +105,11 @@ final class AnnotationToolbarView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func localize() {
-        for button in main.buttons {
+        let shortcuts = [-1: "  ⌘Z", -2: "  ⇧⌘Z", -3: "  ⌘S", -4: "  Esc", -5: "  ↩"]
+        for (index, button) in main.buttons.enumerated() {
             let key = button.tag > 0 ? "TIP_TOOL\(button.tag)" : Self.actions[-button.tag - 1]
             let title = L10n.tr(key).components(separatedBy: "  ").first!
-            let shortcut = [-3: "  ⌘S", -4: "  Esc", -5: "  ↩"][button.tag] ?? ""
+            let shortcut = button.tag > 0 ? "  ⌘\(index + 1)" : shortcuts[button.tag]!
             button.toolTip = title + shortcut
             button.setAccessibilityLabel(title)
         }
@@ -134,10 +135,13 @@ final class AnnotationToolbarView: NSView {
     }
 
     @objc private func choose(_ button: NSButton) {
-        tool = tool == button.tag ? T_NONE : Int32(button.tag)
+        session?.selectTool(tool == button.tag ? T_NONE : Int32(button.tag))
+    }
+
+    func activate(_ id: Int32) {
+        tool = id
         for item in main.buttons where item.tag > 0 { main.mark(item, item.tag == tool) }
         reloadProperties()
-        session?.onAction?(.toolChanged)
     }
 
     func reloadForRemoval() {
@@ -150,7 +154,7 @@ final class AnnotationToolbarView: NSView {
         properties?.closeColors()
         properties?.removeFromSuperview()
         properties = nil
-        if tool != T_NONE {
+        if tool != T_NONE || session?.hasSelection == true {
             let bar = AnnotationPropertyBarView(toolbar: self, session: session!)
             addSubview(bar)
             properties = bar

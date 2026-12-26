@@ -1,26 +1,88 @@
-import MicaCore
+import CoreGraphics
 
 final class AnnotationHistory {
-    private(set) var annotations: [OwnedAnno]
-    private var undone = [OwnedAnno]()
-
-    init(_ initial: [OwnedAnno]) {
-        annotations = initial.map { $0.clone() }
+    private enum Operation {
+        case add(Int)
+        case delete(Int, OwnedAnno)
+        case edit(Int, OwnedAnno)
+        case selection(CGRect)
     }
 
-    var canUndo: Bool { !annotations.isEmpty }
+    private(set) var annotations = [OwnedAnno]()
+    private var done = [Operation]()
+    private var undone = [Operation]()
+    private var nudging: Int?
+    private var selectionStart: CGRect?
+    private(set) var selection: CGRect
+
+    init(_ initial: [OwnedAnno], selection: CGRect) {
+        self.selection = selection
+        for item in initial { add(item.clone()) }
+    }
+
+    var canUndo: Bool { !done.isEmpty }
     var canRedo: Bool { !undone.isEmpty }
 
-    func add(_ annotation: OwnedAnno) {
-        annotations.append(annotation)
+    private func record(_ step: Operation) {
+        endNudge()
+        done.append(step)
         undone.removeAll()
     }
 
+    func add(_ annotation: OwnedAnno) {
+        record(.add(annotations.count))
+        annotations.append(annotation)
+    }
+
+    func delete(_ index: Int) {
+        record(.delete(index, annotations.remove(at: index)))
+    }
+
+    func edit(_ index: Int, original: OwnedAnno) {
+        record(.edit(index, original))
+    }
+
+    func beginNudge(_ index: Int) {
+        if nudging == index { return }
+        edit(index, original: annotations[index].clone())
+        nudging = index
+    }
+
+    func endNudge() { nudging = nil }
+
+    func setSelection(_ rect: CGRect, final: Bool, recordChange: Bool = true) {
+        if selectionStart == nil { selectionStart = selection }
+        selection = rect
+        guard final else { return }
+        if recordChange, !annotations.isEmpty, let start = selectionStart, start != rect {
+            record(.selection(start))
+        }
+        selectionStart = nil
+    }
+
+    // Store the inverse operation. Only a removed item or the other version of an edit owns points.
+    private func apply(_ step: Operation) -> Operation {
+        endNudge()
+        switch step {
+        case .add(let index):
+            return .delete(index, annotations.remove(at: index))
+        case .delete(let index, let item):
+            annotations.insert(item, at: index)
+            return .add(index)
+        case .edit(let index, var snapshot):
+            swap(&annotations[index], &snapshot)
+            return .edit(index, snapshot)
+        case .selection(var rect):
+            swap(&selection, &rect)
+            return .selection(rect)
+        }
+    }
+
     func undo() {
-        if let last = annotations.popLast() { undone.append(last) }
+        if let step = done.popLast() { undone.append(apply(step)) }
     }
 
     func redo() {
-        if let last = undone.popLast() { annotations.append(last) }
+        if let step = undone.popLast() { done.append(apply(step)) }
     }
 }

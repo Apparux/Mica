@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import IOSurface
 import ScreenCaptureKit
 import MicaCore
@@ -590,7 +591,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         try requireAnnotation(editor.history.annotations.last!.raw.npt == 2, "Shift line")
         for tool in [T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MOSAIC, T_SPOT, T_LENS] {
             try choose(tool)
-            drag([CGPoint(x: 13, y: 18), CGPoint(x: 106, y: 84)], .shift)
+            drag([CGPoint(x: 13, y: 18), CGPoint(x: 106, y: 84)], [.shift, .option])
             let a = editor.history.annotations.last!.raw
             if [T_RECT, T_ELLIPSE, T_LINE, T_ARROW].contains(tool) {
                 try requireAnnotation(a.pt[1].x - a.pt[0].x == a.pt[1].y - a.pt[0].y, "Shift constraint")
@@ -809,6 +810,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         stroke(590, 100)
         try choose(T_ARROW)
         for head in 0..<8 {
+            if session.hasSelection { session.selectTool(T_ARROW) }
             try property("ARROW_STYLE")
             try press(toolbar.popup!.buttons[head])
             stroke(150 + (head % 4) * 215, 190 + (head / 4) * 78)
@@ -840,6 +842,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         try requireAnnotation(line.npt == 2 && line.pt[0].y == line.pt[1].y, "marker straighten")
         try choose(T_MOSAIC)
         for (index, key) in ["MOSAIC_PIXELATE", "MOSAIC_GAUSSIAN", "MOSAIC_BRUSH_LABEL"].enumerated() {
+            if session.hasSelection { session.selectTool(T_MOSAIC) }
             try property(key)
             stroke(180 + index * 220, 660)
         }
@@ -855,6 +858,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         try choose(T_LENS)
         stroke(800, 244)
         try requireAnnotation(session.history.annotations.count == 22 && !session.isDrawing, "desktop strokes")
+        try choose(T_PEN)
         try await checkScreen(CGRect(x: 70, y: 76, width: 1020, height: 674))
         try checkBars(toolbar)
         print("LIVE \(screen.localizedName) \(width)x\(height) \(scale)x safeTop=\(screen.safeAreaInsets.top) pid=\(getpid()) idle")
@@ -894,6 +898,475 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         try requireAnnotation(!panel.isVisible && overlay.editor == nil && session.ioSurface == nil, "desktop teardown")
         print("PASS \(scale)x desktop 9 tools, 8 arrowheads, marker/mosaic ×3, two spots, 180 pen + 180 marker events, wheel, picker, safe bars, live/committed screen samples and saved/private pasteboard PNG identical")
     }
+}
+
+@MainActor private struct EditCheck {
+    let panel: OverlayPanel
+    let editor: AnnotationSession
+    let origin: CGPoint
+    let desktop: Bool
+
+    func mouse(_ type: NSEvent.EventType, _ point: CGPoint, flags: NSEvent.ModifierFlags = [], clicks: Int = 1) {
+        let location = CGPoint(x: origin.x + point.x, y: panel.frame.height - origin.y - point.y)
+        let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: flags,
+                                      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                                      context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
+        if desktop && type == .mouseMoved {
+            panel.canvas.mouseMoved(with: event)
+            return
+        }
+        if desktop {
+            NSApp.sendEvent(event)
+            return
+        }
+        editor.handle(event, at: point)
+    }
+
+    func drag(_ start: CGPoint, _ end: CGPoint, _ flags: NSEvent.ModifierFlags = []) {
+        mouse(.leftMouseDown, start, flags: flags)
+        mouse(.leftMouseDragged, end, flags: flags)
+        mouse(.leftMouseUp, end, flags: flags)
+    }
+
+    func key(_ code: Int, _ flags: NSEvent.ModifierFlags = []) throws {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                                    context: nil, characters: "", charactersIgnoringModifiers: "",
+                                    isARepeat: false, keyCode: UInt16(code))!
+        if desktop {
+            NSApp.sendEvent(event)
+            return
+        }
+        try requireAnnotation(editor.keyDown(event), "key \(code)")
+    }
+
+    func property(_ key: String) throws {
+        guard let button = editor.toolbar.properties?.buttons.first(where: { $0.toolTip == L10n.tr(key) })
+        else { throw AnnotationFailure(check: key) }
+        try press(button)
+    }
+
+    func handle(_ index: Int) throws -> CGPoint {
+        guard let selected = editor.selected else { throw AnnotationFailure(check: "missing selection for \(index)") }
+        let handles = editor.tester.handles(selected.raw)
+        try requireAnnotation(handles.indices.contains(index), "handle \(index)")
+        let p = handles[index].center
+        return CGPoint(x: CGFloat(p.x) / editor.scale, y: CGFloat(p.y) / editor.scale)
+    }
+
+    func wheel(_ steps: Int32, at point: CGPoint) {
+        let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: steps, wheel2: 0, wheel3: 0)!
+        if desktop {
+            let frame = DisplayGeometry(screens: NSScreen.screens).toQuartz(panel.frame)
+            wheel.location = CGPoint(x: frame.minX + origin.x + point.x, y: frame.minY + origin.y + point.y)
+            mouse(.mouseMoved, point)
+            panel.canvas.scrollWheel(with: NSEvent(cgEvent: wheel)!)
+            return
+        }
+        editor.handle(NSEvent(cgEvent: wheel)!, at: point)
+    }
+
+    func pixels() -> Data {
+        let image = MicaSurface.copyToOwnedImg(editor.exportImage()!)!.img
+        return withExtendedLifetime(image) { Data(bytes: image.raw.px, count: Int(image.raw.w * image.raw.h) * 4) }
+    }
+
+    func exercise() throws {
+        let scale = Int32(editor.scale)
+        let config = AnnotationConfig.shared
+        config.fill = 0
+        config.stroke = 0
+        config[size: T_RECT] = 4
+        config[color: T_RECT] = 0xef4444
+        config[size: T_MOSAIC] = 10
+        let initial = MicaSurface.copyToOwnedImg(editor.exportImage()!)!.img
+        var frames = [pixels()]
+        func checkpoint(_ name: String) throws {
+            let actual = pixels()
+            let reference = initial.copy()!
+            DrawQueue.sync {
+                reference.withSurf { editor.renderer.replay(editor.history.annotations, on: $0) }
+            }
+            let same = actual.withUnsafeBytes { memcmp($0.baseAddress!, reference.raw.px, actual.count) == 0 }
+            try requireAnnotation(same && actual != frames.last, "step \(frames.count) \(name), reference and change")
+            frames.append(actual)
+        }
+        func shiftHandle(_ index: Int, _ x: CGFloat, _ y: CGFloat) throws {
+            let p = try handle(index)
+            drag(p, CGPoint(x: p.x + x, y: p.y + y))
+            try checkpoint("handle \(index)")
+        }
+        let toolbar = editor.toolbar
+        try press(toolbar.main.buttons[0])
+        drag(CGPoint(x: 45, y: 45), CGPoint(x: 195, y: 140))
+        try checkpoint("add rectangle")
+        try press(toolbar.main.buttons[0])
+        drag(CGPoint(x: 84, y: 45), CGPoint(x: 90, y: 52))
+        try requireAnnotation(editor.picked == 0 && editor.selected!.raw.pt[0].x == 51 * scale, "select existing and move")
+        try checkpoint("move")
+        for i in 0..<8 {
+            let dx: CGFloat = [0, 3, 5].contains(i) ? -5 : 5
+            let dy: CGFloat = i < 3 ? -5 : 5
+            try shiftHandle(i, dx, dy)
+        }
+        try shiftHandle(8, -120, 0)
+        let box = AnnotationRenderer.box(editor.selected!.raw)
+        try requireAnnotation(editor.selected!.raw.radius == DrawQueue.sync { ov_max_radius(box) }, "radius maximum")
+        try shiftHandle(8, 100, 0)
+        try requireAnnotation(editor.selected!.raw.radius == 0, "radius minimum")
+        try shiftHandle(8, -15, 0)
+        try requireAnnotation(editor.selected!.raw.radius == 15 * scale, "radius in range")
+        print("PASS \(scale)x select, move, eight resize handles, radius 0...ov_max_radius and independent handle layer")
+        try property("#2563EB")
+        try checkpoint("color")
+        try property("TIP_SIZE0")
+        try press(toolbar.popup!.buttons[2])
+        try checkpoint("thickness")
+        try property("SHAPE_FILL")
+        try checkpoint("fill")
+        try property("SHAPE_OUTLINE")
+        try checkpoint("outline")
+        try press(toolbar.main.buttons[3])
+        drag(CGPoint(x: 40, y: 200), CGPoint(x: 250, y: 200))
+        try checkpoint("arrow")
+        try requireAnnotation(editor.selected?.raw.cap == 2, "initial 2-point allocation")
+        try shiftHandle(2, 0, -34)
+        try requireAnnotation(editor.selected?.raw.cap == 4 && editor.selected?.raw.npt == 4, "C grow CTRL_A")
+        try shiftHandle(3, 0, 38)
+        try requireAnnotation(editor.selected?.raw.pt[2].y == 238 * scale, "CTRL_B")
+        let start = try handle(0)
+        mouse(.leftMouseDown, start, clicks: 2)
+        mouse(.leftMouseUp, start, clicks: 2)
+        try requireAnnotation(editor.selected?.raw.npt == 2 && editor.selected?.raw.pt[1].x == 250 * scale, "straighten")
+        try checkpoint("straighten")
+        try shiftHandle(3, 0, 45)
+        try requireAnnotation(editor.selected?.raw.npt == 4, "bend CTRL_B")
+        print("PASS \(scale)x CTRL_A C mem_grow cap 2 -> 4, CTRL_B, double-click 4 -> 2, CTRL_B 2 -> 4")
+        try property("ARROW_DASHED")
+        try checkpoint("dashed")
+        try property("GRADIENT_STROKE")
+        try checkpoint("gradient")
+        try property("ARROW_STYLE")
+        try press(toolbar.popup!.buttons[6])
+        try checkpoint("arrow head")
+        try property("TIP_SIZE0")
+        try press(toolbar.popup!.buttons[1])
+        try checkpoint("arrow size")
+        config.mosaic = MOSAIC_BLUR
+        try press(toolbar.main.buttons[6])
+        drag(CGPoint(x: 93, y: 25), CGPoint(x: 176, y: 166), .option)
+        try checkpoint("blur")
+        try press(toolbar.main.buttons[8])
+        drag(CGPoint(x: 102, y: 36), CGPoint(x: 172, y: 114), .option)
+        try checkpoint("lens")
+        try press(toolbar.main.buttons[8])
+        wheel(1, at: CGPoint(x: 99, y: 80))
+        try requireAnnotation(editor.picked == 2 && editor.selected?.raw.size == 11 * scale, "hover blur wheel, pick \(String(describing: editor.picked)) size \(String(describing: editor.selected?.raw.size))")
+        try checkpoint("blur intensity under lens")
+        drag(CGPoint(x: 75, y: 39), CGPoint(x: 78, y: 43))
+        try requireAnnotation(editor.picked == 0, "lower rectangle")
+        try checkpoint("rebake blur and lens")
+        let previous = editor.selected!.raw.pt[0]
+        try key(kVK_LeftArrow, .shift)
+        for _ in 0..<6 { try key(kVK_RightArrow) }
+        try key(kVK_DownArrow)
+        let nudged = editor.selected!.raw.pt[0]
+        try requireAnnotation(nudged.x == previous.x - 4 && nudged.y == previous.y + 1, "physical nudge")
+        try checkpoint("eight nudges")
+        try key(kVK_ANSI_Z, .command)
+        try requireAnnotation(pixels() == frames[30], "merged nudge")
+        try key(kVK_ANSI_Z, [.command, .shift])
+        try requireAnnotation(pixels() == frames[31], "redo nudge")
+        try press(toolbar.main.buttons[1])
+        for i in 0..<8 {
+            let x = 290 + i % 4 * 43, y = 48 + i / 4 * 54
+            drag(CGPoint(x: x, y: y), CGPoint(x: x + 35, y: y + 40), .option)
+            try checkpoint("ellipse \(i)")
+            try property(i.isMultiple(of: 2) ? "#16A34A" : "#F59E0B")
+            try checkpoint("ellipse color \(i)")
+        }
+        try press(toolbar.main.buttons[2])
+        drag(CGPoint(x: 288, y: 206), CGPoint(x: 441, y: 261), .option)
+        try checkpoint("line")
+        try shiftHandle(1, -30, 10)
+        try requireAnnotation(panel.canvas.annotationLayer?.sublayers?.contains {
+            ($0 as? CAShapeLayer)?.path?.isEmpty == false
+        } == true, "visible UI handles at export")
+        try key(kVK_ForwardDelete)
+        try checkpoint("delete")
+        try requireAnnotation(frames.count == 51, "50 steps")
+        for i in (0..<50).reversed() {
+            try requireAnnotation(editor.history.canUndo, "missing undo \(i)")
+            try key(kVK_ANSI_Z, .command)
+            try requireAnnotation(pixels() == frames[i], "undo \(i)")
+        }
+        try requireAnnotation(!editor.history.canUndo && !editor.hasMarks, "undo to empty")
+        for i in 1...50 {
+            try requireAnnotation(editor.history.canRedo, "missing redo \(i)")
+            try key(i.isMultiple(of: 2) ? kVK_ANSI_Z : kVK_ANSI_Y, i.isMultiple(of: 2) ? [.command, .shift] : .control)
+            try requireAnnotation(pixels() == frames[i], "redo \(i)")
+        }
+        try requireAnnotation(!editor.history.canRedo, "redo to top")
+        print("PASS \(scale)x 50 edits, styles, blur/lens replay, 8 nudges -> 1 edit, delete, 50 undo + 50 redo byte-identical at every step, zero UI pixels in exports")
+    }
+}
+
+@MainActor private func checkS2B(suite: String) throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer { defaults.setPersistentDomain(saved ?? [:], forName: suite) }
+    let space = CGColorSpace(name: CGColorSpace.displayP3)!
+    func image(_ width: Int, _ height: Int) -> OwnedImg {
+        let img = OwnedImg(width: width, height: height)!
+        for i in 0..<(width * height) { img.raw.px[i] = 0xff000000 | (UInt32(i) &* 0x71653 & 0xffffff) }
+        return img
+    }
+    let panel = OverlayPanel()
+    panel.setFrame(CGRect(x: 0, y: 0, width: 1100, height: 760), display: false)
+    defer { panel.park() }
+    for scale in [1, 2] {
+        let base = image(480 * scale, 320 * scale)
+        let editor = AnnotationSession(baseImg: base, colorSpace: space, scale: CGFloat(scale),
+                                       annotations: [], isPictureMode: false)!
+        let area = CGRect(x: 120, y: 100, width: 480, height: 320)
+        panel.canvas.mount(editor, rect: area, controls: true, safeTop: 0)
+        func point(_ x: Int, _ y: Int) -> POINT { POINT(x: Int32(x * scale), y: Int32(y * scale)) }
+        func item(_ tool: Int32, _ start: Int, _ end: Int) -> OwnedAnno {
+            let a = OwnedAnno()
+            a.raw.tool = tool
+            a.raw.size = Int32(4 * scale)
+            a.setPoints([point(start, start), point(end, end)])
+            return a
+        }
+        let tester = editor.tester
+        let spot = item(T_SPOT, 20, 250)
+        for tool in [T_RECT, T_ELLIPSE] {
+            let a = item(tool, 60, 180)
+            try requireAnnotation(tester.hit([a], at: point(120, 120)) == nil &&
+                                  tester.hit([a], at: point(120, 60)) == 0 &&
+                                  tester.hit([a], at: point(120, 51)) == nil, "outline \(tool)")
+            try requireAnnotation(tester.hit([a, spot], at: point(120, 60)) == 0 &&
+                                  tester.hit([a, spot], at: point(120, 20)) == 1 &&
+                                  tester.hit([a, spot], at: point(120, 120)) == 1, "spot Z order")
+        }
+        for head in ARROW_HEAD_TRIANGLE...ARROW_HEAD_DOT {
+            let arrow = item(T_ARROW, 10, 200)
+            arrow.raw.stroke = head << STROKE_HEAD_SHIFT
+            try requireAnnotation(tester.hit([arrow, spot], at: point(80, 80)) == 0, "arrow \(head)")
+        }
+        print("PASS \(scale)x hollow rectangle/ellipse inside missed, strokes hit, 8 arrow heads, spot edge first and interior last")
+        let driver = EditCheck(panel: panel, editor: editor, origin: area.origin, desktop: false)
+        try driver.exercise()
+        editor.teardown()
+        panel.canvas.unmount()
+    }
+
+    let full = image(640, 400)
+    let frozen = MicaSurface.makeCGImage(from: full, colorSpace: space)!
+    let screen = CGRect(x: -640, y: -80, width: 640, height: 400)
+    let snap = DisplaySnapshot(displayID: 1, appKitFrame: screen, quartzFrame: screen, safeTopInset: 0, scale: 1,
+                               colorSpace: .displayP3, cgImage: frozen)
+    let initial = CGRect(x: -510, y: 0, width: 280, height: 200)
+    func crop(_ rect: CGRect) -> OwnedImg? {
+        MicaSurface.cropSelection(rect, from: [snap]).flatMap { MicaSurface.copyToOwnedImg($0.image)?.img }
+    }
+    func session() -> AnnotationSession {
+        let editor = AnnotationSession(baseImg: crop(initial)!, colorSpace: space, scale: 1,
+                                       annotations: [], isPictureMode: false)!
+        editor.attach(AnnotationDesktop(initial: initial, bounds: screen, frozen: crop, windowAt: { _ in initial }))
+        return editor
+    }
+    defaults.set(false, forKey: "anno_clip_selection")
+    let editor = session()
+    defer { editor.teardown() }
+    let driver = EditCheck(panel: panel, editor: editor, origin: .zero, desktop: false)
+    editor.selectTool(T_RECT)
+    editor.setColor(0xef4444)
+    driver.drag(CGPoint(x: 80, y: 90), CGPoint(x: -50, y: -36))
+    let mark = editor.history.annotations[0]
+    let outside = mark.raw.pt[1]
+    try requireAnnotation(outside.x == -50 && outside.y == -36 && editor.canvasRect.left == -50, "outside")
+    let expanded = initial.insetBy(dx: -60, dy: -50)
+    editor.setSelection(initial.insetBy(dx: -40, dy: -30), final: false)
+    editor.setSelection(expanded, final: true)
+    let result = MicaSurface.copyToOwnedImg(editor.exportImage()!)!.img
+    try requireAnnotation(result.raw.px[14 * 400 + 10] == 0xffef4444 &&
+                          result.raw.px[2 * 400 + 2] == full.raw.px[32 * 640 + 72] &&
+                          mark.raw.pt[1].x == outside.x && mark.raw.pt[1].y == outside.y, "anchored expansion")
+    let smaller = initial.insetBy(dx: 15, dy: 25)
+    editor.setSelection(smaller, final: true)
+    let output = editor.exportImage()!
+    try requireAnnotation(output.width == 250 && output.height == 150, "shrunk export")
+    editor.undo()
+    try requireAnnotation(editor.history.selection == expanded, "undo shrink")
+    editor.undo()
+    try requireAnnotation(editor.history.selection == initial, "undo one drag")
+    editor.redo()
+    editor.redo()
+    try requireAnnotation(editor.history.selection == smaller && mark.raw.pt[1].x == -50, "redo selection")
+    print("PASS clip=false, negative desktop origin, frozen background and mark fixed, OP_SEL undo/redo, export 250x150")
+
+    defaults.set(true, forKey: "anno_clip_selection")
+    for mode in [AnnotationConfig.Reedit.on, .off, .never, .textOnly] {
+        defaults.set(mode.rawValue, forKey: "anno_reedit")
+        let edit = session()
+        defer { edit.teardown() }
+        let test = EditCheck(panel: panel, editor: edit, origin: .zero, desktop: false)
+        edit.selectTool(T_RECT)
+        test.drag(CGPoint(x: 32, y: 32), CGPoint(x: 360, y: 260))
+        let item = edit.history.annotations[0]
+        try requireAnnotation(edit.hasSelection == (mode != .never) && item.raw.pt[1].x == 279 &&
+                              item.raw.pt[1].y == 199, "new selection and clip")
+        edit.selectTool(T_NONE)
+        test.drag(CGPoint(x: 75, y: 32), CGPoint(x: 70, y: 30))
+        try requireAnnotation(edit.hasSelection == (mode == .on) &&
+                              mode.allows(T_TEXT) == (mode == .on || mode == .textOnly), "mode \(mode)")
+        try test.key(kVK_ANSI_E, .command)
+        let enabled = mode == .off || mode == .never
+        try requireAnnotation(edit.reedit == (enabled ? .on : .never) && !edit.hasSelection, "Cmd E")
+        try test.key(kVK_ANSI_E, .control)
+        try requireAnnotation(edit.reedit == (enabled ? .never : .on) &&
+                              defaults.string(forKey: "anno_reedit") == mode.rawValue, "Ctrl E temporary")
+    }
+    print("PASS clip=true, on/off/never/text_only, temporary Cmd E and Ctrl E")
+    defaults.set("on", forKey: "anno_reedit")
+    defaults.set(true, forKey: "anno_capture_remember_tool")
+    let pen = session()
+    pen.selectTool(T_PEN)
+    pen.teardown()
+    let remembered = session()
+    defer { remembered.teardown() }
+    try requireAnnotation(remembered.toolbar.tool == T_PEN && defaults.string(forKey: "anno_last_tool") == "pen",
+                          "remember tool")
+    print("PASS remembered pen restored on next capture")
+}
+
+@MainActor private func checkS2BDesktop(suite: String) async throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer { defaults.setPersistentDomain(saved ?? [:], forName: suite) }
+    let coordinator = CaptureCoordinator()
+    let screens = NSScreen.screens
+    let geometry = DisplayGeometry(screens: screens)
+    coordinator.startCapture()
+    let deadline = ContinuousClock.now + .seconds(8)
+    while NSApp.windows.compactMap({ $0 as? OverlayPanel }).filter(\.isVisible).count < screens.count {
+        if .now > deadline { throw AnnotationFailure(check: "desktop capture") }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    let panels = NSApp.windows.compactMap { $0 as? OverlayPanel }.filter(\.isVisible)
+    let overlay = panels[0].canvas.session!
+    defer { overlay.teardown() }
+    try await Task.sleep(for: .milliseconds(100))
+    var marked = false
+    for panel in panels {
+        let screen = panel.screen!
+        let frame = geometry.toQuartz(screen.frame)
+        let scale = screen.backingScaleFactor
+        panel.makeKey()
+        func send(_ type: NSEvent.EventType, _ p: CGPoint) {
+            let location = CGPoint(x: p.x, y: frame.height - p.y)
+            NSApp.sendEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: panel.windowNumber, context: nil,
+                                              eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+        func select(_ rect: CGRect) throws -> EditCheck {
+            send(.leftMouseDown, rect.origin)
+            send(.leftMouseDragged, CGPoint(x: rect.maxX, y: rect.maxY))
+            send(.leftMouseUp, CGPoint(x: rect.maxX, y: rect.maxY))
+            guard let editor = overlay.editor as? AnnotationSession else { throw AnnotationFailure(check: "desktop select") }
+            return EditCheck(panel: panel, editor: editor, origin: rect.origin, desktop: true)
+        }
+        let area = CGRect(x: 130, y: 150, width: 480, height: 320)
+        let driver = try select(area)
+        try driver.exercise()
+        print("PASS desktop \(screen.localizedName) \(Int(scale))x AppKit selection, handles, styles, wheel, Cmd Z / Shift Cmd Z")
+        let previous = driver.editor.history.selection
+        driver.drag(CGPoint(x: 480, y: 160), CGPoint(x: 514, y: 160))
+        try requireAnnotation(driver.editor.history.selection.width == 514, "resize selection")
+        try driver.key(kVK_ANSI_Z, .control)
+        try requireAnnotation(driver.editor.history.selection == previous, "selection undo")
+        try driver.key(kVK_ANSI_Y, .command)
+        try requireAnnotation(driver.editor.history.selection.width == 514, "selection redo")
+        overlay.rightClick()
+        let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
+                    kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+        for (i, key) in keys.enumerated() {
+            send(.mouseMoved, CGPoint(x: 420, y: 300))
+            try driver.key(key, .command)
+            guard let edit = overlay.editor as? AnnotationSession else { throw AnnotationFailure(check: "Cmd \(i + 1)") }
+            let buttons = edit.toolbar.main.buttons
+            try requireAnnotation(edit.toolbar.tool == AnnotationToolbarView.tools[i] &&
+                                  buttons[i].toolTip!.hasSuffix("⌘\(i + 1)") &&
+                                  buttons[9].toolTip!.hasSuffix("⌘Z") && buttons[10].toolTip!.hasSuffix("⇧⌘Z"),
+                                  "tool \(i + 1) shortcut and hints")
+            try driver.key(keys[(i + 1) % 9], .control)
+            try requireAnnotation(edit.toolbar.tool == AnnotationToolbarView.tools[(i + 1) % 9], "control tool")
+            overlay.rightClick()
+        }
+        print("PASS \(Int(scale))x PH_SELECT Cmd 1...9 -> PH_EDIT, Ctrl 1...9, localized hints, selection drag undo/redo")
+        for mode in ["cross_dot", "cross", "dot"] {
+            defaults.set(mode, forKey: "anno_pen_cursor")
+            let pen = try select(area)
+            try pen.key(kVK_ANSI_5, .command)
+            let at = CGPoint(x: 70, y: 70)
+            pen.mouse(.mouseMoved, at)
+            let before = NSCursor.current
+            let width = pen.editor.propertySize
+            pen.wheel(2, at: at)
+            let after = NSCursor.current
+            try requireAnnotation(pen.editor.propertySize == width + 2, "pen wheel \(mode)")
+            if mode == "cross" {
+                try requireAnnotation(before === NSCursor.crosshair && after === NSCursor.crosshair, "cross")
+            }
+            if mode != "cross" {
+                try requireAnnotation(before !== after && after !== NSCursor.crosshair &&
+                                      before.image.tiffRepresentation != after.image.tiffRepresentation,
+                                      "live circle \(mode)")
+            }
+            overlay.rightClick()
+        }
+        print("PASS \(Int(scale))x cross_dot / cross / dot system cursor and wheel width")
+        if !marked {
+            search: for y in stride(from: 120, to: Int(frame.height) - 120, by: 60) {
+                for x in stride(from: 120, to: Int(frame.width) - 120, by: 60) {
+                    let point = CGPoint(x: x, y: y)
+                    let global = CGPoint(x: point.x + frame.minX, y: point.y + frame.minY)
+                    guard let candidate = overlay.window(at: global), candidate.width >= 60, candidate.height >= 60 else { continue }
+                    let rect = CGRect(x: x - 90, y: y - 80, width: 180, height: 160)
+                    let mark = try select(rect)
+                    try mark.key(kVK_ANSI_1, .command)
+                    let local = CGPoint(x: 90, y: 80)
+                    mark.mouse(.rightMouseDown, local)
+                    try requireAnnotation(mark.editor.isDrawing && !mark.editor.hasMarks, "right preview")
+                    overlay.escape()
+                    mark.mouse(.rightMouseUp, local)
+                    try requireAnnotation(!mark.editor.isDrawing && !mark.editor.hasMarks, "quick Escape")
+                    mark.mouse(.rightMouseDown, local)
+                    mark.mouse(.rightMouseDragged, CGPoint(x: -15, y: 80))
+                    mark.mouse(.rightMouseUp, CGPoint(x: -15, y: 80))
+                    try requireAnnotation(!mark.editor.hasMarks && overlay.editor === mark.editor, "quick outside cancel")
+                    mark.mouse(.rightMouseDown, local)
+                    mark.mouse(.rightMouseDragged, local)
+                    mark.mouse(.rightMouseUp, local)
+                    let selected = mark.editor.history.selection
+                    let expected = candidate.intersection(selected).offsetBy(dx: -selected.minX, dy: -selected.minY)
+                    guard let item = mark.editor.selected else { throw AnnotationFailure(check: "right commit") }
+                    let actual = DisplayPx(clip: AnnotationRenderer.box(item.raw)).rect
+                    try requireAnnotation(actual == expected.applying(CGAffineTransform(scaleX: scale, y: scale)),
+                                          "candidate intersection \(actual) vs \(expected)")
+                    print("PASS desktop WindowCandidate right preview, Esc and outside cancellation, release \(Int(actual.width))x\(Int(actual.height)) px")
+                    overlay.rightClick()
+                    marked = true
+                    break search
+                }
+            }
+        }
+    }
+    try requireAnnotation(marked, "no desktop window candidate")
 }
 
 @MainActor func measureS1(_ mode: String, capture: () -> Void, preferences: () -> SettingsWindowController) async throws {
@@ -976,27 +1449,30 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        guard index + 1 < args.count, ["s1a", "s1b", "s1c", "s2a"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
-            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c|s2a\n".utf8))
+        guard index + 1 < args.count, ["s1a", "s1b", "s1c", "s2a", "s2b"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
+            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c|s2a|s2b\n".utf8))
             exit(1)
         }
         do {
-            if args[index + 1] == "s2a" {
+            let test = args[index + 1]
+            if test == "s2a" || test == "s2b" {
                 if args.contains("--desktop") {
                     Task {
                         do {
-                            try await checkAnnotationDesktop(suite: suite)
-                            print("S2A_DESKTOP_OK")
+                            if test == "s2a" { try await checkAnnotationDesktop(suite: suite) }
+                            if test == "s2b" { try await checkS2BDesktop(suite: suite) }
+                            print("\(test.uppercased())_DESKTOP_OK")
                             exit(0)
                         } catch {
-                            print("S2A desktop failed: \(error)")
+                            print("\(test.uppercased()) desktop failed: \(error)")
                             exit(1)
                         }
                     }
                     app.run()
                 }
-                try checkS2A(suite: suite)
-                print("S2A_SELF_TEST_OK")
+                if test == "s2a" { try checkS2A(suite: suite) }
+                if test == "s2b" { try checkS2B(suite: suite) }
+                print("\(test.uppercased())_SELF_TEST_OK")
                 exit(0)
             }
             if args[index + 1] == "s1c" {
