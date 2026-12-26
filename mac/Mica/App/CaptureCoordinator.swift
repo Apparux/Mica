@@ -14,6 +14,9 @@ import os
 
     override init() {
         super.init()
+        session.makeEditor = { image, space, scale in
+            AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
+        }
         session.onEnd = { [weak self] in
             self?.capture?.cancel()
             self?.capture = nil

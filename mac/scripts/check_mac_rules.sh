@@ -26,7 +26,7 @@ for root, dirs, files in os.walk(".."):
         if name.lower().endswith((".lproj", ".icns", ".p12", ".pem")):
             sys.exit(f"Mac rules: forbidden source artifact: {root}/{name}")
 
-features = ("Capture", "Overlay", "Hotkeys", "Settings")
+features = ("Capture", "Overlay", "Annotate", "Hotkeys", "Settings")
 declaration = re.compile(r"\b(?:class|struct|enum|protocol|actor)\s+(\w+)|[{}]")
 comments = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
 types = {feature: set() for feature in features}

@@ -57,6 +57,13 @@
         "단축키를 누르세요. ⌫ 키로 지우거나 Esc 키로 취소할 수 있습니다.", "Tapez un raccourci, ⌫ pour effacer ou Échap pour annuler.",
         "Tastenkürzel drücken, mit ⌫ löschen oder mit Esc abbrechen.", "Pulsa un atajo, ⌫ para borrar o Esc para cancelar."
     ],
+    "MAC_MARKER_FREEHAND": [
+        "手绘荧光笔（按住 Shift 画直线）", "手繪螢光筆（按住 Shift 畫直線）", "Freehand highlighter (hold Shift for a straight line)",
+        "フリーハンドマーカー（Shift を押しながら直線を描画）", "자유형 형광펜(Shift를 누른 채로 직선 그리기)",
+        "Surligneur à main levée (maintenir Maj pour tracer une ligne droite)",
+        "Freihand-Textmarker (Umschalttaste für eine gerade Linie gedrückt halten)",
+        "Resaltador a mano alzada (mantén Mayús para trazar una línea recta)"
+    ],
     "MAC_COPY_HEX": [
         "复制 HEX", "拷貝 HEX", "Copy HEX", "HEX をコピー", "HEX 복사", "Copier HEX", "HEX kopieren", "Copiar HEX"
     ],

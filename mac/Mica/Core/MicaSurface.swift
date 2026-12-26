@@ -2,6 +2,7 @@ import AppKit
 import CoreVideo
 import Foundation
 import ImageIO
+import IOSurface
 import MicaCore
 import UniformTypeIdentifiers
 
@@ -35,15 +36,52 @@ enum MicaSurface {
         return image
     }
 
-    static func makeCGImage(from image: OwnedImg) -> CGImage? {
+    static func copyToOwnedImg(_ image: CGImage) -> (img: OwnedImg, colorSpace: CGColorSpace)? {
+        let space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let result = OwnedImg(width: image.width, height: image.height),
+              let context = CGContext(data: result.raw.px, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                      space: space, bitmapInfo: info) else { return nil }
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return (result, space)
+    }
+
+    static func makeDisplayIOSurface(width: Int, height: Int, colorSpace: CGColorSpace) -> IOSurface? {
+        let bytesPerRow = (width * 4 + 63) & ~63
+        guard let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4,
+                                                   .bytesPerRow: bytesPerRow, .pixelFormat: kCVPixelFormatType_32BGRA])
+        else { return nil }
+        if let icc = colorSpace.copyICCData() {
+            IOSurfaceSetValue(surface, kIOSurfaceColorSpace, icc)
+            return surface
+        }
+        if let name = colorSpace.name { IOSurfaceSetValue(surface, kIOSurfaceColorSpace, name) }
+        return surface
+    }
+
+    @discardableResult
+    static func withLockedSurf(surface: IOSurface, ox: Int32 = 0, oy: Int32 = 0, clip: RECT,
+                               _ body: (inout Surf) -> Void) -> Bool {
+        DrawQueue.assertIsolated()
+        guard IOSurfaceLock(surface, [], nil) == 0 else { return false }
+        let pixels = IOSurfaceGetBaseAddress(surface).assumingMemoryBound(to: UInt32.self)
+        var surf = Surf(px: pixels, stride: Int32(IOSurfaceGetBytesPerRow(surface) / 4), ox: ox, oy: oy, clip: clip)
+        body(&surf)
+        return IOSurfaceUnlock(surface, [], nil) == 0
+    }
+
+    static func makeCGImage(from image: OwnedImg, colorSpace: CGColorSpace,
+                            alphaInfo: CGImageAlphaInfo = .noneSkipFirst) -> CGImage? {
         let w = Int(image.raw.w), h = Int(image.raw.h)
         let data = withExtendedLifetime(image) {
             Data(bytes: image.raw.px, count: w * h * 4)
         }
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-        let format: CGBitmapInfo = [.byteOrder32Little, CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue)]
+        let format: CGBitmapInfo = [.byteOrder32Little, CGBitmapInfo(rawValue: alphaInfo.rawValue)]
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
-                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: format, provider: provider,
+                       space: colorSpace, bitmapInfo: format, provider: provider,
                        decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
@@ -110,12 +148,11 @@ enum MicaSurface {
         try encoded(image, format: format).write(to: url, options: .atomic)
     }
 
-    @MainActor static func copyToPasteboard(_ image: CGImage, pointSize: CGSize) throws {
+    @MainActor static func copyToPasteboard(_ image: CGImage, pointSize: CGSize, to pasteboard: NSPasteboard = .general) throws {
         let item = NSPasteboardItem()
         guard let tiff = NSImage(cgImage: image, size: pointSize).tiffRepresentation,
               item.setData(try encoded(image, format: .png), forType: .png),
               item.setData(tiff, forType: .tiff) else { throw CocoaError(.fileWriteUnknown) }
-        let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         guard pasteboard.writeObjects([item]) else { throw CocoaError(.fileWriteUnknown) }
     }

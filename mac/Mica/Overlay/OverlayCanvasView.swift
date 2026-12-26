@@ -9,11 +9,27 @@ final class OverlayCanvasView: NSView {
     private let shade = CAShapeLayer()
     private let border = CAShapeLayer()
     private let handles = CAShapeLayer()
-    private let label = NSView()
+    private let label: NSView = {
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 12
+            return glass
+        }
+        let label = NSView()
+        label.wantsLayer = true
+        label.layer?.backgroundColor = NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: 0.93).cgColor
+        label.layer?.cornerRadius = 6
+        label.layer?.masksToBounds = true
+        return label
+    }()
     private let text = NSTextField(labelWithString: "")
+    var labelFrame: CGRect { label.isHidden ? .null : label.frame }
     private var labelClickable = false
     private var magnifier: MagnifierView?
-    private lazy var capsule = makeCapsule()
+    private(set) var annotationLayer: CALayer?
+    private weak var editor: AnnotationSessionControlling?
+    private var showsControls = false
+    private var controlsFrame: CGRect { showsControls ? editor?.controlsFrame ?? .null : .null }
     private let blue = NSColor(srgbRed: 37/255, green: 99/255, blue: 235/255, alpha: 1)
 
     override init(frame: CGRect) {
@@ -30,112 +46,66 @@ final class OverlayCanvasView: NSView {
         handles.lineWidth = 1.5
         for shape in [shade, border, handles] { layer?.addSublayer(shape) }
         text.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        text.textColor = .white
         text.alignment = .center
-        label.wantsLayer = true
-        label.layer?.backgroundColor = NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: 0.93).cgColor
-        label.layer?.cornerRadius = 6
-        label.layer?.masksToBounds = true
-        label.addSubview(text)
+        if #available(macOS 26.0, *), let glass = label as? NSGlassEffectView {
+            glass.contentView = text
+        }
+        if #unavailable(macOS 26.0) {
+            text.textColor = .white
+            label.addSubview(text)
+        }
         label.isHidden = true
-        capsule.isHidden = true
         addSubview(label)
-        addSubview(capsule)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited,
                                                                .mouseMoved, .enabledDuringMouseDrag],
                                        owner: self))
-        NotificationCenter.default.addObserver(self, selector: #selector(reloadCapsule),
-                                               name: .micaLanguageDidChange, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func reloadCapsule() {
-        let hidden = capsule.isHidden
-        let origin = capsule.frame.origin
-        capsule.removeFromSuperview()
-        capsule = makeCapsule()
-        capsule.setFrameOrigin(origin)
-        capsule.isHidden = hidden
-        if let magnifier {
-            addSubview(capsule, positioned: .above, relativeTo: magnifier)
-        } else {
-            addSubview(capsule)
-        }
+    func prepareDimensions(_ screen: NSScreen) {
+        let pixels = screen.frame.size.applying(CGAffineTransform(scaleX: screen.backingScaleFactor,
+                                                                  y: screen.backingScaleFactor))
+        setDimensions("\(Int(pixels.width)) × \(Int(pixels.height))")
+        label.layoutSubtreeIfNeeded()
     }
 
-    var actionTitles: [String] {
-        let row: NSView?
-        if #available(macOS 26.0, *), let glass = capsule as? NSGlassEffectView {
-            row = glass.contentView
-        } else {
-            row = capsule.subviews.first
-        }
-        return row?.subviews.compactMap { ($0 as? NSButton)?.title } ?? []
+    private func setDimensions(_ dimensions: String) {
+        guard text.stringValue != dimensions else { return }
+        text.stringValue = dimensions
+        text.sizeToFit()
+        let width = ceil(text.frame.width) + 16
+        let height = ceil(text.frame.height)
+        label.setFrameSize(CGSize(width: width, height: 24))
+        text.frame = CGRect(x: 0, y: (24 - height) / 2, width: width, height: height)
     }
 
-    var capsuleState: (isHidden: Bool, origin: CGPoint, isAboveMagnifier: Bool) {
-        let above: Bool
-        if let magnifier, let mIndex = subviews.firstIndex(of: magnifier),
-           let cIndex = subviews.firstIndex(of: capsule) {
-            above = cIndex > mIndex
-        } else {
-            above = subviews.contains(capsule)
+    func mount(_ editor: AnnotationSessionControlling, rect: CGRect, controls: Bool, safeTop: CGFloat) {
+        self.editor = editor
+        showsControls = controls
+        let preview = annotationLayer ?? CALayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if annotationLayer == nil {
+            layer?.insertSublayer(preview, above: background)
+            annotationLayer = preview
         }
-        return (capsule.isHidden, capsule.frame.origin, above)
+        editor.mount(layer: preview, controlsIn: controls ? self : nil, selection: rect,
+                     label: labelFrame, safeTop: safeTop)
+        CATransaction.commit()
     }
 
-    private func makeCapsule() -> NSView {
-        let actions = [("SC_SAVE", "square.and.arrow.down", "⌘S", #selector(saveImage)),
-                       ("SC_CANCEL", "xmark", "Esc", #selector(leave)),
-                       ("SC_COPY", "doc.on.doc", "↩", #selector(copyImage))]
-        let row = NSView()
-        var x: CGFloat = 5
-        for (key, symbol, shortcut, action) in actions {
-            let title = L10n.tr(key)
-            let button = NSButton(title: title, target: self, action: action)
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            button.imagePosition = .imageLeading
-            button.imageHugsTitle = true
-            button.font = .systemFont(ofSize: 13, weight: .medium)
-            button.isBordered = false
-            button.bezelStyle = .inline
-            button.toolTip = "\(title)  \(shortcut)"
-            button.setAccessibilityLabel(title)
-            button.sizeToFit()
-            let width = max(72, ceil(button.frame.width) + 22)
-            button.frame = CGRect(x: x, y: 5, width: width, height: 32)
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 16
-            if key == "SC_COPY" {
-                button.contentTintColor = .white
-                button.layer?.backgroundColor = blue.cgColor
-            }
-            row.addSubview(button)
-            x += width + 2
-        }
-        let frame = CGRect(x: 0, y: 0, width: x + 3, height: 42)
-        row.frame = frame
-        if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView(frame: frame)
-            glass.cornerRadius = 21
-            glass.contentView = row
-            return glass
-        }
-        let effect = NSVisualEffectView(frame: frame)
-        effect.material = .hudWindow
-        effect.state = .active
-        effect.blendingMode = .withinWindow
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 21
-        effect.layer?.masksToBounds = true
-        effect.addSubview(row)
-        return effect
+    func unmount() {
+        editor = nil
+        annotationLayer?.contents = nil
+        annotationLayer?.removeFromSuperlayer()
+        annotationLayer = nil
+        showsControls = false
     }
 
     func show(_ snapshot: DisplaySnapshot) {
         let lens = MagnifierView(snapshot)
-        addSubview(lens, positioned: .below, relativeTo: capsule)
+        addSubview(lens)
         magnifier = lens
         layer?.contentsScale = snapshot.scale
         CATransaction.begin()
@@ -151,6 +121,9 @@ final class OverlayCanvasView: NSView {
     }
 
     func clear() {
+        editor?.teardown()
+        unmount()
+        DrawQueue.sync { DrawQueue.releaseScratch() }
         magnifier?.removeFromSuperview()
         magnifier = nil
         session = nil
@@ -158,15 +131,14 @@ final class OverlayCanvasView: NSView {
         layer?.contents = nil
         for shape in [shade, border, handles] { shape.path = nil }
         label.isHidden = true
-        capsule.isHidden = true
     }
 
     func updateMagnifier(at point: CGPoint?) {
-        guard let point, capsule.isHidden || !capsule.frame.contains(point) else {
+        guard let point, !controlsFrame.contains(point) else {
             magnifier?.isHidden = true
             return
         }
-        magnifier?.follow(point, in: bounds, avoiding: capsule.isHidden ? .null : capsule.frame)
+        magnifier?.follow(point, in: bounds, avoiding: controlsFrame)
     }
 
     var sampledColor: String? {
@@ -174,7 +146,7 @@ final class OverlayCanvasView: NSView {
         return magnifier.color
     }
 
-    func render(rect: CGRect, editing: Bool, dimensions: String?, showActions: Bool, safeTop: CGFloat) {
+    func render(rect: CGRect, editing: Bool, dimensions: String?, safeTop: CGFloat) {
         let mask = CGMutablePath()
         mask.addRect(bounds)
         let part = rect.intersection(bounds)
@@ -197,40 +169,26 @@ final class OverlayCanvasView: NSView {
         label.isHidden = dimensions == nil
         let top = safeTop + 6
         if let dimensions {
-            text.stringValue = dimensions
-            let width = ceil(text.intrinsicContentSize.width) + 16
+            setDimensions(dimensions)
+            let width = label.frame.width
             let height: CGFloat = 24
             let outside = part.minY - height - 6
             let x = min(max(6, part.minX + (outside < top ? 8 : 0)), bounds.width - width - 6)
             let y = outside >= top ? outside : min(max(top, part.minY + 8), bounds.height - height - 6)
-            label.frame = CGRect(x: x, y: y, width: width, height: height)
-            let textHeight = ceil(text.intrinsicContentSize.height)
-            text.frame = CGRect(x: 0, y: (height - textHeight) / 2, width: width, height: textHeight)
+            label.setFrameOrigin(CGPoint(x: x, y: y))
             labelClickable = outside >= top
-        }
-        capsule.isHidden = !showActions
-        if showActions {
-            let size = capsule.frame.size
-            let x = min(max(8, part.maxX - size.width), bounds.width - size.width - 8)
-            let below = part.maxY + 8
-            let above = part.minY - size.height - 8
-            let inside = max(top, part.maxY - size.height - 8)
-            let y = below + size.height <= bounds.height - 6 ? below : (above >= top ? above : inside)
-            capsule.setFrameOrigin(CGPoint(x: x, y: y))
-            if !label.isHidden && label.frame.intersects(capsule.frame) {
-                label.setFrameOrigin(CGPoint(x: label.frame.minX, y: max(top, y - label.frame.height - 6)))
-            }
         }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        if hit == label || hit == text { return self }
+        if hit?.isDescendant(of: label) == true { return self }
         return hit
     }
 
     private func onLabel(_ event: NSEvent) -> Bool {
-        !label.isHidden && labelClickable && label.frame.contains(convert(event.locationInWindow, from: nil))
+        session?.isSampling != true && editor?.hasTool != true && editor?.hasMarks != true &&
+            labelClickable && labelFrame.contains(convert(event.locationInWindow, from: nil))
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -244,7 +202,7 @@ final class OverlayCanvasView: NSView {
             NSCursor.pointingHand.set()
             return
         }
-        if !capsule.isHidden && capsule.frame.contains(convert(event.locationInWindow, from: nil)) {
+        if controlsFrame.contains(convert(event.locationInWindow, from: nil)) {
             NSCursor.arrow.set()
         }
     }
@@ -261,8 +219,4 @@ final class OverlayCanvasView: NSView {
     override func mouseUp(with event: NSEvent) { session?.up(event) }
     override func rightMouseDown(with event: NSEvent) { session?.rightClick() }
     override func scrollWheel(with event: NSEvent) { session?.scroll(event) }
-
-    @objc private func saveImage() { session?.save() }
-    @objc private func leave() { session?.escape() }
-    @objc private func copyImage() { session?.copyImage() }
 }
