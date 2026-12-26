@@ -1,4 +1,7 @@
 import AppKit
+import IOSurface
+import ScreenCaptureKit
+import MicaCore
 
 let args = CommandLine.arguments
 
@@ -332,26 +335,36 @@ let args = CommandLine.arguments
     defer { pooled.park() }
     pooled.setFrame(bounds, display: false)
     pooled.canvas.show(snapshot)
-    pooled.canvas.render(rect: CGRect(x: 40, y: 40, width: 240, height: 160), editing: true,
-                         dimensions: "480 × 320", showActions: true, safeTop: 0)
-    let visibleOrigin = pooled.canvas.capsuleState.origin
+    let area = CGRect(x: 40, y: 40, width: 240, height: 160)
+    func mountActions() throws -> AnnotationSession {
+        guard let editor = AnnotationSession(baseImg: OwnedImg(width: 480, height: 320)!, colorSpace: p3, scale: 2,
+                                             annotations: [], isPictureMode: false) else { throw Failure(check: "editor") }
+        pooled.canvas.render(rect: area, editing: true, dimensions: "480 × 320", safeTop: 0)
+        pooled.canvas.mount(editor, rect: area, controls: true, safeTop: 0)
+        return editor
+    }
+    let editor = try mountActions()
+    let visibleOrigin = editor.toolbar.main.frame.origin
     var distinctCapsules = Set<String>()
     for language in L10n.languages {
         AppConfig.shared.lang = language
         let expectedTitles = ["SC_SAVE", "SC_CANCEL", "SC_COPY"].map(L10n.tr)
-        let state = pooled.canvas.capsuleState
-        try expect(pooled.canvas.actionTitles == expectedTitles &&
-                   !state.isHidden && state.origin == visibleOrigin && state.isAboveMagnifier,
-                   "pooled capsule refresh \(language)")
+        let bar = editor.toolbar
+        try expect(bar.main.buttons.suffix(3).map { $0.accessibilityLabel() } == expectedTitles &&
+                   !bar.isHidden && bar.main.frame.origin == visibleOrigin && pooled.canvas.subviews.last === bar,
+                   "pooled toolbar refresh \(language)")
         distinctCapsules.insert(expectedTitles.joined(separator: "|"))
     }
-    try expect(distinctCapsules.count == 8, "eight distinct capsule localizations")
+    try expect(distinctCapsules.count == 8, "eight distinct toolbar localizations")
     pooled.canvas.clear()
     AppConfig.shared.lang = "en"
-    try expect(pooled.canvas.capsuleState.isHidden &&
-               pooled.canvas.actionTitles == ["SC_SAVE", "SC_CANCEL", "SC_COPY"].map(L10n.tr),
-               "hidden capsule language refresh")
-    print("PASS pooled OverlayCanvasView capsule live refresh across 8 languages")
+    try expect(editor.toolbar.superview == nil && pooled.canvas.annotationLayer == nil, "hidden toolbar removed")
+    pooled.canvas.show(snapshot)
+    let remounted = try mountActions()
+    try expect(remounted.toolbar.main.buttons.suffix(3).map { $0.accessibilityLabel() } ==
+               ["SC_SAVE", "SC_CANCEL", "SC_COPY"].map(L10n.tr), "parked toolbar language refresh")
+    pooled.park()
+    print("PASS pooled OverlayCanvasView toolbar live refresh across 8 languages and remount")
 
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
@@ -414,6 +427,473 @@ let args = CommandLine.arguments
     try expect(probeSession.hasActiveEscapeHotKey, "no leaked exclusive Escape hotkey")
     probeSession.teardown()
     print("PASS nonactivating countdown, idempotent restart, quickCapture race cancellation and Escape release")
+}
+
+private struct AnnotationFailure: Error {
+    let check: String
+}
+
+private func requireAnnotation(_ ok: Bool, _ check: String) throws {
+    if !ok { throw AnnotationFailure(check: check) }
+}
+
+@MainActor private func press(_ button: NSButton) throws {
+    try requireAnnotation(button.isEnabled && button.sendAction(button.action!, to: button.target),
+                          "button \(button.toolTip ?? button.title)")
+}
+
+@MainActor private func checkS2A(suite: String) throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defer { defaults.setPersistentDomain(saved ?? [:], forName: suite) }
+    let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+    weak var released: OwnedAnno?
+    do {
+        let stroke = OwnedAnno()
+        released = stroke
+        var growth = 0
+        for x in 0..<4097 {
+            let old = stroke.raw.cap
+            stroke.appendPoint(POINT(x: Int32(x), y: 5))
+            if old != stroke.raw.cap { growth += 1 }
+        }
+        let copy = stroke.clone()
+        stroke.setPoints([POINT(x: 7, y: 11)])
+        try requireAnnotation(growth >= 8 && copy.raw.pt != stroke.raw.pt && copy.raw.npt == 4097 &&
+                              (0..<4097).allSatisfy { copy.raw.pt[$0].x == $0 }, "point storage")
+        print("PASS OwnedAnno mem_grow \(growth) capacities, deep clone 4097 points")
+    }
+    try requireAnnotation(released == nil, "OwnedAnno release")
+    print("PASS OwnedAnno released")
+    for scale in [1, 2] {
+        let w = 193 * scale, h = 131 * scale
+        let original = OwnedImg(width: w, height: h)!
+        for index in 0..<(w * h) {
+            original.raw.px[index] = 0xff000000 | (UInt32(index) &* 0x71653 & 0xffffff)
+        }
+        let input = MicaSurface.makeCGImage(from: original, colorSpace: p3)!
+        let base = MicaSurface.copyToOwnedImg(input)!
+        func equal(_ left: OwnedImg, _ right: OwnedImg) -> Bool {
+            withExtendedLifetime((left, right)) { memcmp(left.raw.px, right.raw.px, w * h * 4) == 0 }
+        }
+        try requireAnnotation(base.colorSpace == p3 && equal(base.img, original), "P3 decode")
+        func point(_ x: Int, _ y: Int) -> POINT { POINT(x: Int32(x * scale), y: Int32(y * scale)) }
+        func item(_ tool: Int32, _ mode: Int32 = 0, radius: Int32 = 0, points: [POINT]? = nil) -> OwnedAnno {
+            let annotation = OwnedAnno()
+            annotation.raw.tool = tool
+            annotation.raw.color = 0xef4444
+            annotation.raw.size = tool == T_LENS ? 3 : Int32((tool == T_MOSAIC ? 10 : 4) * scale)
+            annotation.raw.fill = mode
+            annotation.raw.radius = radius * Int32(scale)
+            annotation.setPoints(points ?? [point(12, 14), point(163, 99)])
+            return annotation
+        }
+        let path = [point(20, 25), point(100, 85), point(150, 12), point(60, 45)]
+        var cases = [item(T_LINE), item(T_LINE, STROKE_GRADIENT), item(T_PEN, points: path),
+                     item(T_MARKER, points: path), item(T_MARKER, MARKER_LINE), item(T_MARKER, MARKER_AREA, radius: 4),
+                     item(T_MOSAIC), item(T_MOSAIC, MOSAIC_BLUR), item(T_MOSAIC, MOSAIC_BRUSH, points: path),
+                     item(T_LENS), item(T_HIGHLIGHT, radius: 4)]
+        for fill in 0...SHAPE_GRADIENT {
+            cases += [item(T_RECT, fill), item(T_RECT, fill, radius: 8), item(T_ELLIPSE, fill)]
+        }
+        for head in ARROW_HEAD_TRIANGLE...ARROW_HEAD_DOT {
+            for style in 0...(STROKE_DASHED | STROKE_GRADIENT) {
+                cases.append(item(T_ARROW, head << STROKE_HEAD_SHIFT | style))
+            }
+        }
+        let renderer = AnnotationRenderer(scale: CGFloat(scale))
+        let holes = [rect_corners(point(20, 30), point(48, 52)), rect_corners(point(85, 40), point(120, 94))]
+        let full = original.copy()!, tiled = original.copy()!
+        for entry in cases + [item(T_SPOT)] {
+            DrawQueue.sync {
+                original.withSurf { source in
+                    func render(_ target: Surf) {
+                        AnnotationRenderer.copy(target.clip, from: source, to: target)
+                        if entry.raw.tool == T_SPOT {
+                            renderer.spot(holes, on: target)
+                            return
+                        }
+                        renderer.draw(entry.raw, on: target, source: source)
+                    }
+                    full.withSurf { render($0) }
+                    tiled.withSurf { target in
+                        for y in stride(from: 0, to: h, by: 31) {
+                            for x in stride(from: 0, to: w, by: 41) {
+                                target.clip = RECT(left: Int32(x), top: Int32(y), right: Int32(min(w, x + 41)),
+                                                   bottom: Int32(min(h, y + 31)))
+                                render(target)
+                            }
+                        }
+                    }
+                }
+            }
+            try requireAnnotation(equal(full, tiled) && !equal(full, original),
+                                  "clip \(scale)x tool \(entry.raw.tool) style \(entry.raw.fill)")
+            if entry.raw.tool == T_LENS {
+                let border = Int((CGFloat(scale) * 1.5).rounded())
+                let offset = 14 * scale * w + 50 * scale
+                try requireAnnotation(full.raw.px[offset + (border - 1) * w] == 0xffef4444 &&
+                                      full.raw.px[offset + border * w] != 0xffef4444, "lens border_t")
+            }
+        }
+        print("PASS \(scale)x 9 tools, \(cases.count + 1) cases, 8 heads × solid/dashed/gradient/both, marker ×3, mosaic ×3, two holes, lens border_t, full vs Surf.clip 100% byte identical")
+
+        let scene = [item(T_SPOT, points: [point(20, 30), point(48, 52)]),
+                     item(T_RECT, SHAPE_SOLID, points: [point(56, 4), point(80, 55)]),
+                     item(T_SPOT, points: [point(85, 40), point(120, 94)]),
+                     item(T_RECT, SHAPE_SOLID, points: [point(140, 4), point(160, 55)])]
+        let editor = AnnotationSession(baseImg: base.img, colorSpace: p3, scale: CGFloat(scale),
+                                       annotations: scene, isPictureMode: false)!
+        defer { editor.teardown() }
+        func output() -> OwnedImg { MicaSurface.copyToOwnedImg(editor.exportImage()!)!.img }
+        let spots = output()
+        func at(_ x: Int, _ y: Int) -> Int { (y * w + x) * scale }
+        try requireAnnotation(spots.raw.px[at(30, 40)] == original.raw.px[at(30, 40)] &&
+                              spots.raw.px[at(105, 60)] == original.raw.px[at(105, 60)] &&
+                              spots.raw.px[at(64, 10)] == 0xff852626 &&
+                              spots.raw.px[at(151, 10)] == 0xffef4444, "top spot stacking")
+        let panel = OverlayPanel()
+        panel.setFrame(CGRect(x: 0, y: 0, width: 1512, height: 982), display: false)
+        let canvas = panel.canvas
+        let area = CGRect(x: 10, y: 80, width: 193, height: 131)
+        canvas.mount(editor, rect: area, controls: true, safeTop: 32)
+        let buttons = editor.toolbar.main.buttons
+        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 10, 11, -1, -2, -3, -4, -5] &&
+                              buttons.allSatisfy { $0.image != nil && $0.target != nil }, "S2-A controls")
+        func choose(_ tool: Int32) throws {
+            if editor.toolbar.tool != tool { try press(buttons.first { $0.tag == tool }!) }
+        }
+        func drag(_ points: [CGPoint], _ flags: NSEvent.ModifierFlags = []) {
+            for (index, location) in points.enumerated() {
+                let type: NSEvent.EventType = index == 0 ? .leftMouseDown :
+                    (index == points.count - 1 ? .leftMouseUp : .leftMouseDragged)
+                let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: flags,
+                                              timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                              eventNumber: index, clickCount: 1, pressure: 1)!
+                editor.handle(event, at: location)
+            }
+        }
+        let config = AnnotationConfig.shared
+        config.marker = MARKER_SMART
+        try choose(T_MARKER)
+        let nearLine = [CGPoint(x: 15, y: 76), CGPoint(x: 40, y: 80), CGPoint(x: 70, y: 74), CGPoint(x: 140, y: 76)]
+        drag(nearLine, .option)
+        let smooth = editor.history.annotations.last!.raw
+        try requireAnnotation(smooth.npt == 4 && smooth.pt[1].y != 80 * scale, "Option smoothing")
+        try press(buttons[9])
+        try requireAnnotation(equal(output(), spots), "undo pixels")
+        drag(nearLine)
+        let line = editor.history.annotations.last!.raw
+        try requireAnnotation(line.npt == 2 && line.pt[0].y == line.pt[1].y && !buttons[10].isEnabled,
+                              "straighten and branch")
+        drag(nearLine, .shift)
+        try requireAnnotation(editor.history.annotations.last!.raw.npt == 2, "Shift line")
+        for tool in [T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MOSAIC, T_SPOT, T_LENS] {
+            try choose(tool)
+            drag([CGPoint(x: 13, y: 18), CGPoint(x: 106, y: 84)], .shift)
+            let a = editor.history.annotations.last!.raw
+            if [T_RECT, T_ELLIPSE, T_LINE, T_ARROW].contains(tool) {
+                try requireAnnotation(a.pt[1].x - a.pt[0].x == a.pt[1].y - a.pt[0].y, "Shift constraint")
+            }
+        }
+        let final = output()
+        for _ in 0..<10 { try press(buttons[9]) }
+        try requireAnnotation(equal(output(), spots), "OP_ADD undo stack")
+        for _ in 0..<10 { try press(buttons[10]) }
+        try requireAnnotation(equal(output(), final), "OP_ADD redo stack")
+        print("PASS \(scale)x Shift constraints, marker smooth/Option/straighten, top spot Z order, OP_ADD undo/redo pixels")
+
+        let png = URL(filePath: "build/s2a-\(getpid()).png")
+        defer { try? FileManager.default.removeItem(at: png) }
+        try MicaSurface.writeImage(editor.exportImage()!, format: .png, to: png)
+        let decoded = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(png as CFURL, nil)!, 0, nil)!
+        let surface = editor.ioSurface!
+        let profile = IOSurfaceCopyValue(surface, kIOSurfaceColorSpace) as? Data
+        let matching = DrawQueue.sync {
+            var same = true
+            let locked = MicaSurface.withLockedSurf(surface: surface, clip: RECT(left: 0, top: 0,
+                                                                                right: Int32(w), bottom: Int32(h))) { surf in
+                for y in 0..<h {
+                    if memcmp(surf.px + y * Int(surf.stride), final.raw.px + y * w, w * 4) != 0 { same = false }
+                }
+            }
+            return same && locked
+        }
+        try requireAnnotation(matching && IOSurfaceGetBytesPerRow(surface) > w * 4 &&
+                              profile == (p3.copyICCData()! as Data) && decoded.colorSpace == p3 &&
+                              equal(final, MicaSurface.copyToOwnedImg(decoded)!.img), "P3 preview/PNG")
+        for _ in 0..<14 { try press(buttons[9]) }
+        try choose(T_RECT)
+        config.fill = 0
+        drag([CGPoint(x: 30, y: 20), CGPoint(x: 130, y: 78)])
+        try MicaSurface.writeImage(editor.exportImage()!, format: .png, to: png)
+        let roundTrip = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(png as CFURL, nil)!, 0, nil)!
+        let image = MicaSurface.copyToOwnedImg(roundTrip)!
+        try requireAnnotation(image.colorSpace == p3 && equal(image.img, output()), "PNG annotation")
+        for y in 0..<h {
+            for x in 0..<w where x < 30 * scale || x > 130 * scale || y < 20 * scale || y > 78 * scale {
+                try requireAnnotation(image.img.raw.px[y*w+x] == original.raw.px[y*w+x], "uncovered pixel")
+            }
+        }
+        print("PASS \(scale)x Display P3 ICC CGImage → OwnedImg → annotation → PNG and IOSurface stride \(IOSurfaceGetBytesPerRow(surface)) B, zero uncovered pixel differences")
+
+        try choose(T_ARROW)
+        let bar = editor.toolbar
+        try press(bar.properties!.buttons.first { $0.toolTip == L10n.tr("ARROW_STYLE") }!)
+        try requireAnnotation(bar.popup?.buttons.count == 8, "arrow popup")
+        let safe = CGRect(x: 0, y: 32, width: 1512, height: 950)
+        let areas = [CGRect(x: 0, y: 0, width: 36, height: 16), CGRect(x: 1476, y: 0, width: 36, height: 16),
+                     CGRect(x: 0, y: 954, width: 36, height: 28), CGRect(x: 1476, y: 954, width: 36, height: 28),
+                     CGRect(x: 320, y: 412, width: 428, height: 570), CGRect(x: 623, y: 93, width: 1, height: 831),
+                     CGRect(x: 0, y: 0, width: 1512, height: 982)]
+        for rect in areas {
+            canvas.render(rect: rect, editing: true, dimensions: "3024 × 1964", safeTop: 32)
+            canvas.mount(editor, rect: rect, controls: true, safeTop: 32)
+            let frames = [bar.main.frame, bar.properties!.frame, bar.popup!.frame, canvas.labelFrame]
+            for (index, current) in frames.enumerated() {
+                try requireAnnotation(safe.contains(current) && !frames.prefix(index).contains { $0.intersects(current) },
+                                      "safe layout \(rect) \(frames)")
+            }
+        }
+        panel.park()
+        try requireAnnotation(canvas.annotationLayer == nil && bar.superview == nil && bar.properties == nil &&
+                              bar.popup == nil && editor.ioSurface == nil && !editor.isDrawing, "park")
+        print("PASS \(scale)x 4 corners, bottom, narrow, full screen, safeTop=32, label + bars + popup disjoint, 9 tools + undo/redo + save/exit/copy, park released layers, bars and IOSurface")
+    }
+}
+
+@MainActor private func checkAnnotationDesktop(suite: String) async throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defer { defaults.setPersistentDomain(saved ?? [:], forName: suite) }
+    let coordinator = CaptureCoordinator()
+    let screens = NSScreen.screens
+    let desktop = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    for screen in screens {
+        coordinator.startCapture()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while NSApp.windows.compactMap({ $0 as? OverlayPanel }).filter(\.isVisible).count < screens.count {
+            if .now > deadline { throw AnnotationFailure(check: "freeze") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard let panel = NSApp.windows.compactMap({ $0 as? OverlayPanel }).first(where: { $0.screen == screen }),
+              let overlay = panel.canvas.session else { throw AnnotationFailure(check: "panel") }
+        defer { if coordinator.isOverlayActive { overlay.teardown() } }
+        let scale = Int(screen.backingScaleFactor)
+        let width = Int(screen.frame.width) * scale, height = Int(screen.frame.height) * scale
+        func send(_ type: NSEvent.EventType, _ x: Int, _ y: Int, _ flags: NSEvent.ModifierFlags = []) {
+            let location = CGPoint(x: CGFloat(x), y: screen.frame.height - CGFloat(y))
+            panel.sendEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: flags,
+                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: panel.windowNumber, context: nil, eventNumber: 0,
+                                              clickCount: 1, pressure: 1)!)
+        }
+        func checkBars(_ toolbar: AnnotationToolbarView) throws {
+            let safe = toolbar.bounds.divided(atDistance: screen.safeAreaInsets.top, from: .minYEdge).remainder
+            let frames = toolbar.subviews.map(\.frame) + [panel.canvas.labelFrame]
+            for (index, frame) in frames.enumerated() {
+                try requireAnnotation(safe.contains(frame) && !frames.prefix(index).contains { $0.intersects(frame) },
+                                      "desktop layout \(frames)")
+            }
+        }
+        for x in [0, width / scale - 36] {
+            for y in [0, height / scale - 20] {
+                send(.leftMouseDown, x, y)
+                send(.leftMouseDragged, x + 36, y + 20)
+                send(.leftMouseUp, x + 36, y + 20)
+                guard let editor = overlay.editor as? AnnotationSession else { throw AnnotationFailure(check: "corner") }
+                try press(editor.toolbar.main.buttons[3])
+                try press(editor.toolbar.properties!.buttons.first { $0.toolTip == L10n.tr("ARROW_STYLE") }!)
+                try await Task.sleep(for: .milliseconds(60))
+                try checkBars(editor.toolbar)
+                overlay.rightClick()
+                try requireAnnotation(editor.ioSurface == nil && editor.toolbar.superview == nil, "corner teardown")
+            }
+        }
+        print("PASS \(scale)x desktop four 36 × 20 pt corner selections, label, toolbar, properties and popup")
+        send(.leftMouseDown, 0, 0)
+        send(.leftMouseDragged, width / scale, height / scale)
+        send(.leftMouseUp, width / scale, height / scale)
+        guard let session = overlay.editor as? AnnotationSession, let surface = session.ioSurface,
+              session.renderer.scale == screen.backingScaleFactor, IOSurfaceGetWidth(surface) == width,
+              IOSurfaceGetHeight(surface) == height else { throw AnnotationFailure(check: "full screen selection") }
+        panel.layoutIfNeeded()
+        panel.displayIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        let toolbar = session.toolbar
+        let config = AnnotationConfig.shared
+        let display = desktop.displays.first { $0.displayID == screen.displayID }!
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        func checkScreen(_ rect: CGRect) async throws {
+            CATransaction.flush()
+            try await Task.sleep(for: .milliseconds(120))
+            func readDisplay() async throws -> CGImage {
+                if #available(macOS 26.0, *) {
+                    let capture = SCScreenshotConfiguration()
+                    capture.width = width
+                    capture.height = height
+                    capture.showsCursor = false
+                    capture.displayIntent = .local
+                    capture.dynamicRange = .sdr
+                    let result = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: capture)
+                    guard let image = result.sdrImage else { throw AnnotationFailure(check: "desktop SDR") }
+                    return image
+                }
+                let capture = SCStreamConfiguration()
+                capture.width = width
+                capture.height = height
+                capture.showsCursor = false
+                return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: capture)
+            }
+            let frame = try await readDisplay()
+            let clip = MicaSurface.pixelRect(rect, scale: CGFloat(scale))
+            let region = MicaSurface.copyToOwnedImg(frame.cropping(to: DisplayPx(clip: clip).rect)!)!.img
+            let differences = DrawQueue.sync {
+                var count = 0
+                MicaSurface.withLockedSurf(surface: surface, clip: clip) { preview in
+                    for y in 0..<Int(region.raw.h) {
+                        let row = preview.px + (y + Int(clip.top)) * Int(preview.stride) + Int(clip.left)
+                        for x in 0..<Int(region.raw.w) where row[x] != region.raw.px[y * Int(region.raw.w) + x] {
+                            count += 1
+                        }
+                    }
+                }
+                return count
+            }
+            try requireAnnotation(differences == 0, "screen vs IOSurface \(differences) pixels at \(rect)")
+        }
+        func choose(_ tool: Int32) throws {
+            let button = toolbar.main.buttons.first { $0.tag == tool }!
+            let center = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: panel.canvas.superview)
+            let hit = panel.canvas.hitTest(center)
+            try requireAnnotation(hit === button || hit?.isDescendant(of: button) == true,
+                                  "hit \(tool) at \(center) got \(String(describing: hit))")
+            try press(button)
+        }
+        func property(_ key: String) throws {
+            guard let button = toolbar.properties?.buttons.first(where: { $0.toolTip == L10n.tr(key) })
+            else { throw AnnotationFailure(check: key) }
+            try press(button)
+        }
+        func stroke(_ x: Int, _ y: Int) {
+            send(.leftMouseDown, x, y)
+            send(.leftMouseDragged, x + 75, y + 36)
+            send(.leftMouseUp, x + 170, y + 59)
+        }
+        try choose(T_RECT)
+        try property("COLOR_SAMPLE")
+        overlay.escape()
+        try requireAnnotation(!overlay.isSampling && panel.isVisible, "picker Escape")
+        try property("COLOR_SAMPLE")
+        overlay.rightClick()
+        try requireAnnotation(!overlay.isSampling && panel.isVisible, "picker right click")
+        try property("COLOR_SAMPLE")
+        let before = session.exportImage()!
+        send(.leftMouseDown, 240, 160)
+        let sampled = DisplaySnapshot.Pixels(before).color(x: 240 * scale, y: 160 * scale, hex: true)
+        try requireAnnotation(sampled == String(format: "#%06X", config[color: T_RECT]), "frozen eyedropper")
+        try property("#EF4444")
+        let size = config[size: T_RECT]
+        let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0)!
+        overlay.scroll(NSEvent(cgEvent: wheel)!)
+        try requireAnnotation(config[size: T_RECT] == size + 1, "wheel")
+        try property("TIP_SIZE0")
+        try press(toolbar.popup!.buttons[1])
+        try requireAnnotation(config[size: T_RECT] == 4, "size popup")
+        stroke(140, 100)
+        try choose(T_ELLIPSE)
+        stroke(360, 100)
+        try choose(T_LINE)
+        stroke(590, 100)
+        try choose(T_ARROW)
+        for head in 0..<8 {
+            try property("ARROW_STYLE")
+            try press(toolbar.popup!.buttons[head])
+            stroke(150 + (head % 4) * 215, 190 + (head / 4) * 78)
+        }
+        for tool in [T_PEN, T_MARKER] {
+            try choose(tool)
+            let y = tool == T_PEN ? 380 : 495
+            let seed = IOSurfaceGetSeed(surface)
+            send(.leftMouseDown, 128, y)
+            for i in 1...180 {
+                send(.leftMouseDragged, 128 + 4 * i, y + (i % 23) * 3)
+                if i.isMultiple(of: 6) { try await Task.sleep(for: .milliseconds(9)) }
+            }
+            try requireAnnotation(IOSurfaceGetSeed(surface) != seed && session.isDrawing, "displayLink preview")
+            let area = CGRect(x: 110, y: y - 14, width: 760, height: 98)
+            try await checkScreen(area)
+            send(.leftMouseUp, 848, y + 57)
+            try await checkScreen(area)
+        }
+        try property("MARKER_MODE_LINE")
+        stroke(890, 390)
+        try property("AREA_HIGHLIGHTER")
+        stroke(890, 490)
+        try property("MAC_MARKER_FREEHAND")
+        send(.leftMouseDown, 400, 615)
+        send(.leftMouseDragged, 501, 617)
+        send(.leftMouseUp, 644, 616)
+        let line = session.history.annotations.last!.raw
+        try requireAnnotation(line.npt == 2 && line.pt[0].y == line.pt[1].y, "marker straighten")
+        try choose(T_MOSAIC)
+        for (index, key) in ["MOSAIC_PIXELATE", "MOSAIC_GAUSSIAN", "MOSAIC_BRUSH_LABEL"].enumerated() {
+            try property(key)
+            stroke(180 + index * 220, 660)
+        }
+        try choose(T_SPOT)
+        stroke(98, 85)
+        stroke(352, 81)
+        send(.leftMouseDown, 152, 184)
+        send(.leftMouseDragged, 392, 480)
+        try await Task.sleep(for: .milliseconds(50))
+        overlay.escape()
+        send(.leftMouseUp, 392, 480)
+        try requireAnnotation(!session.isDrawing && session.history.annotations.count == 21, "cancel live spot")
+        try choose(T_LENS)
+        stroke(800, 244)
+        try requireAnnotation(session.history.annotations.count == 22 && !session.isDrawing, "desktop strokes")
+        try await checkScreen(CGRect(x: 70, y: 76, width: 1020, height: 674))
+        try checkBars(toolbar)
+        print("LIVE \(screen.localizedName) \(width)x\(height) \(scale)x safeTop=\(screen.safeAreaInsets.top) pid=\(getpid()) idle")
+        fflush(stdout)
+        try await Task.sleep(for: .seconds(12))
+        let png = URL(filePath: "build/s2a-desktop-\(getpid()).png")
+        defer { try? FileManager.default.removeItem(at: png) }
+        overlay.onSave = { image, _ in
+            try MicaSurface.writeImage(image, format: .png, to: png)
+            return false
+        }
+        overlay.pasteboard = board
+        try press(toolbar.main.buttons[11])
+        let file = try Data(contentsOf: png)
+        try press(toolbar.main.buttons[13])
+        let clipboard = board.data(forType: .png)!
+        for data in [file, clipboard] {
+            let image = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(data as CFData, nil)!, 0, nil)!
+            let decoded = MicaSurface.copyToOwnedImg(image)!
+            let expected = MicaSurface.copyToOwnedImg(session.exportImage()!)!
+            let match = withExtendedLifetime((decoded, expected)) {
+                memcmp(decoded.img.raw.px, expected.img.raw.px, width * height * 4) == 0
+            }
+            let source = expected.colorSpace.copyICCData()! as Data
+            // ImageIO can report canonical Display P3 for a PNG carrying the panel's full LCD profile.
+            guard let type = data.range(of: Data("iCCP".utf8)),
+                  let endName = data[type.upperBound...].firstIndex(of: 0) else {
+                throw AnnotationFailure(check: "missing iCCP")
+            }
+            let length = data[(type.lowerBound - 4)..<type.lowerBound].reduce(0) { $0 * 256 + Int($1) }
+            let deflate = data[(endName + 4)..<(type.upperBound + length - 4)]
+            let profile = try (deflate as NSData).decompressed(using: .zlib) as Data
+            try requireAnnotation(profile == source && image.width == width && image.height == height && match,
+                                  "PNG pixels or embedded ICC")
+            print("PNG \(width)x\(height), embedded ICC \(profile.count) bytes, source ICC and pixels identical")
+        }
+        try requireAnnotation(!panel.isVisible && overlay.editor == nil && session.ioSurface == nil, "desktop teardown")
+        print("PASS \(scale)x desktop 9 tools, 8 arrowheads, marker/mosaic ×3, two spots, 180 pen + 180 marker events, wheel, picker, safe bars, live/committed screen samples and saved/private pasteboard PNG identical")
+    }
 }
 
 @MainActor func measureS1(_ mode: String, capture: () -> Void, preferences: () -> SettingsWindowController) async throws {
@@ -496,11 +976,29 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        guard index + 1 < args.count, ["s1a", "s1b", "s1c"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
-            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c\n".utf8))
+        guard index + 1 < args.count, ["s1a", "s1b", "s1c", "s2a"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
+            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c|s2a\n".utf8))
             exit(1)
         }
         do {
+            if args[index + 1] == "s2a" {
+                if args.contains("--desktop") {
+                    Task {
+                        do {
+                            try await checkAnnotationDesktop(suite: suite)
+                            print("S2A_DESKTOP_OK")
+                            exit(0)
+                        } catch {
+                            print("S2A desktop failed: \(error)")
+                            exit(1)
+                        }
+                    }
+                    app.run()
+                }
+                try checkS2A(suite: suite)
+                print("S2A_SELF_TEST_OK")
+                exit(0)
+            }
             if args[index + 1] == "s1c" {
                 try checkS1C(suite: suite)
                 print("S1C_SELF_TEST_OK")

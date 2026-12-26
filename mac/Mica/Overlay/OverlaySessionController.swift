@@ -48,12 +48,21 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private var handler: EventHandlerRef?
     private var monitor: Any?
     var hasActiveEscapeHotKey: Bool { escapeHotKeyRef != nil }
+    var makeEditor: ((OwnedImg, CGColorSpace, CGFloat) -> AnnotationSessionControlling?)?
+    private(set) var editor: AnnotationSessionControlling?
+    private(set) var isSampling = false
+    private var editorRect: CGRect?
     var onEnd: (() -> Void)?
+    var pasteboard: NSPasteboard?
     var onSave: ((CGImage, FileNaming) throws -> Bool)?
     var onAutoSave: ((CGImage, FileNaming) -> Void)?
 
     func prepare(screens: [NSScreen]) {
-        panels = Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, panels[$0.displayID] ?? OverlayPanel()) })
+        panels = Dictionary(uniqueKeysWithValues: screens.map { screen in
+            let panel = panels[screen.displayID] ?? OverlayPanel()
+            if !panel.isVisible { panel.canvas.prepareDimensions(screen) }
+            return (screen.displayID, panel)
+        })
     }
 
     func begin(geometry: DisplayGeometry, desktop: CGRect, mode: OverlayMode) {
@@ -109,7 +118,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        let hadEditor = editor != nil
+        if hadEditor { discardEditor() }
         for panel in panels.values { panel.park() }
+        if hadEditor { CATransaction.flush() }
         snapshots.removeAll()
         windows.removeAll()
         selection = nil
@@ -128,6 +140,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if snapshots.isEmpty { pointer = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point }
         snapshots.removeAll { $0.displayID == snapshot.displayID }
         snapshots.append(snapshot)
+        if let editorRect, snapshot.quartzFrame.intersects(editorRect), editor?.hasMarks == false {
+            discardEditor()
+        }
         let panel = panels[snapshot.displayID] ?? {
             let created = OverlayPanel()
             panels[snapshot.displayID] = created
@@ -177,8 +192,51 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                                dy: min(max(y, nearest.minY), nearest.maxY - height) - y)
     }
 
+    private func discardEditor() {
+        editor?.teardown()
+        editor = nil
+        editorRect = nil
+        isSampling = false
+        for panel in panels.values { panel.canvas.unmount() }
+    }
+
+    private func edit(_ rect: CGRect, scale: CGFloat) {
+        guard let crop = MicaSurface.cropSelection(rect, from: snapshots),
+              let base = MicaSurface.copyToOwnedImg(crop.image),
+              let editor = makeEditor?(base.img, base.colorSpace, scale) else {
+            teardown()
+            NSApp.presentError(CocoaError(.fileReadUnknown))
+            return
+        }
+        self.editor = editor
+        editorRect = rect
+        editor.onAction = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .save: save()
+            case .exit: escape()
+            case .copy: copyImage()
+            case .sample:
+                isSampling = true
+                render()
+            case .toolChanged: render()
+            }
+        }
+    }
+
+    private func finishSampling(_ color: UInt32? = nil) {
+        isSampling = false
+        editor?.sampled(color)
+        render()
+    }
+
+    private func annotate(_ event: NSEvent) {
+        let rect = editorRect!
+        editor?.handle(event, at: CGPoint(x: pointer.x - rect.minX, y: pointer.y - rect.minY))
+    }
+
     private func render() {
-        defer { updateMagnifier() }
+        defer { if !snapshots.isEmpty { updateMagnifier() } }
         if mode == .colorPicker { return }
         let rect = selection ?? highlight
         let scale = DisplayGeometry.scale(for: rect, in: snapshots)
@@ -192,18 +250,29 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             DisplayGeometry.distanceSquared(corner, $0.quartzFrame) < DisplayGeometry.distanceSquared(corner, $1.quartzFrame)
         }
         let editing = selection != nil && !selecting
+        if editor != nil && (editorRect != selection || drag != nil) { discardEditor() }
+        if editing && drag == nil && editor == nil {
+            edit(rect, scale: scale)
+            if editor == nil { return }
+        }
         for screen in snapshots {
             let local = rect.offsetBy(dx: -screen.quartzFrame.minX, dy: -screen.quartzFrame.minY)
-            panels[screen.displayID]?.canvas.render(rect: local, editing: editing,
-                                                    dimensions: screen.displayID == start?.displayID ? dimensions : nil,
-                                                    showActions: editing && drag == nil && screen.displayID == end?.displayID,
-                                                    safeTop: screen.safeTopInset)
+            let canvas = panels[screen.displayID]!.canvas
+            canvas.render(rect: local, editing: editing && editor?.hasTool != true && editor?.hasMarks != true,
+                          dimensions: screen.displayID == start?.displayID ? dimensions : nil,
+                          safeTop: screen.safeTopInset)
+            if let editor, screen.quartzFrame.intersects(rect) {
+                canvas.mount(editor, rect: local, controls: screen.displayID == end?.displayID,
+                             safeTop: screen.safeTopInset)
+                canvas.annotationLayer?.isHidden = isSampling
+            }
         }
     }
 
     private func updateMagnifier() {
         let current = display(at: pointer)
-        let visible = selecting || selection.map { drag == nil && edges(at: pointer, of: $0).isEmpty } ?? true
+        let free = selection.map { drag == nil && edges(at: pointer, of: $0).isEmpty } ?? true
+        let visible = isSampling || selecting || (editor?.hasTool != true && free)
         for screen in snapshots {
             let local = CGPoint(x: pointer.x - screen.quartzFrame.minX, y: pointer.y - screen.quartzFrame.minY)
             let show = visible && screen.displayID == current.displayID
@@ -278,10 +347,25 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             drag = .select(pointer)
             return
         }
+        if isSampling {
+            let screen = display(at: pointer)
+            let x = floor((pointer.x - screen.quartzFrame.minX) * screen.scale)
+            let y = floor((pointer.y - screen.quartzFrame.minY) * screen.scale)
+            if let pixel = screen.cgImage.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)),
+               let color = MicaSurface.copyToOwnedImg(pixel) {
+                finishSampling(color.img.raw.px[0] & 0xffffff)
+            }
+            return
+        }
+        if editor?.hasTool == true {
+            if rect.contains(pointer) { annotate(event) }
+            return
+        }
         if rect.contains(pointer) && event.clickCount == 2 {
             copyImage()
             return
         }
+        if editor?.hasMarks == true { return }
         let sides = edges(at: pointer, of: rect)
         panels[display(at: pointer).displayID]?.canvas.updateMagnifier(at: nil)
         if sides.isEmpty {
@@ -297,6 +381,15 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     func move(_ event: NSEvent) {
         let previous = pointer
         pointer = location(event)
+        if editor?.isDrawing == true {
+            annotate(event)
+            return
+        }
+        if editor?.hasTool == true || editor?.hasMarks == true {
+            NSCursor.crosshair.set()
+            updateMagnifier()
+            return
+        }
         switch drag {
         case .select(let origin):
             guard selection != nil || hypot(pointer.x - origin.x, pointer.y - origin.y) > 3 else {
@@ -331,6 +424,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func up(_ event: NSEvent) {
+        if editor?.isDrawing == true {
+            pointer = location(event)
+            annotate(event)
+            return
+        }
         guard drag != nil else { return }
         let newSelection = selecting
         move(event)
@@ -344,6 +442,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func rightClick() {
+        if isSampling {
+            finishSampling()
+            return
+        }
         if selection == nil && drag == nil {
             teardown()
             return
@@ -356,6 +458,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func scroll(_ event: NSEvent) {
+        if editor?.hasTool == true && !isSampling {
+            annotate(event)
+            return
+        }
         guard mode != .colorPicker, selection == nil, drag == nil, event.scrollingDeltaY != 0 else { return }
         wholeScreen = event.scrollingDeltaY > 0
         render()
@@ -365,6 +471,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if event.type == .flagsChanged {
             let pressed = event.modifierFlags.contains(.shift)
             defer { shiftDown = pressed }
+            if editor?.isDrawing == true {
+                annotate(event)
+                return false
+            }
             if pressed && !shiftDown && !modal && !snapshots.isEmpty && sampledColor != nil {
                 AppConfig.shared.colorHex.toggle()
                 updateMagnifier()
@@ -378,6 +488,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return true
         }
         guard !snapshots.isEmpty else { return false }
+        if isSampling || editor?.isDrawing == true { return true }
         let control = event.modifierFlags.contains(.control)
         let shift = event.modifierFlags.contains(.shift)
         let enter = code == kVK_Return || code == kVK_ANSI_KeypadEnter
@@ -391,6 +502,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             if mode == .colorPicker { return true }
             switch code {
             case kVK_ANSI_A:
+                if editor?.hasMarks == true { return true }
                 selection = display(at: pointer).quartzFrame
                 render()
                 return true
@@ -422,6 +534,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             stepCursor(delta, fast: shift)
             return true
         }
+        if editor?.hasMarks == true { return true }
         let pixel = 1 / DisplayGeometry.scale(for: rect, in: snapshots)
         if control {
             let amount = shift ? -pixel : pixel
@@ -468,6 +581,14 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
     func escape() {
         guard !modal else { return }
+        if editor?.isDrawing == true {
+            editor?.cancelStroke()
+            return
+        }
+        if isSampling {
+            finishSampling()
+            return
+        }
         guard selection != nil && !selecting && AppConfig.shared.defaults.bool(forKey: "exit_ask")
         else {
             teardown()
@@ -478,6 +599,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func preciseSize() {
+        if editor?.hasMarks == true { return }
         let rect = selection ?? highlight
         beginDialog()
         let scale = DisplayGeometry.scale(for: rect, in: snapshots)
@@ -491,11 +613,20 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         return FileNaming(defaults: AppConfig.shared.defaults, window: windows.first { $0.quartzBounds.contains(center) })
     }
 
+    private func output(_ selection: CGRect) throws -> (image: CGImage, pointSize: CGSize) {
+        if let editor {
+            guard let image = editor.exportImage() else { throw CocoaError(.fileReadUnknown) }
+            return (image, selection.size)
+        }
+        guard let crop = MicaSurface.cropSelection(selection, from: snapshots) else { throw CocoaError(.fileReadUnknown) }
+        return crop
+    }
+
     func save() {
         guard let selection, let onSave else { return }
         beginDialog(hide: true)
         do {
-            guard let crop = MicaSurface.cropSelection(selection, from: snapshots) else { throw CocoaError(.fileReadUnknown) }
+            let crop = try output(selection)
             let saved = try onSave(crop.image, naming(for: selection))
             endDialog(finish: saved)
         } catch {
@@ -507,8 +638,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     func copyImage() {
         guard let selection else { return }
         do {
-            guard let crop = MicaSurface.cropSelection(selection, from: snapshots) else { throw CocoaError(.fileReadUnknown) }
-            try MicaSurface.copyToPasteboard(crop.image, pointSize: crop.pointSize)
+            let crop = try output(selection)
+            try MicaSurface.copyToPasteboard(crop.image, pointSize: crop.pointSize, to: pasteboard ?? .general)
             if AppConfig.shared.defaults.bool(forKey: "also_save") { onAutoSave?(crop.image, naming(for: selection)) }
             teardown()
         } catch {

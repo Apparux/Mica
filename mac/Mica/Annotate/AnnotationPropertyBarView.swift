@@ -1,0 +1,242 @@
+import AppKit
+import MicaCore
+
+final class AnnotationPropertyBarView: AnnotationBar {
+    private weak var toolbar: AnnotationToolbarView?
+    private let config = AnnotationConfig.shared
+    private let renderer: AnnotationRenderer
+    private let tool: Int32
+    private let space: NSColorSpace
+    private var sizeButton: NSButton?
+    private weak var slider: NSSlider?
+    private var swatches = [NSButton]()
+    private var custom: NSButton?
+    private var colors: NSColorPanel?
+    private var wheelDelta: CGFloat = 0
+
+    init(toolbar: AnnotationToolbarView, session: AnnotationSession) {
+        self.toolbar = toolbar
+        renderer = session.renderer
+        tool = toolbar.tool == T_SPOT && config.highlight ? T_HIGHLIGHT : toolbar.tool
+        space = NSColorSpace(cgColorSpace: session.colorSpace)!
+        super.init(frame: .zero)
+        let hasSize = tool != T_SPOT && tool != T_HIGHLIGHT &&
+            !(tool == T_MARKER && config.marker == MARKER_AREA) &&
+            !([T_RECT, T_ELLIPSE].contains(tool) && config.fill == SHAPE_SOLID)
+        if hasSize {
+            sizeButton = button(L10n.tr(tool == T_LENS ? "TIP_ZOOM2" : "TIP_SIZE0"), image: nil,
+                                action: #selector(showSize), width: 40)
+            refreshSize()
+            separate()
+        }
+        switch tool {
+        case T_RECT, T_ELLIPSE:
+            let shape = tool == T_RECT ? "square" : "circle"
+            modes(["SHAPE_OUTLINE", "SHAPE_FILL", "SHAPE_GRADIENT_OUTLINE"],
+                  [shape, shape + ".fill", "rainbow"], config.fill)
+        case T_ARROW, T_LINE:
+            if tool == T_ARROW {
+                let head = config.stroke >> STROKE_HEAD_SHIFT
+                button(L10n.tr("ARROW_STYLE"), image: renderer.icon(IC_ARROW, head: head),
+                       action: #selector(showHeads))
+                option("ARROW_DASHED", "line.horizontal.3", STROKE_DASHED)
+            }
+            option("GRADIENT_STROKE", "rainbow", STROKE_GRADIENT)
+        case T_MARKER:
+            modes(["MAC_MARKER_FREEHAND", "MARKER_MODE_LINE", "AREA_HIGHLIGHTER"],
+                  ["scribble", "line.diagonal", "rectangle.fill"], config.marker)
+        case T_MOSAIC:
+            modes(["MOSAIC_PIXELATE", "MOSAIC_GAUSSIAN", "MOSAIC_BRUSH_LABEL"],
+                  ["square.grid.3x3.fill", "drop.fill", "paintbrush.fill"], config.mosaic)
+        case T_SPOT, T_HIGHLIGHT:
+            modes(["TIP_TOOL10", "AREA_HIGHLIGHTER"], ["flashlight.on.fill", "highlighter"], config.highlight ? 1 : 0)
+        default: break
+        }
+        let gradient = ([T_RECT, T_ELLIPSE].contains(tool) && config.fill == SHAPE_GRADIENT) ||
+            ([T_LINE, T_ARROW].contains(tool) && config.stroke & STROKE_GRADIENT != 0)
+        if tool != T_MOSAIC && tool != T_SPOT && !gradient {
+            if tool != T_PEN && tool != T_LENS { separate() }
+            for rgb in config.palette(for: tool) {
+                let swatch = button(String(format: "#%06X", rgb), image: nil, action: #selector(chooseColor),
+                                    tag: Int(rgb), width: 25)
+                let dot = CALayer()
+                dot.frame = CGRect(x: 3, y: 5, width: 19, height: 19)
+                dot.backgroundColor = color(rgb).cgColor
+                dot.cornerRadius = 9.5
+                dot.borderWidth = 1
+                swatch.layer?.addSublayer(dot)
+                swatches.append(swatch)
+            }
+            custom = button(L10n.tr("COLOR_CUSTOM"), image: symbol("plus.circle"), action: #selector(showColors))
+            if !session.isPictureMode {
+                button(L10n.tr("COLOR_SAMPLE"), image: renderer.icon(IC_EYEDROPPER), action: #selector(sample))
+            }
+            refreshColors()
+        }
+        finish()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func symbol(_ name: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    }
+
+    private func modes(_ tips: [String], _ symbols: [String], _ active: Int32) {
+        for (index, tip) in tips.enumerated() {
+            button(L10n.tr(tip), image: symbol(symbols[index]), action: #selector(setAnnotationMode),
+                   tag: index, selected: index == active)
+        }
+    }
+
+    @objc private func setAnnotationMode(_ sender: NSButton) {
+        let mode = Int32(sender.tag)
+        switch tool {
+        case T_MARKER: config.marker = mode
+        case T_MOSAIC: config.mosaic = mode
+        case T_SPOT, T_HIGHLIGHT: config.highlight = mode == 1
+        default: config.fill = mode
+        }
+        toolbar?.reloadProperties()
+    }
+
+    private func option(_ tip: String, _ name: String, _ flag: Int32) {
+        button(L10n.tr(tip), image: symbol(name), action: #selector(toggle), tag: Int(flag),
+               selected: config.stroke & flag != 0)
+    }
+
+    @objc private func toggle(_ sender: NSButton) {
+        config.stroke ^= Int32(sender.tag)
+        toolbar?.reloadProperties()
+    }
+
+    @objc private func showHeads() {
+        if toolbar?.popup != nil && slider == nil {
+            toolbar?.showPopup(nil)
+            return
+        }
+        let bar = AnnotationBar()
+        for head in ARROW_HEAD_TRIANGLE...ARROW_HEAD_DOT {
+            let button = bar.button(L10n.tr("ARROW_HEAD_\(head)"), image: renderer.icon(IC_ARROW, head: head),
+                                    action: #selector(changeHead), tag: Int(head),
+                                    selected: head == config.stroke >> STROKE_HEAD_SHIFT)
+            button.target = self
+        }
+        bar.finish()
+        toolbar?.showPopup(bar)
+    }
+
+    @objc private func changeHead(_ sender: NSButton) {
+        config.stroke = (config.stroke & ~STROKE_HEAD_MASK) | (Int32(sender.tag) << STROKE_HEAD_SHIFT)
+        toolbar?.reloadProperties()
+    }
+
+    @objc private func showSize() {
+        if slider != nil {
+            toolbar?.showPopup(nil)
+            return
+        }
+        let bar = AnnotationBar()
+        let spec = AnnotationConfig.spec(tool)
+        let control = NSSlider(value: Double(config[size: tool]), minValue: Double(spec.range.lowerBound),
+                               maxValue: Double(spec.range.upperBound), target: self, action: #selector(slide))
+        control.isContinuous = true
+        control.setAccessibilityLabel(sizeButton?.toolTip)
+        bar.append(control, width: 138)
+        slider = control
+        for value in spec.presets {
+            let button = bar.button(String(value), image: nil, action: #selector(preset), tag: value)
+            button.title = String(value)
+            button.target = self
+        }
+        bar.finish()
+        toolbar?.showPopup(bar)
+    }
+
+    @objc private func slide(_ sender: NSSlider) {
+        config[size: tool] = Int(sender.doubleValue.rounded())
+        refreshSize()
+    }
+
+    @objc private func preset(_ sender: NSButton) {
+        config[size: tool] = sender.tag
+        refreshSize()
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard sizeButton != nil, event.momentumPhase.isEmpty else { return }
+        let delta = event.scrollingDeltaY
+        wheelDelta += event.hasPreciseScrollingDeltas ? delta / 10 : delta
+        let steps = Int(wheelDelta)
+        guard steps != 0 else { return }
+        wheelDelta -= CGFloat(steps)
+        config[size: tool] += steps * AnnotationConfig.spec(tool).step
+        refreshSize()
+    }
+
+    private func refreshSize() {
+        let value = config[size: tool]
+        sizeButton?.title = String(value) + (tool == T_LENS ? "×" : "")
+        slider?.integerValue = value
+    }
+
+    private func color(_ rgb: UInt32) -> NSColor {
+        let channels = [16, 8, 0].map { CGFloat((rgb >> $0) & 255) / 255 }
+        return NSColor(colorSpace: space, components: channels + [1], count: 4)
+    }
+
+    func refreshColors() {
+        let rgb = config[color: tool]
+        for button in swatches {
+            let selected = button.tag == rgb
+            button.setAccessibilitySelected(selected)
+            let dot = button.layer?.sublayers?.first
+            dot?.borderColor = selected ? NSColor.labelColor.cgColor : NSColor.separatorColor.cgColor
+            dot?.borderWidth = selected ? 2.5 : 1
+        }
+        custom?.contentTintColor = config.palette(for: tool).contains(rgb) ? .labelColor : color(rgb)
+    }
+
+    @objc private func chooseColor(_ sender: NSButton) {
+        closeColors()
+        config[color: tool] = UInt32(sender.tag)
+        refreshColors()
+    }
+
+    @objc private func showColors() {
+        toolbar?.showPopup(nil)
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.color = color(config[color: tool])
+        panel.setTarget(self)
+        panel.setAction(#selector(colorChanged))
+        panel.level = NSWindow.Level(rawValue: window!.level.rawValue + 1)
+        panel.hidesOnDeactivate = false
+        panel.orderFrontRegardless()
+        colors = panel
+    }
+
+    @objc private func colorChanged(_ panel: NSColorPanel) {
+        guard let rgb = panel.color.usingColorSpace(space) else { return }
+        let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
+        config[color: tool] = components.reduce(UInt32(0)) { ($0 << 8) | UInt32(($1 * 255).rounded()) }
+        refreshColors()
+    }
+
+    func closeColors() {
+        guard let colors else { return }
+        colors.setTarget(nil)
+        colors.setAction(nil)
+        colors.orderOut(nil)
+        colors.level = .floating
+        colors.hidesOnDeactivate = true
+        self.colors = nil
+    }
+
+    @objc private func sample() {
+        closeColors()
+        toolbar?.showPopup(nil)
+        toolbar?.isHidden = true
+        toolbar?.session?.onAction?(.sample)
+    }
+}
