@@ -30,10 +30,10 @@ final class AnnotationSettingsView: SettingsPage {
         editPaletteButton.isBordered = false
         editPaletteButton.contentTintColor = .linkColor
         reeditPopup.toolTip = L10n.tr("P_ANNO_REEDIT_TIP")
-        quickMarkPopup.toolTip = L10n.tr("P_ANNO_QUICK_MARK_TIP")
+        quickMarkPopup.toolTip = L10n.tr("MAC_ANNO_QUICK_MARK_TIP")
         penCursorPopup.toolTip = L10n.tr("P_ANNO_PEN_CURSOR_TIP")
-        rememberToolCheck.toolTip = L10n.tr("P_ANNO_CAP_REMEMBER_TIP")
-        clipSelectionCheck.toolTip = L10n.tr("P_ANNO_CLIP_SEL_TIP")
+        rememberToolCheck.toolTip = L10n.tr("MAC_ANNO_CAP_REMEMBER_TIP")
+        clipSelectionCheck.toolTip = L10n.tr("MAC_ANNO_CLIP_SEL_TIP")
 
         row(sameColorCheck, editPaletteButton)
         row(NSTextField(labelWithString: title("P_ANNO_REEDIT")), reeditPopup)

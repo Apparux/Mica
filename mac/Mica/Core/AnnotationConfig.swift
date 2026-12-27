@@ -245,7 +245,9 @@ import MicaCore
         guard let raw, !raw.isEmpty else { return fallback }
         let units = Array(raw.utf16) + [0]
         var out = fallback
-        return units.withUnsafeBufferPointer { parser($0.baseAddress, &out) } ? out : fallback
+        return DrawQueue.sync {
+            units.withUnsafeBufferPointer { parser($0.baseAddress, &out) } ? out : fallback
+        }
     }
 
     func resetAnnotationPageDefaults() {

@@ -25,10 +25,10 @@ struct AnnotationNumberController {
         return RECT(left: rect.left - x, top: rect.top - y, right: rect.right + x, bottom: rect.bottom + y)
     }
 
-    static func place(_ item: OwnedAnno, drag: POINT?, in limit: RECT, scale: CGFloat) {
+    static func place(_ item: OwnedAnno, drag: POINT?, in limit: RECT, scale: CGFloat) -> Bool {
         DrawQueue.assertIsolated()
         let center = item.raw.pt[0], r = item.raw.size
-        if item.raw.npt == 1 { item.appendPoint(POINT()) }
+        if item.raw.npt == 1 && !item.appendPoint(POINT()) { return false }
         item.raw.pt[1] = POINT()
         let empty = box(item, layout: AnnotationTextRenderer(item))
         let width = max(empty.right - empty.left, Int32(44 * scale) - 2 * empty.left)
@@ -49,6 +49,7 @@ struct AnnotationNumberController {
         let margin: Int32 = drag == nil ? 4 : 0
         item.raw.pt[1] = POINT(x: max(limit.left + margin, min(x, limit.right - width - margin)) - empty.left,
                                y: max(limit.top + margin, min(y, limit.bottom - height - margin)) - empty.top)
+        return true
     }
 
     private static func connector(_ a: OvAnno, _ box: RECT) -> (x: Float, y: Float, endX: Float, endY: Float)? {

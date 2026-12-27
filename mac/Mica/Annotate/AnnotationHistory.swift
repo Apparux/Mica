@@ -18,9 +18,12 @@ final class AnnotationHistory {
     private var selectionStart: CGRect?
     private(set) var selection: CGRect
 
-    init(_ initial: [OwnedAnno], selection: CGRect) {
+    init?(_ initial: [OwnedAnno], selection: CGRect) {
         self.selection = selection
-        for item in initial { add(item.clone()) }
+        for item in initial {
+            guard let copy = item.clone() else { return nil }
+            add(copy)
+        }
     }
 
     var canUndo: Bool { !done.isEmpty }
@@ -65,10 +68,12 @@ final class AnnotationHistory {
         annotations[index] = item
     }
 
-    func beginNudge(_ index: Int) {
-        if nudging == index { return }
-        edit(index, original: annotations[index].clone())
+    func beginNudge(_ index: Int) -> Bool {
+        if nudging == index { return true }
+        guard let original = annotations[index].clone() else { return false }
+        edit(index, original: original)
         nudging = index
+        return true
     }
 
     func endNudge() { nudging = nil }

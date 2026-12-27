@@ -73,7 +73,8 @@ import MicaCore
         renderer = AnnotationRenderer(scale: scale)
         tester = AnnotationHitTester(scale: scale)
         let initial = CGRect(x: 0, y: 0, width: CGFloat(baseImg.raw.w) / scale, height: CGFloat(baseImg.raw.h) / scale)
-        history = AnnotationHistory(annotations, selection: initial)
+        guard let history = AnnotationHistory(annotations, selection: initial) else { return nil }
+        self.history = history
         toolbar = AnnotationToolbarView(renderer: renderer, isPictureMode: isPictureMode, beautifyEnabled: beautifyOn)
         super.init()
         toolbar.session = self
@@ -108,7 +109,7 @@ import MicaCore
     }
 
     func updateFrozenImage() {
-        if let active { _ = paint(active, finish: false) }
+        if let active, !paint(active, finish: false) { return }
         if fitCanvas(force: true, including: active) == .resized {
             changed = canvasRect
             _ = refresh(canvasRect)
@@ -146,7 +147,7 @@ import MicaCore
     }
 
     func mount(layer: CALayer, controlsIn host: NSView?, selection: CGRect, label: CGRect, safeTop: CGFloat) {
-        let preview = previews.first { $0.layer === layer } ?? AnnotationPreview(layer: layer, scale: scale)
+        let preview = previews.first { $0.layer === layer } ?? AnnotationPreview(layer: layer, scale: scale, clipped: clipped)
         if !previews.contains(where: { $0 === preview }) { previews.append(preview) }
         preview.position(selection, pixels: selectionRect)
         preview.display(ioSurface!, canvas: canvasRect, visible: visible)
@@ -203,6 +204,7 @@ import MicaCore
     func sampled(_ rgb: UInt32?) {
         toolbar.isHidden = false
         textEditor?.isHidden = false
+        textEditor?.focus()
         guard let rgb else { return }
         setColor(rgb)
         toolbar.properties?.refreshColors()
@@ -248,8 +250,7 @@ import MicaCore
             updateTextPreview()
             return
         }
-        guard let picked, let selected else { return }
-        let original = selected.clone()
+        guard let picked, let selected, let original = selected.clone() else { return }
         change(selected)
         let old = original.raw, new = selected.raw
         if old.color == new.color && old.size == new.size && old.style == new.style && old.tool == new.tool &&
@@ -296,31 +297,32 @@ import MicaCore
                 return
             }
             changeItem { item in
-                item.text = ""
+                item.clearText()
                 item.raw.npt = 1
                 item.raw.radius = 0
             }
             return
         }
         if selected.raw.npt == 1 {
-            beginTextEdit(selected.clone(), at: picked)
+            guard let copy = selected.clone() else { return }
+            beginTextEdit(copy, at: picked)
             return
         }
         changeStyle { $0.radius = ($0.radius & ~1) | (style == NUM_STYLE_CARD ? 1 : 0) }
     }
 
-    private func prepareCallout(_ item: OwnedAnno, drag: POINT? = nil) {
+    private func prepareCallout(_ item: OwnedAnno, drag: POINT? = nil) -> Bool {
         item.raw.radius = config.numberStyle == NUM_STYLE_CARD ? 1 : 0
         item.textStyle = config.textStyle
         item.numberTextColor = config.numberTextColor
         item.fontName = config.fontName
-        DrawQueue.sync {
+        return DrawQueue.sync {
             AnnotationNumberController.place(item, drag: drag, in: drag == nil ? selectionRect : limit, scale: scale)
         }
     }
 
     private func beginTextEdit(_ item: OwnedAnno, at index: Int?, in canvas: NSView? = nil) {
-        if item.raw.tool == T_NUMBER && item.raw.npt == 1 { prepareCallout(item) }
+        if item.raw.tool == T_NUMBER && item.raw.npt == 1 && !prepareCallout(item) { return }
         history.endNudge()
         picked = nil
         let view = AnnotationTextEditor(item: item, index: index, session: self)
@@ -334,9 +336,7 @@ import MicaCore
         toolbar.reloadProperties()
         if index != nil { redraw() }
         updateTextPreview()
-        host.window?.makeKey()
-        host.window?.makeFirstResponder(view)
-        view.inputContext?.invalidateCharacterCoordinates()
+        view.focus()
     }
 
     func updateTextPreview() {
@@ -357,7 +357,7 @@ import MicaCore
         guard let view = textEditor else { return true }
         guard !view.hasMarkedText() else { return false }
         let item = view.item
-        item.text = view.string
+        guard item.setText(view.string) else { return false }
         textEditor = nil
         view.removeFromSuperview()
         onTextEditingChanged?(false)
@@ -365,7 +365,7 @@ import MicaCore
         if item.raw.tool == T_NUMBER && view.isBlank {
             item.raw.npt = 1
             item.raw.radius = 0
-            item.text = ""
+            item.clearText()
         }
         switch view.index {
         case _ where item.raw.tool == T_TEXT && view.string.isEmpty:
@@ -408,6 +408,11 @@ import MicaCore
         POINT(x: Int32(floor(point.x * scale)), y: Int32(floor(point.y * scale)))
     }
 
+    private func handle(at p: POINT, flags: NSEvent.ModifierFlags) -> AnnotationHitTester.Handle? {
+        guard !flags.contains(.option), let selected else { return nil }
+        return tester.handle(selected.raw, at: p, clip: clipped ? visible : nil)
+    }
+
     func cursor(at point: CGPoint, flags: NSEvent.ModifierFlags, edges: AnnotationEdges) -> NSCursor {
         let p = pixel(point)
         if let textEditor, let host = textEditor.superview,
@@ -415,7 +420,7 @@ import MicaCore
            textEditor.frame.contains(CGPoint(x: point.x + preview.anchor.x, y: point.y + preview.anchor.y)) {
             return .iBeam
         }
-        if !flags.contains(.option), let selected, let handle = tester.handle(selected.raw, at: p) {
+        if let handle = handle(at: p, flags: flags) {
             return handle.cursor
         }
         if !edges.isEmpty && !flags.contains(.option) { return edges.cursor }
@@ -471,7 +476,7 @@ import MicaCore
         updatePreviews()
         if area.right - area.left >= 2 && area.bottom - area.top >= 2 {
             flags = []
-            begin(at: POINT(x: area.left, y: area.top))
+            guard begin(at: POINT(x: area.left, y: area.top)) else { return true }
             samples[1] = POINT(x: area.right - 1, y: area.bottom - 1)
             finishStroke()
         }
@@ -508,20 +513,20 @@ import MicaCore
                 let passClick = view.index == nil && view.item.raw.tool == T_NUMBER && view.isBlank
                 guard commitTextEdit(), passClick else { return true }
             }
-            let handle = flags.contains(.option) ? nil : selected.flatMap { tester.handle($0.raw, at: p) }
+            let handle = handle(at: p, flags: flags)
             if handle == nil && !edges.isEmpty && !flags.contains(.option) { return false }
             let index = handle == nil ? target(at: p, flags: flags) : picked
             if let index {
                 let current = history.annotations[index]
+                guard let original = current.clone() else { return true }
                 let straighten = index == picked && event.clickCount == 2 && current.raw.tool == T_ARROW &&
                     current.raw.npt == 4
                 if event.clickCount == 2 && (current.raw.tool == T_TEXT || current.raw.tool == T_NUMBER) {
-                    beginTextEdit(current.clone(), at: index, in: event.window?.contentView)
+                    beginTextEdit(original, at: index, in: event.window?.contentView)
                     return true
                 }
                 pick(index)
                 if straighten {
-                    let original = current.clone()
                     current.raw.pt[1] = current.raw.pt[3]
                     current.raw.npt = 2
                     history.edit(index, original: original)
@@ -531,19 +536,18 @@ import MicaCore
                 let part = current.raw.tool == T_NUMBER ? DrawQueue.sync {
                     AnnotationNumberController.hit(current, at: p, margin: tester.pixels(3))
                 } : handle?.code
-                grab = (current.clone(), p, part ?? 0)
+                grab = (original, p, part ?? 0)
                 dragPoint = p
                 (handle?.cursor ?? .closedHand).set()
             }
             if index == nil {
                 pick(nil)
                 guard hasTool, limit.contains(p) else { return false }
-                begin(at: p)
+                guard begin(at: p) else { return true }
                 if tool == T_TEXT {
                     let item = active!
                     active = nil
                     samples.removeAll()
-                    item.appendPoint(p)
                     item.fontName = config.fontName
                     item.textStyle = config.textStyle
                     beginTextEdit(item, at: nil, in: event.window?.contentView)
@@ -575,7 +579,10 @@ import MicaCore
             let center = active.raw.pt[0]
             let distance = hypotf(Float(next.x - center.x), Float(next.y - center.y))
             if active.raw.npt == 2 || distance > Float(max(active.raw.size, tester.pixels(8))) {
-                prepareCallout(active, drag: next)
+                guard prepareCallout(active, drag: next) else {
+                    cancelStroke()
+                    return true
+                }
             }
             if finish {
                 self.active = nil
@@ -656,7 +663,7 @@ import MicaCore
         holes.removeAll()
     }
 
-    private func begin(at point: POINT) {
+    private func begin(at point: POINT) -> Bool {
         let item = OwnedAnno()
         item.raw.tool = tool
         item.raw.color = config[color: tool]
@@ -665,14 +672,12 @@ import MicaCore
         switch tool {
         case T_RECT, T_ELLIPSE: item.raw.fill = config.fill
         case T_LINE: item.raw.stroke = config.stroke & STROKE_GRADIENT
-        case T_ARROW:
-            item.raw.stroke = config.stroke
-            item.raw.pt = mem_alloc(2 * MemoryLayout<POINT>.stride)!.bindMemory(to: POINT.self, capacity: 2)
-            item.raw.cap = 2
+        case T_ARROW: item.raw.stroke = config.stroke
         case T_MARKER: item.raw.fill = config.marker
         case T_MOSAIC: item.raw.fill = config.mosaic
-        case T_NUMBER:
-            item.appendPoint(point)
+        case T_TEXT, T_NUMBER:
+            guard item.appendPoint(point) else { return false }
+            if tool == T_TEXT { break }
             item.number = numbers.next(in: history.annotations)
             pending = true
         case T_SPOT:
@@ -684,6 +689,7 @@ import MicaCore
         samples = item.raw.isFreehand ? [point] : [point, point]
         active = item
         changed = RECT()
+        return true
     }
 
     private func points(for a: OvAnno, finish: Bool) -> [POINT] {
@@ -711,7 +717,7 @@ import MicaCore
 
     private func paint(_ item: OwnedAnno, finish: Bool) -> Bool {
         pending = false
-        let damage = DrawQueue.sync {
+        let damage: RECT? = DrawQueue.sync {
             if item.raw.tool == T_NUMBER { return AnnotationRenderer.bounds(item) }
             let next = points(for: item.raw, finish: finish)
             let oldCount = Int(item.raw.npt)
@@ -723,9 +729,13 @@ import MicaCore
             }
             let start = max(0, common - 1)
             let previous = oldCount > 0 ? AnnotationRenderer.bounds(item, from: start) : RECT()
-            item.setPoints(next)
+            guard item.setPoints(next) else { return nil }
             if item.raw.tool == T_SPOT && oldCount == 0 { return canvasRect }
             return rect_union(previous, AnnotationRenderer.bounds(item, from: start))
+        }
+        guard let damage else {
+            cancelStroke()
+            return false
         }
         let result = clipped ? CanvasUpdate.unchanged : fitCanvas(including: item)
         if result == .failed { return false }
@@ -744,7 +754,6 @@ import MicaCore
     }
 
     private func refresh(_ rect: RECT, commit: Bool = false) -> Bool {
-        lastDirtyRect = rect
         let updated = DrawQueue.sync {
             committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { source in
                 MicaSurface.withLockedSurf(surface: ioSurface!, ox: canvasRect.left, oy: canvasRect.top, clip: rect) { dst in
@@ -763,6 +772,7 @@ import MicaCore
             }
         }
         guard updated else { return false }
+        lastDirtyRect = rect
         updatePreviews(pixels: true)
         return true
     }
@@ -865,7 +875,7 @@ import MicaCore
         }
         let offset = tester.translation(delta, for: selected, in: limit)
         if offset.x == 0 && offset.y == 0 { return true }
-        history.beginNudge(picked)
+        guard history.beginNudge(picked) else { return true }
         let bounds = AnnotationRenderer.bounds(selected)
         for i in 0..<Int(selected.raw.npt) {
             selected.raw.pt[i].x += offset.x

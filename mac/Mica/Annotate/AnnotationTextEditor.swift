@@ -52,6 +52,12 @@ final class AnnotationTextEditor: NSTextView, NSLayoutManagerDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func focus() {
+        window?.makeKey()
+        window?.makeFirstResponder(self)
+        inputContext?.invalidateCharacterCoordinates()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let context = NSGraphicsContext.current!.cgContext
         context.saveGState()
@@ -96,7 +102,7 @@ final class AnnotationTextEditor: NSTextView, NSLayoutManagerDelegate {
 
     override func didChangeText() {
         super.didChangeText()
-        item.text = string
+        guard item.setText(string) else { return }
         resize(AnnotationTextRenderer(item))
         session?.updateTextPreview()
     }

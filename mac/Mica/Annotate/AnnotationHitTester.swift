@@ -151,11 +151,13 @@ struct AnnotationHitTester {
         return result
     }
 
-    func handle(_ a: OvAnno, at p: POINT) -> Handle? {
+    func handle(_ a: OvAnno, at p: POINT, clip: RECT?) -> Handle? {
+        if let clip, !clip.contains(p) { return nil }
         let r = AnnotationRenderer.box(a)
         let width = r.right - r.left - 1, height = r.bottom - r.top - 1
         let extent = a.isSegment ? max(width, height) : min(width, height)
         return handles(a).reversed().first { handle in
+            if let clip, !clip.contains(handle.center) { return false }
             let tolerance = handle.code == Self.radiusCode ? handle.radius + pixels(1.5) :
                 min(handle.radius + pixels(3), max(1, extent / 6))
             return abs(p.x - handle.center.x) <= tolerance && abs(p.y - handle.center.y) <= tolerance

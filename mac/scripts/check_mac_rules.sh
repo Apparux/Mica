@@ -17,6 +17,7 @@ python3 ../tools/gen/gen_mac_strings.py --check
 python3 - <<'PY'
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -44,6 +45,13 @@ for path, identifiers in sources.items():
     for owner, names in types.items():
         if owner != path.parts[1] and identifiers & names:
             sys.exit(f"Mac rules: {path} references {owner}: {sorted(identifiers & names)}")
+
+core = sorted(Path("Mica/Core").rglob("*.swift"))
+for feature in features:
+    feature_sources = sorted(path for path in sources if path.parts[1] == feature)
+    subprocess.run(["swiftc", "-typecheck", "-swift-version", "5", "-target", "arm64-apple-macos14.0",
+                    "-I", "../src/shared", *core, *feature_sources], check=True)
+    print(f"Typecheck OK: Core + {feature}")
 PY
 while IFS= read -r -d '' file; do
     if [[ $(plutil -extract 'com\.apple\.security\.app-sandbox' raw "$file" 2>/dev/null) == true ]]; then

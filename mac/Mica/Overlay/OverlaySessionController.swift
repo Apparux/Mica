@@ -707,14 +707,17 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     private func output(_ selection: CGRect) throws -> (image: CGImage, pointSize: CGSize) {
-        if let editor {
-            guard let image = editor.exportImage() else { throw CocoaError(.fileReadUnknown) }
-            let size = CGSize(width: CGFloat(image.width) / editor.scale,
-                              height: CGFloat(image.height) / editor.scale)
-            return (image, size)
+        func scaled(_ image: CGImage?, at scale: CGFloat) throws -> (CGImage, CGSize) {
+            guard let image else { throw CocoaError(.fileReadUnknown) }
+            return (image, CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
         }
+        if let editor { return try scaled(editor.exportImage(), at: editor.scale) }
         guard let crop = MicaSurface.cropSelection(selection, from: snapshots) else { throw CocoaError(.fileReadUnknown) }
-        return crop
+        guard mode == .copyOnSelect, AnnotationConfig.shared.beautifyEnabled else { return crop }
+        guard let base = MicaSurface.copyToOwnedImg(crop.image) else { throw CocoaError(.fileReadUnknown) }
+        let image = MicaSurface.applyBeautify(to: base.img, prefs: AnnotationConfig.shared.beautifyPrefs,
+                                             colorSpace: base.colorSpace)
+        return try scaled(image, at: DisplayGeometry.scale(for: selection, in: snapshots))
     }
 
     func save() {

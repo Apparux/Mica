@@ -39,8 +39,8 @@ struct AnnotationTextRenderer {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
         ]
-        lines = text.components(separatedBy: "\n").map {
-            CTLineCreateWithAttributedString(NSAttributedString(string: $0, attributes: attributes))
+        lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map {
+            CTLineCreateWithAttributedString(NSAttributedString(string: String($0), attributes: attributes))
         }
         let advance = lines.map { CTLineGetTypographicBounds($0, nil, nil, nil) }.max()!
         let overhang = style & OwnedAnno.italic != 0 && !text.isEmpty ? ceil(pixelSize * 0.22) : 0

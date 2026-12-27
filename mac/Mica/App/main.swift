@@ -430,11 +430,11 @@ let args = CommandLine.arguments
     print("PASS nonactivating countdown, idempotent restart, quickCapture race cancellation and Escape release")
 }
 
-private struct AnnotationFailure: Error {
+struct AnnotationFailure: Error {
     let check: String
 }
 
-private func requireAnnotation(_ ok: Bool, _ check: String) throws {
+func requireAnnotation(_ ok: Bool, _ check: String) throws {
     if !ok { throw AnnotationFailure(check: check) }
 }
 
@@ -455,17 +455,18 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         var growth = 0
         for x in 0..<4097 {
             let old = stroke.raw.cap
-            stroke.appendPoint(POINT(x: Int32(x), y: 5))
+            try requireAnnotation(stroke.appendPoint(POINT(x: Int32(x), y: 5)), "append point")
             if old != stroke.raw.cap { growth += 1 }
         }
-        let copy = stroke.clone()
-        stroke.setPoints([POINT(x: 7, y: 11)])
+        guard let copy = stroke.clone() else { throw AnnotationFailure(check: "stroke clone") }
+        try requireAnnotation(stroke.setPoints([POINT(x: 7, y: 11)]), "replace points")
         try requireAnnotation(growth >= 8 && copy.raw.pt != stroke.raw.pt && copy.raw.npt == 4097 &&
                               (0..<4097).allSatisfy { copy.raw.pt[$0].x == $0 }, "point storage")
         print("PASS OwnedAnno mem_grow \(growth) capacities, deep clone 4097 points")
     }
     try requireAnnotation(released == nil, "OwnedAnno release")
     print("PASS OwnedAnno released")
+    try checkAnnotationAllocation()
     for scale in [1, 2] {
         let w = 193 * scale, h = 131 * scale
         let original = OwnedImg(width: w, height: h)!
@@ -486,7 +487,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
             annotation.raw.size = tool == T_LENS ? 3 : Int32((tool == T_MOSAIC ? 10 : 4) * scale)
             annotation.raw.fill = mode
             annotation.raw.radius = radius * Int32(scale)
-            annotation.setPoints(points ?? [point(12, 14), point(163, 99)])
+            precondition(annotation.setPoints(points ?? [point(12, 14), point(163, 99)]))
             return annotation
         }
         let path = [point(20, 25), point(100, 85), point(150, 12), point(60, 45)]
@@ -612,19 +613,23 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         let decoded = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(png as CFURL, nil)!, 0, nil)!
         let surface = editor.ioSurface!
         let profile = IOSurfaceCopyValue(surface, kIOSurfaceColorSpace) as? Data
-        let matching = DrawQueue.sync {
-            var same = true
-            let locked = MicaSurface.withLockedSurf(surface: surface, clip: RECT(left: 0, top: 0,
-                                                                                right: Int32(w), bottom: Int32(h))) { surf in
-                for y in 0..<h {
-                    if memcmp(surf.px + y * Int(surf.stride), final.raw.px + y * w, w * 4) != 0 { same = false }
-                }
-            }
-            return same && locked
+        let preview = try checkPreviewPixels(surface, width: w, height: h,
+                                             saved: MicaSurface.copyToOwnedImg(decoded)!.img, copied: final)
+        try requireAnnotation(IOSurfaceGetBytesPerRow(surface) > w * 4 &&
+                              profile == (p3.copyICCData()! as Data) && decoded.colorSpace == p3, "P3 preview/PNG")
+        let driver = EditCheck(panel: panel, editor: editor, origin: area.origin, desktop: false)
+        for tool in [T_PEN, T_MARKER] {
+            editor.selectTool(tool)
+            let end = CGPoint(x: 145, y: 115)
+            driver.mouse(.leftMouseDown, CGPoint(x: 10, y: 102))
+            driver.mouse(.leftMouseDragged, end)
+            editor.tick()
+            try checkBrushWrite(editor, at: end, base: final)
+            driver.mouse(.leftMouseUp, end)
+            try requireAnnotation(editor.history.annotations.last?.raw.tool == tool && !editor.isDrawing, "brush commit")
+            editor.undo()
         }
-        try requireAnnotation(matching && IOSurfaceGetBytesPerRow(surface) > w * 4 &&
-                              profile == (p3.copyICCData()! as Data) && decoded.colorSpace == p3 &&
-                              equal(final, MicaSurface.copyToOwnedImg(decoded)!.img), "P3 preview/PNG")
+        print("PASS \(scale)x two brush writes and commits, preview lock and \(preview.compared) pixels verified")
         for _ in 0..<14 { try press(undo) }
         try choose(T_RECT)
         config.fill = 0
@@ -902,7 +907,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
     }
 }
 
-@MainActor private struct EditCheck {
+@MainActor struct EditCheck {
     let panel: OverlayPanel
     let editor: AnnotationSession
     let origin: CGPoint
@@ -1138,7 +1143,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
             let a = OwnedAnno()
             a.raw.tool = tool
             a.raw.size = Int32(4 * scale)
-            a.setPoints([point(start, start), point(end, end)])
+            precondition(a.setPoints([point(start, start), point(end, end)]))
             return a
         }
         let tester = editor.tester
@@ -1209,7 +1214,13 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
     try requireAnnotation(editor.history.selection == smaller && mark.raw.pt[1].x == -50, "redo selection")
     print("PASS clip=false, negative desktop origin, frozen background and mark fixed, OP_SEL undo/redo, export 250x150")
 
-    defaults.set(true, forKey: "anno_clip_selection")
+    for clipped in [false, true] {
+        defaults.set(clipped, forKey: "anno_clip_selection")
+        let edit = session()
+        defer { edit.teardown() }
+        try EditCheck(panel: panel, editor: edit, origin: .zero, desktop: false).checkHandleClip(clipped: clipped)
+    }
+    print("PASS clip on/off, mask, hidden handle and outside start rejected, visible resize, shrink/expand pixels")
     for mode in [AnnotationConfig.Reedit.on, .off, .never, .textOnly] {
         defaults.set(mode.rawValue, forKey: "anno_reedit")
         let edit = session()
@@ -1381,11 +1392,11 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
     let text = OwnedAnno()
     text.raw.tool = T_TEXT
     text.raw.color = 0xff0000
-    text.text = sample
+    try requireAnnotation(text.setText(sample), "text sample")
     text.fontName = "PingFang SC"
-    text.appendPoint(POINT(x: 32, y: 32))
-    let clone = text.clone()
-    text.text = "红色 Red"
+    try requireAnnotation(text.appendPoint(POINT(x: 32, y: 32)), "text origin")
+    guard let clone = text.clone() else { throw AnnotationFailure(check: "text clone") }
+    try requireAnnotation(text.setText("红色 Red"), "replace text")
     try requireAnnotation(clone.text.utf16.elementsEqual(sample.utf16) && clone.raw.ntext == sample.utf16.count &&
                           clone.raw.text != text.raw.text && clone.raw.text[sample.utf16.count] == 0, "UTF-16 clone")
     print("PASS UTF-16 Chinese, Japanese, Korean, emoji surrogate pair, line feeds and deep copy")
@@ -1518,6 +1529,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         session.undo()
         try requireAnnotation(driver.pixels() == committed, "restore text")
         session.undo()
+        try driver.checkTextSamplingAndLines(overlay)
         try requireAnnotation(key(kVK_ANSI_9, .control) && session.toolbar.tool == T_NUMBER, "Ctrl 9")
         try driver.checkCallouts()
     }
@@ -1866,7 +1878,7 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
             a.raw.size = tool == T_LENS ? Int32(size) : Int32(size) * s
             a.raw.fill = mode
             a.raw.radius = Int32(radius) * s
-            a.setPoints(points)
+            precondition(a.setPoints(points))
             return a
         }
 
@@ -1923,7 +1935,7 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
         // Buffer A: Swift AnnotationSession export (beautify off)
         AnnotationConfig.shared.beautifyEnabled = false
         guard let session = AnnotationSession(baseImg: base.copy()!, colorSpace: p3, scale: CGFloat(scale),
-                                              annotations: scene.map { $0.clone() }, isPictureMode: false),
+                                              annotations: scene, isPictureMode: false),
               let cgA = session.exportImage(),
               let outA = MicaSurface.copyToOwnedImg(cgA)?.img else {
             throw AnnotationFailure(check: "parity session \(scale)x")
@@ -2044,6 +2056,10 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
         defaults.set(name, forKey: "beautify_padding")
         try requireAnnotation(config.beautifyPadding == Int32(idx), "parse padding \(name)")
     }
+    let parsed = DrawQueue.sync { config.beautifyPrefs }
+    try requireAnnotation(parsed.frame == BEAUTIFY_FRAME_MBP_SILVER && parsed.padding == BEAUTIFY_PAD_WIDE &&
+                          parsed.preset == BEAUTIFY_BG_MIST, "reentrant beautify parsers")
+    print("PASS preset, frame and padding parsers on DrawQueue including reentry")
     config.resetBeautifyDefaults()
 
     let sampleSrc = OwnedImg(width: 112, height: 76)!
@@ -2202,17 +2218,18 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
     presetRect.raw.color = 0xef4444
     presetRect.raw.size = 4
     presetRect.raw.fill = SHAPE_SOLID
-    presetRect.setPoints([POINT(x: 18, y: 20), POINT(x: 86, y: 74)])
+    try requireAnnotation(presetRect.setPoints([POINT(x: 18, y: 20), POINT(x: 86, y: 74)]), "presetRect points")
 
     let presetArrow = OwnedAnno()
     presetArrow.raw.tool = T_ARROW
     presetArrow.raw.color = 0x2563eb
     presetArrow.raw.size = 5
     presetArrow.raw.stroke = (ARROW_HEAD_TAPERED << STROKE_HEAD_SHIFT) | STROKE_GRADIENT
-    presetArrow.setPoints([POINT(x: 96, y: 34), POINT(x: 132, y: 12), POINT(x: 166, y: 92), POINT(x: 198, y: 68)])
+    try requireAnnotation(presetArrow.setPoints([POINT(x: 96, y: 34), POINT(x: 132, y: 12),
+                                                 POINT(x: 166, y: 92), POINT(x: 198, y: 68)]), "presetArrow points")
 
     guard let picSession = AnnotationSession(baseImg: picBase.copy()!, colorSpace: p3, scale: 2,
-                                             annotations: [presetRect.clone(), presetArrow.clone()],
+                                             annotations: [presetRect, presetArrow],
                                              isPictureMode: true) else {
         throw AnnotationFailure(check: "init isPictureMode")
     }
@@ -2294,8 +2311,10 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
 
     func verifyNoOverflow(in root: NSView, context: String) throws {
         let bounds = root.bounds.insetBy(dx: -1.5, dy: -1.5)
+        var tips = Set<String>()
         func walk(_ view: NSView) throws {
             guard !view.isHidden else { return }
+            if let tip = view.toolTip { tips.insert(tip) }
             if view !== root {
                 let frame = view.convert(view.bounds, to: root)
                 try requireAnnotation(bounds.contains(frame),
@@ -2316,6 +2335,12 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
             for child in view.subviews { try walk(child) }
         }
         try walk(root)
+        if win.title == SettingsWindowController.Tab.annotation.label {
+            for key in ["MAC_ANNO_QUICK_MARK_TIP", "MAC_ANNO_CAP_REMEMBER_TIP", "MAC_ANNO_CLIP_SEL_TIP"] {
+                let value = L10n.tr(key)
+                try requireAnnotation(!value.isEmpty && value != key && tips.contains(value), "missing tip \(context) \(key)")
+            }
+        }
     }
 
     let requiredShortcutKeys = ["⌘1–⌘9", "⌘Z / ⇧⌘Z", "⌘E", "⇧⌘B", "⌘B / ⌘I / ⌘U", "+ / -", "⌫"]
@@ -2476,6 +2501,7 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
                           capSession.exportImage()!.width == 112, "Shift+Ctrl+B toggle off")
     try requireAnnotation(capSession.keyDown(shiftCmdB) && capSession.isBeautifyEnabled, "Shift+Cmd+B toggle on")
     capSession.teardown()
+    try checkCopyOnSelect(directory: tempDir)
 
     guard let close = win.accessibilityCloseButton() as? NSButton else {
         throw AnnotationFailure(check: "settings close button")
@@ -2485,6 +2511,7 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
     settings.present(.beautify)
     win.cancelOperation(nil)
     try requireAnnotation(!win.isVisible && win.contentView == nil, "settings Escape teardown")
+    print("PASS annotation settings 3 Mac tooltips × 8 languages")
     print("PASS 5 preference tabs × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
 }
 
@@ -2667,14 +2694,20 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
         guard ack == "sampled" else { throw Failure.handshake }
     }
 
-    func freeze() async throws -> OverlayPanel {
+    let expectedScreens = args.contains("--single-screen") ? 1 : 2
+    func freeze() async throws -> (panel: OverlayPanel, screens: Int) {
         capture()
         let deadline = ContinuousClock.now + .seconds(5)
         while .now < deadline {
             try await Task.sleep(for: .milliseconds(10))
             let panels = NSApp.windows.compactMap { $0 as? OverlayPanel }.filter(\.isVisible)
             if panels.count == NSScreen.screens.count,
-               let panel = panels.first(where: { $0.canvas.sampledColor != nil }) { return panel }
+               let panel = panels.first(where: { $0.canvas.sampledColor != nil }) {
+                guard panels.count == expectedScreens else {
+                    throw Failure.verification("expected \(expectedScreens) screens, froze \(panels.count)")
+                }
+                return (panel, panels.count)
+            }
         }
         throw Failure.timeout
     }
@@ -2695,7 +2728,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
     if mode == "latency" {
         try await Task.sleep(for: .seconds(2))
         for _ in 1...10 {
-            let panel = try await freeze()
+            let (panel, _) = try await freeze()
             panel.canvas.session!.escape()
             try await Task.sleep(for: .milliseconds(300))
         }
@@ -2745,7 +2778,8 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
         config[size: T_MARKER] = 20
         config.marker = MARKER_SMART
 
-        func runStroke(tool: Int32, yBase: CGFloat, steps: Int) -> (times: [Double], maxDirtyPct: Double) {
+        func runStroke(tool: Int32, yBase: CGFloat, steps: Int) throws -> (times: [Double], maxDirtyPct: Double) {
+            let before = editor.history.annotations.count
             editor.selectTool(tool)
             let startPt = CGPoint(x: 120, y: yBase)
             editor.handle(NSEvent.mouseEvent(with: .leftMouseDown, location: startPt, modifierFlags: [],
@@ -2765,6 +2799,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
                                                  eventNumber: step, clickCount: 1, pressure: 1)!, at: pt)
                 editor.tick()
                 let elapsed = now_ms() - t0
+                try checkBrushWrite(editor, at: pt, base: base)
                 times.append(elapsed)
                 let d = editor.lastDirtyRect
                 let area = Double(max(0, d.right - d.left)) * Double(max(0, d.bottom - d.top))
@@ -2774,15 +2809,19 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
             editor.handle(NSEvent.mouseEvent(with: .leftMouseUp, location: endPt, modifierFlags: [],
                                              timestamp: 0, windowNumber: panel.windowNumber, context: nil,
                                              eventNumber: steps + 1, clickCount: 1, pressure: 1)!, at: endPt)
+            guard !editor.isDrawing, editor.history.annotations.count == before + 1,
+                  let stroke = editor.history.annotations.last, stroke.raw.tool == tool, stroke.raw.npt > 1 else {
+                throw Failure.verification("brush commit tool=\(tool)")
+            }
             return (times, maxPct)
         }
 
         // Warm-up 4-step stroke then undo so cold caches don't skew steady-state drag measurement
-        _ = runStroke(tool: T_PEN, yBase: 200, steps: 4)
+        _ = try runStroke(tool: T_PEN, yBase: 200, steps: 4)
         editor.undo()
 
-        let penRun = runStroke(tool: T_PEN, yBase: 520, steps: 120)
-        let markerRun = runStroke(tool: T_MARKER, yBase: 920, steps: 120)
+        let penRun = try runStroke(tool: T_PEN, yBase: 520, steps: 120)
+        let markerRun = try runStroke(tool: T_MARKER, yBase: 920, steps: 120)
         let bgUnchanged = (bgLayer.contents as AnyObject?) === initialBgContents
         let bgRedraws = probe.displayCalls + (bgUnchanged ? 0 : 1)
 
@@ -2797,7 +2836,10 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
         let allStats = stats(penRun.times + markerRun.times)
         let maxDirty = max(penRun.maxDirtyPct, markerRun.maxDirtyPct)
 
-        print(String(format: "BRUSH5K canvas=5120x2880 steps=120+120 pen_p50=%.3f pen_p95=%.3f pen_max=%.3f marker_p50=%.3f marker_p95=%.3f marker_max=%.3f all_p50=%.3f all_p95=%.3f all_max=%.3f max_dirty_pct=%.4f bg_redraws=%d",
+        print(String(format: "BRUSH5K canvas=5120x2880 steps=120+120 writes=%d+%d commits=%d " +
+                     "pen_p50=%.3f pen_p95=%.3f pen_max=%.3f marker_p50=%.3f marker_p95=%.3f marker_max=%.3f " +
+                     "all_p50=%.3f all_p95=%.3f all_max=%.3f max_dirty_pct=%.4f bg_redraws=%d",
+                     penRun.times.count, markerRun.times.count, editor.history.annotations.count,
                      penStats.p50, penStats.p95, penStats.max,
                      markerStats.p50, markerStats.p95, markerStats.max,
                      allStats.p50, allStats.p95, allStats.max,
@@ -2820,7 +2862,8 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
         mark.raw.color = 0xef4444
         mark.raw.size = 6
         mark.raw.stroke = (ARROW_HEAD_TAPERED << STROKE_HEAD_SHIFT) | STROKE_GRADIENT
-        mark.setPoints([POINT(x: 24, y: 30), POINT(x: 110, y: 16), POINT(x: 190, y: 174), POINT(x: 288, y: 150)])
+        try requireAnnotation(mark.setPoints([POINT(x: 24, y: 30), POINT(x: 110, y: 16),
+                                              POINT(x: 190, y: 174), POINT(x: 288, y: 150)]), "mark points")
         AnnotationConfig.shared.beautifyEnabled = false
         guard let session = AnnotationSession(baseImg: src.copy()!, colorSpace: p3, scale: 2,
                                               annotations: [mark], isPictureMode: false),
@@ -2840,24 +2883,10 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
         let clipDec = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(board.data(forType: .png)! as CFData, nil)!, 0, nil)!
         let savedImg = MicaSurface.copyToOwnedImg(savedDec)!
         let clipImg = MicaSurface.copyToOwnedImg(clipDec)!
-        let surfaceDiff = DrawQueue.sync {
-            var diff = 0
-            MicaSurface.withLockedSurf(surface: surface, clip: RECT(left: 0, top: 0, right: Int32(w), bottom: Int32(h))) { surf in
-                for y in 0..<h {
-                    let row = surf.px + y * Int(surf.stride)
-                    for x in 0..<w {
-                        let px = row[x]
-                        if px != savedImg.img.raw.px[y * w + x] || px != clipImg.img.raw.px[y * w + x] {
-                            diff += 1
-                        }
-                    }
-                }
-            }
-            return diff
-        }
+        let preview = try checkPreviewPixels(surface, width: w, height: h, saved: savedImg.img, copied: clipImg.img)
         session.teardown()
-        guard surfaceDiff == 0, savedImg.colorSpace == p3, clipImg.colorSpace == p3 else {
-            throw Failure.verification("M8 preview/export diff=\(surfaceDiff)")
+        guard savedImg.colorSpace == p3, clipImg.colorSpace == p3 else {
+            throw Failure.verification("M8 Display P3")
         }
         let geometry = DisplayGeometry(primaryHeight: 982)
         let local = CGRect(x: 32, y: 20, width: 210, height: 135)
@@ -2882,7 +2911,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
             try requireAnnotation(editor.exportImage()?.dataProvider?.data as Data? == reference.dataProvider?.data as Data?,
                                   "negative display offset \(origin)")
         }
-        print("VERIFY_M8 preview_export_diff=\(surfaceDiff) icc=DisplayP3 neg_origin=PASS")
+        print("VERIFY_M8 compared=\(preview.compared) preview_export_diff=\(preview.diff) icc=DisplayP3 neg_origin=PASS")
         return
     }
 
@@ -2892,7 +2921,8 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
     try await Task.sleep(for: .seconds(10))
     try await sample("BASELINE")
 
-    let file = URL(filePath: "build/s2-metrics/selection-\(getpid()).png")
+    let directory = expectedScreens == 2 ? "build/s2-metrics" : "build/s2-metrics-single"
+    let file = URL(filePath: "\(directory)/selection-\(getpid()).png")
     let presets: [Int32] = [
         Int32(BEAUTIFY_BG_OCEAN), Int32(BEAUTIFY_BG_TRANSPARENT), Int32(BEAUTIFY_BG_AURORA),
         Int32(BEAUTIFY_BG_SUNSET), Int32(BEAUTIFY_BG_WHITE)
@@ -2903,7 +2933,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
     ]
 
     for round in 1...20 {
-        let panel = try await freeze()
+        let (panel, screens) = try await freeze()
         let overlay = panel.canvas.session!
         try select(panel)
         try await Task.sleep(for: .milliseconds(30))
@@ -3010,7 +3040,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
             settings.close()
         }
         try await Task.sleep(for: .milliseconds(30))
-        print("ROUND=\(round) screens=\(NSScreen.screens.count) tools=11 result=\(round.isMultiple(of: 2) ? "cancel" : "beautify-png")")
+        print("ROUND=\(round) screens=\(screens) tools=11 result=\(round.isMultiple(of: 2) ? "cancel" : "beautify-png")")
         fflush(stdout)
     }
     AnnotationConfig.shared.resetBeautifyDefaults()

@@ -373,6 +373,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
     }
 
     @objc private func sample() {
+        if toolbar?.session?.textEditor?.hasMarkedText() == true { return }
         toolbar?.session?.textEditor?.isHidden = true
         closeColors()
         toolbar?.showPopup(nil)

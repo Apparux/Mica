@@ -173,8 +173,9 @@ struct AnnotationRenderer {
     private let dots = CAShapeLayer()
     private(set) var anchor = CGPoint.zero
 
-    init(layer: CALayer, scale: CGFloat) {
+    init(layer: CALayer, scale: CGFloat, clipped: Bool) {
         self.layer = layer
+        layer.masksToBounds = clipped
         layer.contentsScale = scale
         layer.isOpaque = true
         layer.magnificationFilter = .nearest
@@ -255,7 +256,7 @@ struct AnnotationRenderer {
         }
         outline.path = path
         let circles = CGMutablePath()
-        for handle in handles {
+        for handle in handles where !layer.masksToBounds || visible.contains(handle.center) {
             let center = point(handle.center)
             let radius = (CGFloat(handle.radius) + 0.5) / scale
             let frame = CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)

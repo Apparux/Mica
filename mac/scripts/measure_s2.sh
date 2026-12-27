@@ -2,6 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 dir=build/s2-metrics
+if [[ ${1:-} == --single-screen ]]; then
+    dir=build/s2-metrics-single
+    shift
+fi
+[[ $# == 0 ]] || { echo "Usage: $0 [--single-screen]" >&2; exit 1; }
 blank=$dir/BlankMenuApp.app/Contents
 mkdir -p "$blank/MacOS"
 cat > "$dir/BlankMenuApp.swift" <<'SWIFT'
@@ -36,7 +41,7 @@ PLIST
 swiftc -O -swift-version 5 -target arm64-apple-macos14.0 "$dir/BlankMenuApp.swift" -o "$blank/MacOS/BlankMenuApp"
 codesign --force --sign - "$dir/BlankMenuApp.app"
 
-python3 -u - <<'PY' | tee "$dir/summary.txt"
+python3 -u - "$dir" <<'PY' | tee "$dir/summary.txt"
 from contextlib import contextmanager
 from datetime import datetime
 import json
@@ -45,10 +50,14 @@ from pathlib import Path
 import re
 from statistics import median
 import subprocess as sp
+import sys
 import time
 from uuid import uuid4
 
-root = Path("build/s2-metrics")
+root = Path(sys.argv[1])
+single = root.name == "s2-metrics-single"
+screens = 1 if single else 2
+print(f"Expected frozen displays per round: {screens}")
 blank = root / "BlankMenuApp.app/Contents/MacOS/BlankMenuApp"
 app = Path("build/mac/Mica.app")
 mica = app / "Contents/MacOS/Mica"
@@ -63,6 +72,8 @@ def check(name, value, ok):
 @contextmanager
 def launch(executable, *args, **pipes):
     suite = "io.github.dark-hxx.Mica.s2d." + uuid4().hex
+    if single and "--measure-s2" in args:
+        args = (*args, "--single-screen")
     process = sp.Popen([executable, "--defaults-suite", suite, *args], **pipes)
     try:
         yield process
@@ -141,10 +152,11 @@ all_max = float(kv["all_max"])
 dirty_pct = float(kv["max_dirty_pct"])
 bg_redraws = int(kv["bg_redraws"])
 check("M6 Brush5K",
-      f"5120x2880 120+120 steps pen_P95={pen_p95:.3f}ms marker_P95={marker_p95:.3f}ms "
+      f"{kv['canvas']} writes={kv['writes']} commits={kv['commits']} pen_P95={pen_p95:.3f}ms marker_P95={marker_p95:.3f}ms "
       f"all_P50={all_p50:.3f}ms all_P95={all_p95:.3f}ms all_Max={all_max:.3f}ms "
       f"max_dirty={dirty_pct:.4f}% bg_redraws={bg_redraws}",
-      pen_p95 <= 4.0 and marker_p95 <= 4.0 and all_p95 <= 4.0 and dirty_pct < 5.0 and bg_redraws == 0)
+      kv["canvas"] == "5120x2880" and kv["writes"] == "120+120" and kv["commits"] == "2" and
+      pen_p95 <= 4.0 and marker_p95 <= 4.0 and all_p95 <= 4.0 and 0 < dirty_pct < 5.0 and bg_redraws == 0)
 
 # M7 & M8: Cross-platform C11 golden + FNV-1a pixel parity + Preview/Clipboard/PNG/JPEG/Negative-origin parity
 golden = Path("tools/checks/shared/shared_golden.txt").read_text(encoding="utf-8")
@@ -177,10 +189,10 @@ check("M7 PixelParity",
       f"1x={m7_kv['hash1x']} 2x={m7_kv['hash2x']} isPictureMode={m7_kv['picture_mode']}",
       shared_ok and shared_lines == 55 and m7_kv["picture_mode"] == "PASS")
 check("M8 ExportParity",
-      f"preview_export_diff={m8_kv['preview_export_diff']} icc={m8_kv['icc']} "
+      f"compared={m8_kv['compared']} preview_export_diff={m8_kv['preview_export_diff']} icc={m8_kv['icc']} "
       f"samples={m8_kv['samples']} transparent_alpha_halo={m8_kv['transparent_alpha_halo']} jpeg_corners={m8_kv['jpeg_corners']} "
       f"neg_origin={m8_kv['neg_origin']}",
-      m8_kv["preview_export_diff"] == "0" and m8_kv["icc"] == "DisplayP3" and
+      int(m8_kv["compared"]) == 320 * 200 and m8_kv["preview_export_diff"] == "0" and m8_kv["icc"] == "DisplayP3" and
       int(m8_kv["samples"]) > 0 and m8_kv["transparent_alpha_halo"] == "0" and
       m8_kv["jpeg_corners"] == "FFFFFF" and m8_kv["neg_origin"] == "PASS")
 
@@ -205,7 +217,12 @@ for run in range(1, 4):
             for line in process.stdout:
                 trace.write(line)
                 if line.startswith("ROUND="):
-                    rounds.append(line.split()[0])
+                    number = len(rounds) + 1
+                    result = "beautify-png" if number % 2 else "cancel"
+                    expected = f"ROUND={number} screens={screens} tools=11 result={result}"
+                    if line.strip() != expected:
+                        raise SystemExit(f"Run {run} expected {expected}, got {line.strip()}")
+                    rounds.append(number)
                 if not line.startswith("PHASE="):
                     continue
                 phase = line.split()[0][6:]
@@ -215,13 +232,13 @@ for run in range(1, 4):
                     start = cpu(process.pid, f"run{run}_start")
                     time.sleep(10)
                     times.append(cpu(process.pid, f"run{run}_end") - start)
-            if process.wait() or list(readings) != phases or rounds != [f"ROUND={i}" for i in range(1, 21)]:
+            if process.wait() or list(readings) != phases or len(rounds) != 20:
                 raise SystemExit(f"Incomplete stress run {run}")
     finally:
         fifo.unlink()
     baselines.append(readings["BASELINE"])
     recovery.append(readings["IDLE_30S"] - readings["BASELINE"])
-    print(f"Run {run} (bytes) Blank={idle[-1]}", *(f"{k}={v}" for k, v in readings.items()),
+    print(f"Run {run} screens={screens} rounds={len(rounds)} (bytes) Blank={idle[-1]}", *(f"{k}={v}" for k, v in readings.items()),
           f"delta={recovery[-1]} CPU/10s={times[-1]/100:.2f}s")
 delta = int(median(baselines) - median(idle))
 med_rec = int(median(recovery))
@@ -231,5 +248,5 @@ check("M5 CPU", f"max 10s delta={max(times)/100:.2f}s (<0.05s) runs={[round(t/10
 
 if failed:
     raise SystemExit("S2 failed: " + ", ".join(failed))
-print("S2 PASS")
+print("S2 SINGLE-SCREEN PASS" if single else "S2 PASS")
 PY
