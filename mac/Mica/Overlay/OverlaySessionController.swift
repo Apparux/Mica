@@ -13,6 +13,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     private var panels = [CGDirectDisplayID: OverlayPanel]()
+    private var panelRelease: DispatchWorkItem?
     private var snapshots = [DisplaySnapshot]()
     private var windows = [WindowCandidate]()
     private var geometry: DisplayGeometry!
@@ -48,6 +49,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func begin(geometry: DisplayGeometry, desktop: CGRect, mode: OverlayMode) {
+        panelRelease?.cancel()
+        panelRelease = nil
         if handler != nil || monitor != nil || escapeHotKeyRef != nil || !snapshots.isEmpty {
             resetSession()
         }
@@ -120,7 +123,19 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
     func teardown() {
         resetSession()
+        // Reuse parked panels for consecutive captures, then release their AppKit backing views.
+        panelRelease?.cancel()
+        let release = DispatchWorkItem { [weak self] in self?.panels.removeAll() }
+        panelRelease = release
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: release)
         onEnd?()
+    }
+
+    private func panel(for displayID: CGDirectDisplayID) -> OverlayPanel {
+        if let panel = panels[displayID] { return panel }
+        let panel = OverlayPanel()
+        panels[displayID] = panel
+        return panel
     }
 
     func present(_ snapshot: DisplaySnapshot) {
@@ -130,19 +145,21 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if let selection, snapshot.quartzFrame.intersects(selection) || editor?.hasMarks == true {
             editor?.updateFrozenImage()
         }
-        let panel = panels[snapshot.displayID] ?? {
-            let created = OverlayPanel()
-            panels[snapshot.displayID] = created
-            return created
-        }()
-        panel.mount(snapshot, session: self)
+        panel(for: snapshot.displayID).mount(snapshot, session: self)
         render()
         focus()
     }
 
-    func updateWindows(_ candidates: [WindowCandidate]) {
+    func updateWindows(_ candidates: [WindowCandidate], cursor: NSScreen) {
         windows = candidates
-        if mode != .colorPicker && selection == nil && !snapshots.isEmpty { render() }
+        if snapshots.isEmpty {
+            // Lay out the cursor panel while ScreenCaptureKit is capturing its display.
+            let panel = panel(for: cursor.displayID)
+            panel.setFrame(cursor.frame, display: false)
+            panel.layoutIfNeeded()
+            return
+        }
+        if mode != .colorPicker && selection == nil { render() }
     }
 
     @objc func focus() {
@@ -571,6 +588,14 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                 if !event.isARepeat { editor?.chooseTool(at: index) }
                 return true
             }
+            if shift, !event.modifierFlags.contains(.option), code == kVK_ANSI_B {
+                if selection == nil {
+                    selection = highlight
+                    render()
+                }
+                if !event.isARepeat { editor?.toggleBeautify() }
+                return true
+            }
             switch code {
             case kVK_ANSI_A:
                 selection = display(at: pointer).quartzFrame
@@ -684,7 +709,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private func output(_ selection: CGRect) throws -> (image: CGImage, pointSize: CGSize) {
         if let editor {
             guard let image = editor.exportImage() else { throw CocoaError(.fileReadUnknown) }
-            return (image, selection.size)
+            let size = CGSize(width: CGFloat(image.width) / editor.scale,
+                              height: CGFloat(image.height) / editor.scale)
+            return (image, size)
         }
         guard let crop = MicaSurface.cropSelection(selection, from: snapshots) else { throw CocoaError(.fileReadUnknown) }
         return crop

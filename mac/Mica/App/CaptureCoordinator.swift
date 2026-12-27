@@ -71,7 +71,9 @@ import os
         capture = Task(priority: .high) {
             do {
                 try await capturer.capture(interval: interval, geometry: geometry, screens: screens, cursor: cursor,
-                                           present: session.present, candidates: session.updateWindows)
+                                           present: session.present, candidates: { candidates in
+                    session.updateWindows(candidates, cursor: cursor)
+                })
             } catch {
                 if Task.isCancelled { return }
                 session.teardown()
@@ -142,7 +144,8 @@ import os
         formats.action = #selector(NSSavePanel.changeMicaFormat(_:))
         panel.accessoryView = formats
         guard panel.runModal() == .OK, let url = panel.url else { return false }
-        let format: MicaSurface.ImageFormat = formats.indexOfSelectedItem == 0 ? .png : .jpeg(quality: 0.92)
+        let isJPEG = formats.indexOfSelectedItem == 1 || ["jpg", "jpeg"].contains(url.pathExtension.lowercased())
+        let format: MicaSurface.ImageFormat = isJPEG ? .jpeg(quality: 0.92) : .png
         try MicaSurface.writeImage(image, format: format, to: url)
         defaults.set(url.deletingLastPathComponent().path, forKey: "last_dir")
         return true

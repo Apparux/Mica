@@ -73,5 +73,30 @@
     "MAC_SELECT_DISPLAY": [
         "选中整个屏幕", "選取整個螢幕", "Select entire display", "画面全体を選択", "전체 화면 선택",
         "Sélectionner tout l’écran", "Gesamten Bildschirm auswählen", "Seleccionar toda la pantalla"
+    ],
+    "MAC_SC_TOOLS": [
+        "切换标注工具", "切換標註工具", "Switch annotation tools", "注釈ツールを切り替え", "주석 도구 전환",
+        "Changer d’outil d’annotation", "Anmerkungswerkzeug wechseln", "Cambiar herramienta de anotación"
+    ],
+    "MAC_SC_TEXT_STYLE": [
+        "加粗 / 斜体 / 下划线", "粗體 / 斜體 / 底線", "Bold / Italic / Underline", "太字 / 斜体 / 下線",
+        "굵게 / 기울임꼴 / 밑줄", "Gras / Italique / Souligné", "Fett / Kursiv / Unterstrichen",
+        "Negrita / Cursiva / Subrayado"
+    ],
+    "MAC_SC_NUM_STEP": [
+        "调整序号", "調整序號", "Adjust number", "番号を増減", "번호 증감",
+        "Ajuster le numéro", "Nummer anpassen", "Ajustar número"
+    ],
+    "MAC_SC_DELETE": [
+        "删除选中标注", "刪除選取的標註", "Delete selected annotation", "選択した注釈を削除", "선택한 주석 삭제",
+        "Supprimer l’annotation sélectionnée", "Ausgewählte Anmerkung löschen", "Eliminar anotación seleccionada"
+    ],
+    "MAC_PAL_ADD": [
+        "添加颜色", "新增顏色", "Add color", "色を追加", "색상 추가",
+        "Ajouter une couleur", "Farbe hinzufügen", "Añadir color"
+    ],
+    "MAC_PAL_REMOVE": [
+        "删除颜色", "刪除顏色", "Remove color", "色を削除", "색상 삭제",
+        "Supprimer la couleur", "Farbe entfernen", "Eliminar color"
     ]
 }

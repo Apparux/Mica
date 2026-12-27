@@ -7,6 +7,7 @@ import MicaCore
     let renderer: AnnotationRenderer
     let colorSpace: CGColorSpace
     let isPictureMode: Bool
+    private(set) var isBeautifyEnabled: Bool
     let toolbar: AnnotationToolbarView
     let history: AnnotationHistory
     let tester: AnnotationHitTester
@@ -32,6 +33,7 @@ import MicaCore
     private var flags: NSEvent.ModifierFlags = []
     private var pending = false
     private var changed = RECT()
+    private(set) var lastDirtyRect = RECT()
     private var grab: (original: OwnedAnno, start: POINT, code: Int32)?
     private var dragPoint = POINT()
     private var quick: RECT?
@@ -61,6 +63,8 @@ import MicaCore
         self.baseImg = baseImg
         self.colorSpace = colorSpace
         self.isPictureMode = isPictureMode
+        let beautifyOn = isPictureMode ? false : AnnotationConfig.shared.beautifyEnabled
+        self.isBeautifyEnabled = beautifyOn
         clipped = isPictureMode || AnnotationConfig.shared.clipSelection
         canvasRect = RECT(left: 0, top: 0, right: baseImg.raw.w, bottom: baseImg.raw.h)
         desktopRect = canvasRect
@@ -70,7 +74,7 @@ import MicaCore
         tester = AnnotationHitTester(scale: scale)
         let initial = CGRect(x: 0, y: 0, width: CGFloat(baseImg.raw.w) / scale, height: CGFloat(baseImg.raw.h) / scale)
         history = AnnotationHistory(annotations, selection: initial)
-        toolbar = AnnotationToolbarView(renderer: renderer)
+        toolbar = AnnotationToolbarView(renderer: renderer, isPictureMode: isPictureMode, beautifyEnabled: beautifyOn)
         super.init()
         toolbar.session = self
         if !isPictureMode && config.rememberTool { toolbar.activate(config.lastTool) }
@@ -170,6 +174,12 @@ import MicaCore
 
     func chooseTool(at index: Int) {
         selectTool(AnnotationToolbarView.tools[index])
+    }
+
+    func toggleBeautify() {
+        guard !isPictureMode else { return }
+        isBeautifyEnabled.toggle()
+        toolbar.setBeautifySelected(isBeautifyEnabled)
     }
 
     func selectTool(_ id: Int32) {
@@ -490,8 +500,7 @@ import MicaCore
         if quick != nil { return true }
         flags = event.modifierFlags
         if event.type == .leftMouseDown {
-            toolbar.showPopup(nil)
-            toolbar.properties?.closeColors()
+            toolbar.closePopovers()
             if let view = textEditor {
                 if view.item.raw.tool == T_NUMBER && DrawQueue.sync({
                     AnnotationNumberController.box(view.item, layout: AnnotationTextRenderer(view.item)).contains(p)
@@ -694,7 +703,7 @@ import MicaCore
         return smoothed
     }
 
-    @objc private func tick() {
+    @objc func tick() {
         guard pending else { return }
         if grab != nil { editGrab(finish: false) }
         if let active { _ = paint(active, finish: false) }
@@ -735,6 +744,7 @@ import MicaCore
     }
 
     private func refresh(_ rect: RECT, commit: Bool = false) -> Bool {
+        lastDirtyRect = rect
         let updated = DrawQueue.sync {
             committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { source in
                 MicaSurface.withLockedSurf(surface: ioSurface!, ox: canvasRect.left, oy: canvasRect.top, clip: rect) { dst in
@@ -812,6 +822,10 @@ import MicaCore
             }
         }
         if modified {
+            if code == kVK_ANSI_B && flags.contains(.shift) && !isPictureMode {
+                if !event.isARepeat { toggleBeautify() }
+                return true
+            }
             if code == kVK_ANSI_Z {
                 flags.contains(.shift) ? redo() : undo()
                 return true
@@ -884,18 +898,26 @@ import MicaCore
 
     func exportImage() -> CGImage? {
         let rect = selectionRect
+        let cropped: OwnedImg
         if rect.left == canvasRect.left && rect.top == canvasRect.top &&
             rect.right == canvasRect.right && rect.bottom == canvasRect.bottom {
-            return MicaSurface.makeCGImage(from: committedImg, colorSpace: colorSpace)
-        }
-        guard let output = OwnedImg(width: Int(rect.right - rect.left), height: Int(rect.bottom - rect.top))
-        else { return nil }
-        DrawQueue.sync {
-            committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { source in
-                output.withSurf(ox: rect.left, oy: rect.top) { AnnotationRenderer.copy(rect, from: source, to: $0) }
+            cropped = committedImg
+        } else {
+            guard let output = OwnedImg(width: Int(rect.right - rect.left), height: Int(rect.bottom - rect.top))
+            else { return nil }
+            DrawQueue.sync {
+                committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { source in
+                    output.withSurf(ox: rect.left, oy: rect.top) { AnnotationRenderer.copy(rect, from: source, to: $0) }
+                }
             }
+            cropped = output
         }
-        return MicaSurface.makeCGImage(from: output, colorSpace: colorSpace)
+        if isBeautifyEnabled {
+            var prefs = config.beautifyPrefs
+            prefs.enabled = true
+            return MicaSurface.applyBeautify(to: cropped, prefs: prefs, colorSpace: colorSpace)
+        }
+        return MicaSurface.makeCGImage(from: cropped, colorSpace: colorSpace)
     }
 
     func teardown() {
@@ -909,6 +931,12 @@ import MicaCore
         picked = nil
         grab = nil
         quick = nil
+        penCursor = nil
+        desktop = nil
+        onAction = nil
+        onTextEditingChanged = nil
+        samples.removeAll(keepingCapacity: false)
+        holes.removeAll(keepingCapacity: false)
         toolbar.reloadForRemoval()
         toolbar.removeFromSuperview()
         CATransaction.begin()

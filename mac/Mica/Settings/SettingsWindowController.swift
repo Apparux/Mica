@@ -1,6 +1,13 @@
 import AppKit
 
 private final class SettingsWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    override func performClose(_ sender: Any?) {
+        if attachedSheet == nil { close() }
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            event.charactersIgnoringModifiers == "w" {
@@ -13,9 +20,13 @@ private final class SettingsWindow: NSWindow {
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
 }
 
-final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     enum Tab: String, CaseIterable {
-        case general = "TAB_GENERAL", capture = "TAB_CAPTURE", hotkeys = "TAB_HOTKEYS"
+        case general = "TAB_GENERAL"
+        case capture = "TAB_CAPTURE"
+        case annotation = "TAB_ANNOTATION"
+        case beautify = "C_BEAUTIFY_HEAD"
+        case hotkeys = "TAB_HOTKEYS"
 
         @MainActor var label: String {
             let text = L10n.tr(rawValue)
@@ -24,26 +35,23 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
     }
 
-    private let bar = NSToolbar(identifier: "MicaSettings")
     private var tab = Tab.general
     var onClose: (() -> Void)?
     var onRecording: ((Bool) -> Void)?
     var conflict: ((HotkeyAction) -> Bool)?
 
     init() {
-        let panel = SettingsWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        let panel = SettingsWindow(contentRect: .zero, styleMask: [.closable], backing: .buffered, defer: true)
         super.init(window: panel)
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.tabbingMode = .disallowed
         panel.animationBehavior = .none
         panel.delegate = self
-        panel.toolbarStyle = .unifiedCompact
-        panel.titlebarAppearsTransparent = true
-        panel.titleVisibility = .hidden
-        bar.displayMode = .iconOnly
-        bar.delegate = self
-        panel.toolbar = bar
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
         NotificationCenter.default.addObserver(self, selector: #selector(localize),
                                                name: .micaLanguageDidChange, object: nil)
     }
@@ -59,56 +67,92 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         showWindow(nil)
     }
 
-    func windowWillClose(_ notification: Notification) {
-        window?.makeFirstResponder(nil)
-        window?.contentView = nil
-        onClose?()
-    }
-
-    private let pages = NSToolbarItem.Identifier("pages")
-    private lazy var tabs = Tab.allCases.map { page in
-        let button = NSButton(title: page.label, target: self, action: #selector(selectTab))
-        button.isBordered = false
-        button.font = .systemFont(ofSize: 13, weight: .medium)
-        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 88).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 14
-        return button
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, pages]
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, pages, .flexibleSpace]
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        let item = NSToolbarItem(itemIdentifier: id)
-        item.view = NSStackView(views: tabs)
-        return item
-    }
-
-    @objc private func selectTab(_ button: NSButton) {
-        tab = Tab.allCases[tabs.firstIndex(of: button)!]
+    func select(_ destination: Tab) {
+        tab = destination
         reload()
     }
 
+    private func dismissSheet() {
+        guard let sheet = window?.attachedSheet else { return }
+        (sheet.contentView as? AnnotationSettingsView.PaletteEditorView)?.dismissColorPanel()
+        window?.endSheet(sheet, returnCode: .cancel)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        dismissSheet()
+        window?.makeFirstResponder(nil)
+        window?.contentView = nil
+        DrawQueue.sync { DrawQueue.releaseScratch() }
+        onClose?()
+    }
+
+    private lazy var closeButton: NSButton = {
+        let button = NSButton(title: "×", target: window, action: #selector(NSWindow.performClose(_:)))
+        button.isBordered = false
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.font = .systemFont(ofSize: 12)
+        button.wantsLayer = true
+        button.layer?.backgroundColor = NSColor.systemRed.cgColor
+        button.layer?.cornerRadius = 7
+        button.widthAnchor.constraint(equalToConstant: 14).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 14).isActive = true
+        button.setAccessibilitySubrole(.closeButton)
+        return button
+    }()
+    private var tabWidths = [NSLayoutConstraint]()
+    private lazy var tabs: [NSButton] = {
+        let font = NSFont.systemFont(ofSize: 13)
+        return Tab.allCases.map { page in
+            let button = NSButton(title: page.label, target: self, action: #selector(selectTab))
+            button.isBordered = false
+            button.font = font
+            let width = button.widthAnchor.constraint(equalToConstant: 72)
+            width.isActive = true
+            tabWidths.append(width)
+            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 14
+            return button
+        }
+    }()
+    private lazy var tabStack: NSStackView = {
+        let stack = NSStackView(views: tabs)
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        updateTabWidths()
+        return stack
+    }()
+
+    var tabButtons: [NSButton] { tabs }
+
+    private func updateTabWidths() {
+        for (index, page) in Tab.allCases.enumerated() {
+            let text = page.label
+            tabs[index].title = text
+            let needed = ceil((text as NSString).size(withAttributes: [.font: tabs[index].font!]).width) + 20
+            tabWidths[index].constant = max(60, needed)
+        }
+    }
+
+    @objc private func selectTab(_ button: NSButton) {
+        select(Tab.allCases[tabs.firstIndex(of: button)!])
+    }
+
     @objc private func localize() {
-        for (page, button) in zip(Tab.allCases, tabs) { button.title = page.label }
+        updateTabWidths()
         reload()
     }
 
     private func reload() {
         let panel = window!
+        dismissSheet()
         panel.makeFirstResponder(nil)
         let page: SettingsPage
         switch tab {
         case .general: page = GeneralSettingsView()
         case .capture: page = CaptureSettingsView()
+        case .annotation: page = AnnotationSettingsView()
+        case .beautify: page = BeautifySettingsView()
         case .hotkeys:
             let keys = HotkeysSettingsView()
             keys.onRecording = onRecording
@@ -117,26 +161,51 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             page = keys
         }
         page.finish()
-        for (page, button) in zip(Tab.allCases, tabs) {
-            button.layer?.backgroundColor = page == tab ? NSColor.controlAccentColor.cgColor : nil
-            button.contentTintColor = page == tab ? .white : .labelColor
+        tabStack.removeFromSuperview()
+        closeButton.removeFromSuperview()
+        page.addSubview(tabStack)
+        page.addSubview(closeButton)
+        NSLayoutConstraint.activate([
+            tabStack.centerXAnchor.constraint(equalTo: page.centerXAnchor),
+            tabStack.topAnchor.constraint(equalTo: page.topAnchor, constant: 12),
+            tabStack.leadingAnchor.constraint(greaterThanOrEqualTo: page.leadingAnchor, constant: 68),
+            closeButton.centerYAnchor.constraint(equalTo: tabStack.centerYAnchor),
+            closeButton.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 18)
+        ])
+        for (pageTab, button) in zip(Tab.allCases, tabs) {
+            button.layer?.backgroundColor = pageTab == tab ? NSColor.controlAccentColor.cgColor : nil
+            button.contentTintColor = pageTab == tab ? .white : .labelColor
+            button.setAccessibilitySelected(pageTab == tab)
         }
+        closeButton.setAccessibilityLabel(L10n.tr("TR_CLOSE"))
+        panel.setAccessibilityCloseButton(closeButton)
         panel.title = tab.label
         panel.contentView = page
         panel.setContentSize(page.fittingSize)
+        panel.layoutIfNeeded()
     }
 }
 
 class SettingsPage: NSStackView {
     let config = AppConfig.shared
-    private let rowWidth: CGFloat = 520
+    let rowWidth: CGFloat = 520
 
     init() {
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
         spacing = 14
-        edgeInsets = NSEdgeInsets(top: 22, left: 24, bottom: 20, right: 24)
+        edgeInsets = NSEdgeInsets(top: 56, left: 24, bottom: 20, right: 24)
+        wantsLayer = true
+        layer?.cornerRadius = 15
+        layer?.masksToBounds = true
+    }
+
+    override var mouseDownCanMoveWindow: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -160,7 +229,7 @@ class SettingsPage: NSStackView {
     }
 
     func popup(_ items: [String], selected: Int, action: Selector) -> NSPopUpButton {
-        let button = NSPopUpButton()
+        let button = SettingsPopup()
         button.isBordered = false
         button.alignment = .right
         button.addItems(withTitles: items)
@@ -168,6 +237,64 @@ class SettingsPage: NSStackView {
         button.target = self
         button.action = action
         return button
+    }
+
+    // Keep AppKit's tracking, keyboard and accessibility behavior without caching themed bitmaps.
+    private final class SettingsPopup: NSPopUpButton {
+        override func draw(_ dirtyRect: NSRect) {
+            let text = title as NSString
+            let color = isEnabled ? NSColor.labelColor : NSColor.disabledControlTextColor
+            let attributes: [NSAttributedString.Key: Any] = [.font: font!, .foregroundColor: color]
+            let size = text.size(withAttributes: attributes)
+            let x = bounds.width - 13
+            let y = floor(bounds.midY)
+            let origin = CGPoint(x: max(0, x - size.width - 5), y: floor(y - size.height / 2))
+            text.draw(at: origin, withAttributes: attributes)
+
+            let arrow = NSBezierPath()
+            arrow.lineWidth = 1.5
+            arrow.lineCapStyle = .round
+            arrow.lineJoinStyle = .round
+            arrow.move(to: CGPoint(x: x, y: y - 2))
+            arrow.line(to: CGPoint(x: x + 3.5, y: y + 1.5))
+            arrow.line(to: CGPoint(x: x + 7, y: y - 2))
+            color.setStroke()
+            arrow.stroke()
+        }
+    }
+
+    private final class Checkbox: NSButton {
+        override func draw(_ dirtyRect: NSRect) {
+            let box = NSRect(x: 1, y: floor(bounds.midY) - 7, width: 14, height: 14)
+            let shape = NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3)
+            if state == .on {
+                NSColor.controlAccentColor.setFill()
+                shape.fill()
+                let check = NSBezierPath()
+                check.lineWidth = 1.7
+                check.lineCapStyle = .round
+                check.lineJoinStyle = .round
+                check.move(to: CGPoint(x: box.minX + 3.5, y: box.midY))
+                check.line(to: CGPoint(x: box.minX + 6, y: box.maxY - 4))
+                check.line(to: CGPoint(x: box.maxX - 3, y: box.minY + 3.5))
+                NSColor.white.setStroke()
+                check.stroke()
+            }
+            if state == .off {
+                NSColor.secondaryLabelColor.setStroke()
+                shape.stroke()
+            }
+            if isHighlighted {
+                NSColor.black.withAlphaComponent(0.18).setFill()
+                shape.fill()
+            }
+            let origin = CGPoint(x: 20, y: floor(bounds.midY) - 8)
+            (title as NSString).draw(at: origin, withAttributes: [.font: font!, .foregroundColor: NSColor.labelColor])
+        }
+    }
+
+    func option(_ title: String, action: Selector) -> NSButton {
+        Checkbox(checkboxWithTitle: title, target: self, action: action)
     }
 
     func finish() {

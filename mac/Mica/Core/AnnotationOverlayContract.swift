@@ -50,6 +50,7 @@ struct AnnotationDesktop {
     func updateFrozenImage()
     func keyDown(_ event: NSEvent) -> Bool
     func chooseTool(at index: Int)
+    func toggleBeautify()
     func cursor(at point: CGPoint, flags: NSEvent.ModifierFlags, edges: AnnotationEdges) -> NSCursor
     @discardableResult
     func handle(_ event: NSEvent, at point: CGPoint, edges: AnnotationEdges) -> Bool

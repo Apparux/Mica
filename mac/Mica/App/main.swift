@@ -561,7 +561,7 @@ private func requireAnnotation(_ ok: Bool, _ check: String) throws {
         let buttons = editor.toolbar.main.buttons
         let undo = buttons.first { $0.tag == -1 }!
         let redo = buttons.first { $0.tag == -2 }!
-        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -3, -4, -5] &&
+        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -6, -3, -4, -5] &&
                               buttons.allSatisfy { $0.image != nil && $0.target != nil }, "S2-A controls")
         func choose(_ tool: Int32) throws {
             if editor.toolbar.tool != tool { try press(buttons.first { $0.tag == tool }!) }
@@ -1790,11 +1790,11 @@ extension EditCheck {
     }
 
     if mode == "latency" {
-        try await Task.sleep(for: .seconds(1))
+        try await Task.sleep(for: .seconds(2))
         for _ in 1...10 {
             let panel = try await freeze()
             panel.canvas.session!.escape()
-            try await Task.sleep(for: .milliseconds(250))
+            try await Task.sleep(for: .milliseconds(300))
         }
         return
     }
@@ -1831,23 +1831,1216 @@ extension EditCheck {
     try await sample("IDLE_30S")
 }
 
+private func fnv1a64(_ image: OwnedImg) -> UInt64 {
+    let byteCount = Int(image.raw.w) * Int(image.raw.h) * 4
+    return withExtendedLifetime(image) {
+        let bytes = UnsafeRawBufferPointer(start: image.raw.px, count: byteCount)
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in bytes {
+            hash ^= UInt64(byte)
+            hash &*= 0x00000100000001b3
+        }
+        return hash
+    }
+}
+
+@MainActor private func verifyCReferenceParity() throws -> (cases: Int, hash1x: UInt64, hash2x: UInt64) {
+    let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+    var hashes = [UInt64]()
+    var itemCount = 0
+
+    for scale in [1, 2] {
+        let s = Int32(scale)
+        let w = 420 * scale, h = 280 * scale
+        let base = OwnedImg(width: w, height: h)!
+        for i in 0..<(w * h) {
+            let u = UInt32(i)
+            base.raw.px[i] = 0xff000000 | ((u &* 0x9e3779b1 ^ (u >> 5)) & 0xffffff)
+        }
+        func pt(_ x: Int, _ y: Int) -> POINT { POINT(x: Int32(x) * s, y: Int32(y) * s) }
+        func make(_ tool: Int32, color: UInt32 = 0xef4444, size: Int = 4, mode: Int32 = 0,
+                  radius: Int = 0, points: [POINT]) -> OwnedAnno {
+            let a = OwnedAnno()
+            a.raw.tool = tool
+            a.raw.color = color
+            a.raw.size = tool == T_LENS ? Int32(size) : Int32(size) * s
+            a.raw.fill = mode
+            a.raw.radius = Int32(radius) * s
+            a.setPoints(points)
+            return a
+        }
+
+        var scene = [OwnedAnno]()
+        // Rectangles (outline/solid/gradient + rounded) & Ellipses (outline/solid/gradient)
+        for fill in 0...SHAPE_GRADIENT {
+            let x0 = 10 + Int(fill) * 48
+            scene.append(make(T_RECT, color: 0xef4444, size: 3, mode: fill,
+                              points: [pt(x0, 10), pt(x0 + 40, 38)]))
+            scene.append(make(T_RECT, color: 0x2563eb, size: 3, mode: fill, radius: 7,
+                              points: [pt(x0, 44), pt(x0 + 40, 72)]))
+            scene.append(make(T_ELLIPSE, color: 0x16a34a, size: 3, mode: fill,
+                              points: [pt(x0, 78), pt(x0 + 40, 106)]))
+        }
+        // Lines (solid + gradient)
+        scene.append(make(T_LINE, color: 0xf59e0b, size: 4, mode: 0, points: [pt(165, 14), pt(245, 42)]))
+        scene.append(make(T_LINE, color: 0x7c3aed, size: 4, mode: STROKE_GRADIENT, points: [pt(165, 50), pt(245, 78)]))
+        // All 8 arrowheads + curved cubic Bezier arrow (4 control points)
+        for head in ARROW_HEAD_TRIANGLE...ARROW_HEAD_DOT {
+            let y = 114 + Int(head) * 18
+            let flags = (head % 4)
+            scene.append(make(T_ARROW, color: 0x06b6d4, size: 4,
+                              mode: (head << STROKE_HEAD_SHIFT) | Int32(flags),
+                              points: [pt(14, y), pt(124, y + 8)]))
+        }
+        let bezier = make(T_ARROW, color: 0xec4899, size: 5,
+                          mode: (ARROW_HEAD_BARBED << STROKE_HEAD_SHIFT) | STROKE_DASHED | STROKE_GRADIENT,
+                          points: [pt(140, 120), pt(175, 86), pt(225, 174), pt(265, 132)])
+        scene.append(bezier)
+        // Pen polyline
+        scene.append(make(T_PEN, color: 0x0f172a, size: 5,
+                          points: [pt(150, 185), pt(182, 198), pt(208, 176), pt(244, 204), pt(272, 188)]))
+        // Marker 3 modes (freehand, straight line, area rounded)
+        scene.append(make(T_MARKER, color: 0xffff00, size: 14, mode: MARKER_SMART,
+                          points: [pt(262, 18), pt(302, 26), pt(346, 20), pt(396, 30)]))
+        scene.append(make(T_MARKER, color: 0x55ff7f, size: 14, mode: MARKER_LINE,
+                          points: [pt(262, 52), pt(398, 58)]))
+        scene.append(make(T_MARKER, color: 0xffaa00, size: 14, mode: MARKER_AREA, radius: 4,
+                          points: [pt(262, 74), pt(398, 106)]))
+        // Mosaic 3 modes (pixelate, Gaussian blur, brush)
+        scene.append(make(T_MOSAIC, size: 9, mode: 0, points: [pt(282, 118), pt(334, 158)]))
+        scene.append(make(T_MOSAIC, size: 11, mode: MOSAIC_BLUR, points: [pt(342, 118), pt(406, 158)]))
+        scene.append(make(T_MOSAIC, size: 12, mode: MOSAIC_BRUSH,
+                          points: [pt(286, 172), pt(328, 182), pt(374, 170), pt(404, 186)]))
+        // Spotlight (two holes + highlight + post-spot bright mark) & Magnifier lens
+        scene.append(make(T_SPOT, points: [pt(18, 224), pt(76, 266)]))
+        scene.append(make(T_HIGHLIGHT, color: 0x55ffff, size: 4, radius: 4, points: [pt(90, 224), pt(146, 266)]))
+        scene.append(make(T_SPOT, points: [pt(160, 220), pt(236, 268)]))
+        scene.append(make(T_LENS, color: 0xffffff, size: 3, points: [pt(254, 206), pt(334, 268)]))
+        scene.append(make(T_RECT, color: 0xef4444, size: 3, mode: SHAPE_SOLID,
+                          points: [pt(350, 218), pt(404, 266)]))
+        itemCount = scene.count
+
+        // Buffer A: Swift AnnotationSession export (beautify off)
+        AnnotationConfig.shared.beautifyEnabled = false
+        guard let session = AnnotationSession(baseImg: base.copy()!, colorSpace: p3, scale: CGFloat(scale),
+                                              annotations: scene.map { $0.clone() }, isPictureMode: false),
+              let cgA = session.exportImage(),
+              let outA = MicaSurface.copyToOwnedImg(cgA)?.img else {
+            throw AnnotationFailure(check: "parity session \(scale)x")
+        }
+        session.teardown()
+
+        // Buffer B: Direct C11 MicaCore reference call sequence (matching Windows ov_base.S)
+        let refB = base.copy()!
+        DrawQueue.sync {
+            refB.withSurf { dst in
+                let topSpot = scene.lastIndex { $0.raw.tool == T_SPOT }
+                for (idx, item) in scene.enumerated() {
+                    var a = item.raw
+                    if a.tool == T_SPOT {
+                        if idx == topSpot {
+                            let holes = scene.filter { $0.raw.tool == T_SPOT }
+                                .map { rect_corners($0.raw.pt[0], $0.raw.pt[Int($0.raw.npt) - 1]) }
+                            d_spot(&dst, holes, Int32(holes.count))
+                            for y in dst.clip.top..<dst.clip.bottom {
+                                let row = surf_at(&dst, dst.clip.left, y)!
+                                for x in 0..<Int(dst.clip.right - dst.clip.left) { row[x] |= 0xff000000 }
+                            }
+                        }
+                        continue
+                    }
+                    let p0 = a.pt[0], p1 = a.pt[Int(a.npt) - 1]
+                    let r = rect_corners(p0, p1)
+                    let fw = Float(a.size)
+                    switch a.tool {
+                    case T_RECT where a.radius > 0, T_HIGHLIGHT:
+                        ov_style_region(&a, &dst)
+                    case T_RECT where a.fill == SHAPE_GRADIENT, T_ELLIPSE where a.fill == SHAPE_GRADIENT:
+                        ov_style_gradient(&a, &dst)
+                    case T_RECT where a.fill == SHAPE_SOLID:
+                        d_fill(&dst, r, a.color)
+                    case T_RECT:
+                        d_frame(&dst, r, a.size, a.color)
+                    case T_ELLIPSE where a.fill == SHAPE_SOLID:
+                        ov_style_ellipse(&a, &dst)
+                    case T_ELLIPSE:
+                        d_ellipse(&dst, Float(r.left + r.right) * 0.5, Float(r.top + r.bottom) * 0.5,
+                                  Float(r.right - r.left) * 0.5 - fw * 0.5,
+                                  Float(r.bottom - r.top) * 0.5 - fw * 0.5, fw, a.color, 255)
+                    case T_LINE where a.stroke & STROKE_GRADIENT == 0:
+                        d_line(&dst, Float(p0.x) + 0.5, Float(p0.y) + 0.5,
+                               Float(p1.x) + 0.5, Float(p1.y) + 0.5, fw, a.color, 255)
+                    case T_LINE, T_ARROW:
+                        ov_stroke_draw(&a, &dst)
+                    case T_MARKER where a.fill == MARKER_AREA:
+                        ov_marker_render(&a, &dst)
+                    case T_PEN, T_MARKER:
+                        let isMarker = a.tool == T_MARKER
+                        var xy = [Float](repeating: 0, count: Int(a.npt) * 2)
+                        for k in 0..<Int(a.npt) {
+                            xy[k * 2] = Float(a.pt[k].x) + 0.5
+                            xy[k * 2 + 1] = Float(a.pt[k].y) + 0.5
+                        }
+                        d_polyline(&dst, xy, a.npt, fw, a.color, isMarker ? 230 : 255, isMarker)
+                    case T_MOSAIC where a.fill == MOSAIC_BLUR:
+                        d_gaussian_blur(&dst, &dst, r, a.size)
+                    case T_MOSAIC where a.fill == MOSAIC_BRUSH:
+                        d_mosaic_brush(&dst, &dst, a.pt, a.npt, a.size)
+                    case T_MOSAIC:
+                        d_mosaic(&dst, &dst, r, a.size)
+                    case T_LENS:
+                        d_lens(&dst, &dst, r, a.size)
+                        d_frame(&dst, r, max(1, Int32(lroundf(1.5 * Float(scale)))), a.color)
+                    default:
+                        break
+                    }
+                }
+            }
+        }
+        let hashA = fnv1a64(outA)
+        let hashB = fnv1a64(refB)
+        let equalBytes = withExtendedLifetime((outA, refB)) {
+            memcmp(outA.raw.px, refB.raw.px, w * h * 4) == 0
+        }
+        try requireAnnotation(equalBytes && hashA == hashB,
+                              "FNV-1a mismatch \(scale)x: Swift=\(String(format: "%016llx", hashA)) C=\(String(format: "%016llx", hashB))")
+        hashes.append(hashA)
+    }
+    return (itemCount, hashes[0], hashes[1])
+}
+
+@MainActor private func checkS2D(suite: String) throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer {
+        defaults.setPersistentDomain(saved ?? [:], forName: suite)
+        AppConfig.shared.lang = "auto"
+        AppConfig.shared.theme = "auto"
+    }
+
+    let config = AnnotationConfig.shared
+    let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+
+    // 1. 10 presets × 7 frames × 3 paddings beautify_apply, beautify_render_preview, beautify_render_swatch
+    try requireAnnotation(!config.beautifyEnabled &&
+                          config.beautifyPreset == Int32(BEAUTIFY_BG_OCEAN) &&
+                          config.beautifyPadding == Int32(BEAUTIFY_PAD_COMPACT) &&
+                          config.beautifyFrame == Int32(BEAUTIFY_FRAME_NONE) &&
+                          config.beautifyShadow && config.beautifyRound, "beautify defaults")
+    for (idx, name) in AnnotationConfig.beautifyPresetNames.enumerated() {
+        defaults.set(name, forKey: "beautify_preset")
+        try requireAnnotation(config.beautifyPreset == Int32(idx), "parse preset \(name)")
+    }
+    for (idx, name) in AnnotationConfig.beautifyFrameNames.enumerated() {
+        defaults.set(name, forKey: "beautify_frame")
+        try requireAnnotation(config.beautifyFrame == Int32(idx), "parse frame \(name)")
+    }
+    defaults.set("mbp-black", forKey: "beautify_frame")
+    try requireAnnotation(config.beautifyFrame == Int32(BEAUTIFY_FRAME_MBP_BLACK), "mbp-black alias")
+    defaults.set("mbp-silver", forKey: "beautify_frame")
+    try requireAnnotation(config.beautifyFrame == Int32(BEAUTIFY_FRAME_MBP_SILVER), "mbp-silver alias")
+    for (idx, name) in AnnotationConfig.beautifyPaddingNames.enumerated() {
+        defaults.set(name, forKey: "beautify_padding")
+        try requireAnnotation(config.beautifyPadding == Int32(idx), "parse padding \(name)")
+    }
+    config.resetBeautifyDefaults()
+
+    let sampleSrc = OwnedImg(width: 112, height: 76)!
+    for y in 0..<76 {
+        for x in 0..<112 {
+            sampleSrc.raw.px[y * 112 + x] = 0xff000000 | UInt32((x * 2 + 20) << 16 | (y * 2 + 40) << 8 | 210)
+        }
+    }
+    var matrixCombos = 0
+    for preset in 0..<Int32(BEAUTIFY_BG_COUNT) {
+        let lightSwatch = MicaSurface.renderBeautifySwatch(width: 88, height: 44, preset: preset, dark: false)
+        let darkSwatch = MicaSurface.renderBeautifySwatch(width: 88, height: 44, preset: preset, dark: true)
+        try requireAnnotation(lightSwatch != nil && darkSwatch != nil &&
+                              lightSwatch!.width == 88 && lightSwatch!.height == 44, "swatch \(preset)")
+        if preset == Int32(BEAUTIFY_BG_TRANSPARENT) {
+            let lData = lightSwatch!.dataProvider!.data! as Data
+            let dData = darkSwatch!.dataProvider!.data! as Data
+            try requireAnnotation(lData != dData, "transparent checkerboard light vs dark")
+        }
+        for frame in 0..<Int32(BEAUTIFY_FRAME_COUNT) {
+            for pad in 0..<Int32(BEAUTIFY_PAD_COUNT) {
+                let prefs = BeautifyPrefs(enabled: true, preset: preset, padding: pad, frame: frame,
+                                          shadow: true, round: true)
+                guard let out = MicaSurface.applyBeautify(to: sampleSrc, prefs: prefs, colorSpace: p3),
+                      let pvLight = MicaSurface.renderBeautifyPreview(width: 220, height: 110, prefs: prefs, dark: false),
+                      let pvDark = MicaSurface.renderBeautifyPreview(width: 220, height: 110, prefs: prefs, dark: true)
+                else {
+                    throw AnnotationFailure(check: "beautify matrix \(preset)/\(frame)/\(pad)")
+                }
+                let expectAlpha: CGImageAlphaInfo = preset == Int32(BEAUTIFY_BG_TRANSPARENT) ? .first : .noneSkipFirst
+                try requireAnnotation(out.width > 112 && out.height > 76 && out.colorSpace == p3 &&
+                                      out.alphaInfo == expectAlpha &&
+                                      (pvLight.dataProvider!.data! as Data) != (pvDark.dataProvider!.data! as Data),
+                                      "beautify output \(preset)/\(frame)/\(pad)")
+                matrixCombos += 1
+            }
+        }
+    }
+    print("PASS 10 presets × 7 frames × 3 paddings (\(matrixCombos) combos) beautify_apply, preview (light/dark) and swatch")
+
+    // 2. BEAUTIFY_BG_TRANSPARENT straight-alpha PNG / pasteboard (corners alpha==0, zero white halo) & white-flattened JPEG (#FFFFFF corners)
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("mica-s2d-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+
+    var shadowSamples = 0
+    var haloMismatches = 0
+    var jpegCorners = Set<UInt32>()
+    for frame in [Int32(BEAUTIFY_FRAME_NONE), Int32(BEAUTIFY_FRAME_GLASS)] {
+        let prefs = BeautifyPrefs(enabled: true, preset: Int32(BEAUTIFY_BG_TRANSPARENT),
+                                  padding: Int32(BEAUTIFY_PAD_STANDARD), frame: frame, shadow: true, round: true)
+        var cOut = Img()
+        var cAlpha = false
+        let cOK = DrawQueue.sync {
+            var p = prefs
+            return withExtendedLifetime(sampleSrc) {
+                beautify_apply(sampleSrc.raw.px, sampleSrc.raw.w, sampleSrc.raw.w, sampleSrc.raw.h, &p, &cOut, &cAlpha)
+            }
+        }
+        try requireAnnotation(cOK && cAlpha && cOut.px != nil, "C transparent beautify")
+        defer { img_destroy(&cOut) }
+        let ow = Int(cOut.w), oh = Int(cOut.h)
+
+        guard let cg = MicaSurface.applyBeautify(to: sampleSrc, prefs: prefs, colorSpace: p3) else {
+            throw AnnotationFailure(check: "applyBeautify transparent")
+        }
+        try requireAnnotation(cg.alphaInfo == .first && cg.byteOrderInfo == .order32Little &&
+                              cg.width == ow && cg.height == oh, "straight alpha CGImage")
+
+        let pngURL = tempDir.appendingPathComponent("transparent-\(frame).png")
+        let jpgURL = tempDir.appendingPathComponent("transparent-\(frame).jpg")
+        try MicaSurface.writeImage(cg, format: .png, to: pngURL)
+        try MicaSurface.writeImage(cg, format: .jpeg(quality: 0.92), to: jpgURL)
+        try MicaSurface.copyToPasteboard(cg, pointSize: CGSize(width: ow / 2, height: oh / 2), to: board)
+
+        for pngSource in [try Data(contentsOf: pngURL), board.data(forType: .png)!] {
+            let src = CGImageSourceCreateWithData(pngSource as CFData, nil)!
+            let dec = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCache: false] as CFDictionary)!
+            try requireAnnotation(dec.width == ow && dec.height == oh && dec.alphaInfo == .last &&
+                                  dec.bitsPerPixel == 32, "decoded PNG straight RGBA")
+            let pixels = dec.dataProvider!.data! as Data
+            let bpr = dec.bytesPerRow
+            func rgba(_ x: Int, _ y: Int) -> (UInt8, UInt8, UInt8, UInt8) {
+                let o = y * bpr + x * 4
+                return (pixels[o], pixels[o + 1], pixels[o + 2], pixels[o + 3])
+            }
+            for (cx, cy) in [(0, 0), (ow - 1, 0), (0, oh - 1), (ow - 1, oh - 1)] {
+                try requireAnnotation(rgba(cx, cy).3 == 0, "PNG corner (\(cx),\(cy)) alpha != 0")
+            }
+            var semiCount = 0
+            for y in 0..<oh {
+                for x in 0..<ow {
+                    let expected = cOut.px[y * ow + x]
+                    let ea = UInt8((expected >> 24) & 255)
+                    let er = UInt8((expected >> 16) & 255)
+                    let eg = UInt8((expected >> 8) & 255)
+                    let eb = UInt8(expected & 255)
+                    let (ar, ag, ab, aa) = rgba(x, y)
+                    if aa > 0 && aa < 255 {
+                        semiCount += 1
+                        if (ar, ag, ab, aa) != (er, eg, eb, ea) { haloMismatches += 1 }
+                    } else {
+                        try requireAnnotation(aa == ea && (aa == 0 || (ar == er && ag == eg && ab == eb)),
+                                              "pixel mismatch at (\(x),\(y))")
+                    }
+                }
+            }
+            shadowSamples += semiCount
+            try requireAnnotation(semiCount > 200, "expected semi-transparent shadow/bezel pixels")
+        }
+
+        let tiffData = board.data(forType: .tiff)!
+        let tiffDec = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(tiffData as CFData, nil)!, 0, nil)!
+        let tiffPixels = MicaSurface.copyToOwnedImg(tiffDec)!.img
+        try requireAnnotation(tiffDec.width == ow && tiffDec.height == oh &&
+                              tiffPixels.raw.px[0] >> 24 == 0, "TIFF corner transparent")
+
+        guard let flat = MicaSurface.flattenStraightAlphaToWhite(cg) else {
+            throw AnnotationFailure(check: "flattenStraightAlphaToWhite")
+        }
+        try requireAnnotation(flat.alphaInfo == .noneSkipFirst, "flattened alphaInfo")
+        let flatImg = MicaSurface.copyToOwnedImg(flat)!.img
+        for (cx, cy) in [(0, 0), (ow - 1, 0), (0, oh - 1), (ow - 1, oh - 1)] {
+            try requireAnnotation(flatImg.raw.px[cy * ow + cx] & 0xffffff == 0xffffff, "flattened corner white")
+        }
+
+        let jpgDec = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(jpgURL as CFURL, nil)!, 0, nil)!
+        let jpgImg = MicaSurface.copyToOwnedImg(jpgDec)!.img
+        for (cx, cy) in [(0, 0), (ow - 1, 0), (0, oh - 1), (ow - 1, oh - 1)] {
+            let rgb = jpgImg.raw.px[cy * ow + cx] & 0xffffff
+            jpegCorners.insert(rgb)
+            try requireAnnotation(rgb == 0xffffff, "JPEG corner (\(cx),\(cy)) expected #FFFFFF got \(String(format: "%06X", rgb))")
+        }
+    }
+    try requireAnnotation(haloMismatches == 0, "transparent pixels with mismatched channels: \(haloMismatches)")
+    print("PASS BEAUTIFY_BG_TRANSPARENT straight-alpha PNG (4 corners alpha==0), TIFF transparency and white-flattened JPEG")
+    print(String(format: "VERIFY_ALPHA samples=%d transparent_alpha_halo=%d jpeg_corners=%06X",
+                 shadowSamples, haloMismatches, jpegCorners.first!))
+
+    // 3. Standalone isPictureMode == true contract (pure memory, zero ScreenCapturer / OverlayPanel / OverlaySessionController)
+    DrawQueue.sync { DrawQueue.releaseScratch() }
+    let existingOverlaysBefore = NSApp.windows.compactMap { $0 as? OverlayPanel }.count
+    config.beautifyEnabled = true
+    config.beautifyPreset = Int32(BEAUTIFY_BG_OCEAN)
+    config.beautifyFrame = Int32(BEAUTIFY_FRAME_MACOS)
+
+    let picW = 217, picH = 149
+    let picBase = OwnedImg(width: picW, height: picH)!
+    for i in 0..<(picW * picH) {
+        picBase.raw.px[i] = 0xff000000 | UInt32(((i * 37) & 0xff) << 16 | ((i * 17) & 0xff) << 8 | ((i * 53) & 0xff))
+    }
+    let presetRect = OwnedAnno()
+    presetRect.raw.tool = T_RECT
+    presetRect.raw.color = 0xef4444
+    presetRect.raw.size = 4
+    presetRect.raw.fill = SHAPE_SOLID
+    presetRect.setPoints([POINT(x: 18, y: 20), POINT(x: 86, y: 74)])
+
+    let presetArrow = OwnedAnno()
+    presetArrow.raw.tool = T_ARROW
+    presetArrow.raw.color = 0x2563eb
+    presetArrow.raw.size = 5
+    presetArrow.raw.stroke = (ARROW_HEAD_TAPERED << STROKE_HEAD_SHIFT) | STROKE_GRADIENT
+    presetArrow.setPoints([POINT(x: 96, y: 34), POINT(x: 132, y: 12), POINT(x: 166, y: 92), POINT(x: 198, y: 68)])
+
+    guard let picSession = AnnotationSession(baseImg: picBase.copy()!, colorSpace: p3, scale: 2,
+                                             annotations: [presetRect.clone(), presetArrow.clone()],
+                                             isPictureMode: true) else {
+        throw AnnotationFailure(check: "init isPictureMode")
+    }
+    let existingOverlaysDuring = NSApp.windows.compactMap { $0 as? OverlayPanel }.count
+    try requireAnnotation(existingOverlaysBefore == 0 && existingOverlaysDuring == 0, "zero OverlayPanel created")
+    try requireAnnotation(!picSession.isBeautifyEnabled &&
+                          picSession.toolbar.beautifyButton == nil &&
+                          !picSession.toolbar.main.buttons.contains { $0.tag == AnnotationToolbarView.beautifyTag },
+                          "picture mode hides beautify button")
+    let confirmBtn = picSession.toolbar.main.buttons.first { $0.tag == -5 }!
+    try requireAnnotation(confirmBtn.toolTip == L10n.tr("PIN_EDIT_DONE") &&
+                          confirmBtn.accessibilityLabel() == L10n.tr("PIN_EDIT_DONE"),
+                          "picture mode PIN_EDIT_DONE label")
+    picSession.toggleBeautify()
+    let shiftCmdB = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+                                     timestamp: 0, windowNumber: 0, context: nil, characters: "B",
+                                     charactersIgnoringModifiers: "b", isARepeat: false, keyCode: UInt16(kVK_ANSI_B))!
+    _ = picSession.keyDown(shiftCmdB)
+    try requireAnnotation(!picSession.isBeautifyEnabled, "picture mode ignores beautify toggle")
+
+    let picExpected2 = picBase.copy()!
+    DrawQueue.sync {
+        picExpected2.withSurf { picSession.renderer.replay([presetRect, presetArrow], on: $0) }
+    }
+    let picExport2 = picSession.exportImage()!
+    let picActual2 = MicaSurface.copyToOwnedImg(picExport2)!.img
+    try requireAnnotation(picExport2.width == picW && picExport2.height == picH &&
+                          fnv1a64(picActual2) == fnv1a64(picExpected2),
+                          "picture mode export 1:1 dimensions and preset pixels")
+
+    picSession.selectTool(T_ELLIPSE)
+    try requireAnnotation(picSession.toolbar.properties?.buttons.contains { $0.toolTip == L10n.tr("COLOR_SAMPLE") } == false,
+                          "picture mode hides screen eyedropper")
+    config.fill = 0
+    config[color: T_ELLIPSE] = 0x16a34a
+    config[size: T_ELLIPSE] = 3
+    for (idx, pt) in [CGPoint(x: 20, y: 42), CGPoint(x: 55, y: 58), CGPoint(x: 88, y: 70)].enumerated() {
+        let type: NSEvent.EventType = idx == 0 ? .leftMouseDown : (idx == 2 ? .leftMouseUp : .leftMouseDragged)
+        let ev = NSEvent.mouseEvent(with: type, location: pt, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                    context: nil, eventNumber: idx, clickCount: 1, pressure: 1)!
+        picSession.handle(ev, at: pt)
+    }
+    let picExport3 = picSession.exportImage()!
+    let picActual3 = MicaSurface.copyToOwnedImg(picExport3)!.img
+    let picExpected3 = picBase.copy()!
+    DrawQueue.sync {
+        picExpected3.withSurf { picSession.renderer.replay(picSession.history.annotations, on: $0) }
+    }
+    try requireAnnotation(picSession.history.annotations.count == 3 &&
+                          picExport3.width == picW && picExport3.height == picH &&
+                          fnv1a64(picActual3) == fnv1a64(picExpected3) &&
+                          fnv1a64(picActual3) != fnv1a64(picActual2),
+                          "picture mode append stroke")
+    picSession.undo()
+    let picAfterUndo = MicaSurface.copyToOwnedImg(picSession.exportImage()!)!.img
+    try requireAnnotation(fnv1a64(picAfterUndo) == fnv1a64(picActual2), "picture mode undo exact")
+    picSession.redo()
+    let picAfterRedo = MicaSurface.copyToOwnedImg(picSession.exportImage()!)!.img
+    try requireAnnotation(fnv1a64(picAfterRedo) == fnv1a64(picActual3), "picture mode redo exact")
+    picSession.teardown()
+    config.resetBeautifyDefaults()
+    print("PASS standalone AnnotationSession(isPictureMode: true) contract: hidden beautify, PIN_EDIT_DONE, 217×149 1:1 export, append + undo/redo exact")
+
+    // 4. Fixed OvAnno full tool combination Swift AnnotationRenderer vs direct C reference FNV-1a 64-bit hash 100% equal
+    let parity = try verifyCReferenceParity()
+    print(String(format: "PASS %d-item all-tool OvAnno scene Swift vs C reference FNV-1a 100%% identical (1x=%016llx, 2x=%016llx)",
+                 parity.cases, parity.hash1x, parity.hash2x))
+
+    print(String(format: "VERIFY_M7 cases=%d hash1x=%016llx hash2x=%016llx picture_mode=PASS",
+                 parity.cases, parity.hash1x, parity.hash2x))
+
+    // 5. Preferences 5 tabs × 8 languages layout check, dual palette 1..12 persistence & reset, and toolbar Shift+Cmd+B
+    let settings = SettingsWindowController()
+    defer { settings.close() }
+    try requireAnnotation(SettingsWindowController.Tab.allCases == [.general, .capture, .annotation, .beautify, .hotkeys],
+                          "five preference tabs")
+    settings.present(.general)
+    guard let win = settings.window else { throw AnnotationFailure(check: "settings window") }
+
+    func verifyNoOverflow(in root: NSView, context: String) throws {
+        let bounds = root.bounds.insetBy(dx: -1.5, dy: -1.5)
+        func walk(_ view: NSView) throws {
+            guard !view.isHidden else { return }
+            if view !== root {
+                let frame = view.convert(view.bounds, to: root)
+                try requireAnnotation(bounds.contains(frame),
+                                      "overflow in \(context): \(type(of: view)) frame=\(frame) root=\(root.bounds)")
+            }
+            if let field = view as? NSTextField, field.maximumNumberOfLines == 1 || field.usesSingleLineMode,
+               field.lineBreakMode != .byTruncatingMiddle {
+                let needed = ceil((field.stringValue as NSString).size(withAttributes: [.font: field.font!]).width)
+                try requireAnnotation(field.bounds.width + 4 >= needed,
+                                      "text clipped in \(context): '\(field.stringValue)' \(field.bounds.width) < \(needed)")
+            }
+            if let button = view as? NSButton, !(view is NSPopUpButton), !button.title.isEmpty {
+                let font = button.font ?? .systemFont(ofSize: 13)
+                let needed = ceil((button.title as NSString).size(withAttributes: [.font: font]).width)
+                try requireAnnotation(button.bounds.width + 4 >= needed,
+                                      "button clipped in \(context): '\(button.title)' \(button.bounds.width) < \(needed)")
+            }
+            for child in view.subviews { try walk(child) }
+        }
+        try walk(root)
+    }
+
+    let requiredShortcutKeys = ["⌘1–⌘9", "⌘Z / ⇧⌘Z", "⌘E", "⇧⌘B", "⌘B / ⌘I / ⌘U", "+ / -", "⌫"]
+    for language in L10n.languages {
+        AppConfig.shared.lang = language
+        let tabButtons = settings.tabButtons
+        try requireAnnotation(tabButtons.count == 5, "5 tab buttons \(language)")
+        for btn in tabButtons {
+            let needed = ceil((btn.title as NSString).size(withAttributes: [.font: btn.font!]).width)
+            let inWin = btn.convert(btn.bounds, to: nil)
+            try requireAnnotation(!btn.title.isEmpty && btn.bounds.width >= needed &&
+                                  inWin.minX >= 60 && inWin.maxX <= win.frame.width - 8,
+                                  "tab bar clipped \(language): '\(btn.title)' frame=\(inWin) win=\(win.frame.width)")
+        }
+        for (tab, button) in zip(SettingsWindowController.Tab.allCases, tabButtons) {
+            try press(button)
+            win.layoutIfNeeded()
+            win.displayIfNeeded()
+            try requireAnnotation(win.title == tab.label, "tab selection \(language)/\(tab.rawValue)")
+            guard let content = win.contentView else { throw AnnotationFailure(check: "content \(tab)") }
+            try verifyNoOverflow(in: content, context: "\(language)/\(tab.rawValue)")
+        }
+        let builtIn = HotkeysSettingsView.builtInShortcuts()
+        for key in requiredShortcutKeys {
+            try requireAnnotation(builtIn.contains { $0.keys == key && !$0.description.isEmpty && !$0.description.hasPrefix("MAC_") },
+                                  "missing built-in shortcut \(key) in \(language)")
+        }
+    }
+    AppConfig.shared.lang = "zh-Hans"
+
+    // BeautifySettingsView appearance, click + arrow keys, and reset
+    settings.select(.beautify)
+    guard let beautifyPage = win.contentView as? BeautifySettingsView else {
+        throw AnnotationFailure(check: "BeautifySettingsView")
+    }
+    for theme in ["light", "dark"] {
+        AppConfig.shared.theme = theme
+        win.layoutIfNeeded()
+        beautifyPage.previewCard.display()
+        beautifyPage.swatchGrid.display()
+    }
+    AppConfig.shared.theme = "auto"
+    let cell0 = beautifyPage.swatchGrid.cellRect(for: 0)
+    let clickLoc = beautifyPage.swatchGrid.convert(CGPoint(x: cell0.midX, y: cell0.midY), to: nil)
+    beautifyPage.swatchGrid.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: clickLoc,
+                                                               modifierFlags: [], timestamp: 0,
+                                                               windowNumber: win.windowNumber, context: nil,
+                                                               eventNumber: 1, clickCount: 1, pressure: 1)!)
+    try requireAnnotation(config.beautifyPreset == Int32(BEAUTIFY_BG_TRANSPARENT), "swatch mouse click")
+    for (keyCode, expected) in [(kVK_RightArrow, BEAUTIFY_BG_WHITE),
+                                (kVK_DownArrow, BEAUTIFY_BG_VIOLET),
+                                (kVK_LeftArrow, BEAUTIFY_BG_SUNSET),
+                                (kVK_UpArrow, BEAUTIFY_BG_TRANSPARENT)] {
+        let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                  windowNumber: win.windowNumber, context: nil, characters: "",
+                                  charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(keyCode))!
+        beautifyPage.swatchGrid.keyDown(with: ev)
+        try requireAnnotation(config.beautifyPreset == Int32(expected), "swatch key \(keyCode)")
+    }
+    config.beautifyEnabled = true
+    config.beautifyFrame = Int32(BEAUTIFY_FRAME_MBP_BLACK)
+    config.beautifyPadding = Int32(BEAUTIFY_PAD_WIDE)
+    config.beautifyShadow = false
+    config.beautifyRound = false
+    beautifyPage.resetPage()
+    try requireAnnotation(!config.beautifyEnabled &&
+                          config.beautifyPreset == Int32(BEAUTIFY_BG_OCEAN) &&
+                          config.beautifyFrame == Int32(BEAUTIFY_FRAME_NONE) &&
+                          config.beautifyPadding == Int32(BEAUTIFY_PAD_COMPACT) &&
+                          config.beautifyShadow && config.beautifyRound, "beautify resetPage")
+
+    // AnnotationSettingsView & Dual Palette Editor 1..12 colors add/edit/drag-reorder/delete/reset
+    settings.select(.annotation)
+    guard let annoPage = win.contentView as? AnnotationSettingsView else {
+        throw AnnotationFailure(check: "AnnotationSettingsView")
+    }
+    guard let row = annoPage.arrangedSubviews.first as? NSStackView,
+          let sameColor = row.arrangedSubviews.first as? NSButton,
+          let edit = row.arrangedSubviews.last as? NSButton else {
+        throw AnnotationFailure(check: "edit palette button")
+    }
+    let original = config.sameColor
+    sameColor.performClick(nil)
+    try requireAnnotation(config.sameColor != original, "checkbox action")
+    sameColor.performClick(nil)
+    try requireAnnotation(config.sameColor == original, "checkbox restore")
+    try press(edit)
+    guard let palEditor = win.attachedSheet?.contentView as? AnnotationSettingsView.PaletteEditorView,
+          let footer = palEditor.arrangedSubviews.last as? NSStackView,
+          let ok = footer.arrangedSubviews.last as? NSButton else {
+        throw AnnotationFailure(check: "palette sheet")
+    }
+    palEditor.layoutSubtreeIfNeeded()
+    try requireAnnotation(palEditor.drafts[0].count == 8 && palEditor.drafts[1].count == 6, "initial palette counts")
+    // Grow both palettes to 12 and verify 13th is rejected
+    while palEditor.drafts[0].count < 12 {
+        try requireAnnotation(palEditor.addColor(group: 0, rgb: UInt32(0x102030 + palEditor.drafts[0].count)), "add common")
+    }
+    while palEditor.drafts[1].count < 12 {
+        try requireAnnotation(palEditor.addColor(group: 1, rgb: UInt32(0xa0b0c0 + palEditor.drafts[1].count)), "add marker")
+    }
+    try requireAnnotation(!palEditor.addColor(group: 0, rgb: 0x111111) &&
+                          !palEditor.addColor(group: 1, rgb: 0x222222) &&
+                          palEditor.drafts[0].count == 12 && palEditor.drafts[1].count == 12, "max 12 enforced")
+    try requireAnnotation(palEditor.setColor(group: 0, index: 0, rgb: 0xabcdef), "edit swatch 0")
+    // Drag-reorder swatch 0 -> slot 3 via mouse events on SwatchCanvasView
+    let slot0 = palEditor.canvas.swatchRect(group: 0, slot: 0)
+    let slot3 = palEditor.canvas.swatchRect(group: 0, slot: 3)
+    for (type, pt) in [(NSEvent.EventType.leftMouseDown, CGPoint(x: slot0.midX, y: slot0.midY)),
+                       (.leftMouseDragged, CGPoint(x: slot0.midX + 12, y: slot0.midY)),
+                       (.leftMouseDragged, CGPoint(x: slot3.midX, y: slot3.midY)),
+                       (.leftMouseUp, CGPoint(x: slot3.midX, y: slot3.midY))] {
+        let loc = palEditor.canvas.convert(pt, to: nil)
+        palEditor.canvas.performMouse(type: type, locationInWindow: loc)
+    }
+    try requireAnnotation(palEditor.drafts[0][3] == 0xabcdef, "drag reorder swatch 0 -> 3")
+    palEditor.apply()
+    try requireAnnotation(config.commonPalette.count == 12 && config.markerPalette.count == 12 &&
+                          config.commonPalette[3] == 0xabcdef, "12-color persistence")
+
+    // Shrink both palettes down to 1 and verify deletion below 1 is rejected
+    while palEditor.drafts[0].count > 1 {
+        try requireAnnotation(palEditor.removeColor(group: 0, index: 0), "remove common")
+    }
+    while palEditor.drafts[1].count > 1 {
+        try requireAnnotation(palEditor.removeColor(group: 1, index: 0), "remove marker")
+    }
+    try requireAnnotation(!palEditor.removeColor(group: 0, index: 0) &&
+                          !palEditor.removeColor(group: 1, index: 0) &&
+                          palEditor.drafts[0].count == 1 && palEditor.drafts[1].count == 1, "min 1 enforced")
+    try press(ok)
+    try requireAnnotation(config.commonPalette.count == 1 && config.markerPalette.count == 1, "1-color persistence")
+
+    // Reset palettes & annotation page
+    config.sameColor = false
+    config.reedit = .textOnly
+    config.quickMark = false
+    config.penCursor = .dot
+    config.rememberTool = true
+    config.clipSelection = false
+    annoPage.resetPage()
+    try requireAnnotation(config.sameColor &&
+                          config.commonPalette == AnnotationConfig.defaultCommonPalette &&
+                          config.markerPalette == AnnotationConfig.defaultMarkerPalette &&
+                          config.reedit == .on && config.quickMark && config.penCursor == .crossDot &&
+                          !config.rememberTool && config.clipSelection, "annotation resetPage")
+
+    // Capture-mode toolbar beautify button + Shift+Cmd+B / Shift+Ctrl+B toggle
+    let capSession = AnnotationSession(baseImg: sampleSrc.copy()!, colorSpace: p3, scale: 2,
+                                       annotations: [], isPictureMode: false)!
+    try requireAnnotation(!capSession.isBeautifyEnabled && capSession.toolbar.beautifyButton != nil, "capture beautify button")
+    try press(capSession.toolbar.beautifyButton!)
+    try requireAnnotation(capSession.isBeautifyEnabled && capSession.exportImage()!.width > 112, "toolbar beautify on")
+    let shiftCtrlB = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control, .shift],
+                                      timestamp: 0, windowNumber: 0, context: nil, characters: "B",
+                                      charactersIgnoringModifiers: "b", isARepeat: false, keyCode: UInt16(kVK_ANSI_B))!
+    try requireAnnotation(capSession.keyDown(shiftCtrlB) && !capSession.isBeautifyEnabled &&
+                          capSession.exportImage()!.width == 112, "Shift+Ctrl+B toggle off")
+    try requireAnnotation(capSession.keyDown(shiftCmdB) && capSession.isBeautifyEnabled, "Shift+Cmd+B toggle on")
+    capSession.teardown()
+
+    guard let close = win.accessibilityCloseButton() as? NSButton else {
+        throw AnnotationFailure(check: "settings close button")
+    }
+    try press(close)
+    try requireAnnotation(!win.isVisible && win.contentView == nil, "settings close button teardown")
+    settings.present(.beautify)
+    win.cancelOperation(nil)
+    try requireAnnotation(!win.isVisible && win.contentView == nil, "settings Escape teardown")
+    print("PASS 5 preference tabs × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
+}
+
+private extension AnnotationSettingsView.SwatchCanvasView {
+    func performMouse(type: NSEvent.EventType, locationInWindow: CGPoint) {
+        let ev = NSEvent.mouseEvent(with: type, location: locationInWindow, modifierFlags: [],
+                                    timestamp: 0, windowNumber: window?.windowNumber ?? 0,
+                                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        switch type {
+        case .leftMouseDown: mouseDown(with: ev)
+        case .leftMouseDragged: mouseDragged(with: ev)
+        case .leftMouseUp: mouseUp(with: ev)
+        default: break
+        }
+    }
+}
+
+@MainActor private func checkS2DDesktop(suite: String) async throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer { defaults.setPersistentDomain(saved ?? [:], forName: suite) }
+
+    let coordinator = CaptureCoordinator()
+    let screens = NSScreen.screens
+    let geometry = DisplayGeometry(screens: screens)
+    let desktopContent = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("mica-s2d-desk-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    for (index, screen) in screens.enumerated() {
+        if index > 0 {
+            try await Task.sleep(for: .milliseconds(1300))
+            try requireAnnotation(!NSApp.windows.contains { $0 is OverlayPanel }, "idle overlay panels retained")
+        }
+        coordinator.startCapture()
+        let deadline = ContinuousClock.now + .seconds(8)
+        while NSApp.windows.compactMap({ $0 as? OverlayPanel }).filter(\.isVisible).count < screens.count {
+            if .now > deadline { throw AnnotationFailure(check: "desktop capture") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard let panel = NSApp.windows.compactMap({ $0 as? OverlayPanel }).first(where: { $0.screen == screen }),
+              let overlay = panel.canvas.session else { throw AnnotationFailure(check: "desktop panel") }
+        defer { if coordinator.isOverlayActive { overlay.teardown() } }
+
+        let scale = screen.backingScaleFactor
+        let frame = geometry.toQuartz(screen.frame)
+        panel.makeKey()
+        func send(_ type: NSEvent.EventType, _ p: CGPoint) {
+            let loc = CGPoint(x: p.x, y: frame.height - p.y)
+            NSApp.sendEvent(NSEvent.mouseEvent(with: type, location: loc, modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: panel.windowNumber, context: nil,
+                                              eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+        let sel = CGRect(x: 120, y: 120, width: 320, height: 200)
+        send(.leftMouseDown, sel.origin)
+        send(.leftMouseDragged, CGPoint(x: sel.maxX, y: sel.maxY))
+        send(.leftMouseUp, CGPoint(x: sel.maxX, y: sel.maxY))
+        guard let editor = overlay.editor as? AnnotationSession else { throw AnnotationFailure(check: "desktop editor") }
+        let driver = EditCheck(panel: panel, editor: editor, origin: sel.origin, desktop: true)
+        try press(editor.toolbar.main.buttons[0])
+        driver.drag(CGPoint(x: 30, y: 30), CGPoint(x: 240, y: 150))
+        // Deselect so UI handle CAShapeLayers do not sit above the 1:1 IOSurface pixels on screen.
+        editor.selectTool(T_PEN)
+
+        // Verify live 1:1 un-beautified canvas on screen matches IOSurface even after Shift+Cmd+B enables beautify
+        try driver.key(kVK_ANSI_B, [.command, .shift])
+        try requireAnnotation(editor.isBeautifyEnabled, "desktop Shift+Cmd+B")
+        let display = desktopContent.displays.first { $0.displayID == screen.displayID }!
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        CATransaction.flush()
+        try await Task.sleep(for: .milliseconds(120))
+        let wPx = Int(frame.width * scale), hPx = Int(frame.height * scale)
+        let liveFrame: CGImage
+        if #available(macOS 26.0, *) {
+            let capture = SCScreenshotConfiguration()
+            capture.width = wPx
+            capture.height = hPx
+            capture.showsCursor = false
+            capture.displayIntent = .local
+            capture.dynamicRange = .sdr
+            guard let img = try await SCScreenshotManager.captureScreenshot(contentFilter: filter,
+                                                                            configuration: capture).sdrImage else {
+                throw AnnotationFailure(check: "desktop SDR")
+            }
+            liveFrame = img
+        } else {
+            let capCfg = SCStreamConfiguration()
+            capCfg.width = wPx
+            capCfg.height = hPx
+            capCfg.showsCursor = false
+            liveFrame = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: capCfg)
+        }
+        let inner = CGRect(x: sel.minX + 16, y: sel.minY + 16, width: 260, height: 150)
+        let clip = MicaSurface.pixelRect(inner, scale: scale)
+        let screenImg = MicaSurface.copyToOwnedImg(liveFrame.cropping(to: DisplayPx(clip: clip).rect)!)!.img
+        let localClip = MicaSurface.pixelRect(CGRect(x: 16, y: 16, width: 260, height: 150), scale: scale)
+        let diff = DrawQueue.sync {
+            var count = 0
+            MicaSurface.withLockedSurf(surface: editor.ioSurface!, clip: localClip) { surf in
+                for y in 0..<Int(screenImg.raw.h) {
+                    let row = surf.px + (y + Int(localClip.top)) * Int(surf.stride) + Int(localClip.left)
+                    for x in 0..<Int(screenImg.raw.w) where row[x] != screenImg.raw.px[y * Int(screenImg.raw.w) + x] {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+        try requireAnnotation(diff == 0, "desktop live canvas 1:1 diff=\(diff)")
+
+        let config = AnnotationConfig.shared
+        config.beautifyPreset = Int32(BEAUTIFY_BG_TRANSPARENT)
+        config.beautifyFrame = Int32(BEAUTIFY_FRAME_MACOS)
+        let pngURL = tempDir.appendingPathComponent("desk-\(screen.displayID).png")
+        let jpgURL = tempDir.appendingPathComponent("desk-\(screen.displayID).jpg")
+        let autoDir = tempDir.appendingPathComponent("auto-\(screen.displayID)", isDirectory: true)
+        defaults.set(true, forKey: "also_save")
+        defaults.set(autoDir.path, forKey: "save_dir")
+        overlay.onSave = { image, _ in
+            try MicaSurface.writeImage(image, format: .png, to: pngURL)
+            try MicaSurface.writeImage(image, format: .jpeg(quality: 0.92), to: jpgURL)
+            return false
+        }
+        overlay.pasteboard = board
+        try press(editor.toolbar.main.buttons.first { $0.tag == -3 }!)
+        try press(editor.toolbar.main.buttons.first { $0.tag == -5 }!)
+        coordinator.flushSaves()
+        let files = try FileManager.default.contentsOfDirectory(at: autoDir, includingPropertiesForKeys: nil)
+        guard files.count == 1, let clip = board.data(forType: .png) else {
+            throw AnnotationFailure(check: "desktop copy and auto-save")
+        }
+        let pngDec = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(pngURL as CFURL, nil)!, 0, nil)!
+        let jpgDec = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(jpgURL as CFURL, nil)!, 0, nil)!
+        let jpgPixels = MicaSurface.copyToOwnedImg(jpgDec)!.img
+        let pngPixels = pngDec.dataProvider!.data! as Data
+        try requireAnnotation(pngDec.width > Int(sel.width * scale) && pngDec.alphaInfo == .last &&
+                              pngPixels[3] == 0 && (jpgPixels.raw.px[0] & 0xffffff) == 0xffffff,
+                              "desktop beautify exports")
+        for data in [clip, try Data(contentsOf: files[0])] {
+            let decoded = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(data as CFData, nil)!, 0, nil)!
+            try requireAnnotation(decoded.width == pngDec.width && decoded.height == pngDec.height &&
+                                  decoded.colorSpace == pngDec.colorSpace && decoded.dataProvider!.data! as Data == pngPixels,
+                                  "desktop beautified PNG, clipboard and auto-save differ")
+        }
+        print("PASS desktop \(screen.localizedName) \(Int(scale))x frame=\(frame) Shift+Cmd+B live 1:1 diff=0, transparent macOS-frame PNG/clipboard/auto-save identical & white JPEG")
+    }
+
+    // Present 5-tab SettingsWindowController on live desktop and cycle all 5 tabs
+    let settings = SettingsWindowController()
+    for tab in SettingsWindowController.Tab.allCases {
+        settings.present(tab)
+        settings.window?.displayIfNeeded()
+        try await Task.sleep(for: .milliseconds(60))
+    }
+    settings.close()
+    print("PASS live 5-tab Preferences")
+}
+
+private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
+    var displayCalls = 0
+    func display(_ layer: CALayer) { displayCalls += 1 }
+}
+
+@MainActor func measureS2(
+    _ mode: String,
+    capture: () -> Void,
+    preferences: (SettingsWindowController.Tab) -> SettingsWindowController
+) async throws {
+    enum Failure: Error { case mode, handshake, timeout, selection, teardown, verification(String) }
+
+    func sample(_ phase: String) async throws {
+        print("PHASE=\(phase) pid=\(getpid())")
+        fflush(stdout)
+        let ack = await Task.detached { readLine() }.value
+        guard ack == "sampled" else { throw Failure.handshake }
+    }
+
+    func freeze() async throws -> OverlayPanel {
+        capture()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while .now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            let panels = NSApp.windows.compactMap { $0 as? OverlayPanel }.filter(\.isVisible)
+            if panels.count == NSScreen.screens.count,
+               let panel = panels.first(where: { $0.canvas.sampledColor != nil }) { return panel }
+        }
+        throw Failure.timeout
+    }
+
+    func select(_ panel: OverlayPanel, width: CGFloat = 340, height: CGFloat = 220) throws {
+        let start = CGPoint(x: max(40, panel.frame.width / 4), y: max(60, panel.frame.height / 3))
+        let end = CGPoint(x: start.x + width, y: start.y + height)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: type == .leftMouseDown ? start : end,
+                                          modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: panel.windowNumber, context: nil, eventNumber: 0,
+                                          clickCount: 1, pressure: 1)!
+            panel.sendEvent(event)
+            if type == .leftMouseDragged && panel.canvas.sampledColor == nil { throw Failure.selection }
+        }
+    }
+
+    if mode == "latency" {
+        try await Task.sleep(for: .seconds(2))
+        for _ in 1...10 {
+            let panel = try await freeze()
+            panel.canvas.session!.escape()
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        return
+    }
+
+    if mode == "brush5k" {
+        let wPx = 5120, hPx = 2880
+        let scale: CGFloat = 2
+        let wPt = CGFloat(wPx) / scale, hPt = CGFloat(hPx) / scale
+        let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+        guard let base = OwnedImg(width: wPx, height: hPx) else {
+            throw Failure.verification("5K OwnedImg allocation")
+        }
+        for i in 0..<(wPx * hPx) {
+            base.raw.px[i] = 0xff000000 | UInt32((i & 0xff) << 16 | ((i >> 8) & 0xff) << 8 | 0x58)
+        }
+        guard let frozenCG = MicaSurface.makeCGImage(from: base, colorSpace: p3),
+              let editorBase = base.copy(),
+              let editor = AnnotationSession(baseImg: editorBase, colorSpace: p3, scale: scale,
+                                             annotations: [], isPictureMode: false) else {
+            throw Failure.verification("5K session setup")
+        }
+        let frame = CGRect(x: 0, y: 0, width: wPt, height: hPt)
+        let snapshot = DisplaySnapshot(displayID: 5000, appKitFrame: frame, quartzFrame: frame,
+                                       safeTopInset: 0, scale: scale, colorSpace: .displayP3, cgImage: frozenCG)
+        let panel = OverlayPanel()
+        panel.setFrame(frame.offsetBy(dx: -16000, dy: -16000), display: false)
+        panel.canvas.show(snapshot)
+        panel.canvas.render(rect: frame, editing: true, dimensions: "5120 × 2880", safeTop: 0)
+        panel.canvas.mount(editor, rect: frame, controls: true, safeTop: 0)
+        defer {
+            editor.teardown()
+            panel.park()
+        }
+
+        guard let bgLayer = panel.canvas.layer?.sublayers?.first else {
+            throw Failure.verification("background layer missing")
+        }
+        let initialBgContents = bgLayer.contents as AnyObject?
+        let probe = BackgroundRedrawProbe()
+        bgLayer.delegate = probe
+        defer { bgLayer.delegate = nil }
+
+        let config = AnnotationConfig.shared
+        config[size: T_PEN] = 6
+        config[size: T_MARKER] = 20
+        config.marker = MARKER_SMART
+
+        func runStroke(tool: Int32, yBase: CGFloat, steps: Int) -> (times: [Double], maxDirtyPct: Double) {
+            editor.selectTool(tool)
+            let startPt = CGPoint(x: 120, y: yBase)
+            editor.handle(NSEvent.mouseEvent(with: .leftMouseDown, location: startPt, modifierFlags: [],
+                                             timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                             eventNumber: 0, clickCount: 1, pressure: 1)!, at: startPt)
+            var times = [Double]()
+            times.reserveCapacity(steps)
+            var maxPct = 0.0
+            let totalPixels = Double(wPx * hPx)
+            for step in 1...steps {
+                let x = 120 + CGFloat(step) * 18
+                let y = yBase + sin(CGFloat(step) * 0.25) * 32
+                let pt = CGPoint(x: x, y: y)
+                let t0 = now_ms()
+                editor.handle(NSEvent.mouseEvent(with: .leftMouseDragged, location: pt, modifierFlags: [],
+                                                 timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                                 eventNumber: step, clickCount: 1, pressure: 1)!, at: pt)
+                editor.tick()
+                let elapsed = now_ms() - t0
+                times.append(elapsed)
+                let d = editor.lastDirtyRect
+                let area = Double(max(0, d.right - d.left)) * Double(max(0, d.bottom - d.top))
+                maxPct = max(maxPct, (area / totalPixels) * 100.0)
+            }
+            let endPt = CGPoint(x: 120 + CGFloat(steps) * 18, y: yBase)
+            editor.handle(NSEvent.mouseEvent(with: .leftMouseUp, location: endPt, modifierFlags: [],
+                                             timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                             eventNumber: steps + 1, clickCount: 1, pressure: 1)!, at: endPt)
+            return (times, maxPct)
+        }
+
+        // Warm-up 4-step stroke then undo so cold caches don't skew steady-state drag measurement
+        _ = runStroke(tool: T_PEN, yBase: 200, steps: 4)
+        editor.undo()
+
+        let penRun = runStroke(tool: T_PEN, yBase: 520, steps: 120)
+        let markerRun = runStroke(tool: T_MARKER, yBase: 920, steps: 120)
+        let bgUnchanged = (bgLayer.contents as AnyObject?) === initialBgContents
+        let bgRedraws = probe.displayCalls + (bgUnchanged ? 0 : 1)
+
+        func stats(_ values: [Double]) -> (p50: Double, p95: Double, max: Double) {
+            let sorted = values.sorted()
+            let p50 = sorted[sorted.count / 2]
+            let idx95 = min(sorted.count - 1, Int(ceil(Double(sorted.count) * 0.95)) - 1)
+            return (p50, sorted[idx95], sorted.last!)
+        }
+        let penStats = stats(penRun.times)
+        let markerStats = stats(markerRun.times)
+        let allStats = stats(penRun.times + markerRun.times)
+        let maxDirty = max(penRun.maxDirtyPct, markerRun.maxDirtyPct)
+
+        print(String(format: "BRUSH5K canvas=5120x2880 steps=120+120 pen_p50=%.3f pen_p95=%.3f pen_max=%.3f marker_p50=%.3f marker_p95=%.3f marker_max=%.3f all_p50=%.3f all_p95=%.3f all_max=%.3f max_dirty_pct=%.4f bg_redraws=%d",
+                     penStats.p50, penStats.p95, penStats.max,
+                     markerStats.p50, markerStats.p95, markerStats.max,
+                     allStats.p50, allStats.p95, allStats.max,
+                     maxDirty, bgRedraws))
+        guard penStats.p95 <= 4.0, markerStats.p95 <= 4.0, allStats.p95 <= 4.0,
+              maxDirty < 5.0, bgRedraws == 0 else {
+            throw Failure.verification("5K brush threshold failed")
+        }
+        return
+    }
+
+    if mode == "verify" {
+        // M8: Display P3 IOSurface preview == clipboard PNG == saved PNG (0 pixel diff) + negative-origin dual-screen
+        let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+        let w = 320, h = 200
+        let src = OwnedImg(width: w, height: h)!
+        for i in 0..<(w * h) { src.raw.px[i] = 0xff000000 | UInt32((i * 19) & 0xffffff) }
+        let mark = OwnedAnno()
+        mark.raw.tool = T_ARROW
+        mark.raw.color = 0xef4444
+        mark.raw.size = 6
+        mark.raw.stroke = (ARROW_HEAD_TAPERED << STROKE_HEAD_SHIFT) | STROKE_GRADIENT
+        mark.setPoints([POINT(x: 24, y: 30), POINT(x: 110, y: 16), POINT(x: 190, y: 174), POINT(x: 288, y: 150)])
+        AnnotationConfig.shared.beautifyEnabled = false
+        guard let session = AnnotationSession(baseImg: src.copy()!, colorSpace: p3, scale: 2,
+                                              annotations: [mark], isPictureMode: false),
+              let exported = session.exportImage(),
+              let surface = session.ioSurface else {
+            throw Failure.verification("M8 session")
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mica-m8-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let pngURL = dir.appendingPathComponent("m8.png")
+        try MicaSurface.writeImage(exported, format: .png, to: pngURL)
+        try MicaSurface.copyToPasteboard(exported, pointSize: CGSize(width: 160, height: 100), to: board)
+        let savedDec = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(pngURL as CFURL, nil)!, 0, nil)!
+        let clipDec = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(board.data(forType: .png)! as CFData, nil)!, 0, nil)!
+        let savedImg = MicaSurface.copyToOwnedImg(savedDec)!
+        let clipImg = MicaSurface.copyToOwnedImg(clipDec)!
+        let surfaceDiff = DrawQueue.sync {
+            var diff = 0
+            MicaSurface.withLockedSurf(surface: surface, clip: RECT(left: 0, top: 0, right: Int32(w), bottom: Int32(h))) { surf in
+                for y in 0..<h {
+                    let row = surf.px + y * Int(surf.stride)
+                    for x in 0..<w {
+                        let px = row[x]
+                        if px != savedImg.img.raw.px[y * w + x] || px != clipImg.img.raw.px[y * w + x] {
+                            diff += 1
+                        }
+                    }
+                }
+            }
+            return diff
+        }
+        session.teardown()
+        guard surfaceDiff == 0, savedImg.colorSpace == p3, clipImg.colorSpace == p3 else {
+            throw Failure.verification("M8 preview/export diff=\(surfaceDiff)")
+        }
+        let geometry = DisplayGeometry(primaryHeight: 982)
+        let local = CGRect(x: 32, y: 20, width: 210, height: 135)
+        let expected = MicaSurface.copyToOwnedImg(exported.cropping(to: local)!)!.img
+        let config = AnnotationConfig.shared
+        config.beautifyEnabled = true
+        config.beautifyFrame = Int32(BEAUTIFY_FRAME_BROWSER)
+        let reference = MicaSurface.applyBeautify(to: expected, prefs: config.beautifyPrefs, colorSpace: p3)!
+        for origin in [CGPoint(x: -w, y: 0), CGPoint(x: 0, y: -h)] {
+            let frame = CGRect(origin: origin, size: CGSize(width: w, height: h))
+            let snap = DisplaySnapshot(displayID: 77, appKitFrame: geometry.toAppKit(frame), quartzFrame: frame,
+                                       safeTopInset: 0, scale: 1, colorSpace: .displayP3, cgImage: exported)
+            let selection = local.offsetBy(dx: origin.x, dy: origin.y)
+            guard let crop = MicaSurface.cropSelection(selection, from: [snap]),
+                  let pixels = MicaSurface.copyToOwnedImg(crop.image),
+                  let editor = AnnotationSession(baseImg: pixels.img, colorSpace: p3, scale: 1,
+                                                 annotations: [], isPictureMode: false) else {
+                throw Failure.verification("negative display selection")
+            }
+            defer { editor.teardown() }
+            editor.attach(AnnotationDesktop(initial: selection, bounds: frame, frozen: { _ in nil }, windowAt: { _ in nil }))
+            try requireAnnotation(editor.exportImage()?.dataProvider?.data as Data? == reference.dataProvider?.data as Data?,
+                                  "negative display offset \(origin)")
+        }
+        print("VERIFY_M8 preview_export_diff=\(surfaceDiff) icc=DisplayP3 neg_origin=PASS")
+        return
+    }
+
+    guard mode == "stress" else { throw Failure.mode }
+    let defaults = AppConfig.shared.defaults
+    defaults.set(false, forKey: "exit_ask")
+    try await Task.sleep(for: .seconds(10))
+    try await sample("BASELINE")
+
+    let file = URL(filePath: "build/s2-metrics/selection-\(getpid()).png")
+    let presets: [Int32] = [
+        Int32(BEAUTIFY_BG_OCEAN), Int32(BEAUTIFY_BG_TRANSPARENT), Int32(BEAUTIFY_BG_AURORA),
+        Int32(BEAUTIFY_BG_SUNSET), Int32(BEAUTIFY_BG_WHITE)
+    ]
+    let frames: [Int32] = [
+        Int32(BEAUTIFY_FRAME_MACOS), Int32(BEAUTIFY_FRAME_GLASS), Int32(BEAUTIFY_FRAME_BROWSER),
+        Int32(BEAUTIFY_FRAME_STACK), Int32(BEAUTIFY_FRAME_MBP_BLACK)
+    ]
+
+    for round in 1...20 {
+        let panel = try await freeze()
+        let overlay = panel.canvas.session!
+        try select(panel)
+        try await Task.sleep(for: .milliseconds(30))
+        guard let editor = overlay.editor as? AnnotationSession else { throw Failure.selection }
+
+        try autoreleasepool {
+            let config = AnnotationConfig.shared
+            let origin = editor.history.selection.origin
+            let driver = EditCheck(panel: panel, editor: editor, origin: origin, desktop: false)
+
+            // 1. T_RECT
+            config.fill = 0
+            editor.selectTool(T_RECT)
+            driver.drag(CGPoint(x: 16, y: 16), CGPoint(x: 96, y: 72))
+            // 2. T_ELLIPSE
+            editor.selectTool(T_ELLIPSE)
+            driver.drag(CGPoint(x: 108, y: 16), CGPoint(x: 186, y: 72), .option)
+            // 3. T_LINE
+            editor.selectTool(T_LINE)
+            driver.drag(CGPoint(x: 198, y: 20), CGPoint(x: 312, y: 44), .option)
+            // 4. T_ARROW + curve bend (CTRL_A -> 4-point Bezier)
+            editor.selectTool(T_ARROW)
+            driver.drag(CGPoint(x: 198, y: 66), CGPoint(x: 316, y: 92), .option)
+            let handle = try driver.handle(2)
+            driver.drag(handle, CGPoint(x: handle.x, y: handle.y - 18))
+            // 5. T_PEN (50-point freehand stroke)
+            editor.selectTool(T_PEN)
+            driver.mouse(.leftMouseDown, CGPoint(x: 20, y: 96), flags: .option)
+            for step in 1..<50 {
+                let pt = CGPoint(x: 20 + CGFloat(step) * 5.5, y: 96 + sin(CGFloat(step) * 0.3) * 10)
+                driver.mouse(step == 49 ? .leftMouseUp : .leftMouseDragged, pt, flags: .option)
+            }
+            // 6. T_MARKER (freehand highlighter)
+            config.marker = MARKER_SMART
+            editor.selectTool(T_MARKER)
+            driver.mouse(.leftMouseDown, CGPoint(x: 20, y: 124), flags: .option)
+            for step in 1...12 {
+                let pt = CGPoint(x: 20 + CGFloat(step) * 20, y: 124 + CGFloat(step % 3) * 2)
+                driver.mouse(step == 12 ? .leftMouseUp : .leftMouseDragged, pt, flags: .option)
+            }
+            // 7. T_MOSAIC (Gaussian blur)
+            config.mosaic = MOSAIC_BLUR
+            editor.selectTool(T_MOSAIC)
+            driver.drag(CGPoint(x: 20, y: 144), CGPoint(x: 112, y: 196), .option)
+            // 8. T_TEXT (multi-line CJK + Latin)
+            editor.selectTool(T_TEXT)
+            let textPt = CGPoint(x: 126, y: 144)
+            driver.mouse(.leftMouseDown, textPt, flags: .option)
+            driver.mouse(.leftMouseUp, textPt, flags: .option)
+            editor.textEditor?.insertText("Mica S2\n标注 \(round)", replacementRange: NSRange(location: 0, length: 0))
+            _ = editor.commitTextEdit()
+            // 9. T_NUMBER (callout box with text)
+            config.numberStyle = NUM_STYLE_CARD
+            editor.selectTool(T_NUMBER)
+            let numPt = CGPoint(x: 230, y: 156)
+            driver.mouse(.leftMouseDown, numPt, flags: .option)
+            driver.mouse(.leftMouseUp, numPt, flags: .option)
+            editor.textEditor?.insertText("步骤 \(round)", replacementRange: NSRange(location: 0, length: 0))
+            _ = editor.commitTextEdit()
+            // 10. T_SPOT (spotlight)
+            editor.selectTool(T_SPOT)
+            driver.drag(CGPoint(x: 16, y: 16), CGPoint(x: 190, y: 110), .option)
+            // 11. T_LENS (magnifier)
+            editor.selectTool(T_LENS)
+            driver.drag(CGPoint(x: 244, y: 14), CGPoint(x: 320, y: 74), .option)
+
+            let marks = editor.history.annotations
+            try requireAnnotation(marks.map { $0.raw.tool } == AnnotationToolbarView.tools &&
+                                  marks[3].raw.npt == 4 && marks[4].raw.npt == 50 &&
+                                  marks[6].raw.fill == MOSAIC_BLUR && marks[7].text.contains("\n") &&
+                                  marks[8].numberStyle == NUM_STYLE_CARD && !marks[8].text.isEmpty,
+                                  "round \(round) incomplete annotations")
+            for _ in 0..<5 { editor.undo() }
+            try requireAnnotation(editor.history.annotations.count == 6, "round \(round) undo")
+            for _ in 0..<3 { editor.redo() }
+            try requireAnnotation(editor.history.annotations.count == 9, "round \(round) redo")
+        }
+
+        if round == 20 { try await sample("PEAK") }
+        if round.isMultiple(of: 2) {
+            overlay.escape()
+        } else {
+            let idx = (round / 2) % presets.count
+            AnnotationConfig.shared.beautifyPreset = presets[idx]
+            AnnotationConfig.shared.beautifyFrame = frames[idx]
+            if !editor.isBeautifyEnabled { editor.toggleBeautify() }
+            overlay.onSave = { image, _ in
+                try MicaSurface.writeImage(image, format: .png, to: file)
+                return true
+            }
+            overlay.save()
+            try FileManager.default.removeItem(at: file)
+        }
+        guard !overlay.hasActiveEscapeHotKey, !panel.isVisible else { throw Failure.teardown }
+
+        // Open Preferences, switch between「标注」and「美化」tabs (rendering live preview & swatches), then close
+        do {
+            let settings = preferences(.annotation)
+            settings.window?.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(45))
+            settings.select(.beautify)
+            settings.window?.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(45))
+            settings.close()
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        print("ROUND=\(round) screens=\(NSScreen.screens.count) tools=11 result=\(round.isMultiple(of: 2) ? "cancel" : "beautify-png")")
+        fflush(stdout)
+    }
+    AnnotationConfig.shared.resetBeautifyDefaults()
+
+    let end = ContinuousClock.now
+    try await Task.sleep(until: end + .seconds(5), clock: .continuous)
+    try await sample("IDLE_5S")
+    try await Task.sleep(until: end + .seconds(30), clock: .continuous)
+    try await sample("IDLE_30S")
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        guard index + 1 < args.count, ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c"].contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
-            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c|s2a|s2b|s2c\n".utf8))
+        let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d"]
+        guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
+            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c|s2a|s2b|s2c|s2d\n".utf8))
             exit(1)
         }
         do {
             let test = args[index + 1]
-            if test == "s2a" || test == "s2b" || test == "s2c" {
+            if ["s2a", "s2b", "s2c", "s2d"].contains(test) {
                 if args.contains("--desktop") {
                     Task {
                         do {
                             if test == "s2a" { try await checkAnnotationDesktop(suite: suite) }
                             if test == "s2b" { try await checkS2BDesktop(suite: suite) }
                             if test == "s2c" { try await checkS2CDesktop(suite: suite) }
+                            if test == "s2d" { try await checkS2DDesktop(suite: suite) }
                             print("\(test.uppercased())_DESKTOP_OK")
                             exit(0)
                         } catch {
@@ -1860,6 +3053,7 @@ MainActor.assumeIsolated {
                 if test == "s2a" { try checkS2A(suite: suite) }
                 if test == "s2b" { try checkS2B(suite: suite) }
                 if test == "s2c" { try checkS2C(suite: suite) }
+                if test == "s2d" { try checkS2D(suite: suite) }
                 print("\(test.uppercased())_SELF_TEST_OK")
                 exit(0)
             }

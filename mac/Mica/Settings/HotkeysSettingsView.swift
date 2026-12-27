@@ -61,13 +61,33 @@ final class HotkeysSettingsView: SettingsPage {
         refresh()
     }
 
+    static func builtInShortcuts() -> [(keys: String, description: String)] {
+        func clean(_ key: String) -> String {
+            L10n.tr(key).trimmingCharacters(in: CharacterSet(charactersIn: " :："))
+        }
+        let redo = L10n.tr("TIP_REDO").components(separatedBy: "  ").first!
+        return [
+            ("Enter / ⌘C", clean("SC_COPY")),
+            ("⌘S", clean("SC_SAVE")),
+            ("⌘A", clean("MAC_SELECT_DISPLAY")),
+            ("⌘R", clean("SC_SIZE")),
+            ("⌘1–⌘9", clean("MAC_SC_TOOLS")),
+            ("⌘Z / ⇧⌘Z", "\(clean("SC_UNDO")) / \(redo)"),
+            ("⌘E", clean("P_ANNO_REEDIT")),
+            ("⇧⌘B", clean("SC_BEAUTIFY")),
+            ("⌘B / ⌘I / ⌘U", clean("MAC_SC_TEXT_STYLE")),
+            ("+ / -", clean("MAC_SC_NUM_STEP")),
+            ("⌫", clean("MAC_SC_DELETE")),
+            ("C", clean("SC_COLOR")),
+            ("Shift", "HEX ↔ RGB"),
+            ("← ↑ ↓ → / WASD", clean("SC_NUDGE")),
+            ("Esc", clean("SC_CANCEL"))
+        ]
+    }
+
     @objc private func showBuiltIn() {
         window?.makeFirstResponder(nil)
-        let commands = [
-            ("Enter / ⌘C", title("SC_COPY")), ("⌘S", title("SC_SAVE")), ("⌘A", title("MAC_SELECT_DISPLAY")),
-            ("⌘R", title("SC_SIZE")), ("C", title("SC_COLOR")), ("Shift", "HEX ↔ RGB"),
-            ("← ↑ ↓ → / WASD", title("SC_NUDGE")), ("Esc", title("SC_CANCEL"))
-        ]
+        let commands = Self.builtInShortcuts()
         let grid = NSGridView(views: commands.map { keys, description in
             [NSTextField(labelWithString: description), NSTextField(labelWithString: keys)]
         })

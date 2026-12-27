@@ -78,11 +78,88 @@ enum MicaSurface {
         let data = withExtendedLifetime(image) {
             Data(bytes: image.raw.px, count: w * h * 4)
         }
+        return makeCGImage(data: data, width: w, height: h, colorSpace: colorSpace, alphaInfo: alphaInfo)
+    }
+
+    private static func makeCGImage(data: Data, width: Int, height: Int, colorSpace: CGColorSpace,
+                                    alphaInfo: CGImageAlphaInfo) -> CGImage? {
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         let format: CGBitmapInfo = [.byteOrder32Little, CGBitmapInfo(rawValue: alphaInfo.rawValue)]
-        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
                        space: colorSpace, bitmapInfo: format, provider: provider,
                        decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    static func applyBeautify(to source: OwnedImg, prefs: BeautifyPrefs, colorSpace: CGColorSpace) -> CGImage? {
+        var out = Img()
+        var hasAlpha = false
+        let ok = DrawQueue.sync {
+            var prefs = prefs
+            return withExtendedLifetime(source) {
+                beautify_apply(source.raw.px, source.raw.w, source.raw.w, source.raw.h, &prefs, &out, &hasAlpha)
+            }
+        }
+        guard ok else { return nil }
+        let width = Int(out.w), height = Int(out.h)
+        // The provider keeps the C allocation alive through pasteboard encoding and asynchronous saves.
+        let data = Data(bytesNoCopy: out.px, count: width * height * 4, deallocator: .custom { [out] _, _ in
+            var image = out
+            img_destroy(&image)
+        })
+        // bt_over_pixel returns straight alpha.
+        return makeCGImage(data: data, width: width, height: height, colorSpace: colorSpace,
+                           alphaInfo: hasAlpha ? .first : .noneSkipFirst)
+    }
+
+    static func renderBeautifyPreview(width: Int, height: Int, prefs: BeautifyPrefs, dark: Bool) -> CGImage? {
+        renderSettingsImage(width: width, height: height) { pixels, w, h in
+            var prefs = prefs
+            beautify_render_preview(pixels, w, w, h, &prefs, dark)
+        }
+    }
+
+    static func renderBeautifySwatch(width: Int, height: Int, preset: Int32, dark: Bool) -> CGImage? {
+        renderSettingsImage(width: width, height: height) { pixels, w, h in
+            beautify_render_swatch(pixels, w, w, h, preset, dark)
+        }
+    }
+
+    private static func renderSettingsImage(width: Int, height: Int,
+                                            draw: (UnsafeMutablePointer<UInt32>, Int32, Int32) -> Void) -> CGImage? {
+        var data = Data(count: width * height * 4)
+        data.withUnsafeMutableBytes { bytes in
+            DrawQueue.sync {
+                draw(bytes.bindMemory(to: UInt32.self).baseAddress!, Int32(width), Int32(height))
+            }
+        }
+        return makeCGImage(data: data, width: width, height: height,
+                           colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, alphaInfo: .noneSkipFirst)
+    }
+
+    static func flattenStraightAlphaToWhite(_ image: CGImage) -> CGImage? {
+        guard let raw = image.dataProvider?.data else { return nil }
+        let width = image.width, height = image.height
+        var data = Data(count: width * height * 4)
+        withExtendedLifetime(raw) {
+            let pixels = CFDataGetBytePtr(raw)!
+            data.withUnsafeMutableBytes { bytes in
+                let dst = bytes.bindMemory(to: UInt8.self)
+                for y in 0..<height {
+                    let row = pixels + y * image.bytesPerRow
+                    for x in 0..<width {
+                        let offset = (y * width + x) * 4
+                        let alpha = Int(row[x * 4 + 3])
+                        let white = 255 * (255 - alpha) + 127
+                        for channel in 0..<3 {
+                            dst[offset + channel] = UInt8((Int(row[x * 4 + channel]) * alpha + white) / 255)
+                        }
+                        dst[offset + 3] = 255
+                    }
+                }
+            }
+        }
+        return makeCGImage(data: data, width: width, height: height, colorSpace: image.colorSpace!,
+                           alphaInfo: .noneSkipFirst)
     }
 
     static func cropSelection(_ quartzSel: CGRect, from snapshots: [DisplaySnapshot])
@@ -126,22 +203,29 @@ enum MicaSurface {
     }
 
     private static func encoded(_ image: CGImage, format: ImageFormat) throws -> Data {
-        let type: UTType
-        let properties: CFDictionary?
-        switch format {
-        case .png:
-            type = .png
-            properties = nil
-        case .jpeg(let quality):
-            type = .jpeg
-            properties = [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+        try autoreleasepool {
+            let type: UTType
+            let properties: CFDictionary?
+            var output = image
+            switch format {
+            case .png:
+                type = .png
+                properties = nil
+            case .jpeg(let quality):
+                type = .jpeg
+                properties = [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+                if image.alphaInfo == .first && image.byteOrderInfo == .order32Little && image.bitsPerPixel == 32 {
+                    guard let flattened = flattenStraightAlphaToWhite(image) else { throw CocoaError(.fileWriteUnknown) }
+                    output = flattened
+                }
+            }
+            let data = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil)
+            else { throw CocoaError(.fileWriteUnknown) }
+            CGImageDestinationAddImage(destination, output, properties)
+            guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+            return data as Data
         }
-        let data = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil)
-        else { throw CocoaError(.fileWriteUnknown) }
-        CGImageDestinationAddImage(destination, image, properties)
-        guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
-        return data as Data
     }
 
     static func writeImage(_ image: CGImage, format: ImageFormat, to url: URL) throws {
@@ -149,11 +233,13 @@ enum MicaSurface {
     }
 
     @MainActor static func copyToPasteboard(_ image: CGImage, pointSize: CGSize, to pasteboard: NSPasteboard = .general) throws {
-        let item = NSPasteboardItem()
-        guard let tiff = NSImage(cgImage: image, size: pointSize).tiffRepresentation,
-              item.setData(try encoded(image, format: .png), forType: .png),
-              item.setData(tiff, forType: .tiff) else { throw CocoaError(.fileWriteUnknown) }
-        pasteboard.clearContents()
-        guard pasteboard.writeObjects([item]) else { throw CocoaError(.fileWriteUnknown) }
+        try autoreleasepool {
+            let item = NSPasteboardItem()
+            guard let tiff = NSImage(cgImage: image, size: pointSize).tiffRepresentation,
+                  item.setData(try encoded(image, format: .png), forType: .png),
+                  item.setData(tiff, forType: .tiff) else { throw CocoaError(.fileWriteUnknown) }
+            pasteboard.clearContents()
+            guard pasteboard.writeObjects([item]) else { throw CocoaError(.fileWriteUnknown) }
+        }
     }
 }

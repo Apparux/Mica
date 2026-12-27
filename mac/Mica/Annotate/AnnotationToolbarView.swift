@@ -72,9 +72,22 @@ class AnnotationBar: NSView {
 
 final class AnnotationToolbarView: NSView {
     static let tools = [T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MARKER, T_MOSAIC, T_TEXT, T_NUMBER, T_SPOT, T_LENS]
-    private static let actions = ["SC_UNDO", "TIP_REDO", "SC_SAVE", "SC_CANCEL", "SC_COPY"]
+    static let beautifyTag = -6
+    private static let actions = [-1: "SC_UNDO", -2: "TIP_REDO", -3: "SC_SAVE", -4: "SC_CANCEL", -5: "SC_COPY",
+                                  -6: "SC_BEAUTIFY"]
     let main = AnnotationBar()
-    private(set) var properties: AnnotationPropertyBarView?
+    let isPictureMode: Bool
+    private(set) var beautifyButton: NSButton?
+    private var propertyBar: AnnotationPropertyBarView?
+    var properties: AnnotationPropertyBarView? {
+        if propertyBar == nil, let session, tool != T_NONE || session.hasSelection {
+            let bar = AnnotationPropertyBarView(toolbar: self, session: session)
+            propertyBar = bar
+            addSubview(bar)
+            placeBars()
+        }
+        return propertyBar
+    }
     private(set) var popup: AnnotationBar?
     private(set) var tool = T_NONE
     weak var session: AnnotationSession?
@@ -83,17 +96,30 @@ final class AnnotationToolbarView: NSView {
     private var safeTop: CGFloat = 0
     override var isFlipped: Bool { true }
 
-    init(renderer: AnnotationRenderer) {
+    init(renderer: AnnotationRenderer, isPictureMode: Bool = false, beautifyEnabled: Bool = false) {
+        self.isPictureMode = isPictureMode
         super.init(frame: .zero)
         for id in Self.tools {
             let button = main.button("", image: renderer.icon(Int(id - 1)), action: #selector(choose),
                                      tag: Int(id))
             button.target = self
         }
-        for (index, icon) in [IC_UNDO, IC_REDO, IC_SAVE, IC_CLOSE, IC_COPY].enumerated() {
-            if index == 0 || index == 2 { main.separate() }
+        main.separate()
+        for (tag, icon) in [(-1, IC_UNDO), (-2, IC_REDO)] {
+            let button = main.button("", image: renderer.icon(icon), action: #selector(performAction), tag: tag)
+            button.target = self
+        }
+        main.separate()
+        if !isPictureMode {
+            let button = main.button("", image: renderer.icon(IC_BEAUTIFY), action: #selector(performAction),
+                                     tag: Self.beautifyTag, selected: beautifyEnabled)
+            button.target = self
+            beautifyButton = button
+        }
+        let confirmIcon = isPictureMode ? IC_OK : IC_COPY
+        for (tag, icon) in [(-3, IC_SAVE), (-4, IC_CLOSE), (-5, confirmIcon)] {
             let button = main.button("", image: renderer.icon(icon), action: #selector(performAction),
-                                     tag: -index - 1, selected: icon == IC_COPY)
+                                     tag: tag, selected: tag == -5)
             button.target = self
         }
         main.finish()
@@ -106,15 +132,25 @@ final class AnnotationToolbarView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func localize() {
-        let shortcuts = [-1: "  ⌘Z", -2: "  ⇧⌘Z", -3: "  ⌘S", -4: "  Esc", -5: "  ↩"]
+        let shortcuts = [-1: "  ⌘Z", -2: "  ⇧⌘Z", -3: "  ⌘S", -4: "  Esc", -5: "  ↩", -6: "  ⇧⌘B"]
         for (index, button) in main.buttons.enumerated() {
-            let key = button.tag > 0 ? "TIP_TOOL\(button.tag)" : Self.actions[-button.tag - 1]
+            if isPictureMode && button.tag == -5 {
+                let done = L10n.tr("PIN_EDIT_DONE")
+                button.toolTip = done
+                button.setAccessibilityLabel(done)
+                continue
+            }
+            let key = button.tag > 0 ? "TIP_TOOL\(button.tag)" : Self.actions[button.tag]!
             let title = L10n.tr(key).components(separatedBy: "  ").first!
             let shortcut = index < 9 ? "  ⌘\(index + 1)" : shortcuts[button.tag] ?? ""
             button.toolTip = title + shortcut
             button.setAccessibilityLabel(title)
         }
         reloadProperties()
+    }
+
+    func setBeautifySelected(_ selected: Bool) {
+        if let beautifyButton { main.mark(beautifyButton, selected) }
     }
 
     func refreshHistory(_ history: AnnotationHistory) {
@@ -132,6 +168,7 @@ final class AnnotationToolbarView: NSView {
         case -3: session?.onAction?(.save)
         case -4: session?.onAction?(.exit)
         case -5: session?.onAction?(.copy)
+        case Self.beautifyTag: session?.toggleBeautify()
         default: break
         }
     }
@@ -141,8 +178,11 @@ final class AnnotationToolbarView: NSView {
     }
 
     func activate(_ id: Int32) {
+        let previous = tool
         tool = id
-        for item in main.buttons where item.tag > 0 { main.mark(item, item.tag == tool) }
+        for item in main.buttons where item.tag == previous || item.tag == id {
+            main.mark(item, item.tag == id)
+        }
         reloadProperties()
     }
 
@@ -151,17 +191,22 @@ final class AnnotationToolbarView: NSView {
         reloadProperties()
     }
 
-    func reloadProperties() {
+    func closePopovers() {
         showPopup(nil)
-        properties?.closeColors()
-        properties?.removeFromSuperview()
-        properties = nil
-        if tool != T_NONE || session?.hasSelection == true {
-            let bar = AnnotationPropertyBarView(toolbar: self, session: session!)
-            addSubview(bar)
-            properties = bar
-        }
-        placeBars()
+        propertyBar?.closeColors()
+    }
+
+    func reloadProperties() {
+        closePopovers()
+        propertyBar?.removeFromSuperview()
+        propertyBar = nil
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        // Tool, selection and text style changes can invalidate the same row in a single event.
+        _ = properties
     }
 
     func showPopup(_ bar: AnnotationBar?) {
@@ -179,7 +224,7 @@ final class AnnotationToolbarView: NSView {
     }
 
     private func placeBars() {
-        let bars = [main, properties, popup].compactMap { $0 }
+        let bars = [main, propertyBar, popup].compactMap { $0 }
         let safe = CGRect(x: 8, y: safeTop + 6, width: bounds.width - 16, height: bounds.height - safeTop - 12)
         let height = bars.reduce(CGFloat(-6)) { $0 + $1.frame.height + 6 }
         let above = selection.minY - height - 8
@@ -200,6 +245,7 @@ final class AnnotationToolbarView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
+        if needsLayout { layoutSubtreeIfNeeded() }
         let hit = super.hitTest(point)
         return hit === self ? nil : hit
     }

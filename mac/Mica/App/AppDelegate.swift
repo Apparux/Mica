@@ -59,6 +59,26 @@ import AppKit
             return
         }
 
+        if let index = args.firstIndex(of: "--measure-s2") {
+            guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1), PermissionState.granted else {
+                FileHandle.standardError.write(Data("Measurement needs an isolated suite and screen recording access.\n".utf8))
+                exit(1)
+            }
+            Task {
+                do {
+                    try await measureS2(args[index + 1], capture: { self.handle(.capture) }, preferences: { tab in
+                        self.presentSettings(tab)
+                        return self.settings!
+                    })
+                    NSApp.terminate(nil)
+                } catch {
+                    FileHandle.standardError.write(Data("S2 measurement failed: \(error)\n".utf8))
+                    exit(1)
+                }
+            }
+            return
+        }
+
         if CommandLine.arguments.contains("--recheck") || (!config.onboardingShown && !PermissionState.granted) {
             showGuide()
         }
