@@ -32,6 +32,7 @@ try {
         [pscustomobject]@{ Name = 'preferences';   Suite = 'fast';    Path = 'tools/checks/preferences/check_preferences.ps1' }
         [pscustomobject]@{ Name = 'rec_fallback';  Suite = 'desktop'; Path = 'tools/checks/check_rec_fallback.ps1' }
         [pscustomobject]@{ Name = 'shelf_life';    Suite = 'desktop'; Path = 'tools/checks/check_shelf_life.ps1' }
+        [pscustomobject]@{ Name = 'scroll_auto';   Suite = 'desktop'; Path = 'tools/checks/check_scroll_auto.ps1' }
         [pscustomobject]@{ Name = 'cli_agent';     Suite = 'desktop'; Path = 'tools/checks/check_cli_agent.ps1' }
         [pscustomobject]@{ Name = 'ocr_modes';     Suite = 'ocr';     Path = 'tools/checks/check_ocr_modes.ps1' }
         [pscustomobject]@{ Name = 'line2para';     Suite = 'ocr';     Path = 'tools/checks/check_line2para.ps1' }

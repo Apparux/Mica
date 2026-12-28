@@ -1888,6 +1888,20 @@ X(LONG_LOST_ACROSS, "正在横向拼接，往回滚一点", "正在橫向拼接�
   "Seitwärts: etwas zurückscrollen", "Horizontal: vuelve un poco")
 X(LONG_FULL, "已经到最大长度", "已達最大長度", "As long as it can get", "これ以上は長くできません", "최대 길이에 도달했습니다",
   "Longueur maximale atteinte", "Maximale Länge erreicht", "Longitud máxima alcanzada")
+X(LONG_AUTO_TIP, "自动滚动，按住 Shift 点击则横向", "自動捲動，按住 Shift 點擊則橫向", "Auto-scroll, Shift+click: sideways",
+  "自動スクロール、Shift+クリックで横", "자동 스크롤, Shift+클릭: 가로", "Défilement auto ; Maj+clic : horizontal",
+  "Auto-Scrollen; Umschalt+Klick: seitwärts", "Auto; Mayús+clic: horizontal")
+X(LONG_AUTO_ON, "正在自动滚动…", "正在自動捲動…", "Scrolling…", "自動スクロール中…", "자동 스크롤 중…", "Défilement automatique…",
+  "Scrollt automatisch…", "Desplazando…")
+X(LONG_AUTO_MOUSE, "请把鼠标移到选区内继续", "請把滑鼠移到選取範圍內繼續", "Move the mouse onto the page", "マウスを選択範囲内に置いてください",
+  "마우스를 선택 영역으로 옮기세요", "Placez la souris sur la page", "Maus auf die Seite bewegen", "Pon el ratón sobre la página")
+X(LONG_AUTO_STILL, "滚不动了，请手动滚动试试", "捲不動了，請手動捲動試試", "Not moving: try by hand", "動きません。手動でお試しください",
+  "움직이지 않음: 직접 스크롤하세요", "Immobile : essayez à la main", "Bewegt sich nicht: von Hand", "No se mueve: prueba a mano")
+X(LONG_AUTO_LOST, "接不上了，请手动慢慢滚动", "接不上了，請手動慢慢捲動", "No match: scroll slowly by hand",
+  "つながりません。手動でゆっくりどうぞ", "연결 실패: 천천히 스크롤하세요", "Raccord perdu : défilez lentement",
+  "Passt nicht: langsam scrollen", "Sin encaje: desplaza despacio")
+X(LONG_AT_END, "已到底", "已到底", "End", "末尾", "끝", "Fin", "Ende", "Fin")
+X(LONG_PAUSED, "已暂停", "已暫停", "Paused", "一時停止", "일시 중지", "En pause", "Pause", "En pausa")
 X(LONG_EDIT_TITLE,
   "长图标注", "長圖標註", "Annotate long screenshot", "長いスクショを編集", "긴 스크린샷 편집",
   "Annoter la capture longue", "Scroll-Screenshot bearbeiten", "Anotar captura larga")

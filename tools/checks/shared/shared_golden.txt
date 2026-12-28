@@ -53,3 +53,5 @@ system_han e8b20fc8297c3a64
 history_meta ae1bbb02428125ba
 history_file a4ae1ab124ede403
 history_names 04fc036ab206701d
+scroll_auto 82792d2d0256acd3
+scroll_auto_again b0eeedac6bd5e5e4

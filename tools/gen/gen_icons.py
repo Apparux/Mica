@@ -300,6 +300,10 @@ ICONS = [
      '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />'),
     ("IC_CHECK", "check",
      '<path d="M20 6 9 17l-5-5" />'),
+    ("IC_SCROLL_DOWN", "chevrons-down",
+     '<path d="m7 6 5 5 5-5" /><path d="m7 13 5 5 5-5" />'),
+    ("IC_SCROLL_RIGHT", "chevrons-right",
+     '<path d="m6 17 5-5-5-5" /><path d="m13 17 5-5-5-5" />'),
 ]
 
 

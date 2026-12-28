@@ -19,6 +19,7 @@ module MicaCore {
     header "ocr/pp_ocr.h"
     header "ocr/privacy.h"
     header "qr/qr.h"
+    header "scroll/scroll_auto.h"
     header "scroll/scroll_layout.h"
     header "scroll/scroll_stitch.h"
     header "text/json.h"

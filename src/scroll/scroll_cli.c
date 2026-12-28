@@ -112,16 +112,6 @@ static HWND scroll_child_at(HWND root, POINT screen_pt)
     return cur;
 }
 
-/* Keep the target stationary and unminimized without requiring foreground focus; screen mode also checks occlusion. */
-static bool scroll_target_ready(bool window_mode, HWND target, HWND root, POINT pt, const RECT *bounds)
-{
-    RECT now;
-    if (!IsWindow(target) || !IsWindow(root) || !IsWindowVisible(root) || IsIconic(root) ||
-        !GetWindowRect(root, &now) || !EqualRect(&now, bounds))
-        return false;
-    return window_mode || GetAncestor(WindowFromPoint(pt), GA_ROOT) == root;
-}
-
 static bool scroll_cli_grab(const ScrollGrab *sg)
 {
     if (!sg->window_mode)

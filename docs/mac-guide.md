@@ -86,7 +86,7 @@ Swift 里的几个小坑：
 | 面板检测 | `detect/panels.h` | `panel_detect` 从像素找面板和控件，`panel_cuts` 判断一个框的边缘是否切过内容 |
 | 截图记录 | `history/history.h` | `history_add_layout`、`history_add_scene`、`history_add_anno`、`history_pack` 写，`history_unpack`、`history_take_scene`、`history_take_anno` 读，`history_name`、`history_name_id`、`history_newest` 管文件名与先后 |
 | 缩放与旋转 | `image/pin_scale.h`、`pin_xform.h`、`zoom.h` | `pin_resample`、`pin_resample_fast`、`pin_img_rotate_90`、`zoom_wheel`、`zoom_step` |
-| 长截图 | `scroll/scroll_stitch.h`、`scroll_layout.h` | 见下文 |
+| 长截图 | `scroll/scroll_stitch.h`、`scroll_layout.h`、`scroll_auto.h` | 见下文 |
 | 二维码与条形码 | `qr/qr.h` | `qr_gray_snap_bgra`、`qr_scan_gray`、`qr_format_open_url` |
 | 识别结果 | `ocr/ocr_lines.h` | `ocr_arrange`、`ocr_text`、`ocr_table`、`ocr_bands` |
 | 原位选字 | `ocr/pin_text.h` | 见下文 |
@@ -124,6 +124,24 @@ scroll_stitch_free()                无论是否成功都要调用
 - `across` 只在还没有拼出新内容时变化，变化后 `tw` 为 0，需要按新方向重新设置缩略图。预览位置用 `scroll_view_layout` 和 `scroll_view_layout_across` 计算，界面参照 `src/scroll/scroll_ui.c` 的 `view_refit`。
 - 横向跟丢时提示「正在横向拼接，往回滚一点」。长图编辑器中只有宽度超出时，普通滚轮应左右移动，参照 `src/scroll/scroll_edit.c`。
 
+#### 自动滚动
+
+`scroll/scroll_auto.h` 决定什么时候滚、滚多远、往哪边滚，何时停下；程序只负责发滚轮。参照 `src/scroll/scroll_drive.c`：
+
+```text
+ScrollAuto a = {0}                       每次换选区或目标窗口时清零
+scroll_auto_start(&a, 1, 是否指定横向)
+每帧，在 scroll_stitch_frame() 之后：
+    t = scroll_auto_step(&a, 毫秒时间, scroll_stitch_frame 的返回值)
+    t.delta 不为 0 时发送滚轮，发出后调用 scroll_auto_sent(&a, 毫秒时间, t)
+    a.on 变为假时停止，原因在 a.stop
+```
+
+- `t.delta` 以 120 为一格，正数表示继续往后，负数表示往回；`t.across` 为真时发横向滚轮。`CGEvent` 用像素单位时，把一格换算成固定的像素数即可，实际移动距离由它自己测量。
+- 暂时不能发送时不要调用 `scroll_auto_sent`，下一帧会再次给出。第二个参数是程序有几种发送方式；Mac 只有 `CGEvent` 一种，填 1。
+- 自动滚动期间 `scroll_state.lost` 可能短暂为真，它会自己退回，界面不要提示。
+- 按钮、`Esc` 先暂停再退出、到底后不自动完成、往回滚即暂停等行为与 Windows 版一致，说明见 `FEATURES.md`。
+
 ### 把 Vision 的结果接进来
 
 原位选字、表格、隐私遮挡和段落划分都只认 `OcrOut`，不关心是哪个引擎识别的。
@@ -157,7 +175,7 @@ scroll_stitch_free()                无论是否成功都要调用
 | 贴图继续标注 | `src/pin/pin_edit.c`、`src/overlay/ov_picture.c` |
 | 截图记录回放 | `src/overlay/ov_history.c`，目录与后台写入见 `ov_history_file.c`，记录的内容用 `history/history.h` |
 | 贴图架 | `src/shelf/` |
-| 长截图界面与裁剪编辑 | `src/scroll/scroll_ui.c`、`scroll_edit.c` |
+| 长截图界面、自动滚动与裁剪编辑 | `src/scroll/scroll_ui.c`、`scroll_drive.c`、`scroll_edit.c` |
 | 录屏与音频 | `src/record/` |
 | 屏幕标尺与十字线 | `src/ruler/ruler_win.c` |
 | 剪贴板与图片编码 | `src/image/` |

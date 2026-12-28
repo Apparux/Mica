@@ -53,3 +53,13 @@ bool scroll_grab(void)
         scroll_frame_done();
     return ok != 0;
 }
+
+/* Keep the target stationary and unminimized without requiring foreground focus; screen mode also checks occlusion. */
+bool scroll_target_ready(bool window_mode, HWND target, HWND root, POINT pt, const RECT *bounds)
+{
+    RECT now;
+    if (!IsWindow(target) || !IsWindow(root) || !IsWindowVisible(root) || IsIconic(root) ||
+        !GetWindowRect(root, &now) || !EqualRect(&now, bounds))
+        return false;
+    return window_mode || GetAncestor(WindowFromPoint(pt), GA_ROOT) == root;
+}

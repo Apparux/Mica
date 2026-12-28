@@ -64,6 +64,7 @@ enum {
     IC_AGENT, IC_AG_AGENTS, IC_AG_CLAUDE, IC_AG_CURSOR, IC_AG_AGY, IC_AG_CODEX, IC_AG_GROK,
     IC_TR_GOOGLE, IC_TR_BILIBILI, IC_TR_YOUDAO, IC_TR_BAIDU, IC_TR_MICROSOFT, IC_TR_BERGAMOT, IC_SHELF,
     IC_FOLDER_CLOSED, IC_FILE, IC_TOOLBAR, IC_PLUS, IC_QR, IC_EXTERNAL, IC_CHECK,
+    IC_SCROLL_DOWN, IC_SCROLL_RIGHT,
 };
 /* Draw a toolbar icon into the box (x, y, size, size). */
 void d_icon(const Surf *s, int icon, float x, float y, float size, uint32_t c);

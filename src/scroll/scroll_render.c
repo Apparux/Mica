@@ -6,12 +6,13 @@
 #include "ocr/ocr.h"
 #include "ui/ui_chrome.h"
 
-static const int kIcon[BT_COUNT] = {IC_OCR, IC_OCRCOPY, IC_PEN, IC_PIN, IC_SAVE, IC_CLOSE, IC_OK};
+static const int kIcon[BT_COUNT] = {IC_SCROLL_DOWN, IC_OCR, IC_OCRCOPY, IC_PEN, IC_PIN, IC_SAVE, IC_CLOSE, IC_OK};
 
 /* ---- bar & preview drawing ---- */
 
-/* the first button the bar has: without the module, not the two for text */
-int scroll_bar_first(void) { return ocr_there ? 0 : BT_EDIT; }
+/* without the module, not the two for text */
+bool scroll_bar_has(int i) { return ocr_there || (i != BT_OCR && i != BT_OCRCOPY); }
+int scroll_bar_count(void) { return ocr_there ? BT_COUNT : BT_COUNT - 2; }
 
 RECT scroll_bar_button(int i)
 {
@@ -21,15 +22,40 @@ RECT scroll_bar_button(int i)
         int x = U.barimg.w - pad_x - ok_w;
         return (RECT){x, y, x + ok_w, y + bs};
     }
-    int x = U.barimg.w - pad_x - ok_w - (BT_COUNT - 1 - i) * (bs + gap);
+    int x = U.barimg.w - pad_x - ok_w - (i == BT_AUTO ? scroll_bar_count() - 1 : BT_COUNT - 1 - i) * (bs + gap);
     return (RECT){x, y, x + bs, y + bs};
 }
 
 /* the side of the bar that says what the long picture is doing */
 static RECT bar_text_rect(void)
 {
-    RECT r = {scroll_px(10), 0, scroll_bar_button(scroll_bar_first()).left - scroll_px(14), U.barimg.h};
+    RECT r = {scroll_px(10), 0, scroll_bar_button(BT_AUTO).left - scroll_px(14), U.barimg.h};
     return r;
+}
+
+/* What scrolling by itself has to say, before or instead of the size; false: nothing. */
+static bool auto_text(WCHAR *t, int cap, int *kind)
+{
+    const WCHAR *line = NULL, *before = NULL;
+    *kind = 3;
+    if (U.run.on)
+        line = U.want_mouse ? T(LONG_AUTO_MOUSE) : L.rows <= L.h ? T(LONG_AUTO_ON) : NULL;
+    else if (U.run.stop == SCROLL_STOP_STILL)
+        line = T(LONG_AUTO_STILL);
+    else if (U.run.stop == SCROLL_STOP_LOST)
+        line = T(LONG_AUTO_LOST), *kind = 2;
+    else if (U.run.stop == SCROLL_STOP_END)
+        before = T(LONG_AT_END);
+    else if ((U.run.stop == SCROLL_STOP_ASKED || U.run.stop == SCROLL_STOP_BACK) &&
+             L.rows > L.h && !L.lost && L.rows < L.max_rows)
+        before = T(LONG_PAUSED);
+    if (!line && !before && U.hover == BT_AUTO && !U.run.on && !L.lost)
+        line = T(LONG_AUTO_TIP), *kind = 0;
+    if (before)
+        wsprintfW(t, L"%s \x00B7 %d \x00D7 %d px", before, L.across ? L.rows : L.w, L.across ? L.w : L.rows);
+    else if (line)
+        lstrcpynW(t, line, cap);
+    return before || line;
 }
 
 static void bar_text(WCHAR *t, int cap, int *kind)
@@ -38,7 +64,9 @@ static void bar_text(WCHAR *t, int cap, int *kind)
     if (U.drag_edges) {
         wsprintfW(t, L"%d \x00D7 %d px", L.rc.right - L.rc.left, L.rc.bottom - L.rc.top);
         *kind = 1;
-    } else if (L.lost) {
+    } else if (auto_text(t, cap, kind)) {
+        return;
+    } else if (scroll_shows_lost()) {
         lstrcpynW(t, L.across && L.rows > L.h ? T(LONG_LOST_ACROSS) : T(LONG_LOST), cap);
         *kind = 2;
     } else if (L.rows == L.max_rows) {
@@ -62,44 +90,29 @@ static void bar_draw(void)
     RECT rc = {0, 0, bw, bh};
     Surf s = surf_img(&U.barimg, 0, 0);
     bool dark = ui_pal == kPalDark;
-    uint32_t card_bg = dark ? 0x1E293Bu : 0xFFFFFFu;
-    uint32_t card_edge = dark ? 0x334155u : 0xCBD5E1u;
-    uint32_t sep_c = dark ? 0x334155u : 0xE2E8F0u;
-    uint32_t sec_bg = dark ? 0x334155u : 0xF1F5F9u;
-    uint32_t sec_hov = dark ? 0x475569u : 0xE2E8F0u;
-    uint32_t sec_dn = dark ? 0x1E293Bu : 0xCBD5E1u;
-    uint32_t sec_fg = dark ? 0xE2E8F0u : 0x334155u;
 
-    d_fill(&s, rc, card_bg);
+    d_fill(&s, rc, ui_pal[P_BG]);
 
-    int sep_x = scroll_bar_button(scroll_bar_first()).left - scroll_px(7);
+    int sep_x = scroll_bar_button(BT_AUTO).left - scroll_px(7);
     if (sep_x > scroll_px(16))
-        d_fill(&s, (RECT){sep_x, scroll_px(10), sep_x + 1, bh - scroll_px(10)}, sep_c);
+        d_fill(&s, (RECT){sep_x, scroll_px(10), sep_x + 1, bh - scroll_px(10)}, ui_pal[P_SEP]);
 
     float btn_rad = (float)scroll_px(7);
     float isz = (float)scroll_px(17);
-    for (int i = scroll_bar_first(); i < BT_COUNT; i++) {
+    for (int i = 0; i < BT_COUNT; i++) {
+        if (!scroll_bar_has(i))
+            continue;
         RECT b = scroll_bar_button(i);
         bool hov = i == U.hover;
         bool dn = hov && i == U.down;
-        bool act = i == BT_OCR && U.reading;
-        uint32_t bfill, fg;
-        if (i == BT_OK) {
-            bfill = dn ? 0x1E40AFu : hov ? 0x1D4ED8u : 0x2563EBu;
-            fg = 0xFFFFFFu;
-        } else if (act) {
-            bfill = dark ? 0x1E3A5Fu : 0xDBEAFEu;
-            fg = dark ? 0x60A5FAu : 0x2563EBu;
-        } else if (i == BT_CLOSE && hov) {
-            bfill = dn ? (dark ? 0x991B1Bu : 0xFECACAu) : (dark ? 0x7F1D1Du : 0xFEE2E2u);
-            fg = dark ? 0xFCA5A5u : 0xEF4444u;
-        } else {
-            bfill = dn ? sec_dn : hov ? sec_hov : sec_bg;
-            fg = sec_fg;
-        }
-        ui_img_round_fill(&U.barimg, NULL, (float)b.left, (float)b.top, (float)b.right, (float)b.bottom, btn_rad, bfill, 255);
-        d_icon(&s, kIcon[i], (float)(b.left + b.right) * 0.5f - isz * 0.5f,
-               (float)(b.top + b.bottom) * 0.5f - isz * 0.5f, isz, fg);
+        bool act = (i == BT_OCR && U.reading) || (i == BT_AUTO && U.run.on);
+        UiBtnLook k = ui_btn_look(i == BT_OK ? UI_BTN_OK : act ? UI_BTN_ON : UI_BTN_PLAIN, hov, dn);
+        if (k.filled)
+            ui_img_round_fill(&U.barimg, NULL, (float)b.left, (float)b.top, (float)b.right, (float)b.bottom, btn_rad,
+                              k.fill, 255);
+        int icon = i != BT_AUTO ? kIcon[i] : U.run.on ? IC_PAUSE : L.across ? IC_SCROLL_RIGHT : IC_SCROLL_DOWN;
+        d_icon(&s, icon, (float)(b.left + b.right) * 0.5f - isz * 0.5f,
+               (float)(b.top + b.bottom) * 0.5f - isz * 0.5f, isz, k.ink);
     }
 
     WCHAR t[96];
@@ -116,16 +129,15 @@ static void bar_draw(void)
     SIZE tsz = {0, 0};
     GetTextExtentPoint32W(U.barimg.dc, t, lstrlenW(t), &tsz);
 
-    uint32_t text_col = dark ? 0x94A3B8u : 0x64748Bu;
+    uint32_t text_col = ui_pal[P_NOTE];
     if (kind == 1 || kind == 3) {
-        uint32_t pill_c = dark ? 0x1E3A5Fu : 0xEFF6FFu;
-        text_col = dark ? 0x93C5FDu : 0x1D4ED8u;
+        text_col = ui_pal[P_ICON_ON];
         int pw = MINI(tr.right - tr.left, (int)tsz.cx + scroll_px(16));
         int ph = scroll_px(24);
         int py = (bh - ph) / 2;
         if (pw > scroll_px(24)) {
             ui_img_round_fill(&U.barimg, NULL, (float)tr.left, (float)py, (float)(tr.left + pw), (float)(py + ph),
-                          (float)scroll_px(6), pill_c, 255);
+                          (float)scroll_px(6), ui_pal[P_ON], 255);
             tr.left += scroll_px(8);
             tr.right = tr.left + pw - scroll_px(16);
         }
@@ -152,7 +164,7 @@ static void bar_draw(void)
     SelectObject(U.barimg.dc, old);
     if (f) DeleteObject(f);
 
-    ui_img_panel_finish(&U.barimg, 0.f, 0.f, (float)bw, (float)bh, (float)scroll_px(11), 1.f, card_edge);
+    ui_img_panel_finish(&U.barimg, 0.f, 0.f, (float)bw, (float)bh, (float)scroll_px(11), 1.f, ui_pal[P_EDGE]);
 }
 
 void scroll_bar_update(void)
@@ -201,9 +213,9 @@ static void view_draw(void)
     }
     int vw = U.viewimg.w, vh = U.viewimg.h, pad = scroll_view_pad(L.s);
     bool dark = ui_pal == kPalDark, across = L.across;
-    uint32_t card_bg = dark ? 0x1E293Bu : 0xFFFFFFu;
-    uint32_t card_edge = L.lost ? (dark ? 0xF87171u : 0xDC2626u) : (dark ? 0x475569u : 0xCBD5E1u);
-    uint32_t mark = L.lost ? 0xDC2626u : 0x2563EBu;
+    uint32_t card_bg = ui_pal[P_BG];
+    uint32_t card_edge = scroll_shows_lost() ? (dark ? 0xF87171u : 0xDC2626u) : ui_pal[P_EDGE];
+    uint32_t mark = scroll_shows_lost() ? 0xDC2626u : ui_pal[P_ACCENT];
 
     int shown = CLAMPI(L.trows, 1, (across ? vw : vh) - 2 * pad), from = L.trows - shown;
     RECT r = across ? (RECT){vw - pad - shown, pad, vw - pad, pad + L.tw}
@@ -235,7 +247,7 @@ static void view_draw(void)
     else if (m1 > m0)
         ui_img_round_fill(&U.viewimg, NULL, in, (float)(r.top + m0), in + t, (float)(r.top + m1), t * 0.5f, mark, 255);
     ui_img_panel_finish(&U.viewimg, (float)(r.left - pad), (float)(r.top - pad), (float)vw, (float)vh,
-                        (float)scroll_px(9), L.lost ? (float)scroll_px(2) : 1.f, card_edge);
+                        (float)scroll_px(9), scroll_shows_lost() ? (float)scroll_px(2) : 1.f, card_edge);
 }
 
 void scroll_view_update(void)

@@ -32,6 +32,7 @@ static unsigned begun; /* long screenshots so far: one that waited for a dialog 
 static void long_end(void);
 static void long_resume(int rows);
 static void long_done(int button);
+static void long_text(bool panel);
 static void hotkeys(bool on);
 static HWND make(DWORD ex, int x, int y, int w, int h);
 static POINT bar_position(RECT rc, RECT work, int bw, int bh, int gap);
@@ -160,7 +161,7 @@ static void frame_paint(HWND h)
 
 static void bar_size(int *bw, int *bh)
 {
-    *bw = scroll_px(244) + (BT_COUNT - 1 - scroll_bar_first()) * scroll_px(34) + scroll_px(38) + scroll_px(20);
+    *bw = scroll_px(244) + (scroll_bar_count() - 1) * scroll_px(34) + scroll_px(38) + scroll_px(20);
     *bh = scroll_px(42);
 }
 
@@ -263,6 +264,7 @@ static void view_refit(void)
 
 static void long_apply_resize(void)
 {
+    U.run = (ScrollAuto){0}; /* maybe over another page */
     scroll_stitch_free();
     if (!scroll_stitch_start(L.rc.right - L.rc.left, L.rc.bottom - L.rc.top)) {
         long_end();
@@ -281,7 +283,8 @@ static void reading_end(void)
     scroll_bar_update();
 }
 
-static void sample_frame(void)
+/* True when the page looks different. */
+static bool sample_frame(void)
 {
     bool was_first = L.first, was_lost = L.lost, was_across = L.across;
     int rows = L.rows, pos = L.pos;
@@ -295,9 +298,11 @@ static void sample_frame(void)
         }
     }
     if (!scroll_grab())
-        return;
+        return false;
     ULONGLONG now = GetTickCount64();
     if (!scroll_stitch_frame()) {
+        if (U.run.on)
+            U.quiet = MINI(U.quiet, QUIET_TICKS - 2); /* the next turn is due soon */
         if (++U.quiet == QUIET_TICKS)
             SetTimer(U.bar, TIMER_GRAB, TICK_QUIET_MS, NULL);
         if (U.ui_dirty && (U.quiet == 2 || now - U.last_ui_ms >= UI_THROTTLE_MS)) {
@@ -307,7 +312,7 @@ static void sample_frame(void)
             U.last_ui_ms = now;
             U.ui_dirty = false;
         }
-        return;
+        return false;
     }
     if (U.quiet >= QUIET_TICKS || was_first) {
         if (was_first)
@@ -322,7 +327,7 @@ static void sample_frame(void)
         view_refit();
         DwmFlush();
         DwmFlush(); /* what is read next must show the windows as they are now */
-        return;
+        return true;
     }
     U.quiet = 0;
     scroll_thumb_update();
@@ -340,6 +345,22 @@ static void sample_frame(void)
             U.ui_dirty = true;
         }
     }
+    return true;
+}
+
+static void auto_toggle(bool sideways)
+{
+    if (U.run.on) {
+        scroll_drive_stop();
+        return;
+    }
+    if (!scroll_drive_start(sideways)) {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    U.quiet = 0;
+    if (!L.first) /* else the timer still waits for the capture window to go */
+        SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
 }
 
 static void tick(void)
@@ -354,15 +375,15 @@ static void tick(void)
             return;
         reading_end();
     }
-    sample_frame();
+    scroll_drive_tick(sample_frame());
 }
 
 static int bar_hit(LPARAM lp)
 {
     POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
-    for (int i = scroll_bar_first(); i < BT_COUNT; i++) {
+    for (int i = 0; i < BT_COUNT; i++) {
         RECT b = scroll_bar_button(i);
-        if (PtInRect(&b, p))
+        if (scroll_bar_has(i) && PtInRect(&b, p))
             return i;
     }
     return -1;
@@ -392,6 +413,7 @@ static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             int e = frame_hit_edges(pt.x, pt.y, w, hgt);
             if (!e)
                 break;
+            scroll_drive_stop();
             U.drag_edges = e;
             GetCursorPos(&U.drag_pt);
             U.drag_rc0 = L.rc;
@@ -470,6 +492,10 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         LOGF("scroll", "WM_HOTKEY wp=%d", (int)wp);
         if (wp == HK_DONE && U.drag_edges)
             return 0;
+        if (wp == HK_CANCEL && U.run.on) { /* the first Esc only stops the scrolling */
+            scroll_drive_stop();
+            return 0;
+        }
         long_done(wp == HK_DONE ? BT_OK : BT_CLOSE);
         return 0;
     case WM_MOUSEMOVE: {
@@ -494,8 +520,15 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         int at = bar_hit(lp), was = U.down;
         U.down = -1;
         scroll_bar_update();
-        if (at >= 0 && at == was)
+        if (at < 0 || at != was)
+            return 0;
+        if (at != BT_AUTO) {
             long_done(at);
+            return 0;
+        }
+        if (U.reading)
+            long_text(true); /* the panel goes: the picture grows again */
+        auto_toggle(wp & MK_SHIFT);
         return 0;
     }
     }
@@ -624,6 +657,7 @@ static void long_resume(int rows)
 static void long_done(int button)
 {
     LOGF("scroll", "long_done btn=%d first=%d rows=%d", button, L.first, L.rows);
+    scroll_drive_stop();
     if (button == BT_CLOSE && !L.first && L.rows) { /* a picture would be lost: the user may be asked first */
         bool keys = !U.reading;
         if (keys)
