@@ -42,6 +42,10 @@ struct AnnotationDesktop {
     var onControlsLayout: ((CGRect) -> Void)? { get set }
     var makeOcrPanel: (() -> OcrPanelControlling)? { get }
     var ocrPanel: OcrPanelControlling? { get set }
+    var isBeautifyEnabled: Bool { get }
+    var usesSmartMarker: Bool { get }
+    var markerText: MarkerTextSnapping? { get set }
+    var liveTextSource: (OwnedImg, CGColorSpace)? { get }
     var isEditingText: Bool { get }
     var scale: CGFloat { get }
     var hasSelection: Bool { get }

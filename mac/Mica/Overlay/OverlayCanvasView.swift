@@ -26,6 +26,7 @@ final class OverlayCanvasView: NSView {
     var labelFrame: CGRect { label.isHidden ? .null : label.frame }
     private var labelClickable = false
     private var magnifier: MagnifierView?
+    private(set) var textHighlight: CAShapeLayer?
     private(set) var annotationLayer: CALayer?
     private weak var editor: AnnotationSessionControlling?
     private var showsControls = false
@@ -95,7 +96,19 @@ final class OverlayCanvasView: NSView {
         CATransaction.commit()
     }
 
+    func showText(_ session: LiveTextControlling?, in rect: CGRect) {
+        guard let session, session.hasSelection, rect.intersects(bounds) else {
+            textHighlight?.removeFromSuperlayer()
+            textHighlight = nil
+            return
+        }
+        let highlight = session.highlight(textHighlight, frame: rect, scale: shade.contentsScale)
+        if textHighlight == nil { layer?.insertSublayer(highlight, below: shade) }
+        textHighlight = highlight
+    }
+
     func unmount() {
+        showText(nil, in: .zero)
         editor = nil
         annotationLayer?.contents = nil
         annotationLayer?.removeFromSuperlayer()

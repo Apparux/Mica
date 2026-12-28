@@ -38,6 +38,13 @@ struct AnnotationRenderer {
                 return rect_union(circle, rect_inflate(frame, a.size / 2 + 3))
             }
         }
+        if a.tool == T_MARKER && (a.fill == MARKER_AREA || a.fill == MARKER_TEXT) {
+            return DrawQueue.sync {
+                var marker = a, bounds = RECT()
+                ov_marker_bounds(&bounds, &marker)
+                return bounds
+            }
+        }
         let r = pointBounds(a, from: start)
         switch a.tool {
         case T_ARROW: return rect_inflate(r, 4 * a.size + 52)
@@ -119,7 +126,7 @@ struct AnnotationRenderer {
                    Float(last.y) + 0.5, width, a.color, 255)
         case T_LINE, T_ARROW:
             ov_stroke_draw(&a, &dst)
-        case T_MARKER where a.fill == MARKER_AREA:
+        case T_MARKER where a.fill == MARKER_AREA || a.fill == MARKER_TEXT:
             ov_marker_render(&a, &dst)
         case T_PEN, T_MARKER:
             let marker = a.tool == T_MARKER
@@ -251,7 +258,7 @@ struct AnnotationRenderer {
             }
         default:
             if !a.isSegment {
-                path.addRect(box(a.isFreehand ? AnnotationRenderer.bounds(selected) : AnnotationRenderer.box(a)))
+                path.addRect(box(a.isFreehand || a.isTextMarker ? AnnotationRenderer.bounds(selected) : AnnotationRenderer.box(a)))
             }
         }
         outline.path = path

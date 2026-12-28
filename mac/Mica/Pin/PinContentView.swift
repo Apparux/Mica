@@ -11,6 +11,8 @@ private final class PinHUDContainerView: NSView {
     weak var controller: PinWindowController?
     let imageLayer = CALayer()
     let borderLayer = CALayer()
+    private(set) var textHighlight: CAShapeLayer?
+    private var selectingText = false
     private let hudContainer = PinHUDContainerView()
     private let hudField = NSTextField(labelWithString: "")
     private var hudWorkItem: DispatchWorkItem?
@@ -90,6 +92,7 @@ private final class PinHUDContainerView: NSView {
         CATransaction.setDisableActions(true)
         imageLayer.frame = bounds
         borderLayer.frame = bounds
+        refreshHighlight()
         controller?.editorController?.syncCanvasTransform()
         if !hudContainer.isHidden { layoutHUD() }
         CATransaction.commit()
@@ -135,6 +138,7 @@ private final class PinHUDContainerView: NSView {
     }
 
     func resetPointerState() {
+        selectingText = false
         guard isHovered || isDragging else { return }
         isHovered = false
         isDragging = false
@@ -194,12 +198,61 @@ private final class PinHUDContainerView: NSView {
         return result
     }
 
-    private func updateCursor(for point: CGPoint) {
+    private func imagePoint(_ local: CGPoint) -> CGPoint {
+        let img = controller!.img.raw
+        return CGPoint(x: local.x * CGFloat(img.w) / bounds.width, y: local.y * CGFloat(img.h) / bounds.height)
+    }
+
+    func refreshHighlight() {
+        guard let liveText = controller?.liveText, liveText.hasSelection else {
+            textHighlight?.removeFromSuperlayer()
+            textHighlight = nil
+            return
+        }
+        let highlight = liveText.highlight(textHighlight, frame: bounds, scale: imageLayer.contentsScale)
+        if textHighlight == nil { layer?.insertSublayer(highlight, above: imageLayer) }
+        textHighlight = highlight
+    }
+
+    @discardableResult
+    func clearTextSelection() -> Bool {
+        guard selectingText || controller?.liveText.hasSelection == true else { return false }
+        selectingText = false
+        controller?.liveText.clearSelection()
+        refreshHighlight()
+        return true
+    }
+
+    override func selectAll(_ sender: Any?) {
+        guard OcrConfig.shared.pinLiveText else { return }
+        selectingText = false
+        controller?.liveText.selectAll()
+        refreshHighlight()
+    }
+
+    func refreshCursor() {
+        if let editor = controller?.editorController {
+            editor.refreshCursorAtCurrentMouse()
+            return
+        }
+        guard isHovered, let window else { return }
+        updateCursor(for: convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    override func flagsChanged(with event: NSEvent) { refreshCursor() }
+
+    private func updateCursor(for point: CGPoint, flags: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         if isDragging {
             (resizeEdges.isEmpty ? NSCursor.closedHand : resizeEdges.cursor).set()
-        } else {
-            edges(at: point).cursor.set()
+            return
         }
+        let edges = edges(at: point)
+        if edges.isEmpty, !flags.contains(.option), OcrConfig.shared.pinLiveText,
+           controller?.liveText.hit(imagePoint(point)) == true {
+            NSCursor.iBeam.set()
+            return
+        }
+        edges.cursor.set()
     }
 
     override func cursorUpdate(with event: NSEvent) {
@@ -207,7 +260,7 @@ private final class PinHUDContainerView: NSView {
             editor.updateCursor(with: event)
             return
         }
-        updateCursor(for: convert(event.locationInWindow, from: nil))
+        updateCursor(for: convert(event.locationInWindow, from: nil), flags: event.modifierFlags)
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -217,7 +270,7 @@ private final class PinHUDContainerView: NSView {
             editor.updateCursor(with: event)
             return
         }
-        updateCursor(for: convert(event.locationInWindow, from: nil))
+        updateCursor(for: convert(event.locationInWindow, from: nil), flags: event.modifierFlags)
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -229,7 +282,7 @@ private final class PinHUDContainerView: NSView {
             editor.updateCursor(with: event)
             return
         }
-        updateCursor(for: convert(event.locationInWindow, from: nil))
+        updateCursor(for: convert(event.locationInWindow, from: nil), flags: event.modifierFlags)
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -248,12 +301,20 @@ private final class PinHUDContainerView: NSView {
         guard let controller, let window else { return }
         window.makeKey()
         controller.stopWheelAnimation()
+        let local = convert(event.locationInWindow, from: nil)
+        resizeEdges = edges(at: local)
+        if resizeEdges.isEmpty, !event.modifierFlags.contains(.option), OcrConfig.shared.pinLiveText,
+           controller.liveText.beginSelection(at: imagePoint(local), word: event.clickCount == 2) {
+            selectingText = event.clickCount != 2
+            refreshHighlight()
+            NSCursor.iBeam.set()
+            return
+        }
         if event.clickCount == 2 {
             controller.closePin()
             return
         }
-        let local = convert(event.locationInWindow, from: nil)
-        resizeEdges = edges(at: local)
+        if resizeEdges.isEmpty { clearTextSelection() }
         isDragging = true
         dragStartScreenPt = window.convertPoint(toScreen: event.locationInWindow)
         dragStartFrame = window.frame
@@ -264,6 +325,12 @@ private final class PinHUDContainerView: NSView {
     override func mouseDragged(with event: NSEvent) {
         if let editor = controller?.editorController {
             editor.handleMouse(event)
+            return
+        }
+        if selectingText {
+            let local = convert(event.locationInWindow, from: nil)
+            controller?.liveText.extendSelection(to: imagePoint(local))
+            refreshHighlight()
             return
         }
         guard isDragging, let controller, let window else { return }
@@ -280,6 +347,11 @@ private final class PinHUDContainerView: NSView {
     override func mouseUp(with event: NSEvent) {
         if let editor = controller?.editorController {
             editor.handleMouse(event)
+            return
+        }
+        if selectingText {
+            mouseDragged(with: event)
+            selectingText = false
             return
         }
         guard isDragging, let controller else { return }
@@ -376,7 +448,7 @@ private final class PinHUDContainerView: NSView {
             editor.copyAndWriteBack()
             return
         }
-        controller?.copyPin()
+        controller?.copyCurrentSelection()
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -384,7 +456,7 @@ private final class PinHUDContainerView: NSView {
             editor.requestExit()
             return
         }
-        controller?.closePin()
+        controller?.escape()
     }
 
     override func keyDown(with event: NSEvent) {

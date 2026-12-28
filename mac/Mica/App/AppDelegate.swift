@@ -37,8 +37,8 @@ import AppKit
         statusMenu.delegate = self
         coordinator.countdown.onChange = { [weak self] in self?.refreshDelay() }
         coordinator.visiblePinWindowIDs = { [weak self] in self?.pins?.visibleWindowIDs ?? [] }
-        coordinator.onPin = { [weak self] img, space, scale, frame in
-            self?.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame)
+        coordinator.onPin = { [weak self] img, space, scale, frame, text in
+            self?.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text)
         }
         item.menu = statusMenu
         NotificationCenter.default.addObserver(self, selector: #selector(refreshMenu),
@@ -274,7 +274,7 @@ import AppKit
 
     func ensurePinManager() -> PinManager {
         if let pins { return pins }
-        let manager = PinManager()
+        let manager = PinManager { LiveTextSession() }
         manager.makeEditor = { image, space, scale in
             let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: true)
             editor?.makeOcrPanel = { OcrPanelController() }

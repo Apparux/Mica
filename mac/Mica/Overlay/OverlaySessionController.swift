@@ -41,7 +41,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     var pasteboard: NSPasteboard?
     var onSave: ((CGImage, FileNaming) throws -> Bool)?
     var onAutoSave: ((CGImage, FileNaming) -> Void)?
-    var onPin: ((OwnedImg, CGColorSpace, CGFloat, CGRect) -> Void)?
+    var onPin: CapturePinHandler?
+    var makeLiveText: (() -> LiveTextControlling)?
+    var showToast: ((String, CGRect) -> Void)?
+    private(set) var liveText: LiveTextControlling?
+    private var liveArea: CGRect?
+    private var selectingText = false
+    private var overText = false
 
     func prepare(screens: [NSScreen]) {
         panels = Dictionary(uniqueKeysWithValues: screens.map { screen in
@@ -148,6 +154,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         snapshots.append(snapshot)
         if let selection, snapshot.quartzFrame.intersects(selection) || editor?.hasMarks == true {
             editor?.updateFrozenImage()
+            liveArea = nil
             ocrArea = nil
         }
         panel(for: snapshot.displayID).mount(snapshot, session: self)
@@ -207,6 +214,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     private func discardEditor() {
+        NotificationCenter.default.removeObserver(self, name: .micaConfigDidChange, object: nil)
+        liveText?.cancelScan()
+        liveText?.text = nil
+        liveText = nil
+        liveArea = nil
+        selectingText = false
+        overText = false
         ocrArea = nil
         editor?.teardown()
         editor = nil
@@ -224,6 +238,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return
         }
         self.editor = editor
+        NotificationCenter.default.addObserver(self, selector: #selector(ocrConfigChanged),
+                                               name: .micaConfigDidChange, object: OcrConfig.shared)
         editor.onTextEditingChanged = { [weak self] editing in
             editing ? self?.suspendEscapeHotKey() : self?.resumeEscapeHotKey()
         }
@@ -247,8 +263,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                 isSampling = true
                 render()
             case .toolChanged:
-                render()
                 updateCursor(NSEvent.modifierFlags)
+                render()
             case .cursorChanged: updateCursor(NSEvent.modifierFlags)
             case .selection(let area):
                 selection = area
@@ -268,6 +284,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         guard let panel = editor.makeOcrPanel?() else { return }
         editor.ocrPanel = panel
+        syncLiveText()
+        refreshPointer()
         directOcr = direct
         panel.onFocusChange = { [weak self] focused in
             focused ? self?.suspendEscapeHotKey() : self?.resumeEscapeHotKey()
@@ -284,6 +302,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             guard !self.modal, let area = self.selection else { return }
             let center = CGPoint(x: area.midX, y: area.midY)
             self.panels[self.display(at: center).displayID]?.makeKey()
+            self.syncLiveText()
+            self.refreshPointer()
         }
         followOcr(selection)
     }
@@ -337,11 +357,80 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         editor?.handle(event, at: editorPoint, edges: edges) == true
     }
 
+    @objc private func ocrConfigChanged() {
+        syncLiveText()
+        refreshPointer()
+    }
+
+    private var canSelectText: Bool {
+        guard let editor else { return false }
+        return !editor.hasTool && !editor.hasSelection && !editor.isDrawing && !isSampling &&
+            !modal && drag == nil && editor.ocrPanel == nil && OcrConfig.shared.captureLiveText
+    }
+
+    private func syncLiveText() {
+        guard let selection, let editor else { return }
+        if liveArea != selection {
+            liveText?.cancelScan()
+            liveText = nil
+            liveArea = selection
+            selectingText = false
+            overText = false
+            refreshText()
+        }
+        let selectable = canSelectText
+        if !selectable { cancelTextSelection() }
+        let smart = editor.usesSmartMarker && !isSampling && !modal && editor.ocrPanel == nil
+        let width = Int((selection.width * editor.scale).rounded())
+        let height = Int((selection.height * editor.scale).rounded())
+        guard selectable || smart, drag == nil, !editor.isDrawing, !editor.hasSelection,
+              width >= 8, height >= 8, width * height <= 16_000_000 else {
+            liveText?.cancelScan()
+            return
+        }
+        if liveText == nil {
+            liveText = makeLiveText?()
+            editor.markerText = liveText
+        }
+        liveText?.scan(after: 180, source: { [weak editor] in editor?.liveTextSource }) { [weak self] in
+            self?.refreshPointer()
+        }
+    }
+
+    private func textPoint(_ rect: CGRect) -> CGPoint {
+        let scale = editor!.scale
+        return CGPoint(x: (pointer.x - rect.minX) * scale, y: (pointer.y - rect.minY) * scale)
+    }
+
+    private func refreshText() {
+        guard let selection else { return }
+        for screen in snapshots {
+            let rect = selection.offsetBy(dx: -screen.quartzFrame.minX, dy: -screen.quartzFrame.minY)
+            panels[screen.displayID]?.canvas.showText(liveText, in: rect)
+        }
+    }
+
+    private func refreshPointer() {
+        updateCursor(NSEvent.modifierFlags)
+        updateMagnifier()
+    }
+
+    @discardableResult
+    private func cancelTextSelection() -> Bool {
+        guard selectingText || liveText?.hasSelection == true else { return false }
+        selectingText = false
+        liveText?.clearSelection()
+        refreshText()
+        refreshPointer()
+        return true
+    }
+
     private func trackRight(_ event: NSEvent) -> Bool {
         guard !modal, !isSampling, drag == nil, let editor, let panel = event.window as? OverlayPanel,
               panel.canvas.session === self else { return false }
         pointer = location(event)
         if event.type == .rightMouseDown {
+            if cancelTextSelection() { return true }
             guard !editor.isDrawing, panel.canvas.hitTest(event.locationInWindow) === panel.canvas else { return false }
             rightTracking = annotate(event)
             return rightTracking
@@ -355,6 +444,12 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private func updateCursor(_ flags: NSEvent.ModifierFlags) {
         guard let editor, let selection, !isSampling else { return }
         let sides = edges(at: pointer, of: selection)
+        overText = selectingText || (sides.isEmpty && canSelectText && !flags.contains(.option) &&
+            selection.contains(pointer) && liveText?.hit(textPoint(selection)) == true)
+        if overText {
+            NSCursor.iBeam.set()
+            return
+        }
         editor.cursor(at: editorPoint, flags: flags, edges: sides).set()
     }
 
@@ -379,7 +474,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             edit(rect, scale: scale)
             if editor == nil { return }
         }
-        if editing { followOcr(rect) }
+        if editing {
+            followOcr(rect)
+            syncLiveText()
+        }
         for screen in snapshots {
             let local = rect.offsetBy(dx: -screen.quartzFrame.minX, dy: -screen.quartzFrame.minY)
             let canvas = panels[screen.displayID]!.canvas
@@ -397,7 +495,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private func updateMagnifier() {
         let current = display(at: pointer)
         let free = selection.map { drag == nil && edges(at: pointer, of: $0).isEmpty } ?? true
-        let visible = isSampling || selecting || (editor?.hasTool != true && editor?.hasSelection != true && free)
+        let visible = isSampling || selecting || (editor?.hasTool != true && editor?.hasSelection != true &&
+            free && !overText && liveText?.hasSelection != true)
         for screen in snapshots {
             let local = CGPoint(x: pointer.x - screen.quartzFrame.minX, y: pointer.y - screen.quartzFrame.minY)
             let show = visible && screen.displayID == current.displayID
@@ -485,6 +584,15 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         let sides = edges(at: pointer, of: rect)
         if annotate(event, edges: sides) {
+            syncLiveText()
+            updateMagnifier()
+            return
+        }
+        if sides.isEmpty, canSelectText, !event.modifierFlags.contains(.option), rect.contains(pointer),
+           liveText?.beginSelection(at: textPoint(rect), word: event.clickCount == 2) == true {
+            selectingText = event.clickCount != 2
+            refreshText()
+            updateCursor(event.modifierFlags)
             updateMagnifier()
             return
         }
@@ -493,6 +601,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             copyImage()
             return
         }
+        cancelTextSelection()
+        liveText?.cancelScan()
+        overText = false
         panels[display(at: pointer).displayID]?.canvas.updateMagnifier(at: nil)
         if sides.isEmpty {
             drag = .move(pointer, rect)
@@ -507,6 +618,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     func move(_ event: NSEvent) {
         let previous = pointer
         pointer = location(event)
+        if selectingText, let selection {
+            liveText?.extendSelection(to: textPoint(selection))
+            refreshText()
+            return
+        }
         if editor?.isDrawing == true {
             annotate(event)
             return
@@ -545,9 +661,17 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func up(_ event: NSEvent) {
+        if selectingText {
+            move(event)
+            selectingText = false
+            updateCursor(event.modifierFlags)
+            updateMagnifier()
+            return
+        }
         if editor?.isDrawing == true {
             pointer = location(event)
             annotate(event)
+            syncLiveText()
             updateCursor(event.modifierFlags)
             updateMagnifier()
             return
@@ -565,6 +689,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func rightClick() {
+        if cancelTextSelection() { return }
         if isSampling {
             finishSampling()
             return
@@ -604,7 +729,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                 annotate(event)
                 return false
             }
-            if !modal { updateCursor(event.modifierFlags) }
+            if !modal {
+                updateCursor(event.modifierFlags)
+                if !snapshots.isEmpty { updateMagnifier() }
+            }
             if pressed && !shiftDown && !modal && !snapshots.isEmpty && sampledColor != nil {
                 AppConfig.shared.colorHex.toggle()
                 updateMagnifier()
@@ -632,6 +760,20 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
            !event.modifierFlags.contains(.option), (code == kVK_ANSI_O && !shift) || (code == kVK_ANSI_C && shift) {
             selection = highlight
             render()
+        }
+        if !shift, !event.modifierFlags.contains(.option), control || event.modifierFlags.contains(.command),
+           let liveText, liveText.hasSelection, let selection {
+            if code == kVK_ANSI_C {
+                let message = liveText.copySelection(to: pasteboard ?? .general)
+                showToast?(message, geometry.toAppKit(selection))
+                return true
+            }
+            if code == kVK_ANSI_A {
+                selectingText = false
+                liveText.selectAll()
+                refreshText()
+                return true
+            }
         }
         if editor?.keyDown(event) == true { return true }
         if control || event.modifierFlags.contains(.command) {
@@ -712,6 +854,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
     private func beginDialog(hide: Bool = false) {
         modal = true
+        syncLiveText()
         editor?.ocrPanel?.close()
         suspendEscapeHotKey()
         NSCursor.arrow.set()
@@ -739,8 +882,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
     func escape() {
         guard !modal, isSampling || editor?.isEditingText != true else { return }
+        if cancelTextSelection() { return }
         if editor?.isDrawing == true {
             editor?.cancelStroke()
+            syncLiveText()
             return
         }
         if isSampling {
@@ -864,8 +1009,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                 targetFrame = CGRect(x: x.rounded(), y: y.rounded(), width: ptW, height: ptH)
             }
             let callback = onPin
+            let canTransfer = editor?.hasMarks == false && editor?.isBeautifyEnabled == false && rect == liveArea
+            liveText?.clearSelection()
+            let text = canTransfer ? liveText?.text : nil
             teardown()
-            callback?(owned.img, owned.colorSpace, scale, targetFrame)
+            callback?(owned.img, owned.colorSpace, scale, targetFrame, text)
         } catch {
             beginDialog()
             NSApp.presentError(error)

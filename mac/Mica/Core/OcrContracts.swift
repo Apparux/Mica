@@ -59,3 +59,38 @@ protocol OcrServiceProviding {
     func suspend()
     func close()
 }
+
+protocol PinTextHandoff: AnyObject {
+    var handle: OpaquePointer { get }
+    var pixelSize: CGSize { get }
+}
+
+typealias CapturePinHandler = (OwnedImg, CGColorSpace, CGFloat, CGRect, PinTextHandoff?) -> Void
+
+@MainActor protocol MarkerTextSnapping: AnyObject {
+    func locatePad(_ point: CGPoint, padX: Float, padY: Float, snap: Bool) -> PinPos?
+    func rangeQuads(_ anchor: PinPos, _ focus: PinPos, padX: Float, padY: Float) -> [POINT]
+}
+
+@MainActor protocol LiveTextControlling: MarkerTextSnapping {
+    var service: OcrServiceProviding { get }
+    var text: PinTextHandoff? { get set }
+    var hasSelection: Bool { get }
+    func scan(after milliseconds: Int, source: @escaping () -> (OwnedImg, CGColorSpace)?, ready: @escaping () -> Void)
+    func cancelScan()
+    func hit(_ point: CGPoint) -> Bool
+    func beginSelection(at point: CGPoint, word: Bool) -> Bool
+    func extendSelection(to point: CGPoint)
+    func selectAll()
+    func clearSelection()
+    func copySelection() -> String?
+    func highlight(_ layer: CAShapeLayer?, frame: CGRect, scale: CGFloat) -> CAShapeLayer
+}
+
+extension LiveTextControlling {
+    func copySelection(to board: NSPasteboard) -> String {
+        guard let text = copySelection() else { return "COPY_FAILED" }
+        board.clearContents()
+        return board.setString(text, forType: .string) ? "PIN_TEXT_COPIED" : "COPY_FAILED"
+    }
+}

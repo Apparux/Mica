@@ -20,6 +20,7 @@ final class PinToolbarPanel: NSPanel {
         override var acceptsFirstResponder: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+        override func flagsChanged(with event: NSEvent) { owner?.refreshCursorAtCurrentMouse() }
         override func cursorUpdate(with event: NSEvent) { owner?.updateCursor(with: event) }
         override func mouseEntered(with event: NSEvent) { owner?.updateCursor(with: event) }
         override func mouseMoved(with event: NSEvent) { owner?.updateCursor(with: event) }
@@ -104,6 +105,7 @@ final class PinToolbarPanel: NSPanel {
         super.init()
         canvasView.owner = self
         editor.pictureCanvas = canvasView
+        editor.markerText = pin.liveText
         canvasView.wantsLayer = true
         canvasView.layer?.backgroundColor = nil
 
@@ -125,7 +127,10 @@ final class PinToolbarPanel: NSPanel {
                 self.saveAndWriteBack()
             case .exit:
                 self.requestExit()
-            case .toolChanged, .cursorChanged:
+            case .toolChanged:
+                self.pin?.syncLiveText()
+                self.refreshCursorAtCurrentMouse()
+            case .cursorChanged:
                 self.refreshCursorAtCurrentMouse()
             case .ocrPanel:
                 self.toggleOcr()
@@ -142,8 +147,10 @@ final class PinToolbarPanel: NSPanel {
         }
         guard let pin, let panel = editor.makeOcrPanel?() else { return }
         editor.ocrPanel = panel
+        pin.syncLiveText()
         panel.onClose = { [weak self] _ in
             self?.editor.ocrPanel = nil
+            self?.pin?.syncLiveText()
             self?.restoreFocus()
         }
         panel.show(editor.exportOwnedImage(), space: colorSpace, beside: pin.panel.frame,
@@ -259,7 +266,7 @@ final class PinToolbarPanel: NSPanel {
         editor.cursor(at: pt, flags: event.modifierFlags, edges: []).set()
     }
 
-    private func refreshCursorAtCurrentMouse() {
+    func refreshCursorAtCurrentMouse() {
         guard !isTornDown, !isModalActive, let pin, !pin.isClosed, pin.panel.isVisible else { return }
         let inWindow = pin.panel.convertPoint(fromScreen: NSEvent.mouseLocation)
         let pt = canvasView.convert(inWindow, from: nil)

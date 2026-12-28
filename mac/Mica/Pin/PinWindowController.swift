@@ -24,7 +24,7 @@ final class PinPanel: NSPanel {
             editor.requestExit()
             return
         }
-        ownerController?.closePin()
+        ownerController?.escape()
     }
 }
 
@@ -49,6 +49,8 @@ final class PinPanel: NSPanel {
     weak var manager: PinManager?
     let panel: PinPanel
     let contentView: PinContentView
+    let liveText: LiveTextControlling
+    private var copyRequest: Task<Void, Never>?
 
     private(set) var img: OwnedImg
     let colorSpace: CGColorSpace
@@ -100,7 +102,7 @@ final class PinPanel: NSPanel {
     private var canChangeImage: Bool { !isClosed && !isClickThrough && !contentView.isDragging && !isSaving && !isEditing }
 
     init?(id: Int, img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat,
-          initialFrame: CGRect, initialZoom: Float = 1.0, manager: PinManager? = nil) {
+          initialFrame: CGRect, initialZoom: Float = 1.0, manager: PinManager) {
         guard let image = MicaSurface.makeCGImage(from: img, colorSpace: colorSpace) else { return nil }
         self.id = id
         self.img = img
@@ -109,6 +111,7 @@ final class PinPanel: NSPanel {
         self.zoom = initialZoom
         self.wheelTarget = initialZoom
         self.manager = manager
+        self.liveText = manager.makeLiveText()
         self.baseCGImage = image
 
         let panel = PinPanel(contentRect: initialFrame, styleMask: [.borderless, .nonactivatingPanel],
@@ -180,6 +183,7 @@ final class PinPanel: NSPanel {
         let scale = max(1.0, panel.backingScaleFactor)
         contentView.imageLayer.contentsScale = scale
         contentView.borderLayer.contentsScale = scale
+        contentView.refreshHighlight()
         syncChrome(forceShadowUpdate: true)
         if isEditing {
             editorController?.repositionToolbar()
@@ -641,21 +645,20 @@ final class PinPanel: NSPanel {
                 guard let result = OwnedImg(width: width, height: height) else { return nil }
                 memcpy(result.raw.px, rotated.px, width * height * 4)
                 return result
-            case .horizontal: pin_img_flip_h(&source)
-            case .vertical: pin_img_flip_v(&source)
+            case .horizontal, .vertical:
+                // An in-flight recognizer may still be reading the previous image.
+                guard let flipped = img.copy() else { return nil }
+                var destination = flipped.raw
+                if transform == .horizontal { pin_img_flip_h(&destination) }
+                if transform == .vertical { pin_img_flip_v(&destination) }
+                return flipped
             }
-            return img
         }
         guard let transformed, let image = MicaSurface.makeCGImage(from: transformed, colorSpace: colorSpace) else {
-            // Flips mutate the source in place and are their own inverse.
-            DrawQueue.sync {
-                var source = img.raw
-                if transform == .horizontal { pin_img_flip_h(&source) }
-                if transform == .vertical { pin_img_flip_v(&source) }
-            }
             NSSound.beep()
             return
         }
+        resetLiveText()
         stopWheelAnimation()
         settleWorkItem?.cancel()
         settleWorkItem = nil
@@ -667,6 +670,7 @@ final class PinPanel: NSPanel {
         let rotated = transform == .clockwise || transform == .counterclockwise
         img = transformed
         baseCGImage = image
+        syncLiveText(delay: 300)
         applyZoomedFrame(rotated ? rotatedFrame() : panel.frame, zoom: zoom, interactive: false, flashLabel: false)
         contentView.flashHUD(L10n.tr("PIN_" + transform.rawValue))
     }
@@ -733,6 +737,63 @@ final class PinPanel: NSPanel {
         let old = panel.frame
         let newFrame = CGRect(x: old.minX, y: old.maxY - ptH, width: ptW, height: ptH)
         applyZoomedFrame(newFrame, zoom: target, interactive: false, flashLabel: true)
+    }
+
+    func syncLiveText(delay: Int = 0) {
+        let enabled = OcrConfig.shared.pinLiveText
+        if !enabled || isEditing { contentView.clearTextSelection() }
+        let smart = editorController?.editor.usesSmartMarker == true && editorController?.editor.ocrPanel == nil
+        guard !isClosed, isEditing ? smart : enabled else {
+            liveText.cancelScan()
+            return
+        }
+        liveText.scan(after: delay, source: { [weak self] in
+            guard let self else { return nil }
+            return (self.img, self.colorSpace)
+        }) { [weak self] in
+            self?.contentView.refreshCursor()
+        }
+    }
+
+    private func resetLiveText() {
+        copyRequest?.cancel()
+        copyRequest = nil
+        liveText.cancelScan()
+        contentView.clearTextSelection()
+        liveText.text = nil
+    }
+
+    @objc private func toggleLiveText() {
+        OcrConfig.shared.pinLiveText.toggle()
+    }
+
+    func escape() {
+        if !contentView.clearTextSelection() { closePin() }
+    }
+
+    @objc func copyCurrentSelection() {
+        guard liveText.hasSelection else {
+            copyPin()
+            return
+        }
+        let message = liveText.copySelection(to: manager?.pasteboard ?? .general)
+        contentView.flashHUD(L10n.tr(message))
+    }
+
+    @objc private func copyRecognizedText() {
+        copyRequest?.cancel()
+        copyRequest = Task { [weak self, service = liveText.service, img, colorSpace] in
+            let output = try? await service.recognize(img, space: colorSpace, background: false).1
+            guard !Task.isCancelled, let self else { return }
+            self.copyRequest = nil
+            guard let text = output?.tableTSV ?? output?.plain, !text.isEmpty else {
+                self.contentView.flashHUD(L10n.tr(output == nil ? "OCR_FAILED" : "OCR_NONE"))
+                return
+            }
+            let board = self.manager?.pasteboard ?? .general
+            board.clearContents()
+            self.contentView.flashHUD(L10n.tr(board.setString(text, forType: .string) ? "OCR_COPIED" : "OCR_FAILED"))
+        }
     }
 
     @objc func copyPin() {
@@ -805,6 +866,7 @@ final class PinPanel: NSPanel {
 
         let controller = PinEditorController(pin: self, editor: session)
         editorController = controller
+        syncLiveText()
         panel.alphaValue = 1.0
         controller.mount()
         syncWindowLevel()
@@ -824,11 +886,13 @@ final class PinPanel: NSPanel {
             freeMips()
             releaseZoomSurface()
             settledCGImage = nil
+            resetLiveText()
             img = image
             baseCGImage = rendered
         }
         editorController?.teardown()
         editorController = nil
+        syncLiveText(delay: image == nil ? 0 : 300)
         panel.alphaValue = CGFloat(alpha) / 100.0
         settleZoomNow()
         syncChrome(forceShadowUpdate: true)
@@ -843,6 +907,7 @@ final class PinPanel: NSPanel {
     func closePin(preservingEdits: Bool = true) {
         guard !isClosed else { return }
         isClosed = true
+        resetLiveText()
         editorController?.pinWillClose(preservingEdits: preservingEdits)
         editorController = nil
         stopWheelAnimation()
@@ -877,10 +942,12 @@ final class PinPanel: NSPanel {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        let copyItem = NSMenuItem(title: clean("PM_COPY"), action: #selector(copyPin), keyEquivalent: "c")
-        copyItem.keyEquivalentModifierMask = .command
-        copyItem.target = self
-        menu.addItem(copyItem)
+        let selected = liveText.hasSelection
+        if selected {
+            menu.addItem(withTitle: clean("PM_COPY_TEXT"), action: #selector(copyCurrentSelection), keyEquivalent: "c").target = self
+        }
+        menu.addItem(withTitle: clean(selected ? "PM_COPY_IMAGE" : "PM_COPY"),
+                     action: #selector(copyPin), keyEquivalent: selected ? "" : "c").target = self
 
         let saveItem = NSMenuItem(title: clean("PM_SAVE"), action: #selector(savePin), keyEquivalent: "s")
         saveItem.keyEquivalentModifierMask = .command
@@ -891,6 +958,7 @@ final class PinPanel: NSPanel {
         editItem.keyEquivalentModifierMask = []
         editItem.target = self
         menu.addItem(editItem)
+        menu.addItem(withTitle: clean("PM_OCR"), action: #selector(copyRecognizedText), keyEquivalent: "").target = self
 
         menu.addItem(.separator())
 
@@ -927,6 +995,10 @@ final class PinPanel: NSPanel {
         topThisItem.state = isOnTop ? .on : .off
         topThisItem.target = self
         menu.addItem(topThisItem)
+
+        let live = menu.addItem(withTitle: clean("G_PIN_LIVE_TEXT"), action: #selector(toggleLiveText), keyEquivalent: "")
+        live.target = self
+        live.state = OcrConfig.shared.pinLiveText ? .on : .off
 
         let frameItem = NSMenuItem(title: clean("G_PIN_FRAME"), action: #selector(toggleFrame), keyEquivalent: "")
         frameItem.state = PinConfig.shared.pinFrame ? .on : .off
@@ -968,7 +1040,7 @@ final class PinPanel: NSPanel {
             return true
         }
         if code == kVK_Escape && flags.isEmpty {
-            closePin()
+            if !event.isARepeat { escape() }
             return true
         }
         guard !flags.intersection([.command, .control]).isEmpty, !flags.contains(.option) else { return false }
@@ -983,8 +1055,11 @@ final class PinPanel: NSPanel {
             case kVK_ANSI_T:
                 enableClickThrough()
                 return true
+            case kVK_ANSI_A:
+                contentView.selectAll(nil)
+                return true
             case kVK_ANSI_C:
-                copyPin()
+                copyCurrentSelection()
                 return true
             case kVK_ANSI_S:
                 savePin()

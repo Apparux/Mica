@@ -58,7 +58,7 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
 
     let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
     let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
-    let manager = PinManager()
+    let manager = PinManager { LiveTextSession() }
     let testPasteboard = NSPasteboard.withUniqueName()
     manager.pasteboard = testPasteboard
     defer {
@@ -87,9 +87,9 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
             AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
         }
         var pinnedFromOverlay = [PinWindowController]()
-        overlay.onPin = { img, space, scale, frame in
+        overlay.onPin = { img, space, scale, frame, text in
             guard let pin = manager.addCapturePin(img: img, colorSpace: space, originScale: scale,
-                                                  frame: frame, makeKey: false) else { return }
+                                                  frame: frame, makeKey: false, text: text) else { return }
             pinnedFromOverlay.append(pin)
         }
         var autoSavedImages = [CGImage]()
@@ -543,15 +543,16 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
             let menu = pinA.buildContextMenu()
             let nonSep = menu.items.filter { !$0.isSeparatorItem }
             let expected = [
-                clean("PM_COPY"), clean("PM_SAVE"), clean("PM_EDIT"), clean("PM_TRANSFORM"), clean("PM_RESET"), clean("PM_THROUGH"),
-                clean("PM_TOP_ALL"), clean("PM_TOP"), clean("G_PIN_FRAME"),
+                clean("PM_COPY"), clean("PM_SAVE"), clean("PM_EDIT"), clean("PM_OCR"),
+                clean("PM_TRANSFORM"), clean("PM_RESET"), clean("PM_THROUGH"),
+                clean("PM_TOP_ALL"), clean("PM_TOP"), clean("G_PIN_LIVE_TEXT"), clean("G_PIN_FRAME"),
                 clean("PM_CLOSE"), clean("M_CLOSE_PINS"), clean("M_SETTINGS")
             ]
             let transforms = ["PM_ROT_CW", "PM_ROT_CCW", "PM_FLIP_H", "PM_FLIP_V"].map(clean)
-            try requirePin(nonSep.map(\.title) == expected && menu.items.count == 16 &&
+            try requirePin(nonSep.map(\.title) == expected && menu.items.count == 18 && nonSep[9].state == .on &&
                            nonSep.compactMap(\.submenu).count == 1 &&
-                           nonSep[3].submenu?.items.filter { !$0.isSeparatorItem }.map(\.title) == transforms &&
-                           nonSep[3].submenu?.item(at: 2)?.isSeparatorItem == true && !nonSep[4].isEnabled,
+                           nonSep[4].submenu?.items.filter { !$0.isSeparatorItem }.map(\.title) == transforms &&
+                           nonSep[4].submenu?.item(at: 2)?.isSeparatorItem == true && !nonSep[5].isEnabled,
                            "pin context menu and transform submenu in \(lang)")
         }
         config.lang = "zh-Hans"
@@ -591,7 +592,7 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
                        !pinA.hasActiveDisplayLink && !pinB.hasActiveDisplayLink,
                        "closeAll zeroes windows, layers, PinMip, IOSurface and displayLink")
     }
-    print("PASS show/hide all, close all zero-leak, 12-item context menu and 4 transforms across 8 languages, zero dead items")
+    print("PASS show/hide all, close all zero-leak, 14-item context menu with PM_OCR / G_PIN_LIVE_TEXT and 4 transforms across 8 languages, zero dead items")
 }
 
 @MainActor func checkS3ADesktop(suite: String) async throws {
@@ -612,7 +613,7 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
     let primary = screens[0]
     let geometry = DisplayGeometry(screens: screens)
 
-    let manager = PinManager()
+    let manager = PinManager { LiveTextSession() }
     let board = NSPasteboard.withUniqueName()
     manager.pasteboard = board
     defer {
@@ -732,8 +733,8 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
     let coordinator = CaptureCoordinator()
     var liveCapturedPin: PinWindowController?
     coordinator.visiblePinWindowIDs = { manager.visibleWindowIDs }
-    coordinator.onPin = { img, space, scale, frame in
-        liveCapturedPin = manager.addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame)
+    coordinator.onPin = { img, space, scale, frame, text in
+        liveCapturedPin = manager.addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text)
     }
     coordinator.startCapture()
     let deadline = Date(timeIntervalSinceNow: 4.0)

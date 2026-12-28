@@ -34,6 +34,15 @@ import MicaCore
     }
     var displayedNumber: Int32 { selected?.number ?? numbers.next(in: history.annotations) }
     private var samples = [POINT]()
+    weak var markerText: MarkerTextSnapping?
+    private var markerAnchor: PinPos?
+    var usesSmartMarker: Bool { tool == T_MARKER && config.marker == MARKER_SMART }
+    var liveTextSource: (OwnedImg, CGColorSpace)? {
+        var area = selectionRect
+        if rect_eq(&area, &canvasRect) { return (baseImg, colorSpace) }
+        guard let crop = desktop?.frozen(history.selection) else { return nil }
+        return (crop, colorSpace)
+    }
     private var holes = [RECT]()
     private var flags: NSEvent.ModifierFlags = []
     private var pending = false
@@ -236,7 +245,10 @@ import MicaCore
     }
 
     func changeMode(_ mode: Int32) {
-        guard let a = selected?.raw else { return }
+        guard let a = selected?.raw else {
+            if tool == T_MARKER { onAction?(.toolChanged) }
+            return
+        }
         if a.tool == T_MARKER || (a.tool == T_MOSAIC && (mode == MOSAIC_BRUSH || a.isFreehand)) {
             selectTool(a.tool)
             return
@@ -406,7 +418,8 @@ import MicaCore
            reedit.allows(history.annotations[index].raw.tool) { return index }
         if let picked, let selected {
             if tester.hit([selected], at: p, outlinesOnly: hasTool) != nil { return picked }
-            if !hasTool && selected.raw.tool != T_NUMBER && !selected.raw.isSegment && AnnotationRenderer.pointBounds(selected.raw).contains(p) {
+            if !hasTool && selected.raw.tool != T_NUMBER && !selected.raw.isSegment && !selected.raw.isTextMarker &&
+                AnnotationRenderer.pointBounds(selected.raw).contains(p) {
                 return picked
             }
         }
@@ -422,6 +435,13 @@ import MicaCore
         return tester.handle(selected.raw, at: p, clip: clipped ? visible : nil)
     }
 
+    private func markerPosition(_ p: POINT, flags: NSEvent.ModifierFlags) -> PinPos? {
+        guard usesSmartMarker, !flags.contains(.option), !hasSelection, ocrPanel == nil,
+              selectionRect.contains(p) else { return nil }
+        let local = CGPoint(x: Int(p.x - selectionRect.left), y: Int(p.y - selectionRect.top))
+        return markerText?.locatePad(local, padX: 6 * Float(scale), padY: 4 * Float(scale), snap: false)
+    }
+
     func cursor(at point: CGPoint, flags: NSEvent.ModifierFlags, edges: AnnotationEdges) -> NSCursor {
         let p = pixel(point)
         if let textEditor, let host = textEditor.superview,
@@ -433,6 +453,7 @@ import MicaCore
             return handle.cursor
         }
         if !edges.isEmpty && !flags.contains(.option) { return edges.cursor }
+        if markerPosition(p, flags: flags) != nil { return .iBeam }
         if target(at: p, flags: flags) != nil { return .openHand }
         guard tool == T_PEN && limit.contains(p) else { return hasTool ? .crosshair : edges.cursor }
         if let penCursor { return penCursor }
@@ -664,14 +685,14 @@ import MicaCore
         let item = active!
         let start = samples.first!, end = samples.last!
         let dx = abs(end.x - start.x), dy = abs(end.y - start.y)
-        if !item.raw.isFreehand && (item.raw.isSegment ? dx + dy < 3 : dx == 0 || dy == 0) {
+        if !item.raw.isFreehand && !item.raw.isTextMarker && (item.raw.isSegment ? dx + dy < 3 : dx == 0 || dy == 0) {
             cancelStroke()
             return
         }
-        if paint(item, finish: true) {
+        if paint(item, finish: true), item.raw.npt > 0 {
             history.add(item)
             toolbar.refreshHistory(history)
-            if !item.raw.isFreehand && reedit != .never { pick(history.annotations.count - 1) }
+            if !item.raw.isFreehand && !item.raw.isTextMarker && reedit != .never { pick(history.annotations.count - 1) }
         }
         active = nil
         samples.removeAll()
@@ -688,7 +709,10 @@ import MicaCore
         case T_RECT, T_ELLIPSE: item.raw.fill = config.fill
         case T_LINE: item.raw.stroke = config.stroke & STROKE_GRADIENT
         case T_ARROW: item.raw.stroke = config.stroke
-        case T_MARKER: item.raw.fill = config.marker
+        case T_MARKER:
+            markerAnchor = markerPosition(point, flags: flags)
+            item.raw.fill = markerAnchor == nil ? config.marker : MARKER_TEXT
+            if item.raw.isTextMarker { item.raw.radius = max(1, tester.pixels(3)) }
         case T_MOSAIC: item.raw.fill = config.mosaic
         case T_TEXT, T_NUMBER:
             guard item.appendPoint(point) else { return false }
@@ -708,6 +732,18 @@ import MicaCore
     }
 
     private func points(for a: OvAnno, finish: Bool) -> [POINT] {
+        if a.isTextMarker {
+            let rect = selectionRect
+            let end = samples.last!
+            let local = CGPoint(x: Int(end.x - rect.left), y: Int(end.y - rect.top))
+            guard let markerText, let focus = markerText.locatePad(local, padX: 0, padY: 0, snap: true) else { return [] }
+            var points = markerText.rangeQuads(markerAnchor!, focus, padX: Float(scale) * 2, padY: Float(scale) * 1.5)
+            for i in points.indices {
+                points[i].x = min(rect.right, max(rect.left, points[i].x + rect.left))
+                points[i].y = min(rect.bottom, max(rect.top, points[i].y + rect.top))
+            }
+            return points
+        }
         if flags.contains(.shift) && (!a.isFreehand || a.tool == T_MARKER) {
             let end = tester.constrained(from: samples[0], to: samples.last!,
                                          segment: a.isSegment || a.isFreehand, in: limit)
@@ -773,7 +809,7 @@ import MicaCore
             committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { source in
                 MicaSurface.withLockedSurf(surface: ioSurface!, ox: canvasRect.left, oy: canvasRect.top, clip: rect) { dst in
                     AnnotationRenderer.copy(rect, from: source, to: dst)
-                    if let active {
+                    if let active, active.raw.npt > 0 {
                         if active.raw.tool == T_SPOT {
                             renderer.spot(holes + [AnnotationRenderer.box(active.raw)], on: dst)
                         }

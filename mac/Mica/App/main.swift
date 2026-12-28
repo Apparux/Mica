@@ -782,7 +782,7 @@ func requireAnnotation(_ ok: Bool, _ check: String) throws {
             try press(button)
         }
         func property(_ key: String) throws {
-            guard let button = toolbar.properties?.buttons.first(where: { $0.toolTip == L10n.tr(key) })
+            guard let button = toolbar.properties?.buttons.first(where: { $0.toolTip == L10n.tr(key).replacingOccurrences(of: "Alt", with: "⌥") })
             else { throw AnnotationFailure(check: key) }
             try press(button)
         }
@@ -842,7 +842,7 @@ func requireAnnotation(_ ok: Bool, _ check: String) throws {
         stroke(890, 390)
         try property("AREA_HIGHLIGHTER")
         stroke(890, 490)
-        try property("MAC_MARKER_FREEHAND")
+        try property("MARKER_MODE_SMART")
         send(.leftMouseDown, 400, 615)
         send(.leftMouseDragged, 501, 617)
         send(.leftMouseUp, 644, 616)
@@ -949,7 +949,7 @@ func requireAnnotation(_ ok: Bool, _ check: String) throws {
     }
 
     func property(_ key: String) throws {
-        guard let button = editor.toolbar.properties?.buttons.first(where: { $0.toolTip == L10n.tr(key) })
+        guard let button = editor.toolbar.properties?.buttons.first(where: { $0.toolTip == L10n.tr(key).replacingOccurrences(of: "Alt", with: "⌥") })
         else { throw AnnotationFailure(check: key) }
         try press(button)
     }
@@ -3070,19 +3070,20 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c", "s4a"]
+        let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c", "s4a", "s4b"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
         }
         do {
             let test = args[index + 1]
-            if test == "s3b" || test == "s3c" || test == "s4a" {
+            if test == "s3b" || test == "s3c" || test == "s4a" || test == "s4b" {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
                         if test == "s3b" { try await checkS3B(suite: suite, desktop: desktop) }
                         if test == "s4a" { try await checkS4A(suite: suite, desktop: desktop) }
+                        if test == "s4b" { try await checkS4B(suite: suite, desktop: desktop) }
                         if test == "s3c" { try await checkS3C(suite: suite, desktop: desktop) }
                         print("\(test.uppercased())_\(desktop ? "DESKTOP" : "SELF_TEST")_OK")
                         exit(0)

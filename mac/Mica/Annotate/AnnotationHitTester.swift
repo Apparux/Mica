@@ -7,6 +7,7 @@ extension OvAnno {
             (tool == T_MOSAIC && fill == MOSAIC_BRUSH)
     }
 
+    var isTextMarker: Bool { tool == T_MARKER && fill == MARKER_TEXT }
     var isSegment: Bool { tool == T_LINE || tool == T_ARROW || (tool == T_MARKER && fill == MARKER_LINE) }
     var isBlur: Bool { tool == T_MOSAIC && fill == MOSAIC_BLUR }
     var hasRadius: Bool { tool == T_RECT || tool == T_HIGHLIGHT || (tool == T_MARKER && fill == MARKER_AREA) }
@@ -55,7 +56,7 @@ struct AnnotationHitTester {
                     continue
                 }
                 if outlinesOnly {
-                    if a.isFreehand { continue }
+                    if a.isFreehand || a.isTextMarker { continue }
                     if a.tool == T_MOSAIC || a.tool == T_LENS || a.tool == T_HIGHLIGHT ||
                         (a.tool == T_MARKER && a.fill == MARKER_AREA) {
                         a.tool = T_RECT
@@ -100,7 +101,7 @@ struct AnnotationHitTester {
             return ov_style_hit(&a, p, margin)
         case T_ARROW:
             return ov_arrow_hit(&a, p, margin)
-        case T_MARKER where a.fill == MARKER_AREA:
+        case T_MARKER where a.fill == MARKER_AREA || a.fill == MARKER_TEXT:
             return ov_marker_hit(&a, p, margin)
         case T_LENS: return rect_inflate(rect, pixels(2)).contains(p)
         case T_MOSAIC where a.fill != MOSAIC_BRUSH:
@@ -117,7 +118,7 @@ struct AnnotationHitTester {
     }
 
     func handles(_ item: OvAnno) -> [Handle] {
-        if item.isFreehand || item.tool == T_TEXT || item.tool == T_NUMBER { return [] }
+        if item.isFreehand || item.isTextMarker || item.tool == T_TEXT || item.tool == T_NUMBER { return [] }
         let half = (pixels(7) | 1) / 2
         if item.tool == T_ARROW {
             var a = item

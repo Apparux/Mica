@@ -5,6 +5,7 @@ import MicaCore
     private(set) var pins = [PinWindowController]()
     private var nextID = 0
     var pasteboard: NSPasteboard?
+    let makeLiveText: () -> LiveTextControlling
     var makeEditor: ((OwnedImg, CGColorSpace, CGFloat) -> AnnotationSessionControlling?)?
     var onSave: ((CGImage, CGPoint) throws -> Bool)?
     var onConfirmDiscard: (() -> Bool)?
@@ -28,7 +29,8 @@ import MicaCore
         })
     }
 
-    override init() {
+    init(makeLiveText: @escaping () -> LiveTextControlling) {
+        self.makeLiveText = makeLiveText
         super.init()
         _ = PinConfig.shared
         NotificationCenter.default.addObserver(self, selector: #selector(configDidChange(_:)),
@@ -41,6 +43,12 @@ import MicaCore
 
     @objc private func configDidChange(_ note: Notification) {
         let key = note.userInfo?["key"] as? String
+        if key == "pin_live_text" {
+            for pin in pins {
+                pin.syncLiveText()
+                pin.contentView.refreshCursor()
+            }
+        }
         if key == "pin_top" || key == "pin_frame" || key == "pin_defaults" || key == "theme" {
             syncAllChrome()
         }
@@ -48,7 +56,8 @@ import MicaCore
 
     @discardableResult
     func addCapturePin(img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat,
-                       frame: CGRect, initialZoom: Float = 1.0, makeKey: Bool = true) -> PinWindowController? {
+                       frame: CGRect, initialZoom: Float = 1.0, makeKey: Bool = true,
+                       text: PinTextHandoff? = nil) -> PinWindowController? {
         nextID += 1
         guard let controller = PinWindowController(id: nextID, img: img, colorSpace: colorSpace,
                                                    originScale: originScale, initialFrame: frame,
@@ -57,6 +66,10 @@ import MicaCore
             return nil
         }
         pins.append(controller)
+        if OcrConfig.shared.pinLiveText, let text, text.pixelSize == CGSize(width: Int(img.raw.w), height: Int(img.raw.h)) {
+            controller.liveText.text = text
+        }
+        controller.syncLiveText()
         controller.show(makeKey: makeKey)
         onStateChanged?()
         return controller

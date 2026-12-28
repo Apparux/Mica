@@ -35,7 +35,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
         let fill = selected?.fill ?? config.fill
         let marker = selected?.fill ?? config.marker
         let hasSize = tool != T_SPOT && tool != T_HIGHLIGHT &&
-            !(tool == T_MARKER && marker == MARKER_AREA) &&
+            !(tool == T_MARKER && (marker == MARKER_AREA || marker == MARKER_TEXT)) &&
             !([T_RECT, T_ELLIPSE].contains(tool) && fill == SHAPE_SOLID)
         if hasSize {
             let tips = [T_LENS: "TIP_ZOOM2", T_TEXT: "TIP_TEXT_OPT", T_NUMBER: "TIP_NUMBER_OPT"]
@@ -87,8 +87,8 @@ final class AnnotationPropertyBarView: AnnotationBar {
             }
             option("GRADIENT_STROKE", "rainbow", STROKE_GRADIENT)
         case T_MARKER:
-            modes(["MAC_MARKER_FREEHAND", "MARKER_MODE_LINE", "AREA_HIGHLIGHTER"],
-                  ["scribble", "line.diagonal", "rectangle.fill"], marker)
+            modes(["MARKER_MODE_SMART", "MARKER_MODE_LINE", "AREA_HIGHLIGHTER"],
+                  ["scribble", "line.diagonal", "rectangle.fill"], marker == MARKER_TEXT ? MARKER_SMART : marker)
         case T_MOSAIC:
             modes(["MOSAIC_PIXELATE", "MOSAIC_GAUSSIAN", "MOSAIC_BRUSH_LABEL"],
                   ["square.grid.3x3.fill", "drop.fill", "paintbrush.fill"], selected?.fill ?? config.mosaic)
@@ -128,7 +128,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
 
     private func modes(_ tips: [String], _ symbols: [String], _ active: Int32) {
         for (index, tip) in tips.enumerated() {
-            button(L10n.tr(tip), image: symbol(symbols[index]), action: #selector(setAnnotationMode),
+            button(L10n.tr(tip).replacingOccurrences(of: "Alt", with: "⌥"), image: symbol(symbols[index]), action: #selector(setAnnotationMode),
                    tag: index, selected: index == active)
         }
     }

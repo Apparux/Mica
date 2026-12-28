@@ -12,13 +12,15 @@ import os
     private var layout = [CGDirectDisplayID: CGRect]()
     private let files = DispatchQueue(label: "io.github.dark-hxx.Mica.save", qos: .utility)
     var visiblePinWindowIDs: (() -> Set<CGWindowID>)?
-    var onPin: ((OwnedImg, CGColorSpace, CGFloat, CGRect) -> Void)? {
+    var onPin: CapturePinHandler? {
         get { session.onPin }
         set { session.onPin = newValue }
     }
 
     override init() {
         super.init()
+        session.makeLiveText = { LiveTextSession() }
+        session.showToast = { OcrToastPanel.show($0, near: $1) }
         session.makeEditor = { image, space, scale in
             let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
             editor?.makeOcrPanel = { OcrPanelController() }
