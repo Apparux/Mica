@@ -34,10 +34,7 @@ LRESULT CALLBACK rec_tip_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         HDC dc = BeginPaint(h, &ps);
         RECT rc;
         GetClientRect(h, &rc);
-        bool dark_tip = (ui_pal == kPalDark) || (g_rec.state != ST_READY);
-        uint32_t bg = dark_tip ? 0x0F172Au : 0xFFFFFFu;
-        uint32_t ed = dark_tip ? 0x334155u : 0xCBD5E1u;
-        uint32_t fg = dark_tip ? 0xF8FAFCu : 0x0F172Au;
+        uint32_t bg = ui_pal[P_TIP_BG], ed = ui_pal[P_TIP_EDGE], fg = ui_pal[P_TIP_TEXT];
         HBRUSH br = CreateSolidBrush(RGB(bg >> 16, bg >> 8 & 255, bg & 255));
         FillRect(dc, &rc, br);
         DeleteObject(br);
@@ -459,7 +456,7 @@ void rec_bar_layout(void)
             img_create(&g_rec.bar_img, bw, bh);
         }
     } else {
-        /* Dark capsule pill: [glow dot + REC 00:24] | [MP4 · 60fps · 1.2 MB] | [cur] [mute?] [pause] | [discard] [stop] */
+        /* While recording: [glow dot + REC 00:24] | [MP4 · 60fps · 1.2 MB] | [cur] [mute?] [pause] | [discard] [stop] */
         int pad_x = rec_px(12), bs = rec_px(26), bh = rec_px(40), by = (bh - bs) / 2, gap = rec_px(5);
         int dot_zone = rec_px(18);
         int t_w = MAXI(rec_px(74), measure_text_w(g_rec.font_mono, L"REC 0:00:00") + rec_px(4));
@@ -526,6 +523,16 @@ static void rec_time_str(WCHAR *out, int cap, bool with_prefix)
         lstrcpynW(out, tm, cap);
 }
 
+/* What is behind a button; returns the color of what is on it. */
+static uint32_t bar_button_bg(RECT b, int kind, bool hover, bool down)
+{
+    UiBtnLook k = ui_btn_look(kind, hover, down);
+    if (k.filled)
+        ui_img_round_fill(&g_rec.bar_img, NULL, (float)b.left, (float)b.top, (float)b.right, (float)b.bottom,
+                          (float)rec_px(7), k.fill, 255);
+    return k.ink;
+}
+
 static void rec_bar_paint_buf(void)
 {
     if (!g_rec.bar_img.px)
@@ -533,32 +540,17 @@ static void rec_bar_paint_buf(void)
     int bw = g_rec.bar_img.w, bh = g_rec.bar_img.h;
     RECT all = {0, 0, bw, bh};
     Surf s = surf_img(&g_rec.bar_img, 0, 0);
-    bool dark = ui_pal == kPalDark;
+    d_fill(&s, all, ui_pal[P_BG]);
+    for (int i = 0; i < g_rec.nsep; i++)
+        d_fill(&s, (RECT){g_rec.seps[i], rec_px(10), g_rec.seps[i] + 1, bh - rec_px(10)}, ui_pal[P_SEP]);
 
     if (g_rec.state == ST_READY) {
-        uint32_t bg = dark ? 0x1E293Bu : 0xFFFFFFu;
-        uint32_t edge = dark ? 0x334155u : 0xD1D5DBu;
-        uint32_t sep_c = dark ? 0x334155u : 0xE2E8F0u;
-        uint32_t pill_bg = dark ? 0x334155u : 0xF1F5F9u;
-        uint32_t pill_hov = dark ? 0x475569u : 0xE2E8F0u;
-        uint32_t pill_dn = dark ? 0x1E293Bu : 0xCBD5E1u;
-        uint32_t ink = dark ? 0xF8FAFCu : 0x0F172Au;
-        uint32_t muted = dark ? 0x94A3B8u : 0x475569u;
-        uint32_t dis_c = dark ? 0x475569u : 0x94A3B8u;
-
-        d_fill(&s, all, bg);
-        for (int i = 0; i < g_rec.nsep; i++) {
-            RECT sep = {g_rec.seps[i], rec_px(10), g_rec.seps[i] + 1, bh - rec_px(10)};
-            d_fill(&s, sep, sep_c);
-        }
-
         WCHAR sz_txt[32];
         wsprintfW(sz_txt, L"%d \x00D7 %d", g_rec.rc.right - g_rec.rc.left, g_rec.rc.bottom - g_rec.rc.top);
         RECT sr = {rec_px(10), 0, rec_px(10) + g_rec.ready_size_w, bh};
-        draw_label_in(g_rec.bar_img.dc, g_rec.font_mono, sr, sz_txt, ink, DT_CENTER);
+        draw_label_in(g_rec.bar_img.dc, g_rec.font_mono, sr, sz_txt, ui_pal[P_ICON], DT_CENTER);
 
         float isz = (float)rec_px(16);
-        float btn_rad = (float)rec_px(7);
         for (int i = 0; i < g_rec.nbtn; i++) {
             int id = g_rec.btns[i].id;
             RECT b = g_rec.btns[i].rc;
@@ -570,26 +562,8 @@ static void rec_bar_paint_buf(void)
             bool hov = !disabled && g_rec.hover == id;
             bool dn = hov && g_rec.down == id;
 
-            uint32_t bfill = pill_bg;
-            uint32_t fg = disabled ? dis_c : muted;
-            if (id == RB_START) {
-                bfill = dn ? 0xB91C1Cu : hov ? 0xDC2626u : 0xEF4444u;
-                fg = 0xFFFFFFu;
-            } else if (id == RB_CANCEL) {
-                bfill = dn ? (dark ? 0x991B1Bu : 0xFECACAu)
-                      : hov ? (dark ? 0x7F1D1Du : 0xFEE2E2u)
-                            : pill_bg;
-                fg = hov ? (dark ? 0xFCA5A5u : 0xEF4444u) : muted;
-            } else if (active) {
-                bfill = dn ? 0x1E40AFu : hov ? 0x1D4ED8u : 0x2563EBu;
-                fg = 0xFFFFFFu;
-            } else {
-                bfill = dn ? pill_dn : hov ? pill_hov : pill_bg;
-                if (!disabled)
-                    fg = (id == RB_FMT || id == RB_FPS) ? ink : muted;
-            }
-            ui_img_round_fill(&g_rec.bar_img, NULL, (float)b.left, (float)b.top, (float)b.right, (float)b.bottom, btn_rad, bfill, 255);
-
+            uint32_t fg = bar_button_bg(b, id == RB_START ? UI_BTN_REC : disabled ? UI_BTN_OFF
+                                           : active ? UI_BTN_ON : UI_BTN_PLAIN, hov, dn);
             if (id == RB_START) {
                 d_icon(&s, IC_PLAY, (float)(b.left + b.right) * 0.5f - isz * 0.5f,
                        (float)(b.top + b.bottom) * 0.5f - isz * 0.5f, isz, fg);
@@ -619,23 +593,12 @@ static void rec_bar_paint_buf(void)
                        (float)(b.top + b.bottom) * 0.5f - isz * 0.5f, isz, fg);
             }
         }
-        ui_img_panel_finish(&g_rec.bar_img, 0.f, 0.f, (float)bw, (float)bh, (float)rec_px(11), 1.f, edge);
     } else {
-        /* Dark capsule pill (#1C1C1E surface, 1px #3F3F46 border, full-pill ends) */
-        uint32_t bg = 0x1C1C1Eu;
-        uint32_t edge = 0x3F3F46u;
-        d_fill(&s, all, bg);
-
-        for (int i = 0; i < g_rec.nsep; i++) {
-            RECT sep = {g_rec.seps[i], rec_px(11), g_rec.seps[i] + 1, bh - rec_px(11)};
-            d_fill(&s, sep, 0x3F3F46u);
-        }
-
         float cy = (float)bh * 0.5f;
         float dot_x = (float)rec_px(19);
         bool lit = g_rec.state == ST_SAVING || !g_rec.started_set || ((GetTickCount64() / 500) & 1) == 0;
         if (g_rec.state == ST_SAVING) {
-            d_disc(&s, dot_x, cy, (float)rec_px(4), 0x94A3B8u, 255);
+            d_disc(&s, dot_x, cy, (float)rec_px(4), ui_pal[P_ICON_OFF], 255);
         } else if (g_rec.paused) {
             d_disc(&s, dot_x, cy, (float)rec_px(7.5f), 0xF59E0Bu, 72);
             d_disc(&s, dot_x, cy, (float)rec_px(4), 0xF59E0Bu, 255);
@@ -648,25 +611,25 @@ static void rec_bar_paint_buf(void)
         int tx = rec_px(12) + rec_px(18);
         RECT tr = {tx, 0, tx + g_rec.live_text_w, bh};
         if (g_rec.state == ST_SAVING) {
-            draw_label_in(g_rec.bar_img.dc, g_rec.font_mono, tr, L"REC", 0x94A3B8u, DT_LEFT);
+            draw_label_in(g_rec.bar_img.dc, g_rec.font_mono, tr, L"REC", ui_pal[P_NOTE], DT_LEFT);
         } else {
             WCHAR tm[32];
             rec_time_str(tm, COUNTOF(tm), true);
-            draw_label_in(g_rec.bar_img.dc, g_rec.font_mono, tr, tm, g_rec.paused ? 0xF59E0Bu : 0xF8FAFCu, DT_LEFT);
+            draw_label_in(g_rec.bar_img.dc, g_rec.font_mono, tr, tm, ui_pal[g_rec.paused ? P_WARN : P_ICON], DT_LEFT);
         }
 
         if (g_rec.nsep >= 2) {
             RECT mr = {g_rec.seps[0] + rec_px(5), 0, g_rec.seps[1] - rec_px(4), bh};
             if (g_rec.state == ST_SAVING) {
-                draw_label_in(g_rec.bar_img.dc, g_rec.font_ui_sub, mr, T(REC_SAVING), 0xCBD5E1u, DT_CENTER);
+                draw_label_in(g_rec.bar_img.dc, g_rec.font_ui_sub, mr, T(REC_SAVING), ui_pal[P_NOTE], DT_CENTER);
             } else if (g_rec.paused) {
-                draw_label_in(g_rec.bar_img.dc, g_rec.font_ui_sub, mr, T(REC_PAUSED), 0xF59E0Bu, DT_CENTER);
+                draw_label_in(g_rec.bar_img.dc, g_rec.font_ui_sub, mr, T(REC_PAUSED), ui_pal[P_WARN], DT_CENTER);
             } else {
                 WCHAR sz[24], meta[64];
                 format_bytes_short(g_rec.file_bytes, sz);
                 wsprintfW(meta, L"%s \x00B7 %dfps \x00B7 %s",
                           g_rec.format == REC_FMT_GIF ? L"GIF" : L"MP4", rec_active_fps(), sz);
-                draw_label_in(g_rec.bar_img.dc, g_rec.font_mono_sub, mr, meta, 0xCBD5E1u, DT_CENTER);
+                draw_label_in(g_rec.bar_img.dc, g_rec.font_mono_sub, mr, meta, ui_pal[P_NOTE], DT_CENTER);
             }
         }
 
@@ -674,7 +637,6 @@ static void rec_bar_paint_buf(void)
         for (int i = 0; i < g_rec.nbtn; i++) {
             int id = g_rec.btns[i].id;
             RECT b = g_rec.btns[i].rc;
-            float btn_rad = (float)(b.bottom - b.top) * 0.5f;
             bool disabled = (id == RB_L_STOP && g_rec.state == ST_SAVING);
             bool active = (id == RB_L_CURSOR && g_rec.opt_cursor) ||
                           (id == RB_L_MUTE && !g_rec.opt_mute) ||
@@ -682,25 +644,9 @@ static void rec_bar_paint_buf(void)
             bool hov = !disabled && g_rec.hover == id;
             bool dn = hov && g_rec.down == id;
 
-            uint32_t bfill, fg;
-            if (id == RB_L_STOP) {
-                bfill = disabled ? 0x3F3F46u : dn ? 0xB91C1Cu : hov ? 0xDC2626u : 0xEF4444u;
-                fg = disabled ? 0x71717Au : 0xFFFFFFu;
-            } else if (id == RB_L_PAUSE && g_rec.paused) {
-                bfill = dn ? 0xB45309u : hov ? 0xD97706u : 0xF59E0Bu;
-                fg = 0x1C1C1Eu;
-            } else if (id == RB_L_DISCARD) {
-                bfill = dn ? 0x1E293Bu : hov ? 0x475569u : 0x334155u;
-                fg = hov ? 0xFCA5A5u : 0xCBD5E1u;
-            } else {
-                bfill = dn ? 0x1E293Bu : hov ? 0x475569u : active ? 0x334155u : 0x27272Au;
-                fg = disabled ? 0x71717Au
-                   : (id == RB_L_MUTE && active) ? 0x86EFACu
-                   : (id == RB_L_CURSOR && active) ? 0x60A5FAu
-                   : active ? 0xF8FAFCu
-                            : 0x94A3B8u;
-            }
-            ui_img_round_fill(&g_rec.bar_img, NULL, (float)b.left, (float)b.top, (float)b.right, (float)b.bottom, btn_rad, bfill, 255);
+            uint32_t fg = bar_button_bg(b, disabled ? UI_BTN_OFF : id == RB_L_STOP ? UI_BTN_REC
+                                           : id == RB_L_DISCARD ? UI_BTN_DISCARD : active ? UI_BTN_ON : UI_BTN_PLAIN,
+                                        hov, dn);
 
             int ic = IC_STOP;
             if (id == RB_L_CURSOR) ic = IC_CURSOR;
@@ -713,8 +659,8 @@ static void rec_bar_paint_buf(void)
             d_icon(&s, ic, (float)(b.left + b.right) * 0.5f - isz * 0.5f,
                    (float)(b.top + b.bottom) * 0.5f - isz * 0.5f, isz, fg);
         }
-        ui_img_panel_finish(&g_rec.bar_img, 0.f, 0.f, (float)bw, (float)bh, (float)bh * 0.5f, 1.f, edge);
     }
+    ui_img_panel_finish(&g_rec.bar_img, 0.f, 0.f, (float)bw, (float)bh, (float)rec_px(11), 1.f, ui_pal[P_EDGE]);
 }
 
 void rec_bar_update(const POINT *pt_dst)

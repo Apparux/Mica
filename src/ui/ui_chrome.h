@@ -1,6 +1,7 @@
 /* Fast SDF anti-aliased rounded chrome helpers for the capture overlay and UI windows. */
 #pragma once
 #include "shared/draw/draw.h"
+#include "ui/ui_palette.h"
 
 /* Shared capture/bar palettes defined in overlay/ov_base.S (indexed by P_*). */
 extern const uint32_t kPalLight[], kPalDark[];
@@ -15,6 +16,30 @@ static inline uint32_t ui_sys_rgb(int idx)
 {
     COLORREF sc = GetSysColor(idx);
     return ((uint32_t)GetRValue(sc) << 16) | ((uint32_t)GetGValue(sc) << 8) | GetBValue(sc);
+}
+
+/* What a button on a bar looks like, the same on every bar: nothing behind it until the mouse is
+ * over it, tinted while it is on, solid green for "done" and solid red for recording. */
+enum { UI_BTN_PLAIN, UI_BTN_ON, UI_BTN_OFF, UI_BTN_OK, UI_BTN_REC, UI_BTN_DISCARD };
+typedef struct {
+    bool filled;
+    uint32_t fill, ink;
+} UiBtnLook;
+
+static inline UiBtnLook ui_btn_look(int kind, bool hover, bool down)
+{
+    bool dark = ui_pal == kPalDark;
+    if (kind == UI_BTN_OK) /* as the capture's B_OK (ov_paint_widgets.S) */
+        return (UiBtnLook){true, !hover ? ui_pal[P_OK] : down ? (dark ? 0x15803Du : 0x166534u)
+                                                              : (dark ? 0x16A34Au : 0x15803Du), 0xFFFFFFu};
+    if (kind == UI_BTN_REC)
+        return (UiBtnLook){true, !hover ? 0xEF4444u : down ? 0xB91C1Cu : 0xDC2626u, 0xFFFFFFu};
+    if (kind == UI_BTN_ON)
+        return (UiBtnLook){true, ui_pal[P_ON], ui_pal[P_ICON_ON]};
+    if (kind == UI_BTN_OFF)
+        return (UiBtnLook){false, ui_pal[P_BG], ui_pal[P_ICON_OFF]};
+    uint32_t ink = kind == UI_BTN_DISCARD && hover ? (dark ? 0xFCA5A5u : 0xDC2626u) : ui_pal[P_ICON];
+    return (UiBtnLook){hover, ui_pal[down ? P_DOWN : P_HOVER], ink};
 }
 
 uint32_t ui_mix_rgb(uint32_t bg, uint32_t fg, float t);
