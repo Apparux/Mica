@@ -12,7 +12,7 @@ private func checkServiceAbsent() throws {
 }
 
 private func ocrImage(width: Int, height: Int, space: CGColorSpace, grid: Bool = false,
-                      lines: [(String, Int, Int)]) throws -> OwnedImg {
+                      font: NSFont = .systemFont(ofSize: 40), lines: [(String, Int, Int)]) throws -> OwnedImg {
     guard let image = OwnedImg(width: width, height: height),
           let context = CGContext(data: image.raw.px, width: width, height: height,
                                   bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
@@ -30,8 +30,7 @@ private func ocrImage(width: Int, height: Int, space: CGColorSpace, grid: Bool =
         }
     }
     for (text, x, y) in lines {
-        let label = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 40),
-                                                                  .foregroundColor: NSColor.black])
+        let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
         context.textPosition = CGPoint(x: x, y: height - y)
         CTLineDraw(CTLineCreateWithAttributedString(label), context)
     }
@@ -57,6 +56,446 @@ private func ocrTable(space: CGColorSpace) throws -> (OwnedImg, String) {
     })
     let tsv = cells.map { $0.joined(separator: "\t") }.joined(separator: "\r\n")
     return (grid, tsv)
+}
+
+private func ocrDocumentImage(space: CGColorSpace) throws -> OwnedImg {
+    // Match the four columns and baselines of Probe5.document().
+    let rows = (1...44).flatMap { row -> [(String, Int, Int)] in
+        let number = String(format: "%03d", row)
+        return [
+            ("\(number)   屏幕文字识别与内存测试，检查每行的识别结果。", 40, row * 32),
+            ("English sample \(number)   Capture and review the monthly report.", 640, row * 32),
+            ("日本語の文書から文字を読み取り、結果を確認します。", 1320, row * 32),
+            ("\(2020 + row) / 12 / 23       \(row * 136)       \(row * 87).50       \(row + 40)%", 1930, row * 32)
+        ]
+    }
+    return try ocrImage(width: 2560, height: 1440, space: space, font: NSFont(name: "PingFangSC-Regular", size: 21)!, lines: rows)
+}
+
+private func largeOcrTable(space: CGColorSpace) throws -> (OwnedImg, String) {
+    let (small, tsv) = try ocrTable(space: space)
+    let image = OwnedImg(width: 2560, height: 1440)!
+    guard let source = MicaSurface.makeCGImage(from: small, colorSpace: space),
+          let context = CGContext(data: image.raw.px, width: 2560, height: 1440,
+                                  bitsPerComponent: 8, bytesPerRow: 2560 * 4, space: space,
+                                  bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+    else { throw AnnotationFailure(check: "S4 table bitmap") }
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 2560, height: 1440))
+    context.interpolationQuality = .high
+    context.draw(source, in: CGRect(x: 160, y: 240, width: 2240, height: 840))
+    return (image, tsv)
+}
+
+private func largeCodeImage() -> OwnedImg {
+    let image = OwnedImg(width: 2560, height: 1440)!
+    image.raw.px.update(repeating: 0xffffffff, count: 2560 * 1440)
+    let codes = codePage([0, 12])
+    for y in 0..<600 {
+        memcpy(image.raw.px + (420 + y) * 2560 + 830, codes.raw.px + y * 900, 900 * 4)
+    }
+    return image
+}
+
+private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
+    let image = try ocrImage(width: 2560, height: 1440, space: space, lines: [
+        ("小明", 254, 160), ("手机号 13812345678", 254, 240), ("IP 192.168.1.22", 254, 320),
+        ("IP 2001:db8::1234", 254, 400), ("wxid_micatest", 254, 480),
+        ("验证码 867321", 254, 560), ("https://example.com/123456789", 254, 640)
+    ])
+    for (x, y, color) in [(120, 120, UInt32(0xff1269ad)), (1560, 970, UInt32(0xffd89b45))] {
+        for row in y..<(y + 110) {
+            image.raw.px.advanced(by: row * 2560 + x).initialize(repeating: color, count: 110)
+        }
+    }
+    return image
+}
+
+@MainActor func checkS4D(suite: String) throws {
+    let config = AppConfig.shared
+    let defaults = config.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    let previousLanguage = config.lang
+    defaults.removePersistentDomain(forName: suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        if let saved { defaults.setPersistentDomain(saved, forName: suite) }
+        config.lang = previousLanguage
+    }
+
+    try requireAnnotation(defaults.object(forKey: "capture_live_text") == nil &&
+                          defaults.object(forKey: "pin_live_text") == nil &&
+                          defaults.object(forKey: "qr_detect") == nil &&
+                          defaults.object(forKey: "privacy_whole_line") == nil, "OCR settings loaded at startup")
+    try requireAnnotation(HotkeyAction.allCases.map(\.rawValue) ==
+                          ["hotkey", "copy_hotkey", "quick_hotkey", "delay_hotkey", "pick_hotkey",
+                           "ocr_hotkey", "ocr_copy_hotkey", "pin_hotkey", "toggle_hotkey", "through_hotkey"],
+                          "ten hotkey actions")
+
+    let settings = SettingsWindowController()
+    defer { settings.close() }
+    settings.present(.general)
+    guard let window = settings.window else { throw AnnotationFailure(check: "S4 settings window") }
+    for language in L10n.languages {
+        config.lang = language
+        settings.select(.ocr)
+        window.layoutIfNeeded()
+        let buttons = settings.tabButtons
+        try requireAnnotation(buttons.count == 7, "seven tabs \(language)")
+        var previousMaxX: CGFloat = 0
+        for button in buttons {
+            let needed = ceil((button.title as NSString).size(withAttributes: [.font: button.font!]).width)
+            let inWindow = button.convert(button.bounds, to: nil)
+            try requireAnnotation(inWindow.minX >= 60 && inWindow.maxX <= window.frame.width - 8 &&
+                                  inWindow.minX >= previousMaxX && button.bounds.width >= needed,
+                                  "tab clipping or overlap \(language) \(button.title) \(inWindow)")
+            previousMaxX = inWindow.maxX
+        }
+        guard let page = window.contentView as? OcrSettingsView else {
+            throw AnnotationFailure(check: "OcrSettingsView \(language)")
+        }
+        try requireAnnotation(window.title == L10n.tr("TAB_OCR") && page.captureOption.title == L10n.tr("C_CAPTURE_LIVE_TEXT") &&
+                              page.pinOption.title == L10n.tr("G_PIN_LIVE_TEXT") &&
+                              page.qrOption.title == L10n.tr("MAC_QR_DETECT"), "localized OCR controls \(language)")
+        func verifyBounds(_ view: NSView) throws {
+            guard !view.isHidden else { return }
+            if view !== page {
+                try requireAnnotation(page.bounds.insetBy(dx: -1.5, dy: -1.5).contains(view.convert(view.bounds, to: page)),
+                                      "OCR control outside page \(language) \(type(of: view))")
+            }
+            if let button = view as? NSButton, !(view is NSPopUpButton), !button.title.isEmpty {
+                let font = button.font ?? .systemFont(ofSize: 13)
+                let needed = ceil((button.title as NSString).size(withAttributes: [.font: font]).width)
+                try requireAnnotation(button.bounds.width + 4 >= needed,
+                                      "OCR label clipped \(language) \(button.title)")
+            }
+            if let popup = view as? NSPopUpButton, let item = popup.selectedItem {
+                let needed = ceil((item.title as NSString).size(withAttributes: [.font: popup.font!]).width) + 20
+                try requireAnnotation(popup.bounds.width >= needed, "privacy range clipped \(language)")
+            }
+            for child in view.subviews { try verifyBounds(child) }
+        }
+        try verifyBounds(page)
+        try requireAnnotation(page.captureOption.state == .on && page.pinOption.state == .on &&
+                              page.qrOption.state == .on && page.privacyRange.indexOfSelectedItem == 0,
+                              "OCR defaults \(language)")
+        print("PASS seven preference tabs, OCR page bounds and localized labels \(language)")
+    }
+
+    config.lang = "zh-Hans"
+    settings.select(.ocr)
+    let page = window.contentView as! OcrSettingsView
+    page.captureOption.performClick(nil)
+    page.pinOption.performClick(nil)
+    page.qrOption.performClick(nil)
+    page.privacyRange.selectItem(at: 1)
+    NSApp.sendAction(page.privacyRange.action!, to: page.privacyRange.target, from: page.privacyRange)
+    try requireAnnotation(!OcrConfig.shared.captureLiveText && !OcrConfig.shared.pinLiveText &&
+                          !OcrConfig.shared.qrDetect && OcrConfig.shared.privacyWholeLine &&
+                          page.captureOption.state == .off && page.pinOption.state == .off &&
+                          page.qrOption.state == .off && page.privacyRange.indexOfSelectedItem == 1,
+                          "OCR controls update configuration")
+    page.resetPage()
+    try requireAnnotation(OcrConfig.shared.captureLiveText && OcrConfig.shared.pinLiveText && OcrConfig.shared.qrDetect &&
+                          !OcrConfig.shared.privacyWholeLine && page.captureOption.state == .on &&
+                          page.pinOption.state == .on && page.qrOption.state == .on &&
+                          page.privacyRange.indexOfSelectedItem == 0, "OCR reset defaults")
+    OcrConfig.shared.pinLiveText = false
+    try requireAnnotation(page.pinOption.state == .off, "pin menu to settings synchronization")
+    OcrConfig.shared.pinLiveText = true
+    try requireAnnotation(page.pinOption.state == .on, "settings pin synchronization")
+
+    settings.select(.hotkeys)
+    guard let hotkeys = window.contentView as? HotkeysSettingsView else {
+        throw AnnotationFailure(check: "hotkey settings")
+    }
+    for action in HotkeyAction.allCases { config[action] = "Cmd+R" }
+    hotkeys.resetPage()
+    try requireAnnotation(HotkeyAction.allCases.map { config[$0] } ==
+                          ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none"],
+                          "ten hotkey reset defaults")
+
+    let builtIn = HotkeysSettingsView.builtInShortcuts()
+    for key in ["⌘O", "⇧⌘C", "⇧⌘O", "⌘A"] {
+        try requireAnnotation(builtIn.contains { $0.keys == key && !$0.description.isEmpty }, "built-in shortcut \(key)")
+    }
+    let delegate = AppDelegate()
+    delegate.menuNeedsUpdate(delegate.statusMenu)
+    guard let recognizeItem = delegate.statusMenu.item(withTitle: L10n.tr("SC_OCR")),
+          let privacyItem = delegate.statusMenu.item(withTitle: L10n.tr("PRIVACY_CAPTURE")) else {
+        throw AnnotationFailure(check: "recognition and privacy menu entries")
+    }
+    try requireAnnotation(recognizeItem.target === delegate && recognizeItem.action != nil,
+                          "recognition menu entry")
+    try requireAnnotation(privacyItem.target === delegate && privacyItem.action != nil,
+                          "privacy menu entry")
+    print("PASS four OCR settings, live notifications, defaults reset, OCR and privacy menu entries, built-in shortcuts")
+}
+
+@MainActor func checkS4DDesktop(suite: String) async throws {
+    try requireAnnotation(PermissionState.granted && NSScreen.screens.count == 2, "requires screen recording and two displays")
+    let config = AppConfig.shared
+    let saved = config.defaults.persistentDomain(forName: suite)
+    defer {
+        config.defaults.removePersistentDomain(forName: suite)
+        if let saved { config.defaults.setPersistentDomain(saved, forName: suite) }
+    }
+    config[.capture] = "none"
+    config[.pin] = "none"
+    config[.ocr] = "Ctrl+Alt+Shift+7"
+    config[.ocrCopy] = "Ctrl+Alt+Shift+9"
+    let delegate = AppDelegate()
+    delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+    print("Testing Carbon OCR \(config[.ocr]) / copy \(config[.ocrCopy])")
+    let menu = delegate.statusMenu
+    delegate.menuNeedsUpdate(menu)
+    guard let recognize = menu.items.firstIndex(where: { $0.representedObject as? HotkeyAction == .ocr }),
+          let privacy = menu.items.firstIndex(where: { $0.title == L10n.tr("PRIVACY_CAPTURE") }) else {
+        throw AnnotationFailure(check: "S4 desktop status menu")
+    }
+
+    // Exercise the installed Carbon handler without posting keyboard input to other applications.
+    func hotkey(_ action: HotkeyAction) throws {
+        try requireAnnotation(delegate.hotkeys.status[action] == .registered, "Carbon registration \(action)")
+        var event: EventRef?
+        let result = CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed),
+                                 GetCurrentEventTime(), 0, &event)
+        guard result == noErr, let event else { throw AnnotationFailure(check: "create hotkey event") }
+        defer { ReleaseEvent(event) }
+        var key = EventHotKeyID(signature: 0x4D494341, id: UInt32(HotkeyAction.allCases.firstIndex(of: action)!))
+        try requireAnnotation(SetEventParameter(event, EventParamName(kEventParamDirectObject),
+                              EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &key) == noErr &&
+                              SendEventToEventTarget(event, GetApplicationEventTarget()) == noErr, "Carbon delivery \(action)")
+    }
+
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let manager = delegate.ensurePinManager()
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    for screen in NSScreen.screens {
+        let label = "\(screen.localizedName) \(screen.backingScaleFactor)x"
+        let image = try ocrImage(width: 720, height: 360, space: space, lines: [
+            ("Welcome", 80, 90), ("IP 192.168.1.22", 80, 190), ("手机号 13812345678", 80, 290)
+        ])
+        let frame = CGRect(x: screen.frame.midX - 360, y: screen.frame.midY - 180, width: 720, height: 360)
+        guard let pin = manager.addCapturePin(img: image, colorSpace: space, originScale: 1, frame: frame) else {
+            throw AnnotationFailure(check: "desktop OCR fixture pin")
+        }
+        defer { manager.closeAll(preservingEdits: false) }
+        let settings = SettingsWindowController()
+        settings.present(.ocr)
+        let page = settings.window!.contentView as! OcrSettingsView
+        page.captureOption.performClick(nil)
+        page.qrOption.performClick(nil)
+        page.privacyRange.selectItem(at: 1)
+        NSApp.sendAction(page.privacyRange.action!, to: page.privacyRange.target, from: page.privacyRange)
+        try requireAnnotation(!OcrConfig.shared.captureLiveText && !OcrConfig.shared.qrDetect &&
+                              OcrConfig.shared.privacyWholeLine, "OCR live settings")
+        page.pinOption.performClick(nil)
+        try requireAnnotation(pin.buildContextMenu().item(withTitle: L10n.tr("G_PIN_LIVE_TEXT"))?.state == .off,
+                              "OCR setting to pin menu")
+        try performPinMenu(pin, "G_PIN_LIVE_TEXT")
+        try requireAnnotation(page.pinOption.state == .on, "pin menu to open OCR settings")
+        page.resetPage()
+        try requireAnnotation(OcrConfig.shared.captureLiveText && OcrConfig.shared.pinLiveText &&
+                              OcrConfig.shared.qrDetect && !OcrConfig.shared.privacyWholeLine, "reset OCR page")
+        settings.close()
+        pin.panel.displayIfNeeded()
+        CATransaction.flush()
+        try await Task.sleep(for: .milliseconds(250))
+        let area = frame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY).insetBy(dx: 12, dy: 12)
+
+        func selectPin() async throws -> EditCheck {
+            try await waitForText("dual-screen freeze") {
+                NSApp.windows.compactMap { $0 as? OverlayPanel }.filter(\.isVisible).count == 2
+            }
+            guard let window = NSApp.windows.compactMap({ $0 as? OverlayPanel }).first(where: { $0.isVisible && $0.screen == screen })
+            else { throw AnnotationFailure(check: "missing \(label) overlay") }
+            return try selectLiveArea(window, area: area, requests: LiveTextRequests(), board: board)
+        }
+
+        for fromMenu in [true, false] {
+            board.clearContents()
+            if fromMenu { menu.performActionForItem(at: recognize) }
+            if !fromMenu { try hotkey(.ocr) }
+            let driver = try await selectPin()
+            try await waitForText("automatic OCR") { driver.editor.ocrPanel != nil }
+            let panel = try await readyPanel(driver.editor)
+            try requireAnnotation(panel.editor.string.contains("Welcome"), "desktop OCR text \(label)")
+            panel.close()
+            if fromMenu {
+                try hotkey(.ocrCopy)
+                try await waitForText("copy current selection") { !driver.panel.isVisible }
+                try requireAnnotation(board.string(forType: .string)?.contains("Welcome") == true, "copied OCR")
+                continue
+            }
+            menu.performActionForItem(at: privacy)
+            try await waitForText("privacy on current selection") { driver.editor.hasMarks }
+            driver.panel.canvas.session!.teardown()
+        }
+        board.clearContents()
+        try hotkey(.ocrCopy)
+        let copy = try await selectPin()
+        try await waitForText("direct copy") { !copy.panel.isVisible }
+        try requireAnnotation(board.string(forType: .string)?.contains("Welcome") == true, "direct OCR text")
+        menu.performActionForItem(at: privacy)
+        let masked = try await selectPin()
+        try await waitForText("automatic privacy") { masked.editor.hasMarks }
+        try masked.key(kVK_ANSI_Z, .command)
+        try requireAnnotation(!masked.editor.hasMarks, "undo privacy batch")
+        try hotkey(.ocr)
+        let current = try await readyPanel(masked.editor)
+        try requireAnnotation(current.editor.string.contains("Welcome"), "recognize current selection")
+        current.close()
+        masked.panel.canvas.session!.teardown()
+        print("PASS \(label) pin menu ↔ OCR settings, status menu OCR/privacy, registered Carbon OCR/copy, new and existing selection, privacy undo")
+    }
+    try await Task.sleep(for: .seconds(6))
+    try checkServiceAbsent()
+}
+
+@MainActor private func checkDocument(_ out: OwnedOcrOut, text: String) throws {
+    let lines = UnsafeBufferPointer(start: out.raw.line, count: Int(out.raw.n))
+    let live = LiveTextSession()
+    guard let pin = OwnedPinText(out, pixelSize: CGSize(width: 2560, height: 1440)) else {
+        throw AnnotationFailure(check: "document PinText")
+    }
+    live.text = pin
+    live.selectAll()
+    let copied = live.copySelection() ?? ""
+    try requireAnnotation(lines.count >= 44, "44-row document")
+    var verifiedCharacters = 0
+    for token in ["屏幕文字识别", "English", "日本語"] {
+        guard text.contains(token), copied.contains(token) else {
+            throw AnnotationFailure(check: "missing \(token) in OCR or PinText: \(text.prefix(240))")
+        }
+        for line in lines {
+            let chars = UnsafeBufferPointer(start: out.raw.chars.p + Int(line.text), count: Int(line.len))
+            let range = (String(decoding: chars, as: UTF16.self) as NSString).range(of: token)
+            if range.location == NSNotFound { continue }
+            for offset in range.location..<NSMaxRange(range) {
+                let center = out.raw.centers.p[Int(line.text) + offset]
+                let u = Float(center) / 65535
+                let (a, b, _, d) = line.quad
+                let x = Float(a.x + d.x) / 2 + u * Float(b.x - a.x)
+                let y = Float(a.y + d.y) / 2 + u * Float(b.y - a.y)
+                var pos = PinPos()
+                let word = token == "English" ? token : String(decoding: [chars[offset]], as: UTF16.self)
+                try requireAnnotation(pin_text_locate(pin.handle, x, y, false, &pos) &&
+                                      (pos.ch == offset || pos.ch == offset + 1) &&
+                                      live.beginSelection(at: CGPoint(x: CGFloat(x), y: CGFloat(y)), word: true) &&
+                                      live.copySelection() == word, "locate/word/copy \(token) at \(offset)")
+                let start = PinPos(line: pos.line, ch: Int32(offset))
+                pin_text_select(pin.handle, start, PinPos(line: pos.line, ch: start.ch + 1))
+                try requireAnnotation(live.copySelection() == String(decoding: [chars[offset]], as: UTF16.self),
+                                      "single character \(offset) in \(token)")
+                verifiedCharacters += 1
+            }
+            break
+        }
+    }
+    try requireAnnotation(verifiedCharacters == 16, "expected 16 multilingual character checks")
+}
+
+@MainActor func measureS4D(_ mode: String) async throws {
+    func sample(_ phase: String) async throws {
+        print("PHASE=\(phase) pid=\(getpid())")
+        fflush(stdout)
+        let ack = await Task.detached { readLine() }.value
+        try requireAnnotation(ack == "sampled", "S4 sampling handshake \(phase)")
+    }
+
+    func recognize(_ document: OwnedImg, table: OwnedImg, expectedTSV: String) async throws -> (Double, Int32) {
+        let client = OcrXpcClient.shared
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let start = ContinuousClock.now
+        let (out, text) = try await client.recognize(document, space: space)
+        let (_, grid) = try await client.recognize(table, space: space)
+        let duration = (ContinuousClock.now - start).components
+        try checkDocument(out, text: text.plain)
+        let markdown = ["| Product | Color | Quantity |", "| --- | --- | --- |", "| Apple | Green | Three |",
+                        "| Banana | Yellow | Five |", "| Cherry | Red | Seven |"].joined(separator: "\r\n")
+        try requireAnnotation(grid.tableTSV == expectedTSV && grid.markdown == markdown, "exact TSV and Markdown")
+        return (Double(duration.seconds) * 1000 + Double(duration.attoseconds) / 1e15, out.raw.n)
+    }
+
+    func stress() async throws {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let document = try ocrDocumentImage(space: space)
+        let (table, expectedTSV) = try largeOcrTable(space: space)
+        let codes = largeCodeImage()
+        let privacy = try privacyChatImage(space: space)
+        defer { withExtendedLifetime((document, table, codes, privacy)) {} }
+        for round in 1...20 {
+            _ = try await recognize(document, table: table, expectedTSV: expectedTSV)
+            try requireAnnotation((await QrScanner.scan(codes)).count == 2, "M3 QR and barcode \(round)")
+            try requireAnnotation(try await PrivacyRedactor.detect(privacy, space: space).count >= 5,
+                                  "M3 privacy masks \(round)")
+
+            let settings = SettingsWindowController()
+            settings.present(.ocr)
+            settings.window?.displayIfNeeded()
+            guard let page = settings.window?.contentView as? OcrSettingsView else {
+                throw AnnotationFailure(check: "M3 OCR preferences page")
+            }
+            page.captureOption.performClick(nil)
+            page.pinOption.performClick(nil)
+            page.qrOption.performClick(nil)
+            page.privacyRange.selectItem(at: 1)
+            NSApp.sendAction(page.privacyRange.action!, to: page.privacyRange.target, from: page.privacyRange)
+            page.resetPage()
+            try requireAnnotation(page.captureOption.state == .on && page.pinOption.state == .on &&
+                                  page.qrOption.state == .on && page.privacyRange.indexOfSelectedItem == 0,
+                                  "M3 OCR preference cycle \(round)")
+            settings.close()
+            print("ROUND=\(round) xpc=PASS pin_text=PASS table=PASS qr_barcode=PASS privacy=PASS settings=PASS")
+            fflush(stdout)
+        }
+        try await sample("PEAK")
+    }
+
+    if mode == "ocr-stress" {
+        try await Task.sleep(for: .seconds(10))
+        try await sample("BASELINE")
+        try await stress()
+        let end = ContinuousClock.now
+        try await Task.sleep(until: end + .seconds(6), clock: .continuous)
+        try await sample("IDLE_6S")
+        try await Task.sleep(until: end + .seconds(30), clock: .continuous)
+        try await sample("IDLE_30S")
+        return
+    }
+
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let document = try ocrDocumentImage(space: space)
+    if mode == "accuracy" {
+        let (table, expectedTSV) = try largeOcrTable(space: space)
+        var durations = [Double]()
+        for round in 1...10 {
+            let (elapsed, count) = try await recognize(document, table: table, expectedTSV: expectedTSV)
+            durations.append(elapsed)
+            print(String(format: "M6_SAMPLE=%02d ms=%.3f lines=%d pin_text=PASS table=PASS", round, elapsed, count))
+        }
+        let sorted = durations.sorted()
+        let p50 = (sorted[4] + sorted[5]) / 2
+        let p95 = sorted[min(sorted.count - 1, Int(ceil(Double(sorted.count) * 0.95)) - 1)]
+        print(String(format: "M6 p50_ms=%.3f p95_ms=%.3f max_ms=%.3f accuracy=100%%", p50, p95, sorted.last!))
+        try await Task.sleep(for: .seconds(6))
+        try checkServiceAbsent()
+        return
+    }
+
+    if mode == "cpu" {
+        let (out, text) = try await OcrXpcClient.shared.recognize(document, space: space)
+        try checkDocument(out, text: text.plain)
+        try await Task.sleep(for: .seconds(5))
+        try await sample("CPU_START")
+        try await Task.sleep(for: .seconds(10))
+        try await sample("CPU_END")
+        return
+    }
+
+    throw AnnotationFailure(check: "unknown S4 measurement mode \(mode)")
 }
 
 @MainActor func checkS4A(suite: String, desktop: Bool) async throws {

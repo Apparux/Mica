@@ -8,6 +8,7 @@ import AppKit
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private lazy var screenshot = NSMenuItem()
+    private lazy var recognize = NSMenuItem()
     private lazy var privacy = NSMenuItem()
     private lazy var quick = NSMenuItem()
     private lazy var delay = NSMenuItem()
@@ -69,13 +70,18 @@ import AppKit
             return
         }
 
-        if let index = args.firstIndex(where: { $0 == "--measure-s2" || $0 == "--measure-s3" }) {
+        if let index = args.firstIndex(where: { ["--measure-s2", "--measure-s3", "--measure-s4"].contains($0) }) {
             guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1), PermissionState.granted else {
                 FileHandle.standardError.write(Data("Measurement needs an isolated suite and screen recording access.\n".utf8))
                 exit(1)
             }
             Task {
                 do {
+                    if args[index] == "--measure-s4", args[index + 1] != "latency" {
+                        try await measureS4D(args[index + 1])
+                        NSApp.terminate(nil)
+                        return
+                    }
                     let pins: (() -> PinManager)? = args[index] == "--measure-s3" ? { self.ensurePinManager() } : nil
                     try await measureEditing(args[index + 1], pins: pins, capture: { self.handle(.capture) }, preferences: { tab in
                         self.presentSettings(tab)
@@ -102,7 +108,8 @@ import AppKit
     func menuNeedsUpdate(_ menu: NSMenu) {
         defer { refreshMenu() }
         guard menu.items.isEmpty else { return }
-        for (entry, action) in [(screenshot, HotkeyAction.capture), (quick, .quickCapture), (picker, .colorPicker)] {
+        for (entry, action) in [(screenshot, HotkeyAction.capture), (recognize, .ocr),
+                                (quick, .quickCapture), (picker, .colorPicker)] {
             entry.target = self
             entry.action = #selector(menuCapture(_:))
             entry.representedObject = action
@@ -123,7 +130,7 @@ import AppKit
         preferences.keyEquivalent = ","
         quit.action = #selector(NSApplication.terminate(_:))
         quit.keyEquivalent = "q"
-        menu.items = [screenshot, quick, delay, privacy, picker, pin, restorePins, pinsGroup, .separator(),
+        menu.items = [screenshot, recognize, quick, delay, privacy, picker, pin, restorePins, pinsGroup, .separator(),
                       permission, disable, preferences, .separator(), quit]
     }
 
@@ -181,6 +188,7 @@ import AppKit
     @objc private func refreshMenu() {
         privacy.title = L10n.tr("PRIVACY_CAPTURE")
         screenshot.title = title("M_CAPTURE", for: .capture)
+        recognize.title = title("SC_OCR", for: .ocr)
         quick.title = title("H_QUICK", for: .quickCapture)
         picker.title = title("P_PICKER", for: .colorPicker)
         pin.title = title("M_PIN", for: .pin)
@@ -326,7 +334,7 @@ import AppKit
                 self.showGuide()
                 return
             }
-            self.coordinator.startCapture(mode: .privacy)
+            self.coordinator.performOnSelection(.privacy)
         }
     }
 
@@ -350,7 +358,7 @@ import AppKit
                 pins?.handleThroughHotkey()
             }
             return
-        case .capture, .captureAndCopy, .quickCapture, .delayedCapture, .colorPicker:
+        case .capture, .captureAndCopy, .quickCapture, .delayedCapture, .colorPicker, .ocr, .ocrCopy:
             break
         }
         guard PermissionState.granted else {
@@ -364,13 +372,15 @@ import AppKit
         case .delayedCapture:
             coordinator.startCountdown(seconds: seconds ?? AppConfig.shared.defaults.integer(forKey: "capture_delay"))
         case .colorPicker: coordinator.startCapture(mode: .colorPicker)
+        case .ocr: coordinator.performOnSelection(.ocrPanel)
+        case .ocrCopy: coordinator.performOnSelection(.ocrCopy)
         case .pin, .togglePins, .pinThrough: break
         }
     }
 
     private func warn(_ keys: [String]) {
         if disabledBeforeRecording != nil { return }
-        if AppConfig.defaultsSuite != nil && args.contains("--measure-s3") {
+        if AppConfig.defaultsSuite != nil && (args.contains("--measure-s3") || args.contains("--measure-s4")) {
             FileHandle.standardError.write(Data("Measurement hotkey conflict: \(keys)\n".utf8))
             return
         }

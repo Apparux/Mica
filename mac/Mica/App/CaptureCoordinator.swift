@@ -8,6 +8,7 @@ import os
     private let capturer = ScreenCapturer()
     let session = OverlaySessionController()
     private var capture: Task<Void, Never>?
+    private var pendingSelectionAction: AnnotationAction?
     private(set) var isQuickCapturing = false
     var isOverlayActive: Bool { capture != nil }
     private var layout = [CGDirectDisplayID: CGRect]()
@@ -28,14 +29,23 @@ import os
         }
         session.makeLiveText = { LiveTextSession() }
         session.showToast = { OcrToastPanel.show($0, near: $1) }
-        session.makeEditor = { image, space, scale in
+        session.makeEditor = { [weak self] image, space, scale in
             let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
             editor?.makeOcrPanel = { OcrPanelController() }
+            if let action = self?.pendingSelectionAction {
+                self?.pendingSelectionAction = nil
+                // The overlay attaches onAction after this factory returns.
+                DispatchQueue.main.async { [weak self, weak editor] in
+                    guard let editor, self?.session.editor === editor else { return }
+                    editor.onAction?(action)
+                }
+            }
             return editor
         }
         session.onEnd = { [weak self] in
             self?.capture?.cancel()
             self?.capture = nil
+            self?.pendingSelectionAction = nil
         }
         session.onSave = { [weak self] image, name in try self?.save(image, name: name) == true }
         session.onAutoSave = { [weak self] image, name in
@@ -98,6 +108,15 @@ import os
                 NSApp.presentError(error)
             }
         }
+    }
+
+    func performOnSelection(_ action: AnnotationAction) {
+        if let editor = session.editor {
+            editor.onAction?(action)
+            return
+        }
+        if !isOverlayActive { startCapture() }
+        if isOverlayActive { pendingSelectionAction = action }
     }
 
     func quickCapture() {

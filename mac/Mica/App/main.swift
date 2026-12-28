@@ -16,15 +16,17 @@ let args = CommandLine.arguments
     let defaults = config.defaults
     let saved = defaults.persistentDomain(forName: suite)
     defer {
-        for key in ["mac_onboarding_shown", "theme", "lang", "hotkey", "copy_hotkey", "hotkeys_warned"] {
+        for key in ["mac_onboarding_shown", "theme", "lang", "hotkey", "copy_hotkey", "quick_hotkey",
+                    "delay_hotkey", "pick_hotkey", "ocr_hotkey", "ocr_copy_hotkey", "pin_hotkey",
+                    "toggle_hotkey", "through_hotkey", "hotkeys_warned"] {
             defaults.set(saved?[key], forKey: key)
         }
     }
     try expect(config.lang == "auto" && config.theme == "auto" && !config.onboardingShown, "first launch")
     try expect(config.hotkeysWarned.isEmpty && !config.blockFullscreen, "hotkey defaults")
     try expect(HotkeyAction.allCases.map { config[$0] } ==
-               ["Ctrl+Alt+A", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none"],
-               "eight bindings")
+               ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none"],
+               "ten bindings")
     try expect(defaults.string(forKey: "file_name") == "Mica_yyyy-MM-dd_HH-mm-ss" &&
                defaults.string(forKey: "last_dir") == "" && defaults.string(forKey: "save_dir") == "" &&
                defaults.integer(forKey: "app_title") == 0 && defaults.integer(forKey: "capture_delay") == 3 &&
@@ -89,11 +91,13 @@ let args = CommandLine.arguments
     print("PASS INI F1-F24, Carbon F1-F20, symbols and reserved keys")
 
     config[.capture] = "Cmd+Ctrl+Alt+Shift+9"
+    config[.pin] = "Ctrl+Alt+Shift+7"
     let manager = GlobalHotkeyManager()
     var warnings = [[String]]()
     manager.onConflict = { warnings.append($0) }
     manager.registerHotkeys()
-    try expect(manager.status[.capture] == .registered && manager.status[.quickCapture] == .unset, "register")
+    try expect(manager.status[.capture] == .registered && manager.status[.pin] == .registered &&
+               manager.status[.quickCapture] == .unset, "register")
     config[.captureAndCopy] = config[.capture]
     try expect(manager.status[.captureAndCopy] == .conflict && config.hotkeysWarned == config[.capture], "conflict")
     manager.isTemporarilyDisabled = true
@@ -2302,11 +2306,11 @@ func fnv1a64(_ image: OwnedImg) -> UInt64 {
     print(String(format: "VERIFY_M7 cases=%d hash1x=%016llx hash2x=%016llx picture_mode=PASS",
                  parity.cases, parity.hash1x, parity.hash2x))
 
-    // 5. Preferences 6 tabs × 8 languages layout check, dual palette 1..12 persistence & reset, and toolbar Shift+Cmd+B
+    // 5. Preferences 7 tabs × 8 languages layout check, dual palette 1..12 persistence & reset, and toolbar Shift+Cmd+B
     let settings = SettingsWindowController()
     defer { settings.close() }
-    try requireAnnotation(SettingsWindowController.Tab.allCases == [.general, .capture, .annotation, .beautify, .pin, .hotkeys],
-                          "six preference tabs")
+    try requireAnnotation(SettingsWindowController.Tab.allCases == [.general, .capture, .annotation, .beautify,
+                                                                     .pin, .ocr, .hotkeys], "seven preference tabs")
     settings.present(.general)
     guard let win = settings.window else { throw AnnotationFailure(check: "settings window") }
 
@@ -2333,6 +2337,11 @@ func fnv1a64(_ image: OwnedImg) -> UInt64 {
                 try requireAnnotation(button.bounds.width + 4 >= needed,
                                       "button clipped in \(context): '\(button.title)' \(button.bounds.width) < \(needed)")
             }
+            if let popup = view as? NSPopUpButton, let item = popup.selectedItem {
+                let needed = ceil((item.title as NSString).size(withAttributes: [.font: popup.font!]).width) + 20
+                try requireAnnotation(popup.bounds.width >= needed,
+                                      "popup clipped in \(context): '\(item.title)' \(popup.bounds.width) < \(needed)")
+            }
             for child in view.subviews { try walk(child) }
         }
         try walk(root)
@@ -2344,17 +2353,21 @@ func fnv1a64(_ image: OwnedImg) -> UInt64 {
         }
     }
 
-    let requiredShortcutKeys = ["⌘1–⌘9", "⌘Z / ⇧⌘Z", "⌘E", "⇧⌘B", "⌘B / ⌘I / ⌘U", "+ / -", "⌫"]
+    let requiredShortcutKeys = ["⌘1–⌘9", "⌘Z / ⇧⌘Z", "⌘E", "⇧⌘B", "⌘B / ⌘I / ⌘U", "+ / -", "⌫",
+                                "⌘O", "⇧⌘C", "⇧⌘O", "⌘A"]
     for language in L10n.languages {
         AppConfig.shared.lang = language
         let tabButtons = settings.tabButtons
-        try requireAnnotation(tabButtons.count == 6, "6 tab buttons \(language)")
+        try requireAnnotation(tabButtons.count == 7, "7 tab buttons \(language)")
+        var previousMaxX: CGFloat = 0
         for btn in tabButtons {
             let needed = ceil((btn.title as NSString).size(withAttributes: [.font: btn.font!]).width)
             let inWin = btn.convert(btn.bounds, to: nil)
             try requireAnnotation(!btn.title.isEmpty && btn.bounds.width >= needed &&
-                                  inWin.minX >= 60 && inWin.maxX <= win.frame.width - 8,
+                                  inWin.minX >= 60 && inWin.maxX <= win.frame.width - 8 &&
+                                  inWin.minX >= previousMaxX,
                                   "tab bar clipped \(language): '\(btn.title)' frame=\(inWin) win=\(win.frame.width)")
+            previousMaxX = inWin.maxX
         }
         for (tab, button) in zip(SettingsWindowController.Tab.allCases, tabButtons) {
             try press(button)
@@ -2513,7 +2526,7 @@ func fnv1a64(_ image: OwnedImg) -> UInt64 {
     win.cancelOperation(nil)
     try requireAnnotation(!win.isVisible && win.contentView == nil, "settings Escape teardown")
     print("PASS annotation settings 3 Mac tooltips × 8 languages")
-    print("PASS 6 preference tabs × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
+    print("PASS 7 preference tabs × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
 }
 
 private extension AnnotationSettingsView.SwatchCanvasView {
@@ -3070,14 +3083,20 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c", "s4a", "s4b", "s4c"]
+        let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c",
+                     "s4a", "s4b", "s4c", "s4d"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
         }
         do {
             let test = args[index + 1]
-            if test == "s3b" || test == "s3c" || test == "s4a" || test == "s4b" || test == "s4c" {
+            if test == "s4d" && !args.contains("--desktop") {
+                try checkS4D(suite: suite)
+                print("S4D_SELF_TEST_OK")
+                exit(0)
+            }
+            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d"].contains(test) {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
@@ -3085,6 +3104,7 @@ MainActor.assumeIsolated {
                         if test == "s4a" { try await checkS4A(suite: suite, desktop: desktop) }
                         if test == "s4b" { try await checkS4B(suite: suite, desktop: desktop) }
                         if test == "s4c" { try await checkS4C(suite: suite, desktop: desktop) }
+                        if test == "s4d" { try await checkS4DDesktop(suite: suite) }
                         if test == "s3c" { try await checkS3C(suite: suite, desktop: desktop) }
                         print("\(test.uppercased())_\(desktop ? "DESKTOP" : "SELF_TEST")_OK")
                         exit(0)

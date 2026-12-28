@@ -6,6 +6,8 @@ enum HotkeyAction: String, CaseIterable {
     case quickCapture = "quick_hotkey"
     case delayedCapture = "delay_hotkey"
     case colorPicker = "pick_hotkey"
+    case ocr = "ocr_hotkey"
+    case ocrCopy = "ocr_copy_hotkey"
     case pin = "pin_hotkey"
     case togglePins = "toggle_hotkey"
     case pinThrough = "through_hotkey"

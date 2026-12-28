@@ -24,6 +24,7 @@ extension Notification.Name {
             "lang": "auto", "theme": "auto",
             "hotkey": "Ctrl+Alt+A", "copy_hotkey": "none", "quick_hotkey": "none",
             "delay_hotkey": "none", "pick_hotkey": "none",
+            "ocr_hotkey": "none", "ocr_copy_hotkey": "none",
             "pin_hotkey": "Ctrl+Alt+P", "toggle_hotkey": "none", "through_hotkey": "none",
             "hotkeys_warned": "", "block_fullscreen": false,
             "save_dir": "", "last_dir": "", "also_save": false,

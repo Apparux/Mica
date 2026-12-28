@@ -57,6 +57,47 @@
         "단축키를 누르세요. ⌫ 키로 지우거나 Esc 키로 취소할 수 있습니다.", "Tapez un raccourci, ⌫ pour effacer ou Échap pour annuler.",
         "Tastenkürzel drücken, mit ⌫ löschen oder mit Esc abbrechen.", "Pulsa un atajo, ⌫ para borrar o Esc para cancelar."
     ],
+    "MAC_OCR_ENGINE_DESC": [
+        "使用 macOS 内置 Apple Vision 在本机离线识字，按需后台运行，无需下载模型。",
+        "使用 macOS 內建 Apple Vision 在本機離線辨識文字，按需於背景執行，無需下載模型。",
+        "Recognizes text locally with built-in Apple Vision. It runs on demand in the background and needs no model download.",
+        "macOS 内蔵の Apple Vision でオフライン認識します。必要時にバックグラウンドで実行し、モデルのダウンロードは不要です。",
+        "macOS 내장 Apple Vision으로 오프라인에서 텍스트를 인식합니다. 필요할 때 백그라운드에서 실행되며 모델 다운로드가 필요 없습니다.",
+        "Apple Vision intégré à macOS reconnaît le texte hors ligne, à la demande en arrière-plan, sans téléchargement de modèle.",
+        "Apple Vision in macOS erkennt Text lokal und offline. Der Dienst läuft bei Bedarf im Hintergrund, ohne Modell-Download.",
+        "Apple Vision integrado en macOS reconoce texto sin conexión y bajo demanda en segundo plano, sin descargar modelos."
+    ],
+    "MAC_CAPTURE_LIVE_TEXT_TIP": [
+        "无标注工具时，选区停顿后会在后台识字。拖动选字后按 ⌘C 复制，截图会保持打开。",
+        "未使用標註工具時，選取範圍停頓後會在背景辨識。拖曳選字後按 ⌘C 複製，截圖會保持開啟。",
+        "With no annotation tool active, text is recognized after the selection pauses. Drag to select and press ⌘C to copy while keeping the capture open.",
+        "注釈ツールが無効のとき、選択範囲を止めるとバックグラウンドで認識します。ドラッグで選択し、⌘C でコピーしてもキャプチャは閉じません。",
+        "주석 도구가 꺼져 있을 때 선택 영역을 멈추면 백그라운드에서 인식합니다. 드래그해 선택하고 ⌘C로 복사해도 캡처는 열린 상태로 유지됩니다.",
+        "Sans outil d’annotation, le texte est reconnu après une pause de la sélection. Glissez pour sélectionner et appuyez sur ⌘C pour copier sans fermer la capture.",
+        "Ohne aktives Anmerkungswerkzeug wird Text nach einer Pause erkannt. Ziehe zum Markieren und drücke ⌘C zum Kopieren. Die Aufnahme bleibt geöffnet.",
+        "Sin herramientas de anotación, el texto se reconoce al pausar la selección. Arrastra para seleccionar y pulsa ⌘C para copiar sin cerrar la captura."
+    ],
+    "MAC_QR_DETECT": [
+        "自动识别二维码与条形码", "自動辨識 QR Code 與條碼", "Detect QR codes and barcodes automatically",
+        "QRコードとバーコードを自動認識", "QR 코드와 바코드 자동 인식", "Détecter les QR codes et les codes-barres",
+        "QR-Codes und Barcodes automatisch erkennen", "Detectar códigos QR y de barras automáticamente"
+    ],
+    "MAC_QR_DETECT_TIP": [
+        "选区停顿后在后台扫描，仅在发现代码时显示操作。", "選取範圍停頓後於背景掃描，僅在找到代碼時顯示操作。",
+        "Scans in the background after the selection pauses. Actions appear only when a code is found.",
+        "選択範囲を止めるとバックグラウンドでスキャンし、コードが見つかった場合だけ操作を表示します。",
+        "선택 영역을 멈추면 백그라운드에서 스캔하고 코드를 찾은 경우에만 동작을 표시합니다.",
+        "Après une pause de la sélection, le scan s’effectue en arrière-plan. Les actions n’apparaissent que si un code est détecté.",
+        "Nach einer Pause wird im Hintergrund gescannt. Aktionen erscheinen nur, wenn ein Code gefunden wurde.",
+        "Al pausar la selección, se busca en segundo plano. Las acciones solo aparecen si se encuentra un código."
+    ],
+    "MAC_SC_SELECT_TEXT": [
+        "全选识别文字；没有文字选区时选择整个屏幕", "全選辨識文字；沒有文字選取時選擇整個螢幕",
+        "Select recognized text, or the entire display when no text is selected", "認識した文字を全選択。文字選択がない場合は画面全体を選択",
+        "인식된 텍스트를 모두 선택합니다. 텍스트 선택이 없으면 전체 화면을 선택합니다.",
+        "Sélectionner tout le texte reconnu, ou tout l’écran sans sélection de texte",
+        "Erkannten Text auswählen, ohne Textauswahl den ganzen Bildschirm", "Seleccionar todo el texto reconocido o, sin texto seleccionado, toda la pantalla"
+    ],
     "MAC_ANNO_QUICK_MARK_TIP": [
         "在选区内按住右键预览窗口边界，松开即可沿边界标注。",
         "在選取範圍內按住右鍵預覽視窗邊界，放開即可沿邊界標註。",

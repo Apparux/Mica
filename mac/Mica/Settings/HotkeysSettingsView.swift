@@ -12,7 +12,8 @@ final class HotkeysSettingsView: SettingsPage {
         let heading = NSTextField(labelWithString: title("P_GLOBAL"))
         heading.font = .boldSystemFont(ofSize: 13)
         row(heading, NSButton(title: title("P_BUILTIN"), target: self, action: #selector(showBuiltIn)))
-        let names = ["H_CAPTURE", "H_COPY", "H_QUICK", "H_DELAY", "H_PICK", "H_PIN", "H_TOGGLE", "H_PIN_THROUGH"]
+        let names = ["H_CAPTURE", "H_COPY", "H_QUICK", "H_DELAY", "H_PICK", "H_OCR", "H_OCRCOPY",
+                     "H_PIN", "H_TOGGLE", "H_PIN_THROUGH"]
         for (action, key) in zip(HotkeyAction.allCases, names) {
             let field = HotkeyRecorderControl(action, label: title(key))
             field.onRecording = { [weak self] active in
@@ -74,7 +75,10 @@ final class HotkeysSettingsView: SettingsPage {
             ("Enter / ⌘C", clean("SC_COPY")),
             ("⌘S", clean("SC_SAVE")),
             ("⌘T", clean("SC_PIN")),
-            ("⌘A", clean("MAC_SELECT_DISPLAY")),
+            ("⌘O", clean("SC_OCR")),
+            ("⇧⌘C", clean("H_OCRCOPY")),
+            ("⇧⌘O", clean("PRIVACY_CAPTURE")),
+            ("⌘A", clean("MAC_SC_SELECT_TEXT")),
             ("⌘R", clean("SC_SIZE")),
             ("⌘1–⌘9", clean("MAC_SC_TOOLS")),
             ("⌘Z / ⇧⌘Z", "\(clean("SC_UNDO")) / \(redo)"),
