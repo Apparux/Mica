@@ -50,6 +50,8 @@ final class PinPanel: NSPanel {
     let panel: PinPanel
     let contentView: PinContentView
     let liveText: LiveTextControlling
+    private var qrTask: Task<Void, Never>?
+    private(set) var codes = [QrDecodedItem]()
     private var copyRequest: Task<Void, Never>?
 
     private(set) var img: OwnedImg
@@ -670,6 +672,7 @@ final class PinPanel: NSPanel {
         let rotated = transform == .clockwise || transform == .counterclockwise
         img = transformed
         baseCGImage = image
+        if !rotated { scanCodes() }
         syncLiveText(delay: 300)
         applyZoomedFrame(rotated ? rotatedFrame() : panel.frame, zoom: zoom, interactive: false, flashLabel: false)
         contentView.flashHUD(L10n.tr("PIN_" + transform.rawValue))
@@ -737,6 +740,24 @@ final class PinPanel: NSPanel {
         let old = panel.frame
         let newFrame = CGRect(x: old.minX, y: old.maxY - ptH, width: ptW, height: ptH)
         applyZoomedFrame(newFrame, zoom: target, interactive: false, flashLabel: true)
+    }
+
+    func scanCodes(seed: [QrDecodedItem]? = nil) {
+        qrTask?.cancel()
+        qrTask = nil
+        codes.removeAll()
+        guard OcrConfig.shared.qrDetect, img.raw.w >= 24, img.raw.h >= 24 else { return }
+        if let seed {
+            codes = seed
+            return
+        }
+        guard let scan = manager?.scanQr else { return }
+        qrTask = Task(priority: .utility) { [weak self, img] in
+            let items = await scan(img)
+            guard !Task.isCancelled else { return }
+            self?.codes = items
+            self?.qrTask = nil
+        }
     }
 
     func syncLiveText(delay: Int = 0) {
@@ -889,6 +910,7 @@ final class PinPanel: NSPanel {
             resetLiveText()
             img = image
             baseCGImage = rendered
+            scanCodes()
         }
         editorController?.teardown()
         editorController = nil
@@ -907,6 +929,8 @@ final class PinPanel: NSPanel {
     func closePin(preservingEdits: Bool = true) {
         guard !isClosed else { return }
         isClosed = true
+        qrTask?.cancel()
+        codes.removeAll()
         resetLiveText()
         editorController?.pinWillClose(preservingEdits: preservingEdits)
         editorController = nil
@@ -934,6 +958,40 @@ final class PinPanel: NSPanel {
         manager?.onOpenPreferences?()
     }
 
+    private func appendCodeActions(to menu: NSMenu) {
+        let multiple = codes.count > 1
+        let actions = multiple ? NSMenu() : menu
+        if multiple {
+            let key = codes.contains(where: \.isBarcode) ? "PM_CODE_MENU" : "PM_QR_MENU"
+            let title = L10n.format(key, Int32(codes.count))
+            menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = actions
+        }
+        for (index, code) in codes.enumerated() {
+            if index > 0 { actions.addItem(.separator()) }
+            let preview = String(code.preview.prefix(36)) + (code.preview.count > 36 ? "…" : "")
+            func add(_ key: String, action: Selector) {
+                let title = L10n.tr(key) + (multiple ? "  \(preview)" : "")
+                let item = actions.addItem(withTitle: title, action: action, keyEquivalent: "")
+                item.target = self
+                item.representedObject = code
+            }
+            add(code.isBarcode ? "PM_BAR_COPY" : "PM_QR_COPY", action: #selector(copyCode))
+            if code.openURL != nil {
+                add(code.isBarcode ? "PM_BAR_OPEN" : "PM_QR_OPEN", action: #selector(openCode))
+            }
+        }
+    }
+
+    @objc private func copyCode(_ item: NSMenuItem) {
+        let code = item.representedObject as! QrDecodedItem
+        contentView.flashHUD(L10n.tr(code.copy(to: manager?.pasteboard ?? .general)))
+    }
+
+    @objc private func openCode(_ item: NSMenuItem) {
+        let code = item.representedObject as! QrDecodedItem
+        NSWorkspace.shared.open(code.openURL!)
+    }
+
     func buildContextMenu() -> NSMenu {
         func clean(_ key: String) -> String {
             L10n.tr(key).components(separatedBy: "\t").first!
@@ -958,6 +1016,7 @@ final class PinPanel: NSPanel {
         editItem.keyEquivalentModifierMask = []
         editItem.target = self
         menu.addItem(editItem)
+        if !codes.isEmpty { appendCodeActions(to: menu) }
         menu.addItem(withTitle: clean("PM_OCR"), action: #selector(copyRecognizedText), keyEquivalent: "").target = self
 
         menu.addItem(.separator())

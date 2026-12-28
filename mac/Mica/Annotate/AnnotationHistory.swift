@@ -4,6 +4,8 @@ import MicaCore
 final class AnnotationHistory {
     private enum Operation {
         case add(Int)
+        case addBatch([OwnedAnno])
+        case deleteBatch(Int, [OwnedAnno])
         case delete(Int, OwnedAnno)
         case deleteRenumber(Int, OwnedAnno)
         case restoreRenumber(Int)
@@ -38,6 +40,11 @@ final class AnnotationHistory {
     func add(_ annotation: OwnedAnno) {
         record(.add(annotations.count))
         annotations.append(annotation)
+    }
+
+    func addBatch(_ items: [OwnedAnno]) {
+        record(.addBatch(items))
+        annotations.append(contentsOf: items)
     }
 
     func delete(_ index: Int) {
@@ -94,6 +101,14 @@ final class AnnotationHistory {
         switch step {
         case .add(let index):
             return .delete(index, annotations.remove(at: index))
+        case .addBatch(let items):
+            let start = annotations.count - items.count
+            let removed = Array(annotations[start...])
+            annotations.removeLast(items.count)
+            return .deleteBatch(start, removed)
+        case .deleteBatch(let index, let items):
+            annotations.insert(contentsOf: items, at: index)
+            return .addBatch(items)
         case .delete(let index, let item):
             annotations.insert(item, at: index)
             return .add(index)

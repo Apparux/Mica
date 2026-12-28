@@ -5,6 +5,9 @@ import MicaCore
     private(set) var pins = [PinWindowController]()
     private var nextID = 0
     var pasteboard: NSPasteboard?
+    var scanQr: QrScan?
+    var detectPrivacy: PrivacyDetection?
+    var showToast: ((String, CGRect) -> Void)?
     let makeLiveText: () -> LiveTextControlling
     var makeEditor: ((OwnedImg, CGColorSpace, CGFloat) -> AnnotationSessionControlling?)?
     var onSave: ((CGImage, CGPoint) throws -> Bool)?
@@ -43,6 +46,9 @@ import MicaCore
 
     @objc private func configDidChange(_ note: Notification) {
         let key = note.userInfo?["key"] as? String
+        if key == "qr_detect" {
+            for pin in pins { pin.scanCodes() }
+        }
         if key == "pin_live_text" {
             for pin in pins {
                 pin.syncLiveText()
@@ -57,7 +63,7 @@ import MicaCore
     @discardableResult
     func addCapturePin(img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat,
                        frame: CGRect, initialZoom: Float = 1.0, makeKey: Bool = true,
-                       text: PinTextHandoff? = nil) -> PinWindowController? {
+                       text: PinTextHandoff? = nil, codes: [QrDecodedItem]? = nil) -> PinWindowController? {
         nextID += 1
         guard let controller = PinWindowController(id: nextID, img: img, colorSpace: colorSpace,
                                                    originScale: originScale, initialFrame: frame,
@@ -69,6 +75,7 @@ import MicaCore
         if OcrConfig.shared.pinLiveText, let text, text.pixelSize == CGSize(width: Int(img.raw.w), height: Int(img.raw.h)) {
             controller.liveText.text = text
         }
+        controller.scanCodes(seed: codes)
         controller.syncLiveText()
         controller.show(makeKey: makeKey)
         onStateChanged?()

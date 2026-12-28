@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-enum OverlayMode { case selection, copyOnSelect, colorPicker }
+enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
 
 @MainActor final class OverlaySessionController: NSObject {
     private typealias Edges = AnnotationEdges
@@ -46,6 +46,16 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     var showToast: ((String, CGRect) -> Void)?
     private(set) var liveText: LiveTextControlling?
     private var liveArea: CGRect?
+    var scanQr: QrScan?
+    var makeQrCapsule: QrCapsuleFactory?
+    var detectPrivacy: PrivacyDetection?
+    private var qrTask: Task<Void, Never>?
+    private var codes: [QrDecodedItem]?
+    private var capsule: NSView?
+    private weak var controlsCanvas: OverlayCanvasView?
+    private var privacyTask: Task<Void, Never>?
+    private var privacyPending = false
+    private var privacySerial = 0
     private var selectingText = false
     private var overText = false
 
@@ -215,6 +225,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
     private func discardEditor() {
         NotificationCenter.default.removeObserver(self, name: .micaConfigDidChange, object: nil)
+        resetCodes()
+        controlsCanvas = nil
+        privacyPending = false
+        stopPrivacy()
         liveText?.cancelScan()
         liveText?.text = nil
         liveText = nil
@@ -259,6 +273,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             case .pin: pinImage()
             case .ocrPanel: openOcr(direct: false)
             case .ocrCopy: openOcr(direct: true)
+            case .privacy: requestPrivacy()
             case .sample:
                 isSampling = true
                 render()
@@ -284,7 +299,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         guard let panel = editor.makeOcrPanel?() else { return }
         editor.ocrPanel = panel
-        syncLiveText()
+        syncRecognition()
         refreshPointer()
         directOcr = direct
         panel.onFocusChange = { [weak self] focused in
@@ -302,7 +317,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             guard !self.modal, let area = self.selection else { return }
             let center = CGPoint(x: area.midX, y: area.midY)
             self.panels[self.display(at: center).displayID]?.makeKey()
-            self.syncLiveText()
+            self.syncRecognition()
             self.refreshPointer()
         }
         followOcr(selection)
@@ -358,7 +373,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     @objc private func ocrConfigChanged() {
-        syncLiveText()
+        syncRecognition()
         refreshPointer()
     }
 
@@ -368,9 +383,94 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             !modal && drag == nil && editor.ocrPanel == nil && OcrConfig.shared.captureLiveText
     }
 
-    private func syncLiveText() {
+    private func stopPrivacy() {
+        privacySerial += 1
+        privacyTask?.cancel()
+        privacyTask = nil
+    }
+
+    private func requestPrivacy() {
+        editor?.ocrPanel?.close()
+        cancelTextSelection()
+        stopPrivacy()
+        privacyPending = true
+        syncRecognition()
+    }
+
+    private func syncPrivacy(_ editor: AnnotationSessionControlling, area: CGRect) {
+        guard privacyPending, let detectPrivacy else { return }
+        if drag != nil || editor.isDrawing || editor.isEditingText || modal {
+            if privacyTask != nil { stopPrivacy() }
+            return
+        }
+        guard privacyTask == nil else { return }
+        guard let (image, space) = editor.liveTextSource else {
+            privacyPending = false
+            showToast?("OCR_FAILED", geometry.toAppKit(area))
+            return
+        }
+        privacySerial += 1
+        let serial = privacySerial
+        privacyTask = Task { [weak self, weak editor] in
+            let masks = try? await detectPrivacy(image, space)
+            guard let self, let editor, self.privacySerial == serial else { return }
+            self.privacyTask = nil
+            self.privacyPending = false
+            let key = editor.applyPrivacy(masks)
+            self.showToast?(key, self.geometry.toAppKit(area))
+        }
+    }
+
+    private func resetCodes() {
+        qrTask?.cancel()
+        qrTask = nil
+        codes = nil
+        capsule?.removeFromSuperview()
+        capsule = nil
+    }
+
+    private func syncCodes(_ editor: AnnotationSessionControlling, width: Int, height: Int) {
+        guard OcrConfig.shared.qrDetect else {
+            resetCodes()
+            return
+        }
+        guard !editor.hasTool, !editor.hasSelection, !editor.isDrawing, !isSampling, !modal,
+              drag == nil, !selectingText, editor.ocrPanel == nil, !privacyPending,
+              width >= 24, height >= 24, width * height <= 36_000_000 else {
+            qrTask?.cancel()
+            qrTask = nil
+            capsule?.removeFromSuperview()
+            return
+        }
+        if let capsule { controlsCanvas?.showCapsule(capsule) }
+        guard codes == nil, qrTask == nil, let scanQr else { return }
+        qrTask = Task(priority: .utility) { [weak self, weak editor] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let editor, let source = editor.liveTextSource else { return }
+            let items = await scanQr(source.0)
+            guard !Task.isCancelled, let self else { return }
+            self.qrTask = nil
+            self.codes = items
+            guard !items.isEmpty, let makeQrCapsule = self.makeQrCapsule else { return }
+            let view = makeQrCapsule(items, self.pasteboard ?? .general, editor.scale) { [weak self] url in
+                guard let self else { return }
+                self.capsule?.removeFromSuperview()
+                self.capsule = nil
+                if let url {
+                    self.teardown()
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            self.capsule = view
+            self.controlsCanvas?.showCapsule(view)
+        }
+    }
+
+    private func syncRecognition() {
         guard let selection, let editor else { return }
         if liveArea != selection {
+            resetCodes()
+            if privacyTask != nil { stopPrivacy() }
             liveText?.cancelScan()
             liveText = nil
             liveArea = selection
@@ -383,6 +483,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         let smart = editor.usesSmartMarker && !isSampling && !modal && editor.ocrPanel == nil
         let width = Int((selection.width * editor.scale).rounded())
         let height = Int((selection.height * editor.scale).rounded())
+        syncPrivacy(editor, area: selection)
+        syncCodes(editor, width: width, height: height)
         guard selectable || smart, drag == nil, !editor.isDrawing, !editor.hasSelection,
               width >= 8, height >= 8, width * height <= 16_000_000 else {
             liveText?.cancelScan()
@@ -476,7 +578,6 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         if editing {
             followOcr(rect)
-            syncLiveText()
         }
         for screen in snapshots {
             let local = rect.offsetBy(dx: -screen.quartzFrame.minX, dy: -screen.quartzFrame.minY)
@@ -485,11 +586,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                           dimensions: screen.displayID == start?.displayID ? dimensions : nil,
                           safeTop: screen.safeTopInset)
             if let editor {
+                if screen.displayID == end?.displayID { controlsCanvas = canvas }
                 canvas.mount(editor, rect: local, controls: screen.displayID == end?.displayID,
                              safeTop: screen.safeTopInset)
                 canvas.annotationLayer?.isHidden = isSampling
             }
         }
+        if editing { syncRecognition() }
     }
 
     private func updateMagnifier() {
@@ -584,13 +687,14 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         let sides = edges(at: pointer, of: rect)
         if annotate(event, edges: sides) {
-            syncLiveText()
+            syncRecognition()
             updateMagnifier()
             return
         }
         if sides.isEmpty, canSelectText, !event.modifierFlags.contains(.option), rect.contains(pointer),
            liveText?.beginSelection(at: textPoint(rect), word: event.clickCount == 2) == true {
             selectingText = event.clickCount != 2
+            syncRecognition()
             refreshText()
             updateCursor(event.modifierFlags)
             updateMagnifier()
@@ -605,6 +709,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         liveText?.cancelScan()
         overText = false
         panels[display(at: pointer).displayID]?.canvas.updateMagnifier(at: nil)
+        defer { syncRecognition() }
         if sides.isEmpty {
             drag = .move(pointer, rect)
             NSCursor.closedHand.set()
@@ -664,6 +769,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if selectingText {
             move(event)
             selectingText = false
+            syncRecognition()
             updateCursor(event.modifierFlags)
             updateMagnifier()
             return
@@ -671,7 +777,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if editor?.isDrawing == true {
             pointer = location(event)
             annotate(event)
-            syncLiveText()
+            syncRecognition()
             updateCursor(event.modifierFlags)
             updateMagnifier()
             return
@@ -686,6 +792,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return
         }
         render()
+        if newSelection && mode == .privacy { requestPrivacy() }
     }
 
     func rightClick() {
@@ -757,7 +864,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         guard drag == nil else { return false }
         if selection == nil, mode != .colorPicker, control || event.modifierFlags.contains(.command),
-           !event.modifierFlags.contains(.option), (code == kVK_ANSI_O && !shift) || (code == kVK_ANSI_C && shift) {
+           !event.modifierFlags.contains(.option), code == kVK_ANSI_O || (code == kVK_ANSI_C && shift) {
             selection = highlight
             render()
         }
@@ -854,7 +961,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
     private func beginDialog(hide: Bool = false) {
         modal = true
-        syncLiveText()
+        syncRecognition()
         editor?.ocrPanel?.close()
         suspendEscapeHotKey()
         NSCursor.arrow.set()
@@ -885,7 +992,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if cancelTextSelection() { return }
         if editor?.isDrawing == true {
             editor?.cancelStroke()
-            syncLiveText()
+            syncRecognition()
             return
         }
         if isSampling {
@@ -1012,8 +1119,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             let canTransfer = editor?.hasMarks == false && editor?.isBeautifyEnabled == false && rect == liveArea
             liveText?.clearSelection()
             let text = canTransfer ? liveText?.text : nil
+            let transferredCodes = canTransfer ? codes : nil
             teardown()
-            callback?(owned.img, owned.colorSpace, scale, targetFrame, text)
+            callback?(owned.img, owned.colorSpace, scale, targetFrame, text, transferredCodes)
         } catch {
             beginDialog()
             NSApp.presentError(error)

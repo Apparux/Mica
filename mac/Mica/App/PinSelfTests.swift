@@ -87,9 +87,9 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
             AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
         }
         var pinnedFromOverlay = [PinWindowController]()
-        overlay.onPin = { img, space, scale, frame, text in
+        overlay.onPin = { img, space, scale, frame, text, codes in
             guard let pin = manager.addCapturePin(img: img, colorSpace: space, originScale: scale,
-                                                  frame: frame, makeKey: false, text: text) else { return }
+                                                  frame: frame, makeKey: false, text: text, codes: codes) else { return }
             pinnedFromOverlay.append(pin)
         }
         var autoSavedImages = [CGImage]()
@@ -733,8 +733,8 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
     let coordinator = CaptureCoordinator()
     var liveCapturedPin: PinWindowController?
     coordinator.visiblePinWindowIDs = { manager.visibleWindowIDs }
-    coordinator.onPin = { img, space, scale, frame, text in
-        liveCapturedPin = manager.addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text)
+    coordinator.onPin = { img, space, scale, frame, text, codes in
+        liveCapturedPin = manager.addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes)
     }
     coordinator.startCapture()
     let deadline = Date(timeIntervalSinceNow: 4.0)
@@ -1145,7 +1145,7 @@ private func selfCPUTimeSeconds() -> Double {
     try requirePin(editor.isPictureMode && editor.scale == pin.originScale && pin.panel.alphaValue == 1 &&
                    pin.currentCornerRadius == 0 && controller.toolbarPanel.parent === pin.panel, "editing chrome")
     let buttons = editor.toolbar.main.buttons
-    try requirePin(buttons.map(\.tag).suffix(4) == [AnnotationToolbarView.ocrTag, -3, -4, -5] &&
+    try requirePin(buttons.map(\.tag).suffix(5) == [AnnotationToolbarView.ocrTag, AnnotationToolbarView.privacyTag, -3, -4, -5] &&
                    !buttons.contains { $0.tag == AnnotationToolbarView.ocrCopyTag } &&
                    buttons.last?.toolTip == L10n.tr("PIN_EDIT_DONE") &&
                    !buttons.contains { $0.tag == AnnotationToolbarView.pinTag || $0.tag == AnnotationToolbarView.beautifyTag },

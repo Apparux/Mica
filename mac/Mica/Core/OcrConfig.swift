@@ -5,7 +5,8 @@ import Foundation
     private let defaults = AppConfig.shared.defaults
 
     private init() {
-        defaults.register(defaults: ["capture_live_text": true, "pin_live_text": true])
+        defaults.register(defaults: ["capture_live_text": true, "pin_live_text": true,
+                                      "qr_detect": true, "privacy_whole_line": false])
     }
 
     var captureLiveText: Bool {
@@ -16,6 +17,16 @@ import Foundation
     var pinLiveText: Bool {
         get { defaults.bool(forKey: "pin_live_text") }
         set { set(newValue, for: "pin_live_text") }
+    }
+
+    var qrDetect: Bool {
+        get { defaults.bool(forKey: "qr_detect") }
+        set { set(newValue, for: "qr_detect") }
+    }
+
+    var privacyWholeLine: Bool {
+        get { defaults.bool(forKey: "privacy_whole_line") }
+        set { set(newValue, for: "privacy_whole_line") }
     }
 
     private func set(_ value: Bool, for key: String) {

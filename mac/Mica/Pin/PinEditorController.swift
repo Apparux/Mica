@@ -69,6 +69,7 @@ final class PinToolbarPanel: NSPanel {
     private var currentScreenFrame = CGRect.zero
     private var isModalActive = false
     private var isTornDown = false
+    private var privacyTask: Task<Void, Never>?
 
     init(pin: PinWindowController, editor: AnnotationSessionControlling) {
         self.pin = pin
@@ -132,11 +133,26 @@ final class PinToolbarPanel: NSPanel {
                 self.refreshCursorAtCurrentMouse()
             case .cursorChanged:
                 self.refreshCursorAtCurrentMouse()
+            case .privacy:
+                self.redact()
             case .ocrPanel:
                 self.toggleOcr()
             case .ocrCopy, .pin, .sample, .canvasFailed, .selection:
                 break
             }
+        }
+    }
+
+    private func redact() {
+        guard let detect = manager?.detectPrivacy, let pin else { return }
+        editor.ocrPanel?.close()
+        privacyTask?.cancel()
+        privacyTask = Task { [weak self, image = pin.img, colorSpace] in
+            let masks = try? await detect(image, colorSpace)
+            guard !Task.isCancelled, let self, let pin = self.pin else { return }
+            self.privacyTask = nil
+            let key = self.editor.applyPrivacy(masks)
+            self.manager?.showToast?(key, pin.panel.frame)
         }
     }
 
@@ -471,6 +487,7 @@ final class PinToolbarPanel: NSPanel {
     func teardown() {
         guard !isTornDown else { return }
         isTornDown = true
+        privacyTask?.cancel()
         NotificationCenter.default.removeObserver(self)
         if let pin {
             if toolbarPanel.parent === pin.panel {

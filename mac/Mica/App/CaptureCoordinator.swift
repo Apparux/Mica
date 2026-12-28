@@ -1,11 +1,12 @@
 import AppKit
+import MicaCore
 import UniformTypeIdentifiers
 import os
 
 @MainActor final class CaptureCoordinator: NSObject {
     let countdown = DelayCountdownController()
     private let capturer = ScreenCapturer()
-    private let session = OverlaySessionController()
+    let session = OverlaySessionController()
     private var capture: Task<Void, Never>?
     private(set) var isQuickCapturing = false
     var isOverlayActive: Bool { capture != nil }
@@ -19,6 +20,12 @@ import os
 
     override init() {
         super.init()
+        session.scanQr = QrScanner.scan
+        session.detectPrivacy = PrivacyRedactor.detect
+        session.makeQrCapsule = { items, board, scale, finish in
+            QrCapsuleView(items: items, pasteboard: board, image: AnnotationRenderer(scale: scale).icon(IC_QR),
+                          finish: finish)
+        }
         session.makeLiveText = { LiveTextSession() }
         session.showToast = { OcrToastPanel.show($0, near: $1) }
         session.makeEditor = { image, space, scale in

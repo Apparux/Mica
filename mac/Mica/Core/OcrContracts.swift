@@ -65,7 +65,40 @@ protocol PinTextHandoff: AnyObject {
     var pixelSize: CGSize { get }
 }
 
-typealias CapturePinHandler = (OwnedImg, CGColorSpace, CGFloat, CGRect, PinTextHandoff?) -> Void
+typealias CapturePinHandler = (OwnedImg, CGColorSpace, CGFloat, CGRect, PinTextHandoff?, [QrDecodedItem]?) -> Void
+
+struct QrDecodedItem {
+    let kind: QrKind
+    let isBarcode: Bool
+    let payload: String
+    let preview: String
+    let openURL: URL?
+
+    var copiedKey: String { isBarcode ? "PIN_COPIED" : "QR_COPIED" }
+
+    @MainActor func copy(to pasteboard: NSPasteboard) -> String {
+        pasteboard.clearContents()
+        return pasteboard.setString(payload, forType: .string) ? copiedKey : "COPY_FAILED"
+    }
+}
+
+typealias QrScan = @MainActor (OwnedImg) async -> [QrDecodedItem]
+typealias QrCapsuleFactory = ([QrDecodedItem], NSPasteboard, CGFloat, @escaping (URL?) -> Void) -> NSView
+
+struct PrivacyMask {
+    let rect: RECT
+    let block: Int32
+}
+
+typealias PrivacyDetection = (OwnedImg, CGColorSpace) async throws -> [PrivacyMask]
+
+extension AnnotationSessionControlling {
+    func applyPrivacy(_ masks: [PrivacyMask]?) -> String {
+        guard let masks else { return "OCR_FAILED" }
+        if masks.isEmpty { return "PRIVACY_NONE" }
+        return addPrivacyMasks(masks) ? "PRIVACY_REVIEW" : "OCR_FAILED"
+    }
+}
 
 @MainActor protocol MarkerTextSnapping: AnyObject {
     func locatePad(_ point: CGPoint, padX: Float, padY: Float, snap: Bool) -> PinPos?

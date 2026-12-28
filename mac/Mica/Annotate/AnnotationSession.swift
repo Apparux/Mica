@@ -883,8 +883,8 @@ import MicaCore
             }
         }
         if modified {
-            if code == kVK_ANSI_O && !flags.contains(.shift) {
-                if !event.isARepeat { onAction?(.ocrPanel) }
+            if code == kVK_ANSI_O {
+                if !event.isARepeat { onAction?(flags.contains(.shift) ? .privacy : .ocrPanel) }
                 return true
             }
             if code == kVK_ANSI_C && flags.contains(.shift) && !isPictureMode {
@@ -941,6 +941,29 @@ import MicaCore
             selected.raw.pt[i].y += offset.y
         }
         redrawEdit(previousBounds: bounds)
+        return true
+    }
+
+    func addPrivacyMasks(_ masks: [PrivacyMask]) -> Bool {
+        let area = selectionRect
+        var items = [OwnedAnno]()
+        items.reserveCapacity(masks.count)
+        for mask in masks {
+            let item = OwnedAnno()
+            item.raw.tool = T_MOSAIC
+            item.raw.fill = 0
+            item.raw.size = mask.block
+            let box = mask.rect
+            guard item.setPoints([
+                POINT(x: area.left + box.left, y: area.top + box.top),
+                POINT(x: area.left + box.right - 1, y: area.top + box.bottom - 1)
+            ]) else { return false }
+            items.append(item)
+        }
+        pick(nil)
+        toolbar.activate(T_NONE)
+        history.addBatch(items)
+        historyChanged(history.selection)
         return true
     }
 

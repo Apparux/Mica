@@ -8,6 +8,7 @@ import AppKit
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private lazy var screenshot = NSMenuItem()
+    private lazy var privacy = NSMenuItem()
     private lazy var quick = NSMenuItem()
     private lazy var delay = NSMenuItem()
     private lazy var picker = NSMenuItem()
@@ -37,8 +38,8 @@ import AppKit
         statusMenu.delegate = self
         coordinator.countdown.onChange = { [weak self] in self?.refreshDelay() }
         coordinator.visiblePinWindowIDs = { [weak self] in self?.pins?.visibleWindowIDs ?? [] }
-        coordinator.onPin = { [weak self] img, space, scale, frame, text in
-            self?.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text)
+        coordinator.onPin = { [weak self] img, space, scale, frame, text, codes in
+            self?.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes)
         }
         item.menu = statusMenu
         NotificationCenter.default.addObserver(self, selector: #selector(refreshMenu),
@@ -106,6 +107,8 @@ import AppKit
             entry.action = #selector(menuCapture(_:))
             entry.representedObject = action
         }
+        privacy.target = self
+        privacy.action = #selector(menuPrivacy)
         pin.target = self
         pin.action = #selector(menuPinFromPasteboard)
         restorePins.target = self
@@ -120,7 +123,7 @@ import AppKit
         preferences.keyEquivalent = ","
         quit.action = #selector(NSApplication.terminate(_:))
         quit.keyEquivalent = "q"
-        menu.items = [screenshot, quick, delay, picker, pin, restorePins, pinsGroup, .separator(),
+        menu.items = [screenshot, quick, delay, privacy, picker, pin, restorePins, pinsGroup, .separator(),
                       permission, disable, preferences, .separator(), quit]
     }
 
@@ -176,6 +179,7 @@ import AppKit
     }
 
     @objc private func refreshMenu() {
+        privacy.title = L10n.tr("PRIVACY_CAPTURE")
         screenshot.title = title("M_CAPTURE", for: .capture)
         quick.title = title("H_QUICK", for: .quickCapture)
         picker.title = title("P_PICKER", for: .colorPicker)
@@ -275,6 +279,9 @@ import AppKit
     func ensurePinManager() -> PinManager {
         if let pins { return pins }
         let manager = PinManager { LiveTextSession() }
+        manager.scanQr = QrScanner.scan
+        manager.detectPrivacy = PrivacyRedactor.detect
+        manager.showToast = { OcrToastPanel.show($0, near: $1) }
         manager.makeEditor = { image, space, scale in
             let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: true)
             editor?.makeOcrPanel = { OcrPanelController() }
@@ -311,6 +318,16 @@ import AppKit
 
     @objc private func menuCloseAllPins() {
         pins?.closeAll()
+    }
+
+    @objc private func menuPrivacy() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(180)) {
+            guard PermissionState.granted else {
+                self.showGuide()
+                return
+            }
+            self.coordinator.startCapture(mode: .privacy)
+        }
     }
 
     @objc private func menuCapture(_ sender: NSMenuItem) {

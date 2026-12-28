@@ -328,8 +328,8 @@ private let lineEnd = CGPoint(x: 420, y: 330)
                                          manager: PinManager, start: TimeInterval, desktop: Bool) async throws {
     let overlay = driver.panel.canvas.session!
     let label = desktop ? "\(driver.panel.screen!.localizedName) \(Int(driver.editor.scale))x" : "synthetic 1x"
-    overlay.onPin = { img, space, scale, frame, text in
-        manager.addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text)
+    overlay.onPin = { img, space, scale, frame, text, codes in
+        manager.addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes)
     }
     try await waitForText("overlay OCR") { overlay.liveText?.text != nil }
     let delay = (await requests.starts[0] - start) * 1000
@@ -661,4 +661,375 @@ private let lineEnd = CGPoint(x: 420, y: 330)
     try requireAnnotation(board.string(forType: .string) == tsv, "table TSV")
     print("PASS PM_OCR copied exact 4x3 TSV with pin_live_text disabled")
     print("PASS coalesced flips, two-pin switch cleared selection and scanned only missing text, close released PinText and cancelled PM_OCR")
+}
+
+// Packed modules (MSB first) from tools/checks/shared/check_qr_gen.c, QR byte mode M, mask 0.
+private let codeSamples: [(payload: String, width: Int, modules: String)] = [
+    ("example.com", 21,
+     "/nP8FNBumrt0FduorsEFB/qv4A8AqhCQjB9bii77wAh8mYBa7/lX8EshurEF0p2uq3sEgi/vDYA="),
+    ("https://example.org/path?q=1", 29,
+     "/jyT/BZf0G6bqrt0rmXbrCcuwRYpB/qqr+AO2gCqc2CXbVlSdJ0Q72iS2S8iDeWUGvMl/k6XeAXdqtZDblgImXNo7wOmo/LDqKGO+ABO9F/5jutwR90ausMvldN4ZS6hlHMEijQv60mZgA=="),
+    ("plain text\nsecond line", 25,
+     "/nu/wWqQbpiLt0Fl263y7BO5B/qq/gC5AKpNiSQkUvqSm+yh2yPzWxIHhj77kH6YqMK+TPiAbsV/jmpwTdG7qS+d04Di6xdrBCOi/qndgA=="),
+    ("WIFI:S:Mica;T:WPA;P:test;;", 25,
+     "/m2/wUjQboArt07l26uC7BKpB/qq/gCKAKpWCRyl8JfbjnWjlwN7xiPLvzpfAv6TCBm/1f2AYkc/mGpwRPE7rU/l0zqi679zBPz6/oXFgA=="),
+    ("javascript:alert(1)", 25,
+     "/mm/wVqQbogrt00F26767BCpB/qq/gC/AKpiCUSQUGDPOma6Cg38gwvs5S7saH64X/OnkvwAecb/kWtwThEbro+N0Oji6uxzBN+y/tPtgA=="),
+    ("file:///etc/passwd", 25,
+     "/jM/wWfQbpLLt0e126ny7BIdB/qq/gDAAKpQCQ72UeHinuECyAzuJgHslw4oEN74YlumaP2Absf/hupwSdG7rS+N0prS6hIzBOFa/onRgA=="),
+    ("https://user@evil.com", 25,
+     "/le/wWGQbpqLt0dF26oy7BCNB/qq/gBOAKo9iSjcUHWtLvMh1CCqx1sBxybYYc6YXxKmcvwASMb/gWtwRhGLro/d0+jy6+sjBN6a/pORgA=="),
+    ("data:text/plain,abc", 25,
+     "/nM/wUTQboKrt09l260y7BHJB/qq/gCfAKoziQhQOESTMuEFFAB9nwuK5S5JaL6bXrqqk/2Aacf/mWpwQhEbqo/N0+BC6+prBN9C/tO5gA=="),
+    ("tel:123", 21,
+     "/lP8FpBuirt0ldusrsEFB/qv4AMAqjCX6BjJkj8AxSh+qYBKV/na8EO5utbd0xeusiMEhK/urYA="),
+    ("https://example.com/\u{202e}abc", 25,
+     "/lc/wUHQboJrt0ll26vy7BB5B/qq/gBdAKpfiVDcEFiFBv8peCrzzlhApyZvms6CQxKzy/wAZsb/gutwQBG7rO/F0Ujy65IjBCla/u3xgA=="),
+    ("https://example.com/a\tb", 25,
+     "/k8/wWXQbpRrt0Rl269y7BA5B/qq/gC9AKoPiRi0EE+3BuSv+CYwzlmN5yYPas6SHxKO8/wAWMb/kOtwTtGbrs/d0Ojy6nojBJla/tvxgA=="),
+    ("example.org", 156,
+     "0hZDyUsPdU8yhZCZ0epPTQvJjrA="),
+    ("6901234567892", 95,
+     "otOzNvUap1CJI6bK"),
+]
+
+private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
+    let image = OwnedImg(width: 900, height: 600)!
+    let dark: UInt32 = inverted ? 0xffffffff : 0xff000000
+    image.raw.px.update(repeating: dark ^ 0xffffff, count: 900 * 600)
+    for (column, index) in samples.enumerated() {
+        let sample = codeSamples[index]
+        let bits = Data(base64Encoded: sample.modules)!
+        let bar = sample.width > 57
+        let scale = bar ? 2 : 7
+        let height = bar ? 100 : scale * sample.width
+        let left = 245 + column * 360 - scale * sample.width / 2
+        for y in 0..<height {
+            let offset = (290 - height / 2 + y) * 900 + left
+            for x in 0..<(scale * sample.width) {
+                let bit = (bar ? 0 : y / scale) * sample.width + x / scale
+                if bits[bit / 8] & (128 >> (bit % 8)) != 0 { image.raw.px[offset + x] = dark }
+            }
+        }
+    }
+    return image
+}
+
+@MainActor private func checkCodes(space: CGColorSpace, board: NSPasteboard) async throws {
+    let manager = PinManager { LiveTextSession() }
+    manager.pasteboard = board
+    manager.scanQr = QrScanner.scan
+    defer { manager.closeAll() }
+    let frame = CGRect(x: 140, y: 140, width: 450, height: 300)
+    for (index, sample) in codeSamples.enumerated() {
+        let image = codePage([index])
+        let items = await QrScanner.scan(image)
+        try requireAnnotation(items.count == 1 && items.first?.payload == sample.payload, "sample \(index) decode")
+        let item = items[0]
+        let links = [0: "https://example.com", 1: sample.payload, 11: "https://example.org"]
+        try requireAnnotation(item.openURL?.absoluteString == links[index] && item.isBarcode == (index >= 11),
+                              "sample \(index) link or type")
+        if index == 3 { try requireAnnotation(item.kind == QR_KIND_WIFI && item.preview == "Wi-Fi: Mica", "Wi-Fi preview") }
+        if [0, 2, 11, 12].contains(index) {
+            let pin = manager.addCapturePin(img: image, colorSpace: space, originScale: 2, frame: frame)!
+            try await waitForText("single pin") { pin.codes.count == 1 }
+            let menu = pin.buildContextMenu()
+            let key = item.isBarcode ? "PM_BAR_COPY" : "PM_QR_COPY"
+            let open = item.isBarcode ? "PM_BAR_OPEN" : "PM_QR_OPEN"
+            try requireAnnotation(menu.indexOfItem(withTitle: L10n.tr(key)) == menu.indexOfItem(withTarget: pin, andAction: #selector(pin.beginEditing)) + 1 &&
+                                  (menu.indexOfItem(withTitle: L10n.tr(open)) >= 0) == (links[index] != nil), "single menu")
+            try performPinMenu(pin, key)
+            try requireAnnotation(board.string(forType: .string) == sample.payload && pin.hudText == L10n.tr(item.copiedKey),
+                                  "single code copy / HUD")
+            pin.closePin()
+        }
+    }
+    print("PASS QR https, example.com → https://example.com, plain text + LF, Wi-Fi SSID, Code 128, EAN-13, single pin copy/open/HUD")
+    print("PASS blocked javascript:alert(1), file:///etc/passwd, https://user@evil.com, data:, tel:, Bidi and tab")
+    let inverse = await QrScanner.scan(codePage([0], inverted: true))
+    try requireAnnotation(inverse.first?.payload == "example.com", "inverse QR")
+    let pair = codePage([0, 1])
+    let pin = manager.addCapturePin(img: pair, colorSpace: space, originScale: 2, frame: frame)!
+    try await waitForText("QR pair") { pin.codes.count == 2 }
+    let menu = pin.buildContextMenu().item(withTitle: L10n.format("PM_QR_MENU", 2))?.submenu
+    try requireAnnotation(menu?.items.filter { !$0.isSeparatorItem }.count == 4, "QR-only submenu")
+    pin.closePin()
+    let scanner = QrScanner()
+    var snap = QrGraySnap()
+    try requireAnnotation(qr_gray_snap_bgra(pair.raw.px, 900, 900, 600, &snap), "cancel snapshot")
+    scanner.cancel()
+    try requireAnnotation(await scanner.decode(snap).isEmpty, "atomic cancellation")
+    print("PASS inverted QR, QR-only submenu, cancelled nonempty gray snapshot")
+}
+
+@MainActor private func checkCodeOverlay(_ panel: OverlayPanel, area: CGRect, board: NSPasteboard,
+                                         desktop: Bool) async throws {
+    let overlay = panel.canvas.session!
+    let manager = PinManager { LiveTextSession() }
+    defer { manager.closeAll() }
+    manager.pasteboard = board
+    var scans = [TimeInterval]()
+    let scan: QrScan = { image in
+        scans.append(ProcessInfo.processInfo.systemUptime)
+        return await QrScanner.scan(image)
+    }
+    overlay.scanQr = scan
+    manager.scanQr = scan
+    overlay.onPin = { image, space, scale, frame, text, codes in
+        manager.addCapturePin(img: image, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes)
+    }
+    let driver = try selectLiveArea(panel, area: area, requests: LiveTextRequests(), board: board)
+    let start = ProcessInfo.processInfo.systemUptime
+    func capsule() -> QrCapsuleView? { panel.canvas.subviews.compactMap { $0 as? QrCapsuleView }.first }
+    try await waitForText("mixed QR capsule") { capsule() != nil }
+    let view = capsule()!
+    let delay = (scans[0] - start) * 1000
+    try requireAnnotation(delay >= 149 && !view.isHidden && !area.intersects(view.frame) &&
+        !panel.canvas.labelFrame.intersects(view.frame) && !driver.editor.controlsFrame.intersects(view.frame) &&
+        panel.canvas.bounds.contains(view.frame) && view.frame.minY >= (panel.screen?.safeAreaInsets.top ?? 0) &&
+        view.badge.title == "1/2", "capsule placement \(view.frame) debounce \(delay)")
+    for _ in 0..<2 {
+        let qr = view.preview.stringValue == "example.com"
+        try requireAnnotation(view.openButton.isHidden != qr, "safe URL only")
+        try press(view.copyButton)
+        try requireAnnotation(board.string(forType: .string) == (qr ? "example.com" : "6901234567892") &&
+            view.preview.stringValue == L10n.tr(qr ? "QR_COPIED" : "PIN_COPIED") &&
+            view.preview.textColor == .systemGreen && panel.isVisible, "copy in place")
+        try press(view.badge)
+    }
+    try press(view.copyButton)
+    try await Task.sleep(for: .milliseconds(930))
+    try requireAnnotation(view.preview.textColor == .labelColor, "flash reset")
+    let label = desktop ? panel.screen!.localizedName : "synthetic"
+    print("\(label) \(driver.editor.scale)x selection=\(area) capsule=\(view.frame) label=\(panel.canvas.labelFrame) toolbar=\(driver.editor.controlsFrame) debounce=\(Int(delay))ms")
+    driver.editor.selectTool(T_RECT)
+    try requireAnnotation(capsule() == nil, "property bar")
+    driver.editor.selectTool(T_NONE)
+    try requireAnnotation(capsule() === view, "restored capsule")
+    try press(view.closeButton)
+    driver.editor.selectTool(T_RECT)
+    driver.editor.selectTool(T_NONE)
+    try requireAnnotation(capsule() == nil, "dismiss current area")
+    try driver.key(kVK_RightArrow)
+    try await waitForText("new selection scan") { capsule() != nil }
+    let prior = scans.count
+    try press(driver.editor.toolbar.main.buttons.first { $0.tag == AnnotationToolbarView.pinTag }!)
+    guard let pin = manager.pins.first else { throw AnnotationFailure(check: "QR handoff") }
+    try requireAnnotation(pin.codes.count == 2 && !panel.isVisible && prior == 2, "pin seed")
+    let menu = pin.buildContextMenu()
+    let title = L10n.format("PM_CODE_MENU", 2)
+    guard let sub = menu.item(withTitle: title)?.submenu else { throw AnnotationFailure(check: "mixed code menu") }
+    for code in pin.codes {
+        let index = sub.items.firstIndex { $0.title.contains(code.preview) }!
+        sub.performActionForItem(at: index)
+        try requireAnnotation(board.string(forType: .string) == code.payload && pin.hudText == L10n.tr(code.copiedKey),
+                              "mixed copy")
+    }
+    pin.applyTransform(.clockwise)
+    try await Task.sleep(for: .milliseconds(100))
+    try requireAnnotation(scans.count == prior && pin.codes.count == 2, "no rescan on transfer or rotation")
+    pin.applyTransform(.horizontal)
+    try await waitForText("horizontal mirror") { scans.count == prior + 1 && !pin.codes.isEmpty }
+    pin.applyTransform(.vertical)
+    try await waitForText("vertical mirror") { scans.count == prior + 2 && pin.codes.count == 2 }
+    print("PASS \(label) cycle/copy/flash/hide/reset, \(title) \(sub.items.map(\.title)), transfer + 90° scans=0, mirrors=2")
+    pin.applyTransform(.horizontal)
+    pin.closePin()
+    try await Task.sleep(for: .milliseconds(100))
+    try requireAnnotation(pin.codes.isEmpty, "closed pin received code")
+}
+
+@MainActor private func showSelection(_ image: OwnedImg, coordinator: CaptureCoordinator,
+                                      mode: OverlayMode, scale: CGFloat) throws -> OverlayPanel {
+    let screens = NSScreen.screens
+    let geometry = DisplayGeometry(screens: screens)
+    let frame = CGRect(x: 80, y: 80, width: CGFloat(image.raw.w) / scale, height: CGFloat(image.raw.h) / scale)
+    let cg = MicaSurface.makeCGImage(from: image, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!
+    let snapshot = DisplaySnapshot(displayID: screens[0].displayID, appKitFrame: geometry.toAppKit(frame),
+                                   quartzFrame: frame, safeTopInset: 32, scale: scale, colorSpace: .sRGB, cgImage: cg)
+    coordinator.session.begin(geometry: geometry, desktop: frame, mode: mode)
+    coordinator.session.present(snapshot)
+    guard let panel = NSApp.windows.compactMap({ $0 as? OverlayPanel }).first(where: { $0.canvas.session === coordinator.session })
+    else { throw AnnotationFailure(check: "test overlay") }
+    return panel
+}
+
+@MainActor private func checkPrivacy(_ coordinator: CaptureCoordinator, space: CGColorSpace,
+                                    board: NSPasteboard) async throws {
+    OcrConfig.shared.qrDetect = false
+    AnnotationConfig.shared.clipSelection = false
+    let chat = try ocrImage(width: 1800, height: 1240, space: space, lines: [
+        ("小明", 254, 160), ("手机号 13812345678", 254, 222), ("IP 192.168.1.22", 254, 362),
+        ("IP 2001:db8::1234", 254, 502), ("wxid_micatest", 254, 642),
+        ("验证码 867321", 254, 782), ("https://example.com/123456789", 254, 922),
+        ("Hello", 1430, 1042)
+    ])
+    for (x, y) in [(120, 120), (1560, 970)] {
+        for row in y..<(y + 110) {
+            for col in x..<(x + 110) {
+                chat.raw.px[row * 1800 + col] = row < y + 54 ? 0xff1269ad : 0xffd89b45
+            }
+        }
+    }
+    let panel = try showSelection(chat, coordinator: coordinator, mode: .privacy, scale: 2)
+    let overlay = coordinator.session
+    defer { overlay.teardown() }
+    var messages = [String]()
+    overlay.showToast = { key, frame in
+        messages.append(key)
+        OcrToastPanel.show(key, near: frame)
+    }
+    let driver = try selectLiveArea(panel, area: CGRect(x: 20, y: 20, width: 840, height: 560),
+                                    requests: LiveTextRequests(), board: board)
+    let editor = driver.editor
+    try await waitForText("privacy XPC") { await OcrXpcClient.shared.hasPendingRequest }
+    driver.drag(CGPoint(x: 390, y: 300), CGPoint(x: 402, y: 308), .option)
+    try await waitForText("privacy resubmission") { !messages.isEmpty }
+    let area = editor.selectionRect
+    try requireAnnotation(area.left == 24 && area.top == 16 && messages == ["PRIVACY_REVIEW"], "serial \(messages)")
+    let base = editor.liveTextSource!.0
+    let (recognized, text) = try await OcrXpcClient.shared.recognize(base, space: space)
+    print("Synthetic chat Vision \(text.plain.debugDescription) centers=\(recognized.raw.centers.n) units=\(recognized.raw.chars.n)")
+    try requireAnnotation(recognized.raw.centers.n == recognized.raw.chars.n, "privacy centers")
+    let keywords = try await PrivacyRedactor.detect(base, space: space)
+    OcrConfig.shared.privacyWholeLine = true
+    let lines = try await PrivacyRedactor.detect(base, space: space)
+    for (mode, masks) in [("keywords", keywords), ("whole line", lines)] {
+        print("\(mode) \(masks.count) rectangles", masks.map { $0.rect })
+        func hit(_ x: Int32, _ y: Int32) -> Bool {
+            masks.contains { $0.rect.contains(POINT(x: x - 64, y: y - 56)) }
+        }
+        try requireAnnotation(hit(165, 171) && hit(1610, 1010) && hit(280, 142), "avatars and nickname")
+        for (x, y) in [(492, 207), (417, 346), (465, 486), (400, 626), (456, 766)] {
+            try requireAnnotation(hit(Int32(x), Int32(y)), "sensitive text at \(x),\(y)")
+        }
+        try requireAnnotation(!hit(737, 906), "ordinary URL exemption")
+    }
+    try requireAnnotation(keywords.map { $0.rect.left } != lines.map { $0.rect.left }, "keyword and line widths")
+    let marks = editor.history.annotations
+    try requireAnnotation(marks.count == keywords.count && marks.count > 1, "separate masks")
+    for (mark, mask) in zip(marks, keywords) {
+        var actual = AnnotationRenderer.box(mark.raw)
+        var expected = RECT(left: mask.rect.left + 24, top: mask.rect.top + 16,
+                            right: mask.rect.right + 24, bottom: mask.rect.bottom + 16)
+        try requireAnnotation(rect_eq(&actual, &expected) && mark.raw.tool == T_MOSAIC && mark.raw.fill == 0 &&
+                              mark.raw.size == privacy_block(mask.rect), "moved mask")
+    }
+    try driver.key(kVK_ANSI_Z, .command)
+    try requireAnnotation(!editor.hasMarks, "undo privacy batch")
+    try driver.key(kVK_ANSI_Z, [.shift, .command])
+    try requireAnnotation(editor.history.annotations.count == marks.count, "redo privacy batch")
+    let target = keywords.firstIndex { $0.rect.contains(POINT(x: 428, y: 151)) }!
+    let box = AnnotationRenderer.box(marks[target].raw)
+    let center = CGPoint(x: CGFloat(box.left + box.right) / 4, y: CGFloat(box.top + box.bottom) / 4)
+    driver.drag(center, center)
+    try requireAnnotation(editor.selected === marks[target], "pick one mosaic")
+    try driver.key(kVK_Delete)
+    let expected = base.copy()!
+    DrawQueue.sync {
+        expected.withSurf { surface in
+            for (index, mask) in keywords.enumerated() where index != target {
+                var source = surface
+                d_mosaic(&surface, &source, mask.rect, mask.block)
+            }
+        }
+    }
+    let output = MicaSurface.copyToOwnedImg(editor.exportImage()!)!.img
+    let bytes = Int(base.raw.w * base.raw.h) * 4
+    try requireAnnotation(editor.history.annotations.count == marks.count - 1 && output.raw.w == base.raw.w &&
+                          output.raw.h == base.raw.h && memcmp(output.raw.px, expected.raw.px, bytes) == 0 &&
+                          memcmp(output.raw.px, base.raw.px, bytes) != 0, "export after single delete")
+    print("PASS real XPC, avatars, nickname, phone, IPv4, IPv6, wxid_, verification, URL exempt, both modes")
+    print("PASS menu mode, in-flight move +24,+16px, serial, Cmd Z / Shift Cmd Z, deleted phone mask, export \(bytes) bytes identical")
+    try driver.key(kVK_ANSI_Z, .command)
+    try driver.key(kVK_ANSI_Z, .command)
+    try requireAnnotation(!editor.hasMarks, "individual undo then batch undo")
+    try driver.key(kVK_ANSI_O, [.shift, .command])
+    try await waitForText("privacy keyboard") { messages.count == 2 }
+    try requireAnnotation(editor.history.annotations.count == lines.count, "whole line shortcut")
+    overlay.teardown()
+    let delegate = AppDelegate()
+    defer { withExtendedLifetime(delegate) {} }
+    delegate.menuNeedsUpdate(delegate.statusMenu)
+    try requireAnnotation(delegate.statusMenu.item(withTitle: L10n.tr("PRIVACY_CAPTURE"))?.action != nil, "privacy menu")
+    let manager = delegate.ensurePinManager()
+    defer { manager.closeAll(preservingEdits: false) }
+    let pin = manager.addCapturePin(img: base, colorSpace: space, originScale: 2,
+                                    frame: CGRect(x: 70, y: 70, width: 840, height: 560))!
+    pin.beginEditing()
+    let controller = pin.editorController!
+    let picture = controller.editor as! AnnotationSession
+    let button = picture.toolbar.main.buttons.first { $0.tag == AnnotationToolbarView.privacyTag }!
+    try requireAnnotation(button.toolTip?.hasSuffix("⇧⌘O") == true, "privacy tooltip")
+    try press(button)
+    try await waitForText("picture privacy masks") { picture.history.annotations.count == lines.count }
+    OcrConfig.shared.qrDetect = true
+    var scans = 0
+    manager.scanQr = { image in
+        scans += 1
+        return await QrScanner.scan(image)
+    }
+    controller.commitAndWriteBack()
+    try await waitForText("picture writeback scan") { scans == 1 }
+    try requireAnnotation(!pin.isEditing && pin.img !== base, "privacy pin writeback")
+    print("PASS ⇧⌘O, picture toolbar -10, whole line, writeback rescanned")
+}
+
+@MainActor func checkS4C(suite: String, desktop: Bool) async throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        if let saved { defaults.setPersistentDomain(saved, forName: suite) }
+        OcrToastPanel.dismiss()
+    }
+    try checkServiceAbsent()
+    let coordinator = CaptureCoordinator()
+    try requireAnnotation(defaults.object(forKey: "qr_detect") == nil && OcrConfig.shared.qrDetect &&
+                          !OcrConfig.shared.privacyWholeLine, "lazy defaults")
+    OcrConfig.shared.pinLiveText = false
+    OcrConfig.shared.captureLiveText = false
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    if !desktop {
+        try await checkCodes(space: space, board: board)
+        let panel = try showSelection(codePage([0, 12]), coordinator: coordinator, mode: .selection, scale: 1)
+        try await checkCodeOverlay(panel, area: CGRect(x: 40, y: 90, width: 760, height: 390), board: board, desktop: false)
+    }
+    if desktop {
+        let screens = NSScreen.screens
+        let geometry = DisplayGeometry(screens: screens)
+        let pages = ScreenCapturer.windowCandidates().filter { $0.title.contains("Mica S4C") }
+        for screen in screens {
+            let bounds = geometry.toQuartz(screen.frame)
+            guard let page = pages.first(where: { bounds.contains($0.quartzBounds) })?.quartzBounds
+            else { throw AnnotationFailure(check: "open Mica S4C on \(screen.localizedName)") }
+            coordinator.startCapture()
+            try await waitForText("desktop freeze") {
+                NSApp.windows.compactMap { $0 as? OverlayPanel }.filter(\.isVisible).count == screens.count
+            }
+            let window = NSApp.windows.compactMap { $0 as? OverlayPanel }.first { $0.isVisible && $0.screen == screen }!
+            let rect = CGRect(x: page.minX - bounds.minX + 40, y: page.maxY - bounds.minY - 510, width: 760, height: 390)
+            try await checkCodeOverlay(window, area: rect, board: board, desktop: true)
+        }
+    }
+    try checkServiceAbsent()
+    print("PASS QR only, pgrep -x MicaOCRService empty")
+    if !desktop { try await checkPrivacy(coordinator, space: space, board: board) }
+    if let index = args.firstIndex(of: "--privacy-samples") {
+        OcrConfig.shared.privacyWholeLine = false
+        for (number, path) in args.dropFirst(index + 1).enumerated() {
+            let file = URL(fileURLWithPath: path)
+            guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let cg = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                  let image = MicaSurface.copyToOwnedImg(cg) else { throw AnnotationFailure(check: "sample \(number)") }
+            let masks = try await PrivacyRedactor.detect(image.img, space: image.colorSpace)
+            print("Sample \(number + 1) \(cg.width)x\(cg.height) masks=\(masks.count)", masks.map { $0.rect })
+        }
+    }
+    try await Task.sleep(for: .seconds(6))
+    try checkServiceAbsent()
+    print("PASS idle 6s, pgrep -x MicaOCRService empty")
 }

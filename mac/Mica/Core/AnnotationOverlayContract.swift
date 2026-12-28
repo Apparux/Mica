@@ -24,7 +24,7 @@ struct AnnotationEdges: OptionSet {
 
 enum AnnotationAction {
     case save, exit, copy, pin, sample, toolChanged, canvasFailed, cursorChanged
-    case ocrPanel, ocrCopy
+    case ocrPanel, ocrCopy, privacy
     case selection(CGRect)
 }
 
@@ -56,6 +56,7 @@ struct AnnotationDesktop {
     func mount(layer: CALayer, controlsIn host: NSView?, selection: CGRect, label: CGRect, safeTop: CGFloat)
     func attach(_ desktop: AnnotationDesktop)
     func setSelection(_ rect: CGRect, final: Bool)
+    func addPrivacyMasks(_ masks: [PrivacyMask]) -> Bool
     func updateFrozenImage()
     func keyDown(_ event: NSEvent) -> Bool
     func chooseTool(at index: Int)

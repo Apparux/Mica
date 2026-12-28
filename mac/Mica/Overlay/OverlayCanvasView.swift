@@ -26,6 +26,9 @@ final class OverlayCanvasView: NSView {
     var labelFrame: CGRect { label.isHidden ? .null : label.frame }
     private var labelClickable = false
     private var magnifier: MagnifierView?
+    private weak var capsule: NSView?
+    private var qrSelection = CGRect.zero
+    private var qrSafeTop: CGFloat = 0
     private(set) var textHighlight: CAShapeLayer?
     private(set) var annotationLayer: CALayer?
     private weak var editor: AnnotationSessionControlling?
@@ -84,6 +87,11 @@ final class OverlayCanvasView: NSView {
     func mount(_ editor: AnnotationSessionControlling, rect: CGRect, controls: Bool, safeTop: CGFloat) {
         self.editor = editor
         showsControls = controls
+        if controls {
+            qrSelection = rect
+            qrSafeTop = safeTop
+            editor.onControlsLayout = { [weak self] frame in self?.placeCapsule(avoiding: frame) }
+        }
         let preview = annotationLayer ?? CALayer()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -94,6 +102,48 @@ final class OverlayCanvasView: NSView {
         editor.mount(layer: preview, controlsIn: controls ? self : nil, selection: rect,
                      label: labelFrame, safeTop: safeTop)
         CATransaction.commit()
+    }
+
+    func showCapsule(_ view: NSView) {
+        if view.superview !== self {
+            view.removeFromSuperview()
+            addSubview(view)
+            capsule = view
+        }
+        placeCapsule(avoiding: controlsFrame)
+    }
+
+    private func placeCapsule(avoiding controls: CGRect) {
+        guard let capsule, capsule.superview === self else { return }
+        let safe = CGRect(x: 6, y: qrSafeTop + 6, width: bounds.width - 12, height: bounds.height - qrSafeTop - 12)
+        let area = qrSelection.intersection(bounds)
+        let size = capsule.frame.size
+        let x = min(max(safe.minX, area.maxX - size.width), safe.maxX - size.width)
+        let y = min(max(safe.minY, area.minY), safe.maxY - size.height)
+        let above = area.minY - size.height - 6
+        let below = area.maxY + 6
+        let candidates = [
+            CGPoint(x: x, y: above), CGPoint(x: x, y: below),
+            CGPoint(x: area.minX, y: above), CGPoint(x: area.minX, y: below),
+            CGPoint(x: area.maxX + 6, y: y), CGPoint(x: area.minX - size.width - 6, y: y),
+            CGPoint(x: x, y: controls.maxY + 6), CGPoint(x: x, y: controls.minY - size.height - 6),
+            CGPoint(x: x, y: above - 30)
+        ]
+        for origin in candidates {
+            let frame = CGRect(origin: origin, size: size)
+            if !safe.contains(frame) || area.intersects(frame) || controls.intersects(frame) || labelFrame.intersects(frame) {
+                continue
+            }
+            capsule.frame = frame
+            capsule.isHidden = false
+            return
+        }
+        capsule.isHidden = true
+    }
+
+    private var overCapsule: CGRect {
+        guard let capsule, capsule.superview === self, !capsule.isHidden else { return .null }
+        return capsule.frame
     }
 
     func showText(_ session: LiveTextControlling?, in rect: CGRect) {
@@ -108,6 +158,8 @@ final class OverlayCanvasView: NSView {
     }
 
     func unmount() {
+        capsule?.removeFromSuperview()
+        capsule = nil
         showText(nil, in: .zero)
         editor = nil
         annotationLayer?.contents = nil
@@ -147,7 +199,7 @@ final class OverlayCanvasView: NSView {
     }
 
     func updateMagnifier(at point: CGPoint?) {
-        guard let point, !controlsFrame.contains(point) else {
+        guard let point, !controlsFrame.contains(point), !overCapsule.contains(point) else {
             magnifier?.isHidden = true
             return
         }
@@ -215,7 +267,8 @@ final class OverlayCanvasView: NSView {
             NSCursor.pointingHand.set()
             return
         }
-        if controlsFrame.contains(convert(event.locationInWindow, from: nil)) {
+        let point = convert(event.locationInWindow, from: nil)
+        if controlsFrame.contains(point) || overCapsule.contains(point) {
             NSCursor.arrow.set()
         }
     }
