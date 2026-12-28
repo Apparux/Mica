@@ -242,4 +242,145 @@ enum MicaSurface {
             guard pasteboard.writeObjects([item]) else { throw CocoaError(.fileWriteUnknown) }
         }
     }
+
+    @MainActor static func decodePasteboardImage(from pasteboard: NSPasteboard = .general)
+        -> (img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat)? {
+        autoreleasepool {
+            let urls = pasteboard.readObjects(forClasses: [NSURL.self],
+                                              options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            if !urls.isEmpty {
+                var hasImageURL = false
+                for url in urls {
+                    let fileType = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)
+                        ?? UTType(filenameExtension: url.pathExtension)
+                    guard fileType?.conforms(to: .image) == true else { continue }
+                    hasImageURL = true
+                    if let decoded = decodeImageSource(CGImageSourceCreateWithURL(url as CFURL, nil)) {
+                        return decoded
+                    }
+                }
+                guard !hasImageURL, let types = pasteboard.types, types.contains(.png),
+                      !types.contains(.init("com.apple.icns")) else { return nil }
+            }
+
+            let logicalSize = NSImage(pasteboard: pasteboard)?.size
+            let tiffData = pasteboard.data(forType: .tiff)
+            if let pngData = pasteboard.data(forType: .png),
+               let decoded = decodeImageSource(CGImageSourceCreateWithData(pngData as CFData, nil),
+                                               companionTIFFData: tiffData,
+                                               fallbackLogicalSize: logicalSize) {
+                return decoded
+            }
+            guard urls.isEmpty else { return nil }
+            if let tiffData,
+               let decoded = decodeImageSource(CGImageSourceCreateWithData(tiffData as CFData, nil),
+                                               fallbackLogicalSize: logicalSize) {
+                return decoded
+            }
+            for item in pasteboard.pasteboardItems ?? [] {
+                for pboardType in item.types where pboardType.rawValue != "com.apple.icns" {
+                    guard let utType = UTType(pboardType.rawValue), utType.conforms(to: .image),
+                          let data = item.data(forType: pboardType) else { continue }
+                    if let decoded = decodeImageSource(CGImageSourceCreateWithData(data as CFData, nil),
+                                                       companionTIFFData: tiffData,
+                                                       fallbackLogicalSize: logicalSize) {
+                        return decoded
+                    }
+                }
+            }
+            return nil
+        }
+    }
+
+    private static func snapDisplayScale(_ raw: CGFloat) -> CGFloat {
+        guard raw.isFinite, raw > 1.02 else { return 1.0 }
+        let rounded = raw.rounded()
+        return abs(raw - rounded) < 0.08 ? rounded : raw
+    }
+
+    private static func decodeImageSource(_ source: CGImageSource?,
+                                          companionTIFFData: Data? = nil,
+                                          fallbackLogicalSize: CGSize? = nil)
+        -> (img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat)? {
+        guard let source, CGImageSourceGetCount(source) > 0,
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0,
+                                                            [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { return nil }
+
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let orientation = (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        let srcW = cgImage.width, srcH = cgImage.height
+        let transposed = (5...8).contains(orientation)
+        let outW = transposed ? srcH : srcW
+        let outH = transposed ? srcW : srcH
+        guard outW >= 1, outH >= 1 else { return nil }
+
+        var originScale: CGFloat = 1.0
+        if let dpi = (props?[kCGImagePropertyDPIWidth] as? NSNumber).map({ CGFloat(truncating: $0) }), dpi > 72.5 {
+            originScale = snapDisplayScale(dpi / 72.0)
+        } else if let companionTIFFData,
+                  let tiffSrc = CGImageSourceCreateWithData(companionTIFFData as CFData, nil),
+                  let tiffProps = CGImageSourceCopyPropertiesAtIndex(tiffSrc, 0, nil) as? [CFString: Any],
+                  (tiffProps[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue == srcW,
+                  (tiffProps[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue == srcH,
+                  let tiffDPI = (tiffProps[kCGImagePropertyDPIWidth] as? NSNumber).map({ CGFloat(truncating: $0) }),
+                  tiffDPI > 72.5 {
+            originScale = snapDisplayScale(tiffDPI / 72.0)
+        } else if let logical = fallbackLogicalSize, logical.width > 0, CGFloat(outW) / logical.width > 1.02 {
+            originScale = snapDisplayScale(CGFloat(outW) / logical.width)
+        }
+
+        guard let result = OwnedImg(width: outW, height: outH) else { return nil }
+        memset(result.raw.px, 0xFF, outW * outH * 4)
+        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        func bitmapContext(_ space: CGColorSpace) -> CGContext? {
+            CGContext(data: result.raw.px, width: outW, height: outH, bitsPerComponent: 8,
+                      bytesPerRow: outW * 4, space: space, bitmapInfo: info)
+        }
+        let original = cgImage.colorSpace.flatMap { space -> CGContext? in
+            guard space.model == .rgb, space.supportsOutput, !CGColorSpaceUsesExtendedRange(space) else { return nil }
+            return bitmapContext(space)
+        }
+        let fallback = cgImage.colorSpace?.isWideGamutRGB == true ? CGColorSpace.displayP3 : CGColorSpace.sRGB
+        guard let context = original ?? bitmapContext(CGColorSpace(name: fallback)!),
+              let space = context.colorSpace else { return nil }
+        context.interpolationQuality = .none
+        let isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(cgImage.alphaInfo)
+        context.setBlendMode(isOpaque ? .copy : .normal)
+
+        switch orientation {
+        case 2:
+            context.translateBy(x: CGFloat(outW), y: 0)
+            context.scaleBy(x: -1, y: 1)
+        case 3:
+            context.translateBy(x: CGFloat(outW), y: CGFloat(outH))
+            context.rotate(by: .pi)
+        case 4:
+            context.translateBy(x: 0, y: CGFloat(outH))
+            context.scaleBy(x: 1, y: -1)
+        case 5:
+            context.translateBy(x: CGFloat(outW), y: CGFloat(outH))
+            context.scaleBy(x: -1, y: 1)
+            context.rotate(by: -.pi / 2)
+        case 6:
+            context.translateBy(x: 0, y: CGFloat(outH))
+            context.rotate(by: -.pi / 2)
+        case 7:
+            context.scaleBy(x: -1, y: 1)
+            context.rotate(by: .pi / 2)
+        case 8:
+            context.translateBy(x: CGFloat(outW), y: 0)
+            context.rotate(by: .pi / 2)
+        default:
+            break
+        }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: srcW, height: srcH))
+        if !isOpaque {
+            let count = outW * outH
+            for i in 0..<count {
+                result.raw.px[i] |= 0xFF000000
+            }
+        }
+        return (result, space, originScale)
+    }
 }

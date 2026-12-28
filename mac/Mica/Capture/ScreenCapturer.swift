@@ -46,12 +46,31 @@ import os
         }
     }
 
-    private nonisolated static func windows() -> [WindowCandidate] {
+    private nonisolated static func enumerateWithWindows(fallbackExcluded: [SCRunningApplication],
+                                                         exceptingWindowIDs: Set<CGWindowID>) async throws
+        -> (Topology, [SCWindow]) {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        return autoreleasepool {
+            let current = content.applications.filter { $0.processID == getpid() }
+            let topo = Topology(displays: Dictionary(uniqueKeysWithValues: content.displays.map { ($0.displayID, $0) }),
+                                excluded: current.isEmpty ? fallbackExcluded : current)
+            let excepted = content.windows.filter { exceptingWindowIDs.contains($0.windowID) }
+            return (topo, excepted)
+        }
+    }
+
+    nonisolated static func windowCandidates(includingSelfWindowIDs: Set<CGWindowID> = []) -> [WindowCandidate] {
+        windows(includingSelfWindowIDs: includingSelfWindowIDs)
+    }
+
+    private nonisolated static func windows(includingSelfWindowIDs: Set<CGWindowID> = []) -> [WindowCandidate] {
+        let selfPID = getpid()
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [NSDictionary] ?? []
         return list.compactMap { info in
             guard let id = info[kCGWindowNumber] as? CGWindowID,
-                  let pid = info[kCGWindowOwnerPID] as? pid_t, pid != getpid(),
+                  let pid = info[kCGWindowOwnerPID] as? pid_t,
+                  pid != selfPID || includingSelfWindowIDs.contains(id),
                   let layer = info[kCGWindowLayer] as? Int, layer >= 0, layer < CGWindowLevelForKey(.screenSaverWindow),
                   let alpha = info[kCGWindowAlpha] as? Double, alpha > 0.01,
                   info[kCGWindowIsOnscreen] as? Bool == true,
@@ -65,8 +84,9 @@ import os
         }
     }
 
-    private nonisolated static func freeze(_ display: SCDisplay, excluding apps: [SCRunningApplication]) async throws -> CGImage {
-        let filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
+    private nonisolated static func freeze(_ display: SCDisplay, excluding apps: [SCRunningApplication],
+                                           excepting windows: [SCWindow] = []) async throws -> CGImage {
+        let filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: windows)
         if #available(macOS 14.2, *) { filter.includeMenuBar = true }
         let width = Int(Float(display.width) * filter.pointPixelScale)
         let height = Int(Float(display.height) * filter.pointPixelScale)
@@ -89,22 +109,34 @@ import os
     }
 
     func capture(interval: OSSignpostIntervalState, geometry: DisplayGeometry, screens: [NSScreen],
-                 cursor: NSScreen, present: (DisplaySnapshot) -> Void,
+                 cursor: NSScreen, visiblePinWindowIDs: Set<CGWindowID> = [],
+                 present: (DisplaySnapshot) -> Void,
                  candidates: ([WindowCandidate]) -> Void) async throws {
         let poster = Self.poster
         var presented = false
         defer {
             if !presented { poster.endInterval("HotkeyToFreeze", interval, "cancelled") }
         }
+        var exceptedWindows = [SCWindow]()
         let enumeration = poster.beginInterval("Enumerate")
         do {
             defer { poster.endInterval("Enumerate", enumeration) }
-            if topology?.matches(screens) != true {
+            if visiblePinWindowIDs.isEmpty {
+                if topology?.matches(screens) != true {
+                    warmup?.cancel()
+                    let fresh = try await Self.enumerate(fallbackExcluded: excludedApps)
+                    if !fresh.excluded.isEmpty { excludedApps = fresh.excluded }
+                    try Task.checkCancellation()
+                    topology = fresh
+                }
+            } else {
                 warmup?.cancel()
-                let fresh = try await Self.enumerate(fallbackExcluded: excludedApps)
+                let (fresh, excepted) = try await Self.enumerateWithWindows(fallbackExcluded: excludedApps,
+                                                                            exceptingWindowIDs: visiblePinWindowIDs)
                 if !fresh.excluded.isEmpty { excludedApps = fresh.excluded }
                 try Task.checkCancellation()
                 topology = fresh
+                exceptedWindows = excepted
             }
         }
         guard let topology, screens.allSatisfy({ topology.displays[$0.displayID] != nil })
@@ -116,13 +148,19 @@ import os
         }
 
         let primary = topology.displays[cursor.displayID]!
+        let excepted = exceptedWindows
+        // Keep click-through pins in the frozen image, but snap to the window underneath.
+        let pinWindowIDs = visiblePinWindowIDs.filter {
+            NSApp.window(withWindowNumber: Int($0))?.ignoresMouseEvents == false
+        }
         try await withThrowingTaskGroup(of: Result.self) { group in
             group.addTask(priority: .high) {
                 let timing = poster.beginInterval("CursorCapture")
                 defer { poster.endInterval("CursorCapture", timing) }
-                return .image(primary.displayID, try await Self.freeze(primary, excluding: topology.excluded))
+                return .image(primary.displayID, try await Self.freeze(primary, excluding: topology.excluded,
+                                                                       excepting: excepted))
             }
-            group.addTask { .windows(Self.windows()) }
+            group.addTask { .windows(Self.windows(includingSelfWindowIDs: pinWindowIDs)) }
             for try await result in group {
                 try Task.checkCancellation()
                 switch result {
@@ -149,7 +187,8 @@ import os
                     for other in screens where other != cursor {
                         let display = topology.displays[other.displayID]!
                         group.addTask {
-                            .image(display.displayID, try await Self.freeze(display, excluding: topology.excluded))
+                            .image(display.displayID, try await Self.freeze(display, excluding: topology.excluded,
+                                                                            excepting: excepted))
                         }
                     }
                 }

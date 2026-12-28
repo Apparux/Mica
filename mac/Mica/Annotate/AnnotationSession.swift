@@ -27,6 +27,11 @@ import MicaCore
     private(set) var textEditor: AnnotationTextEditor?
     var isEditingText: Bool { textEditor != nil }
     var onTextEditingChanged: ((Bool) -> Void)?
+    weak var pictureCanvas: NSView?
+    var onControlsLayout: ((CGRect) -> Void)? {
+        get { toolbar.onLayout }
+        set { toolbar.onLayout = newValue }
+    }
     var displayedNumber: Int32 { selected?.number ?? numbers.next(in: history.annotations) }
     private var samples = [POINT]()
     private var holes = [RECT]()
@@ -149,7 +154,8 @@ import MicaCore
     func mount(layer: CALayer, controlsIn host: NSView?, selection: CGRect, label: CGRect, safeTop: CGFloat) {
         let preview = previews.first { $0.layer === layer } ?? AnnotationPreview(layer: layer, scale: scale, clipped: clipped)
         if !previews.contains(where: { $0 === preview }) { previews.append(preview) }
-        preview.position(selection, pixels: selectionRect)
+        let canvasSelection = isPictureMode ? history.selection : selection
+        preview.position(canvasSelection, pixels: selectionRect)
         preview.display(ioSurface!, canvas: canvasRect, visible: visible)
         preview.decorate(isEditingText ? nil : selected, quick: quick, visible: visible, tester: tester)
         guard let host else { return }
@@ -170,6 +176,7 @@ import MicaCore
 
     var controlsFrame: CGRect {
         if toolbar.isHidden { return .null }
+        if toolbar.superview != nil && toolbar.needsLayout { toolbar.layoutSubtreeIfNeeded() }
         return toolbar.subviews.reduce(CGRect.null) { $0.union($1.frame) }
     }
 
@@ -328,8 +335,8 @@ import MicaCore
         let view = AnnotationTextEditor(item: item, index: index, session: self)
         textEditor = view
         onTextEditingChanged?(true)
-        let host = canvas ?? toolbar.superview!
-        let anchor = previews.first { $0.layer.superlayer === host.layer }!.anchor
+        let host = pictureCanvas ?? canvas ?? toolbar.superview!
+        let anchor = isPictureMode ? .zero : previews.first { $0.layer.superlayer === host.layer }!.anchor
         let origin = item.raw.pt[Int(item.raw.npt) - 1]
         view.setFrameOrigin(CGPoint(x: anchor.x + CGFloat(origin.x) / scale, y: anchor.y + CGFloat(origin.y) / scale))
         host.addSubview(view, positioned: .below, relativeTo: host === toolbar.superview ? toolbar : nil)
@@ -416,7 +423,7 @@ import MicaCore
     func cursor(at point: CGPoint, flags: NSEvent.ModifierFlags, edges: AnnotationEdges) -> NSCursor {
         let p = pixel(point)
         if let textEditor, let host = textEditor.superview,
-           let preview = previews.first(where: { $0.layer.superlayer === host.layer }),
+           let preview = previews.first(where: { isPictureMode || $0.layer.superlayer === host.layer }),
            textEditor.frame.contains(CGPoint(x: point.x + preview.anchor.x, y: point.y + preview.anchor.y)) {
             return .iBeam
         }
@@ -632,6 +639,11 @@ import MicaCore
         link?.invalidate()
         link = nil
         pending = false
+    }
+
+    func prepareToHide() {
+        if isDrawing { cancelStroke() }
+        toolbar.closePopovers()
     }
 
     func cancelStroke() {
@@ -906,6 +918,17 @@ import MicaCore
         onAction?(previous == history.selection ? .toolChanged : .selection(history.selection))
     }
 
+    func exportOwnedImage() -> OwnedImg? {
+        guard commitTextEdit() else { return nil }
+        return committedImg.copy()
+    }
+
+    func exportEditsOnClose() -> OwnedImg? {
+        if let textEditor, textEditor.hasMarkedText() { textEditor.cancelOperation(nil) }
+        guard commitTextEdit(), hasMarks else { return nil }
+        return committedImg.copy()
+    }
+
     func exportImage() -> CGImage? {
         let rect = selectionRect
         let cropped: OwnedImg
@@ -945,6 +968,7 @@ import MicaCore
         desktop = nil
         onAction = nil
         onTextEditingChanged = nil
+        onControlsLayout = nil
         samples.removeAll(keepingCapacity: false)
         holes.removeAll(keepingCapacity: false)
         toolbar.reloadForRemoval()

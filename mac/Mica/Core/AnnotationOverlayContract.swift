@@ -23,7 +23,7 @@ struct AnnotationEdges: OptionSet {
 }
 
 enum AnnotationAction {
-    case save, exit, copy, sample, toolChanged, canvasFailed, cursorChanged
+    case save, exit, copy, pin, sample, toolChanged, canvasFailed, cursorChanged
     case selection(CGRect)
 }
 
@@ -37,6 +37,8 @@ struct AnnotationDesktop {
 @MainActor protocol AnnotationSessionControlling: AnyObject {
     var onAction: ((AnnotationAction) -> Void)? { get set }
     var onTextEditingChanged: ((Bool) -> Void)? { get set }
+    var pictureCanvas: NSView? { get set }
+    var onControlsLayout: ((CGRect) -> Void)? { get set }
     var isEditingText: Bool { get }
     var scale: CGFloat { get }
     var hasSelection: Bool { get }
@@ -55,7 +57,10 @@ struct AnnotationDesktop {
     @discardableResult
     func handle(_ event: NSEvent, at point: CGPoint, edges: AnnotationEdges) -> Bool
     func cancelStroke()
+    func prepareToHide()
     func sampled(_ rgb: UInt32?)
+    func exportOwnedImage() -> OwnedImg?
+    func exportEditsOnClose() -> OwnedImg?
     func exportImage() -> CGImage?
     func teardown()
 }

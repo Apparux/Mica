@@ -26,12 +26,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         case capture = "TAB_CAPTURE"
         case annotation = "TAB_ANNOTATION"
         case beautify = "C_BEAUTIFY_HEAD"
+        case pin = "SC_G_PIN"
         case hotkeys = "TAB_HOTKEYS"
 
         @MainActor var label: String {
             let text = L10n.tr(rawValue)
             // The shared Chinese tab also includes controls outside the Mac shortcuts page.
             return text == "控制" ? L10n.tr("SHORTCUTS_TITLE").replacingOccurrences(of: "Mica ", with: "") : text
+        }
+
+        @MainActor var width: CGFloat {
+            let font = NSFont.systemFont(ofSize: 13)
+            return max(60, ceil((label as NSString).size(withAttributes: [.font: font]).width) + 20)
+        }
+
+        @MainActor static var neededTabBarWidth: CGFloat {
+            allCases.reduce(CGFloat(0)) { $0 + $1.width } + CGFloat(allCases.count - 1) * 4
         }
     }
 
@@ -127,10 +137,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private func updateTabWidths() {
         for (index, page) in Tab.allCases.enumerated() {
-            let text = page.label
-            tabs[index].title = text
-            let needed = ceil((text as NSString).size(withAttributes: [.font: tabs[index].font!]).width) + 20
-            tabWidths[index].constant = max(60, needed)
+            tabs[index].title = page.label
+            tabWidths[index].constant = page.width
         }
     }
 
@@ -153,6 +161,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         case .capture: page = CaptureSettingsView()
         case .annotation: page = AnnotationSettingsView()
         case .beautify: page = BeautifySettingsView()
+        case .pin: page = PinSettingsView()
         case .hotkeys:
             let keys = HotkeysSettingsView()
             keys.onRecording = onRecording
@@ -166,7 +175,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         page.addSubview(tabStack)
         page.addSubview(closeButton)
         NSLayoutConstraint.activate([
-            tabStack.centerXAnchor.constraint(equalTo: page.centerXAnchor),
+            tabStack.centerXAnchor.constraint(equalTo: page.centerXAnchor, constant: 22),
             tabStack.topAnchor.constraint(equalTo: page.topAnchor, constant: 12),
             tabStack.leadingAnchor.constraint(greaterThanOrEqualTo: page.leadingAnchor, constant: 68),
             closeButton.centerYAnchor.constraint(equalTo: tabStack.centerYAnchor),
@@ -181,14 +190,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         panel.setAccessibilityCloseButton(closeButton)
         panel.title = tab.label
         panel.contentView = page
-        panel.setContentSize(page.fittingSize)
+        panel.setContentSize(CGSize(width: page.rowWidth + 48, height: page.fittingSize.height))
         panel.layoutIfNeeded()
     }
 }
 
 class SettingsPage: NSStackView {
     let config = AppConfig.shared
-    let rowWidth: CGFloat = 520
+    let rowWidth = max(520, ceil(SettingsWindowController.Tab.neededTabBarWidth) + 44)
 
     init() {
         super.init(frame: .zero)

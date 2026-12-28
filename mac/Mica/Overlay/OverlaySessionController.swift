@@ -39,6 +39,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     var pasteboard: NSPasteboard?
     var onSave: ((CGImage, FileNaming) throws -> Bool)?
     var onAutoSave: ((CGImage, FileNaming) -> Void)?
+    var onPin: ((OwnedImg, CGColorSpace, CGFloat, CGRect) -> Void)?
 
     func prepare(screens: [NSScreen]) {
         panels = Dictionary(uniqueKeysWithValues: screens.map { screen in
@@ -234,6 +235,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             case .save: save()
             case .exit: escape()
             case .copy: copyImage()
+            case .pin: pinImage()
             case .sample:
                 isSampling = true
                 render()
@@ -610,6 +612,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             case kVK_ANSI_S:
                 save()
                 return true
+            case kVK_ANSI_T:
+                if !shift && !event.modifierFlags.contains(.option) {
+                    pinImage()
+                    return true
+                }
             default: break
             }
         }
@@ -713,7 +720,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         if let editor { return try scaled(editor.exportImage(), at: editor.scale) }
         guard let crop = MicaSurface.cropSelection(selection, from: snapshots) else { throw CocoaError(.fileReadUnknown) }
-        guard mode == .copyOnSelect, AnnotationConfig.shared.beautifyEnabled else { return crop }
+        guard AnnotationConfig.shared.beautifyEnabled else { return crop }
         guard let base = MicaSurface.copyToOwnedImg(crop.image) else { throw CocoaError(.fileReadUnknown) }
         let image = MicaSurface.applyBeautify(to: base.img, prefs: AnnotationConfig.shared.beautifyPrefs,
                                              colorSpace: base.colorSpace)
@@ -740,6 +747,64 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             try MicaSurface.copyToPasteboard(crop.image, pointSize: crop.pointSize, to: pasteboard ?? .general)
             if AppConfig.shared.defaults.bool(forKey: "also_save") { onAutoSave?(crop.image, naming(for: selection)) }
             teardown()
+        } catch {
+            beginDialog()
+            NSApp.presentError(error)
+            endDialog(finish: false)
+        }
+    }
+
+    func pinActiveSelection() {
+        guard !modal, !snapshots.isEmpty, mode != .colorPicker,
+              !isSampling, drag == nil, editor?.isDrawing != true, editor?.isEditingText != true else { return }
+        pinImage()
+    }
+
+    func pinImage() {
+        guard !snapshots.isEmpty, mode != .colorPicker else { return }
+        let rect = selection ?? highlight
+        do {
+            let scale = editor?.scale ?? DisplayGeometry.scale(for: rect, in: snapshots)
+            let crop = try output(rect)
+            if AppConfig.shared.defaults.bool(forKey: "also_save") {
+                onAutoSave?(crop.image, naming(for: rect))
+            }
+            let pinCG: CGImage
+            if crop.image.alphaInfo == .first {
+                guard let flat = MicaSurface.flattenStraightAlphaToWhite(crop.image) else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                pinCG = flat
+            } else {
+                pinCG = crop.image
+            }
+            guard let owned = MicaSurface.copyToOwnedImg(pinCG) else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            let baseFrame = geometry.toAppKit(rect)
+            let targetFrame: CGRect
+            if abs(crop.pointSize.width - baseFrame.width) < 0.01 &&
+               abs(crop.pointSize.height - baseFrame.height) < 0.01 {
+                targetFrame = CGRect(x: baseFrame.minX.rounded(), y: baseFrame.minY.rounded(),
+                                     width: max(1, baseFrame.width.rounded()),
+                                     height: max(1, baseFrame.height.rounded()))
+            } else {
+                let ptW = max(1, crop.pointSize.width.rounded())
+                let ptH = max(1, crop.pointSize.height.rounded())
+                let screens = NSScreen.screens
+                let center = CGPoint(x: baseFrame.midX, y: baseFrame.midY)
+                let screen = DisplayGeometry.screenUnderPoint(center, in: screens)
+                var x = (baseFrame.midX - ptW / 2).rounded()
+                var y = (baseFrame.midY - ptH / 2).rounded()
+                if let vis = screen?.visibleFrame {
+                    x = ptW <= vis.width ? min(max(x, vis.minX), vis.maxX - ptW) : vis.minX
+                    y = ptH <= vis.height ? min(max(y, vis.minY), vis.maxY - ptH) : vis.maxY - ptH
+                }
+                targetFrame = CGRect(x: x.rounded(), y: y.rounded(), width: ptW, height: ptH)
+            }
+            let callback = onPin
+            teardown()
+            callback?(owned.img, owned.colorSpace, scale, targetFrame)
         } catch {
             beginDialog()
             NSApp.presentError(error)

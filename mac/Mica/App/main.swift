@@ -22,8 +22,9 @@ let args = CommandLine.arguments
     }
     try expect(config.lang == "auto" && config.theme == "auto" && !config.onboardingShown, "first launch")
     try expect(config.hotkeysWarned.isEmpty && !config.blockFullscreen, "hotkey defaults")
-    try expect(HotkeyAction.allCases.map { config[$0] } == ["Ctrl+Alt+A", "none", "none", "none", "none"],
-               "five bindings")
+    try expect(HotkeyAction.allCases.map { config[$0] } ==
+               ["Ctrl+Alt+A", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none"],
+               "eight bindings")
     try expect(defaults.string(forKey: "file_name") == "Mica_yyyy-MM-dd_HH-mm-ss" &&
                defaults.string(forKey: "last_dir") == "" && defaults.string(forKey: "save_dir") == "" &&
                defaults.integer(forKey: "app_title") == 0 && defaults.integer(forKey: "capture_delay") == 3 &&
@@ -438,7 +439,7 @@ func requireAnnotation(_ ok: Bool, _ check: String) throws {
     if !ok { throw AnnotationFailure(check: check) }
 }
 
-@MainActor private func press(_ button: NSButton) throws {
+@MainActor func press(_ button: NSButton) throws {
     try requireAnnotation(button.isEnabled && button.sendAction(button.action!, to: button.target),
                           "button \(button.toolTip ?? button.title)")
 }
@@ -562,7 +563,7 @@ func requireAnnotation(_ ok: Bool, _ check: String) throws {
         let buttons = editor.toolbar.main.buttons
         let undo = buttons.first { $0.tag == -1 }!
         let redo = buttons.first { $0.tag == -2 }!
-        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -6, -3, -4, -5] &&
+        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -6, -7, -3, -4, -5] &&
                               buttons.allSatisfy { $0.image != nil && $0.target != nil }, "S2-A controls")
         func choose(_ tool: Int32) throws {
             if editor.toolbar.tool != tool { try press(buttons.first { $0.tag == tool }!) }
@@ -1843,7 +1844,7 @@ extension EditCheck {
     try await sample("IDLE_30S")
 }
 
-private func fnv1a64(_ image: OwnedImg) -> UInt64 {
+func fnv1a64(_ image: OwnedImg) -> UInt64 {
     let byteCount = Int(image.raw.w) * Int(image.raw.h) * 4
     return withExtendedLifetime(image) {
         let bytes = UnsafeRawBufferPointer(start: image.raw.px, count: byteCount)
@@ -2301,11 +2302,11 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
     print(String(format: "VERIFY_M7 cases=%d hash1x=%016llx hash2x=%016llx picture_mode=PASS",
                  parity.cases, parity.hash1x, parity.hash2x))
 
-    // 5. Preferences 5 tabs × 8 languages layout check, dual palette 1..12 persistence & reset, and toolbar Shift+Cmd+B
+    // 5. Preferences 6 tabs × 8 languages layout check, dual palette 1..12 persistence & reset, and toolbar Shift+Cmd+B
     let settings = SettingsWindowController()
     defer { settings.close() }
-    try requireAnnotation(SettingsWindowController.Tab.allCases == [.general, .capture, .annotation, .beautify, .hotkeys],
-                          "five preference tabs")
+    try requireAnnotation(SettingsWindowController.Tab.allCases == [.general, .capture, .annotation, .beautify, .pin, .hotkeys],
+                          "six preference tabs")
     settings.present(.general)
     guard let win = settings.window else { throw AnnotationFailure(check: "settings window") }
 
@@ -2347,7 +2348,7 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
     for language in L10n.languages {
         AppConfig.shared.lang = language
         let tabButtons = settings.tabButtons
-        try requireAnnotation(tabButtons.count == 5, "5 tab buttons \(language)")
+        try requireAnnotation(tabButtons.count == 6, "6 tab buttons \(language)")
         for btn in tabButtons {
             let needed = ceil((btn.title as NSString).size(withAttributes: [.font: btn.font!]).width)
             let inWin = btn.convert(btn.bounds, to: nil)
@@ -2512,7 +2513,7 @@ private func fnv1a64(_ image: OwnedImg) -> UInt64 {
     win.cancelOperation(nil)
     try requireAnnotation(!win.isVisible && win.contentView == nil, "settings Escape teardown")
     print("PASS annotation settings 3 Mac tooltips × 8 languages")
-    print("PASS 5 preference tabs × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
+    print("PASS 6 preference tabs × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
 }
 
 private extension AnnotationSettingsView.SwatchCanvasView {
@@ -2664,7 +2665,7 @@ private extension AnnotationSettingsView.SwatchCanvasView {
         print("PASS desktop \(screen.localizedName) \(Int(scale))x frame=\(frame) Shift+Cmd+B live 1:1 diff=0, transparent macOS-frame PNG/clipboard/auto-save identical & white JPEG")
     }
 
-    // Present 5-tab SettingsWindowController on live desktop and cycle all 5 tabs
+    // Present SettingsWindowController on live desktop and cycle all tabs
     let settings = SettingsWindowController()
     for tab in SettingsWindowController.Tab.allCases {
         settings.present(tab)
@@ -2680,8 +2681,9 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
     func display(_ layer: CALayer) { displayCalls += 1 }
 }
 
-@MainActor func measureS2(
+@MainActor func measureEditing(
     _ mode: String,
+    pins: (() -> PinManager)?,
     capture: () -> Void,
     preferences: (SettingsWindowController.Tab) -> SettingsWindowController
 ) async throws {
@@ -2732,6 +2734,18 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
             panel.canvas.session!.escape()
             try await Task.sleep(for: .milliseconds(300))
         }
+        return
+    }
+
+    if let pins {
+        try await measurePins(mode, makePins: pins, sample: sample, capturePin: {
+            let (panel, screens) = try await freeze()
+            try select(panel)
+            let overlay = panel.canvas.session!
+            overlay.pinActiveSelection()
+            guard !overlay.hasActiveEscapeHotKey, !panel.isVisible else { throw Failure.teardown }
+            return screens
+        }, preferences: preferences)
         return
     }
 
@@ -3056,13 +3070,46 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d"]
+        let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
-            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test s1a|s1b|s1c|s2a|s2b|s2c|s2d\n".utf8))
+            FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
         }
         do {
             let test = args[index + 1]
+            if test == "s3b" || test == "s3c" {
+                let desktop = args.contains("--desktop")
+                Task {
+                    do {
+                        if test == "s3b" { try await checkS3B(suite: suite, desktop: desktop) }
+                        if test == "s3c" { try await checkS3C(suite: suite, desktop: desktop) }
+                        print("\(test.uppercased())_\(desktop ? "DESKTOP" : "SELF_TEST")_OK")
+                        exit(0)
+                    } catch {
+                        print("\(test.uppercased()) failed: \(error)")
+                        exit(1)
+                    }
+                }
+                app.run()
+            }
+            if test == "s3a" {
+                if args.contains("--desktop") {
+                    Task {
+                        do {
+                            try await checkS3ADesktop(suite: suite)
+                            print("S3A_DESKTOP_OK")
+                            exit(0)
+                        } catch {
+                            print("S3A desktop failed: \(error)")
+                            exit(1)
+                        }
+                    }
+                    app.run()
+                }
+                try checkS3A(suite: suite)
+                print("S3A_SELF_TEST_OK")
+                exit(0)
+            }
             if ["s2a", "s2b", "s2c", "s2d"].contains(test) {
                 if args.contains("--desktop") {
                     Task {

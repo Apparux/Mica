@@ -15,6 +15,8 @@ import AppKit
         let checkbox = alert.suppressionButton!
         checkbox.title = L10n.tr("LEAVE_KEEP")
         checkbox.state = .on
+        alert.window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        NSApp.activate()
         let response = alert.runModal()
         if checkbox.state == .off { defaults.set(false, forKey: "exit_ask") }
         return response == .alertFirstButtonReturn

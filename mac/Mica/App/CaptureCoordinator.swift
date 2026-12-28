@@ -11,6 +11,11 @@ import os
     var isOverlayActive: Bool { capture != nil }
     private var layout = [CGDirectDisplayID: CGRect]()
     private let files = DispatchQueue(label: "io.github.dark-hxx.Mica.save", qos: .utility)
+    var visiblePinWindowIDs: (() -> Set<CGWindowID>)?
+    var onPin: ((OwnedImg, CGColorSpace, CGFloat, CGRect) -> Void)? {
+        get { session.onPin }
+        set { session.onPin = newValue }
+    }
 
     override init() {
         super.init()
@@ -67,10 +72,12 @@ import os
         let interval = ScreenCapturer.poster.beginInterval("HotkeyToFreeze")
         let geometry = DisplayGeometry(screens: screens)
         let desktop = screens.reduce(CGRect.null) { $0.union(geometry.toQuartz($1.frame)) }
+        let pinIDs = visiblePinWindowIDs?() ?? []
         session.begin(geometry: geometry, desktop: desktop, mode: mode)
         capture = Task(priority: .high) {
             do {
                 try await capturer.capture(interval: interval, geometry: geometry, screens: screens, cursor: cursor,
+                                           visiblePinWindowIDs: pinIDs,
                                            present: session.present, candidates: { candidates in
                     session.updateWindows(candidates, cursor: cursor)
                 })
@@ -90,11 +97,13 @@ import os
         guard let screen = DisplayGeometry.screenUnderPoint(point, in: screens) else { return }
         let geometry = DisplayGeometry(screens: screens)
         let date = Date()
+        let pinIDs = visiblePinWindowIDs?() ?? []
         isQuickCapturing = true
         Task(priority: .high) {
             defer { isQuickCapturing = false }
             do {
-                let (snapshot, window) = try await capturer.captureCursorScreen(screen, at: point, geometry: geometry)
+                let (snapshot, window) = try await capturer.captureCursorScreen(screen, at: point, geometry: geometry,
+                                                                                visiblePinWindowIDs: pinIDs)
                 let name = FileNaming(defaults: AppConfig.shared.defaults, window: window, date: date)
                 savePNG(snapshot.cgImage, name: name, notifyOn: screen)
             } catch {
@@ -106,6 +115,20 @@ import os
 
     func flushSaves() {
         files.sync {}
+    }
+
+    @discardableResult
+    func pinActiveOverlayIfNeeded() -> Bool {
+        guard isOverlayActive else { return false }
+        session.pinActiveSelection()
+        return true
+    }
+
+    func presentSaveDialog(_ image: CGImage, quartzCenter: CGPoint) throws -> Bool {
+        let candidate = ScreenCapturer.windowCandidates().first { $0.quartzBounds.contains(quartzCenter) }
+        let name = FileNaming(defaults: AppConfig.shared.defaults, window: candidate)
+        NSApp.activate()
+        return try save(image, name: name)
     }
 
     private func savePNG(_ image: CGImage, name: FileNaming, notifyOn screen: NSScreen?) {
@@ -153,13 +176,15 @@ import os
 }
 
 private extension ScreenCapturer {
-    func captureCursorScreen(_ screen: NSScreen, at point: CGPoint, geometry: DisplayGeometry) async throws
+    func captureCursorScreen(_ screen: NSScreen, at point: CGPoint, geometry: DisplayGeometry,
+                             visiblePinWindowIDs: Set<CGWindowID>) async throws
         -> (DisplaySnapshot, WindowCandidate?) {
         let cursor = geometry.toQuartz(AppKitPt(point: point)).point
         var snapshot: DisplaySnapshot?
         var window: WindowCandidate?
         try await capture(interval: Self.poster.beginInterval("HotkeyToFreeze"), geometry: geometry,
-                          screens: [screen], cursor: screen, present: { snapshot = $0 },
+                          screens: [screen], cursor: screen, visiblePinWindowIDs: visiblePinWindowIDs,
+                          present: { snapshot = $0 },
                           candidates: { window = $0.first { $0.quartzBounds.contains(cursor) } })
         return (snapshot!, window)
     }

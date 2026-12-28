@@ -1,0 +1,1001 @@
+import AppKit
+import Carbon
+import IOSurface
+import MicaCore
+import QuartzCore
+
+final class PinPanel: NSPanel {
+    weak var ownerController: PinWindowController?
+
+    override var canBecomeKey: Bool { !ignoresMouseEvents }
+    override var canBecomeMain: Bool { false }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if ownerController?.handleKeyDown(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if let editor = ownerController?.editorController {
+            editor.requestExit()
+            return
+        }
+        ownerController?.closePin()
+    }
+}
+
+@MainActor final class PinWindowController: NSObject {
+    enum Transform: String, CaseIterable {
+        case clockwise = "ROT_CW"
+        case counterclockwise = "ROT_CCW"
+        case horizontal = "FLIP_H"
+        case vertical = "FLIP_V"
+
+        var shortcut: (key: String, code: Int, shift: Bool) {
+            switch self {
+            case .clockwise: return ("r", kVK_ANSI_R, false)
+            case .counterclockwise: return ("r", kVK_ANSI_R, true)
+            case .horizontal: return ("h", kVK_ANSI_H, true)
+            case .vertical: return ("v", kVK_ANSI_V, true)
+            }
+        }
+    }
+
+    let id: Int
+    weak var manager: PinManager?
+    let panel: PinPanel
+    let contentView: PinContentView
+
+    private(set) var img: OwnedImg
+    let colorSpace: CGColorSpace
+    let originScale: CGFloat
+    private(set) var baseCGImage: CGImage
+
+    private(set) var zoom: Float
+    private(set) var alpha: Int = 100
+    private(set) var isOnTop: Bool = false
+    private(set) var isClosed: Bool = false
+    private var isSaving: Bool = false
+    private(set) var editorController: PinEditorController?
+
+    var isEditing: Bool { editorController != nil }
+
+    private var mips = (PinMip(), PinMip(), PinMip())
+    private var zoomSurface: IOSurface?
+    private var settledCGImage: CGImage?
+    private var settleWorkItem: DispatchWorkItem?
+
+    private var wheelDisplayLink: CADisplayLink?
+    private var wheelAnchor = ZoomAnchor(at: POINT(x: Int32.min, y: Int32.min), fx: 0, fy: 0)
+    private var wheelTarget: Float = 1.0
+    private var wheelLastMs: Double = 0
+    private var wheelEndMs: Double = 0
+
+    private(set) var isPinching = false
+    private var pinchAnchorScreenPt = CGPoint.zero
+    private var pinchFx: CGFloat = 0.5
+    private var pinchFy: CGFloat = 0.5
+    private var pinchRawZoom: Float = 1.0
+
+    private var lastShadowEnabled: Bool?
+    private var lastCornerRadius: CGFloat = -1
+    private var lastShadowSize = CGSize.zero
+
+    var hasActiveMips: Bool {
+        mips.0.px != nil || mips.1.px != nil || mips.2.px != nil
+    }
+    var hasActiveZoomSurface: Bool { zoomSurface != nil }
+    var hasActiveDisplayLink: Bool { wheelDisplayLink != nil }
+    var hasSettledCGImage: Bool { settledCGImage != nil }
+    var currentCornerRadius: CGFloat { contentView.layer?.cornerRadius ?? 0 }
+    var currentBorderWidth: CGFloat { contentView.borderLayer.borderWidth }
+    var hudText: String? { contentView.currentHUDText }
+
+    var isClickThrough: Bool { panel.ignoresMouseEvents }
+    var effectiveOnTop: Bool { isClickThrough || PinConfig.shared.pinTop || isOnTop }
+    private var canChangeImage: Bool { !isClosed && !isClickThrough && !contentView.isDragging && !isSaving && !isEditing }
+
+    init?(id: Int, img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat,
+          initialFrame: CGRect, initialZoom: Float = 1.0, manager: PinManager? = nil) {
+        guard let image = MicaSurface.makeCGImage(from: img, colorSpace: colorSpace) else { return nil }
+        self.id = id
+        self.img = img
+        self.colorSpace = colorSpace
+        self.originScale = max(1.0, originScale)
+        self.zoom = initialZoom
+        self.wheelTarget = initialZoom
+        self.manager = manager
+        self.baseCGImage = image
+
+        let panel = PinPanel(contentRect: initialFrame, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.hidesOnDeactivate = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.animationBehavior = .none
+        panel.isReleasedWhenClosed = false
+        panel.acceptsMouseMovedEvents = true
+        if let nsSpace = NSColorSpace(cgColorSpace: colorSpace) {
+            panel.colorSpace = nsSpace
+        }
+        self.panel = panel
+        self.contentView = PinContentView(frame: CGRect(origin: .zero, size: initialFrame.size))
+
+        super.init()
+        panel.ownerController = self
+        contentView.controller = self
+        panel.contentView = contentView
+        panel.setFrame(initialFrame, display: false)
+        panel.initialFirstResponder = contentView
+
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(backingPropertiesDidChange),
+                           name: NSWindow.didChangeBackingPropertiesNotification, object: panel)
+        center.addObserver(self, selector: #selector(windowFocusDidChange),
+                           name: NSWindow.didBecomeKeyNotification, object: panel)
+        center.addObserver(self, selector: #selector(windowFocusDidChange),
+                           name: NSWindow.didResignKeyNotification, object: panel)
+
+        syncWindowLevel()
+        syncChrome(forceShadowUpdate: true)
+        settleZoomNow()
+    }
+
+    deinit {
+        var localMips = mips
+        if localMips.0.px != nil || localMips.1.px != nil || localMips.2.px != nil {
+            DrawQueue.sync {
+                withUnsafeMutablePointer(to: &localMips) { ptr in
+                    ptr.withMemoryRebound(to: PinMip.self, capacity: 3) { pin_mip_free($0) }
+                }
+            }
+        }
+    }
+
+    func show(makeKey: Bool = true) {
+        guard !isClosed else { return }
+        syncWindowLevel()
+        syncChrome()
+        if makeKey {
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(editorController?.canvasView ?? contentView)
+        } else {
+            panel.orderFrontRegardless()
+        }
+        editorController?.attachChildToolbarIfNeeded()
+    }
+
+    @objc private func windowFocusDidChange(_ note: Notification) {
+        guard !isClosed else { return }
+        syncChrome()
+    }
+
+    @objc private func backingPropertiesDidChange(_ note: Notification) {
+        guard !isClosed else { return }
+        let scale = max(1.0, panel.backingScaleFactor)
+        contentView.imageLayer.contentsScale = scale
+        contentView.borderLayer.contentsScale = scale
+        syncChrome(forceShadowUpdate: true)
+        if isEditing {
+            editorController?.repositionToolbar()
+            return
+        }
+        if wheelDisplayLink == nil && !isPinching && !contentView.isDragging {
+            settleZoomNow()
+        }
+    }
+
+    func syncWindowLevel() {
+        guard !isClosed else { return }
+        if effectiveOnTop {
+            panel.isFloatingPanel = true
+            panel.level = .floating
+        } else {
+            panel.isFloatingPanel = false
+            panel.level = .normal
+        }
+        editorController?.syncToolbarLevel()
+    }
+
+    func syncChrome(forceShadowUpdate: Bool = false) {
+        guard !isClosed else { return }
+        let frameOn = PinConfig.shared.pinFrame
+        let size = panel.frame.size
+        let shortSide = min(size.width, size.height)
+        let radius: CGFloat
+        if isEditing || !frameOn || shortSide < 24 {
+            radius = 0
+        } else if shortSide < 64 {
+            radius = 4
+        } else {
+            radius = 8
+        }
+
+        let scale = max(1.0, panel.backingScaleFactor)
+        let active = isEditing || contentView.isHovered || contentView.isDragging || panel.isKeyWindow
+        var resolvedBorder: CGColor?
+        if frameOn {
+            contentView.effectiveAppearance.performAsCurrentDrawingAppearance {
+                if active {
+                    resolvedBorder = NSColor.controlAccentColor.cgColor
+                } else {
+                    let dark = contentView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    resolvedBorder = dark
+                        ? CGColor(srgbRed: 0x33 / 255.0, green: 0x41 / 255.0, blue: 0x55 / 255.0, alpha: 1.0)
+                        : CGColor(srgbRed: 0xCB / 255.0, green: 0xD5 / 255.0, blue: 0xE1 / 255.0, alpha: 1.0)
+                }
+            }
+        }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        contentView.layer?.cornerRadius = radius
+        contentView.borderLayer.cornerRadius = radius
+        contentView.updateBorder(color: resolvedBorder, scale: scale, clickThrough: isClickThrough)
+        CATransaction.commit()
+
+        let shadowChanged = (lastShadowEnabled != frameOn) || (lastCornerRadius != radius) || (lastShadowSize != size)
+        if panel.hasShadow != frameOn {
+            panel.hasShadow = frameOn
+        }
+        if forceShadowUpdate || shadowChanged {
+            lastShadowEnabled = frameOn
+            lastCornerRadius = radius
+            lastShadowSize = size
+            panel.invalidateShadow()
+        }
+    }
+
+    // MARK: - Resampling & Dynamic / Settled Presentation
+
+    private func freeMips() {
+        guard hasActiveMips else { return }
+        DrawQueue.sync {
+            withUnsafeMutablePointer(to: &mips) { ptr in
+                ptr.withMemoryRebound(to: PinMip.self, capacity: 3) { pin_mip_free($0) }
+            }
+        }
+    }
+
+    private func releaseZoomSurface() {
+        zoomSurface?.setPurgeable(.purgeableVolatile, oldState: nil)
+        zoomSurface = nil
+    }
+
+    private func scheduleSettle(afterMilliseconds ms: Int = 100) {
+        settleWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.settleZoomNow()
+        }
+        settleWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms), execute: item)
+    }
+
+    private func applyZoomedFrame(_ newFrame: CGRect, zoom newZoom: Float, interactive: Bool, flashLabel: Bool = true) {
+        guard !isClosed else { return }
+        zoom = newZoom
+        if flashLabel {
+            contentView.flashHUD("\(Int((newZoom * 100.0).rounded()))%")
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        updateImagePresentation(for: newFrame.size, interactive: interactive)
+        if panel.frame != newFrame {
+            panel.setFrame(newFrame, display: true)
+        }
+        syncChrome()
+        CATransaction.commit()
+    }
+
+    private func resampleZoom(_ surface: IOSurface, width: Int, height: Int) -> Bool {
+        guard IOSurfaceLock(surface, [], nil) == 0 else { return false }
+        defer { IOSurfaceUnlock(surface, [], nil) }
+        let pixels = IOSurfaceGetBaseAddress(surface).assumingMemoryBound(to: UInt32.self)
+        let stride = Int32(IOSurfaceGetBytesPerRow(surface) / 4)
+        let w = Int32(width), h = Int32(height)
+        var source = img.raw
+        // Only the serial path can build or modify the mip chain.
+        if width * height < 1_000_000 || (w * 2 <= source.w && h * 2 <= source.h) {
+            return withUnsafeMutablePointer(to: &mips) { ptr in
+                ptr.withMemoryRebound(to: PinMip.self, capacity: 3) { mip in
+                    pin_resample_fast(&source, mip, w, h, pixels, stride, 0, 0, w, h)
+                }
+            }
+        }
+
+        let slices = min(16, height)
+        return withUnsafeTemporaryAllocation(of: Bool.self, capacity: slices) { results in
+            // concurrentPerform joins before unlock. Each worker owns its rows and one result slot.
+            nonisolated(unsafe) let frame = (source: source, pixels: pixels, results: results)
+            DispatchQueue.concurrentPerform(iterations: slices) { index in
+                let top = index * height / slices
+                let bottom = (index + 1) * height / slices
+                let output = frame.pixels + top * Int(stride)
+                var src = frame.source
+                var unused = (PinMip(), PinMip(), PinMip())
+                frame.results[index] = withUnsafeMutablePointer(to: &unused) { ptr in
+                    ptr.withMemoryRebound(to: PinMip.self, capacity: 3) { mip in
+                        pin_resample_fast(&src, mip, w, h, output, stride, 0, Int32(top), w, Int32(bottom - top))
+                    }
+                }
+            }
+            return results.allSatisfy { $0 }
+        }
+    }
+
+    private func updateImagePresentation(for pointSize: CGSize, interactive: Bool) {
+        let scale = max(1.0, panel.backingScaleFactor)
+        let iw = Int(img.raw.w), ih = Int(img.raw.h)
+        let isNative1to1 = abs(zoom - 1.0) < 0.0001 && abs(scale - originScale) < 0.01
+        let dstW = isNative1to1 ? iw : max(8, Int((pointSize.width * scale).rounded()))
+        let dstH = isNative1to1 ? ih : max(8, Int((pointSize.height * scale).rounded()))
+        contentView.imageLayer.contentsScale = scale
+        contentView.borderLayer.contentsScale = scale
+
+        if dstW == iw && dstH == ih {
+            if !interactive {
+                freeMips()
+                releaseZoomSurface()
+            }
+            settledCGImage = nil
+            contentView.imageLayer.magnificationFilter = .nearest
+            contentView.imageLayer.minificationFilter = .nearest
+            contentView.imageLayer.contents = baseCGImage
+            return
+        }
+
+        let maxPixels: Int64 = 4096 * 4096
+        if Int64(dstW) * Int64(dstH) > maxPixels {
+            if !interactive { freeMips() }
+            releaseZoomSurface()
+            settledCGImage = nil
+            contentView.imageLayer.magnificationFilter = .linear
+            contentView.imageLayer.minificationFilter = .linear
+            contentView.imageLayer.contents = baseCGImage
+            return
+        }
+
+        if interactive {
+            if let surface = MicaSurface.makeDisplayIOSurface(width: dstW, height: dstH, colorSpace: colorSpace) {
+                let rendered = DrawQueue.sync { resampleZoom(surface, width: dstW, height: dstH) }
+                if rendered {
+                    releaseZoomSurface()
+                    zoomSurface = surface
+                    settledCGImage = nil
+                    contentView.imageLayer.magnificationFilter = .nearest
+                    contentView.imageLayer.minificationFilter = .nearest
+                    contentView.imageLayer.contents = nil
+                    contentView.imageLayer.contents = surface
+                    return
+                }
+            }
+            contentView.imageLayer.magnificationFilter = .linear
+            contentView.imageLayer.minificationFilter = .linear
+            contentView.imageLayer.contents = baseCGImage
+            return
+        }
+
+        // Settled high-quality rest presentation
+        let useBicubic = DrawQueue.sync {
+            withExtendedLifetime(img) {
+                var src = img.raw
+                return pin_scale_filtered(&src, Int32(dstW), Int32(dstH))
+            }
+        }
+        var builtImage: CGImage?
+        if let out = OwnedImg(width: dstW, height: dstH) {
+            let ok = DrawQueue.sync { () -> Bool in
+                if useBicubic {
+                    return withExtendedLifetime((img, out)) {
+                        var src = img.raw
+                        var dst = out.raw
+                        return pin_resample(&src, Int32(dstW), Int32(dstH), &dst, 0, 0)
+                    }
+                }
+                return withUnsafeMutablePointer(to: &mips) { ptr in
+                    ptr.withMemoryRebound(to: PinMip.self, capacity: 3) { mipPtr in
+                        withExtendedLifetime((img, out)) {
+                            var src = img.raw
+                            return pin_resample_fast(&src, mipPtr, Int32(dstW), Int32(dstH),
+                                                     out.raw.px, out.raw.w, 0, 0, Int32(dstW), Int32(dstH))
+                        }
+                    }
+                }
+            }
+            if ok {
+                builtImage = MicaSurface.makeCGImage(from: out, colorSpace: colorSpace)
+            }
+        }
+        freeMips()
+        releaseZoomSurface()
+        DrawQueue.sync { DrawQueue.releaseScratch() }
+        settledCGImage = builtImage
+        contentView.imageLayer.magnificationFilter = .nearest
+        contentView.imageLayer.minificationFilter = .nearest
+        contentView.imageLayer.contents = builtImage ?? baseCGImage
+    }
+
+    func settleZoomNow() {
+        guard !isClosed else { return }
+        settleWorkItem?.cancel()
+        settleWorkItem = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        updateImagePresentation(for: panel.frame.size, interactive: false)
+        syncChrome()
+        CATransaction.commit()
+    }
+
+    // MARK: - Wheel, Pinch & Edge Resize
+
+    func stopWheelAnimation() {
+        wheelDisplayLink?.invalidate()
+        wheelDisplayLink = nil
+    }
+
+    func stopWheelAndSettle() {
+        let wasAnimating = isPinching || wheelDisplayLink != nil || settleWorkItem != nil || hasActiveZoomSurface || hasActiveMips
+        isPinching = false
+        stopWheelAnimation()
+        if wasAnimating {
+            settleZoomNow()
+        }
+    }
+
+    private func frameFromWheelAnchor(for z: Float) -> CGRect {
+        let basePtW = max(1, Int32((CGFloat(img.raw.w) / originScale).rounded()))
+        let basePtH = max(1, Int32((CGFloat(img.raw.h) / originScale).rounded()))
+        let rc = DrawQueue.sync { zoom_rect(&wheelAnchor, basePtW, basePtH, z) }
+        return CGRect(x: CGFloat(rc.left), y: CGFloat(rc.top),
+                      width: CGFloat(rc.right - rc.left), height: CGFloat(rc.bottom - rc.top))
+    }
+
+    func wheelZoom(deltaUnits: Int32, anchorScreenPt: CGPoint, precise: Bool) {
+        guard !isClosed, deltaUnits != 0 else { return }
+        isPinching = false
+        let f = panel.frame
+        let winUnit = RECT(left: Int32(f.minX.rounded()),
+                           top: Int32(f.minY.rounded()),
+                           right: Int32(f.maxX.rounded()),
+                           bottom: Int32(f.maxY.rounded()))
+        let atUnit = POINT(x: Int32(anchorScreenPt.x.rounded()),
+                           y: Int32(anchorScreenPt.y.rounded()))
+
+        if precise {
+            stopWheelAnimation()
+            let next = DrawQueue.sync {
+                zoom_hold(&wheelAnchor, winUnit, atUnit)
+                return zoom_wheel(img.raw.w, img.raw.h, zoom, deltaUnits)
+            }
+            wheelTarget = next
+            applyZoomedFrame(frameFromWheelAnchor(for: next), zoom: next, interactive: true)
+            scheduleSettle(afterMilliseconds: 100)
+            return
+        }
+
+        let active = wheelDisplayLink != nil
+        let target = DrawQueue.sync {
+            zoom_hold(&wheelAnchor, winUnit, atUnit)
+            return zoom_wheel(img.raw.w, img.raw.h, active ? wheelTarget : zoom, deltaUnits)
+        }
+        wheelTarget = target
+        let now = DrawQueue.sync { now_ms() }
+        wheelEndMs = now + 180.0
+        settleWorkItem?.cancel()
+        settleWorkItem = nil
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion || !panel.isVisible {
+            stopWheelAnimation()
+            applyZoomedFrame(frameFromWheelAnchor(for: target), zoom: target, interactive: true)
+            scheduleSettle(afterMilliseconds: 100)
+            return
+        }
+
+        if !active {
+            wheelLastMs = now - (1000.0 / 60.0)
+            let link = contentView.displayLink(target: self, selector: #selector(wheelTick(_:)))
+            link.add(to: .main, forMode: .common)
+            wheelDisplayLink = link
+            wheelTick(link)
+        }
+    }
+
+    @objc private func wheelTick(_ link: CADisplayLink) {
+        guard !isClosed else {
+            stopWheelAnimation()
+            return
+        }
+        let now = DrawQueue.sync { now_ms() }
+        if now >= wheelEndMs || wheelTarget == zoom {
+            finishWheelMotion()
+            return
+        }
+        var current = zoom
+        let dt = now - wheelLastMs
+        let keepGoing = DrawQueue.sync {
+            zoom_step(img.raw.w, img.raw.h, &current, wheelTarget, dt)
+        }
+        if !keepGoing {
+            finishWheelMotion()
+            return
+        }
+        wheelLastMs = now
+        applyZoomedFrame(frameFromWheelAnchor(for: current), zoom: current, interactive: true)
+    }
+
+    private func finishWheelMotion() {
+        stopWheelAnimation()
+        applyZoomedFrame(frameFromWheelAnchor(for: wheelTarget), zoom: wheelTarget, interactive: true)
+        scheduleSettle(afterMilliseconds: 100)
+    }
+
+    func beginPinch(anchorScreenPt: CGPoint) {
+        guard !isClosed else { return }
+        stopWheelAnimation()
+        settleWorkItem?.cancel()
+        settleWorkItem = nil
+        let f = panel.frame
+        pinchAnchorScreenPt = anchorScreenPt
+        pinchFx = f.width > 0 ? (anchorScreenPt.x - f.minX) / f.width : 0.5
+        pinchFy = f.height > 0 ? (anchorScreenPt.y - f.minY) / f.height : 0.5
+        pinchRawZoom = zoom
+        isPinching = true
+    }
+
+    func updatePinch(magnification: CGFloat) {
+        guard !isClosed else { return }
+        if !isPinching { beginPinch(anchorScreenPt: CGPoint(x: panel.frame.midX, y: panel.frame.midY)) }
+        let factor = Float(max(0.1, 1.0 + magnification))
+        let prev = zoom
+        pinchRawZoom = DrawQueue.sync { zoom_limit(img.raw.w, img.raw.h, pinchRawZoom * factor) }
+        let crossedOne = (prev < 1.0 && pinchRawZoom > 1.0) || (prev > 1.0 && pinchRawZoom < 1.0)
+        let next: Float = (crossedOne || abs(pinchRawZoom - 1.0) < 0.012) ? 1.0 : pinchRawZoom
+        wheelTarget = next
+
+        let basePtW = CGFloat(img.raw.w) / originScale
+        let basePtH = CGFloat(img.raw.h) / originScale
+        let ptW = max(8.0, (basePtW * CGFloat(next)).rounded())
+        let ptH = max(8.0, (basePtH * CGFloat(next)).rounded())
+        let x = (pinchAnchorScreenPt.x - pinchFx * ptW).rounded()
+        let y = (pinchAnchorScreenPt.y - pinchFy * ptH).rounded()
+
+        applyZoomedFrame(CGRect(x: x, y: y, width: ptW, height: ptH), zoom: next, interactive: true)
+        scheduleSettle(afterMilliseconds: 100)
+    }
+
+    func endPinch() {
+        guard !isClosed else { return }
+        isPinching = false
+        wheelAnchor.at = POINT(x: Int32.min, y: Int32.min)
+        scheduleSettle(afterMilliseconds: 100)
+    }
+
+    func dragEdgeResize(edges: AnnotationEdges, startFrame: CGRect, dx: CGFloat, dy: CGFloat) {
+        guard !isClosed, !edges.isEmpty else { return }
+        stopWheelAnimation()
+        let cw = edges.contains(.left) ? startFrame.width - dx
+            : (edges.contains(.right) ? startFrame.width + dx : startFrame.width)
+        let ch = edges.contains(.top) ? startFrame.height + dy
+            : (edges.contains(.bottom) ? startFrame.height - dy : startFrame.height)
+        let hasH = !edges.intersection([.left, .right]).isEmpty
+        let hasV = !edges.intersection([.top, .bottom]).isEmpty
+
+        let baseW = Double(img.raw.w) / Double(originScale)
+        let baseH = Double(img.raw.h) / Double(originScale)
+        let rawZ: Float
+        if hasH && hasV {
+            rawZ = Float((Double(cw) * baseW + Double(ch) * baseH) / (baseW * baseW + baseH * baseH))
+        } else if hasH {
+            rawZ = Float(Double(cw) / baseW)
+        } else {
+            rawZ = Float(Double(ch) / baseH)
+        }
+        let next = DrawQueue.sync { zoom_limit(img.raw.w, img.raw.h, rawZ) }
+        wheelTarget = next
+
+        let nw = max(8.0, (CGFloat(baseW) * CGFloat(next)).rounded())
+        let nh = max(8.0, (CGFloat(baseH) * CGFloat(next)).rounded())
+        let nx = edges.contains(.left) ? startFrame.maxX - nw
+            : (edges.contains(.right) ? startFrame.minX : (startFrame.midX - nw / 2).rounded())
+        let ny = edges.contains(.bottom) ? startFrame.maxY - nh
+            : (edges.contains(.top) ? startFrame.minY : (startFrame.midY - nh / 2).rounded())
+
+        wheelAnchor.at = POINT(x: Int32.min, y: Int32.min)
+        applyZoomedFrame(CGRect(x: nx, y: ny, width: nw, height: nh), zoom: next, interactive: true)
+    }
+
+    // MARK: - Discrete transforms and click-through
+
+    private func rotatedFrame() -> CGRect {
+        let screens = NSScreen.screens
+        let frame = panel.frame
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        guard let screen = DisplayGeometry.screenUnderPoint(center, in: screens) else { return frame }
+        let geometry = DisplayGeometry(screens: screens)
+        let current = MicaSurface.pixelRect(geometry.toQuartz(frame), scale: 1)
+        let work = MicaSurface.pixelRect(geometry.toQuartz(screen.visibleFrame), scale: 1)
+        let width = max(8, Int32((CGFloat(img.raw.w) / originScale * CGFloat(zoom)).rounded()))
+        let height = max(8, Int32((CGFloat(img.raw.h) / originScale * CGFloat(zoom)).rounded()))
+        let single = screen.frame.contains(frame)
+        let rect = DrawQueue.sync { pin_rotate_rect(current, width, height, work, single) }
+        return geometry.toAppKit(DisplayPx(clip: rect).rect)
+    }
+
+    func applyTransform(_ transform: Transform) {
+        guard canChangeImage else { return }
+        let transformed = DrawQueue.sync { () -> OwnedImg? in
+            var source = img.raw
+            switch transform {
+            case .clockwise, .counterclockwise:
+                var rotated = Img()
+                guard pin_img_rotate_90(&source, &rotated, transform == .clockwise) else { return nil }
+                defer { img_destroy(&rotated) }
+                // OwnedImg owns its allocation and cannot adopt a foreign Img.
+                let width = Int(rotated.w), height = Int(rotated.h)
+                guard let result = OwnedImg(width: width, height: height) else { return nil }
+                memcpy(result.raw.px, rotated.px, width * height * 4)
+                return result
+            case .horizontal: pin_img_flip_h(&source)
+            case .vertical: pin_img_flip_v(&source)
+            }
+            return img
+        }
+        guard let transformed, let image = MicaSurface.makeCGImage(from: transformed, colorSpace: colorSpace) else {
+            // Flips mutate the source in place and are their own inverse.
+            DrawQueue.sync {
+                var source = img.raw
+                if transform == .horizontal { pin_img_flip_h(&source) }
+                if transform == .vertical { pin_img_flip_v(&source) }
+            }
+            NSSound.beep()
+            return
+        }
+        stopWheelAnimation()
+        settleWorkItem?.cancel()
+        settleWorkItem = nil
+        isPinching = false
+        wheelAnchor.at = POINT(x: Int32.min, y: Int32.min)
+        freeMips()
+        releaseZoomSurface()
+        settledCGImage = nil
+        let rotated = transform == .clockwise || transform == .counterclockwise
+        img = transformed
+        baseCGImage = image
+        applyZoomedFrame(rotated ? rotatedFrame() : panel.frame, zoom: zoom, interactive: false, flashLabel: false)
+        contentView.flashHUD(L10n.tr("PIN_" + transform.rawValue))
+    }
+
+    @objc private func menuTransform(_ item: NSMenuItem) {
+        applyTransform(item.representedObject as! Transform)
+    }
+
+    @objc func enableClickThrough() {
+        guard canChangeImage else { return }
+        stopWheelAndSettle()
+        contentView.resetPointerState()
+        panel.ignoresMouseEvents = true
+        if panel.isKeyWindow { panel.resignKey() }
+        contentView.updateTrackingAreas()
+        syncWindowLevel()
+        syncChrome()
+        manager?.didEnableClickThrough(self)
+    }
+
+    func disableClickThrough() {
+        panel.ignoresMouseEvents = false
+        contentView.updateTrackingAreas()
+        syncWindowLevel()
+        syncChrome()
+        if panel.isVisible { contentView.flashHUD(L10n.tr("PIN_THROUGH_OFF")) }
+    }
+
+    // MARK: - Opacity, Reset, Copy, Save, Context Menu & Keyboard
+
+    func stepOpacity(by delta: Int) {
+        setOpacity(alpha + delta)
+    }
+
+    func setOpacity(_ percent: Int) {
+        guard !isClosed else { return }
+        stopWheelAnimation()
+        alpha = min(100, max(10, percent))
+        panel.alphaValue = CGFloat(alpha) / 100.0
+        contentView.flashHUD(L10n.format("PIN_OPACITY", alpha))
+    }
+
+    @objc func resetView() {
+        guard !isClosed else { return }
+        if zoom == 1.0 && alpha == 100 { return }
+        stopWheelAnimation()
+        settleWorkItem?.cancel()
+        settleWorkItem = nil
+
+        if alpha != 100 {
+            alpha = 100
+            panel.alphaValue = 1.0
+            if zoom == 1.0 {
+                contentView.flashHUD(L10n.format("PIN_OPACITY", 100))
+                return
+            }
+        }
+
+        let target = DrawQueue.sync { zoom_limit(img.raw.w, img.raw.h, 1.0) }
+        wheelTarget = target
+        wheelAnchor.at = POINT(x: Int32.min, y: Int32.min)
+        let ptW = max(8.0, (CGFloat(img.raw.w) / originScale * CGFloat(target)).rounded())
+        let ptH = max(8.0, (CGFloat(img.raw.h) / originScale * CGFloat(target)).rounded())
+        let old = panel.frame
+        let newFrame = CGRect(x: old.minX, y: old.maxY - ptH, width: ptW, height: ptH)
+        applyZoomedFrame(newFrame, zoom: target, interactive: false, flashLabel: true)
+    }
+
+    @objc func copyPin() {
+        guard !isClosed else { return }
+        let pointSize = CGSize(width: CGFloat(img.raw.w) / originScale,
+                               height: CGFloat(img.raw.h) / originScale)
+        let board = manager?.pasteboard ?? .general
+        do {
+            try MicaSurface.copyToPasteboard(baseCGImage, pointSize: pointSize, to: board)
+            contentView.flashHUD(L10n.tr("PIN_COPIED"))
+        } catch {
+            NSSound.beep()
+        }
+    }
+
+    @objc func savePin() {
+        guard !isClosed, !isSaving, let saveHandler = manager?.onSave else { return }
+        stopWheelAndSettle()
+        isSaving = true
+        let snapshot = baseCGImage
+        let screens = NSScreen.screens
+        let quartzCenter: CGPoint
+        if !screens.isEmpty {
+            let geometry = DisplayGeometry(screens: screens)
+            let mid = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+            quartzCenter = geometry.toQuartz(AppKitPt(point: mid)).point
+        } else {
+            quartzCenter = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        }
+        do {
+            let saved = try saveHandler(snapshot, quartzCenter)
+            guard !isClosed else { return }
+            isSaving = false
+            if saved {
+                contentView.flashHUD(L10n.tr("PIN_SAVED"))
+            }
+        } catch {
+            guard !isClosed else { return }
+            isSaving = false
+            contentView.flashHUD(L10n.tr("PIN_SAVE_FAILED"))
+        }
+    }
+
+    @objc func toggleTopAll() {
+        PinConfig.shared.pinTop.toggle()
+        manager?.syncAllChrome()
+    }
+
+    @objc func toggleTopThis() {
+        guard !isClosed else { return }
+        isOnTop.toggle()
+        syncWindowLevel()
+    }
+
+    @objc func toggleFrame() {
+        PinConfig.shared.pinFrame.toggle()
+        manager?.syncAllChrome()
+    }
+
+    // MARK: - In-Place Annotation Editing
+
+    @objc func beginEditing() {
+        guard canChangeImage, !isPinching else { return }
+        guard let session = manager?.makeEditor?(img, colorSpace, originScale) else {
+            NSSound.beep()
+            return
+        }
+        stopWheelAndSettle()
+        contentView.hideHUD()
+
+        let controller = PinEditorController(pin: self, editor: session)
+        editorController = controller
+        panel.alphaValue = 1.0
+        controller.mount()
+        syncWindowLevel()
+        syncChrome(forceShadowUpdate: true)
+        if panel.isVisible {
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(controller.canvasView)
+        }
+    }
+
+    func finishEditing(image: OwnedImg? = nil, hudKey: String? = nil) {
+        if let image {
+            guard let rendered = MicaSurface.makeCGImage(from: image, colorSpace: colorSpace) else {
+                NSSound.beep()
+                return
+            }
+            freeMips()
+            releaseZoomSurface()
+            settledCGImage = nil
+            img = image
+            baseCGImage = rendered
+        }
+        editorController?.teardown()
+        editorController = nil
+        panel.alphaValue = CGFloat(alpha) / 100.0
+        settleZoomNow()
+        syncChrome(forceShadowUpdate: true)
+        if panel.isVisible { panel.makeFirstResponder(contentView) }
+        if let hudKey { contentView.flashHUD(L10n.tr(hudKey)) }
+    }
+
+    @objc private func closePinAction() {
+        closePin()
+    }
+
+    func closePin(preservingEdits: Bool = true) {
+        guard !isClosed else { return }
+        isClosed = true
+        editorController?.pinWillClose(preservingEdits: preservingEdits)
+        editorController = nil
+        stopWheelAnimation()
+        settleWorkItem?.cancel()
+        settleWorkItem = nil
+        NotificationCenter.default.removeObserver(self)
+        panel.ownerController = nil
+        contentView.controller = nil
+        contentView.clearHUDAndTearDown()
+        settledCGImage = nil
+        releaseZoomSurface()
+        freeMips()
+        panel.orderOut(nil)
+        panel.close()
+        panel.contentView = nil
+        manager?.didClose(self)
+    }
+
+    @objc private func closeAllPinsAction() {
+        manager?.closeAll()
+    }
+
+    @objc private func openPreferencesAction() {
+        manager?.onOpenPreferences?()
+    }
+
+    func buildContextMenu() -> NSMenu {
+        func clean(_ key: String) -> String {
+            L10n.tr(key).components(separatedBy: "\t").first!
+                .replacingOccurrences(of: "...", with: "…")
+        }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        let copyItem = NSMenuItem(title: clean("PM_COPY"), action: #selector(copyPin), keyEquivalent: "c")
+        copyItem.keyEquivalentModifierMask = .command
+        copyItem.target = self
+        menu.addItem(copyItem)
+
+        let saveItem = NSMenuItem(title: clean("PM_SAVE"), action: #selector(savePin), keyEquivalent: "s")
+        saveItem.keyEquivalentModifierMask = .command
+        saveItem.target = self
+        menu.addItem(saveItem)
+
+        let editItem = NSMenuItem(title: clean("PM_EDIT"), action: #selector(beginEditing), keyEquivalent: " ")
+        editItem.keyEquivalentModifierMask = []
+        editItem.target = self
+        menu.addItem(editItem)
+
+        menu.addItem(.separator())
+
+        let transforms = NSMenu(title: clean("PM_TRANSFORM"))
+        for transform in Transform.allCases {
+            if transform == .horizontal { transforms.addItem(.separator()) }
+            let shortcut = transform.shortcut
+            let item = transforms.addItem(withTitle: clean("PM_" + transform.rawValue),
+                                          action: #selector(menuTransform(_:)), keyEquivalent: shortcut.key)
+            item.keyEquivalentModifierMask = shortcut.shift ? [.command, .shift] : .command
+            item.representedObject = transform
+            item.target = self
+        }
+        menu.addItem(withTitle: transforms.title, action: nil, keyEquivalent: "").submenu = transforms
+
+        let resetItem = NSMenuItem(title: clean("PM_RESET"), action: #selector(resetView), keyEquivalent: "0")
+        resetItem.keyEquivalentModifierMask = .command
+        resetItem.target = self
+        resetItem.isEnabled = !(zoom == 1.0 && alpha == 100)
+        menu.addItem(resetItem)
+
+        let through = menu.addItem(withTitle: clean("PM_THROUGH"), action: #selector(enableClickThrough),
+                                   keyEquivalent: "t")
+        through.target = self
+
+        menu.addItem(.separator())
+
+        let topAllItem = NSMenuItem(title: clean("PM_TOP_ALL"), action: #selector(toggleTopAll), keyEquivalent: "")
+        topAllItem.state = PinConfig.shared.pinTop ? .on : .off
+        topAllItem.target = self
+        menu.addItem(topAllItem)
+
+        let topThisItem = NSMenuItem(title: clean("PM_TOP"), action: #selector(toggleTopThis), keyEquivalent: "")
+        topThisItem.state = isOnTop ? .on : .off
+        topThisItem.target = self
+        menu.addItem(topThisItem)
+
+        let frameItem = NSMenuItem(title: clean("G_PIN_FRAME"), action: #selector(toggleFrame), keyEquivalent: "")
+        frameItem.state = PinConfig.shared.pinFrame ? .on : .off
+        frameItem.target = self
+        menu.addItem(frameItem)
+
+        menu.addItem(.separator())
+
+        let closeItem = NSMenuItem(title: clean("PM_CLOSE"), action: #selector(closePinAction), keyEquivalent: "\u{1b}")
+        closeItem.keyEquivalentModifierMask = []
+        closeItem.target = self
+        menu.addItem(closeItem)
+
+        let closeAllItem = NSMenuItem(title: clean("M_CLOSE_PINS"), action: #selector(closeAllPinsAction),
+                                      keyEquivalent: "")
+        closeAllItem.target = self
+        menu.addItem(closeAllItem)
+
+        menu.addItem(.separator())
+
+        let prefsItem = NSMenuItem(title: clean("M_SETTINGS"), action: #selector(openPreferencesAction),
+                                   keyEquivalent: "")
+        prefsItem.target = self
+        menu.addItem(prefsItem)
+
+        return menu
+    }
+
+    func handleKeyDown(_ event: NSEvent) -> Bool {
+        guard !isClosed, !isClickThrough, event.type == .keyDown else { return false }
+        if let editorController {
+            return editorController.handleKeyDown(event)
+        }
+        let code = Int(event.keyCode)
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+
+        if code == kVK_Space && flags.isEmpty {
+            if !event.isARepeat { beginEditing() }
+            return true
+        }
+        if code == kVK_Escape && flags.isEmpty {
+            closePin()
+            return true
+        }
+        guard !flags.intersection([.command, .control]).isEmpty, !flags.contains(.option) else { return false }
+        if let transform = Transform.allCases.first(where: {
+            $0.shortcut.code == code && $0.shortcut.shift == flags.contains(.shift)
+        }) {
+            applyTransform(transform)
+            return true
+        }
+        if !flags.contains(.shift) {
+            switch code {
+            case kVK_ANSI_T:
+                enableClickThrough()
+                return true
+            case kVK_ANSI_C:
+                copyPin()
+                return true
+            case kVK_ANSI_S:
+                savePin()
+                return true
+            case kVK_ANSI_0, kVK_ANSI_Keypad0:
+                resetView()
+                return true
+            default:
+                break
+            }
+        }
+        return false
+    }
+}

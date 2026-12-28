@@ -99,6 +99,26 @@
     "MAC_COPY_RGB": [
         "复制 RGB", "拷貝 RGB", "Copy RGB", "RGB をコピー", "RGB 복사", "Copier RVB", "RGB kopieren", "Copiar RGB"
     ],
+    "MAC_PIN_THROUGH_HINT_BOTH": [
+        "按 %@ 或点击菜单栏 Mica 图标取消穿透",
+        "按 %@ 或點擊選單列中的 Mica 圖示取消穿透",
+        "Press %@ or click the Mica icon in the menu bar to turn off click-through.",
+        "%@ を押すか、メニューバーの Mica アイコンをクリックして透過を解除します。",
+        "%@ 키를 누르거나 메뉴 막대에서 Mica 아이콘을 클릭해 클릭 통과를 끄세요.",
+        "Appuyez sur %@ ou cliquez sur l’icône Mica dans la barre des menus pour désactiver le clic traversant.",
+        "Zum Deaktivieren des Klick-Durchlasses %@ drücken oder in der Menüleiste auf das Mica-Symbol klicken.",
+        "Pulsa %@ o haz clic en el icono de Mica en la barra de menús para desactivar el clic pasante."
+    ],
+    "MAC_PIN_THROUGH_HINT_MENU": [
+        "点击菜单栏 Mica 图标取消穿透",
+        "點擊選單列中的 Mica 圖示取消穿透",
+        "Click the Mica icon in the menu bar to turn off click-through.",
+        "メニューバーの Mica アイコンをクリックして透過を解除します。",
+        "메뉴 막대에서 Mica 아이콘을 클릭해 클릭 통과를 끄세요.",
+        "Cliquez sur l’icône Mica dans la barre des menus pour désactiver le clic traversant.",
+        "Zum Deaktivieren des Klick-Durchlasses in der Menüleiste auf das Mica-Symbol klicken.",
+        "Haz clic en el icono de Mica en la barra de menús para desactivar el clic pasante."
+    ],
     "MAC_SELECT_DISPLAY": [
         "选中整个屏幕", "選取整個螢幕", "Select entire display", "画面全体を選択", "전체 화면 선택",
         "Sélectionner tout l’écran", "Gesamten Bildschirm auswählen", "Seleccionar toda la pantalla"
@@ -127,5 +147,17 @@
     "MAC_PAL_REMOVE": [
         "删除颜色", "刪除顏色", "Remove color", "色を削除", "색상 삭제",
         "Supprimer la couleur", "Farbe entfernen", "Eliminar color"
+    ],
+    "MAC_K_WHEEL_PINCH": [
+        "滚轮 / 捏合", "滾輪 / 捏合", "Wheel / Pinch", "ホイール / ピンチ", "휠 / 핀치",
+        "Molette / Pincement", "Mausrad / Zuziehen", "Rueda / Pellizcar"
+    ],
+    "MAC_K_CMD_WHEEL": [
+        "⌘ + 滚轮", "⌘ + 滾輪", "⌘ + Wheel", "⌘ + ホイール", "⌘ + 휠",
+        "⌘ + Molette", "⌘ + Mausrad", "⌘ + Rueda"
+    ],
+    "MAC_SC_PIN_CLOSE": [
+        "关闭贴图", "關閉貼圖", "Close pin", "ピンを閉じる", "핀 닫기",
+        "Fermer l’épingle", "Pin schließen", "Cerrar imagen fijada"
     ]
 }

@@ -8,6 +8,7 @@ import Carbon
     private var registrations = [HotkeyAction: EventHotKeyRef]()
     private(set) var status = [HotkeyAction: Status]()
     var onTrigger: ((HotkeyAction) -> Void)?
+    var hasClickThroughPins: () -> Bool = { false }
     var onConflict: (([String]) -> Void)?
     var isTemporarilyDisabled = false {
         didSet { registerHotkeys() }
@@ -24,7 +25,9 @@ import Carbon
             guard result == noErr, key.signature == 0x4D494341,
                   HotkeyAction.allCases.indices.contains(Int(key.id)) else { return OSStatus(eventNotHandledErr) }
             let manager = Unmanaged<GlobalHotkeyManager>.fromOpaque(context!).takeUnretainedValue()
-            MainActor.assumeIsolated { manager.trigger(HotkeyAction.allCases[Int(key.id)]) }
+            MainActor.assumeIsolated {
+                manager.trigger(HotkeyAction.allCases[Int(key.id)], fullscreen: manager.frontWindowIsFullscreen())
+            }
             return noErr
         }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
         if result != noErr { NSLog("InstallEventHandler failed (%d)", result) }
@@ -84,9 +87,10 @@ import Carbon
         if !conflicts.isEmpty { onConflict?(conflicts) }
     }
 
-    private func trigger(_ action: HotkeyAction) {
+    func trigger(_ action: HotkeyAction, fullscreen: @autoclosure () -> Bool) {
         guard registrations[action] != nil else { return }
-        if AppConfig.shared.blockFullscreen && frontWindowIsFullscreen() { return }
+        let restoring = action == .pinThrough && hasClickThroughPins()
+        if !restoring && AppConfig.shared.blockFullscreen && fullscreen() { return }
         onTrigger?(action)
     }
 

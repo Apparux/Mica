@@ -12,7 +12,7 @@ final class HotkeysSettingsView: SettingsPage {
         let heading = NSTextField(labelWithString: title("P_GLOBAL"))
         heading.font = .boldSystemFont(ofSize: 13)
         row(heading, NSButton(title: title("P_BUILTIN"), target: self, action: #selector(showBuiltIn)))
-        let names = ["H_CAPTURE", "H_COPY", "H_QUICK", "H_DELAY", "H_PICK"]
+        let names = ["H_CAPTURE", "H_COPY", "H_QUICK", "H_DELAY", "H_PICK", "H_PIN", "H_TOGGLE", "H_PIN_THROUGH"]
         for (action, key) in zip(HotkeyAction.allCases, names) {
             let field = HotkeyRecorderControl(action, label: title(key))
             field.onRecording = { [weak self] active in
@@ -53,7 +53,11 @@ final class HotkeysSettingsView: SettingsPage {
         window?.makeFirstResponder(nil)
         onRecording?(true)
         for action in HotkeyAction.allCases {
-            config[action] = action == .capture ? "Ctrl+Alt+A" : "none"
+            switch action {
+            case .capture: config[action] = "Ctrl+Alt+A"
+            case .pin: config[action] = "Ctrl+Alt+P"
+            default: config[action] = "none"
+            }
         }
         config.blockFullscreen = false
         config.hotkeysWarned = ""
@@ -69,6 +73,7 @@ final class HotkeysSettingsView: SettingsPage {
         return [
             ("Enter / ⌘C", clean("SC_COPY")),
             ("⌘S", clean("SC_SAVE")),
+            ("⌘T", clean("SC_PIN")),
             ("⌘A", clean("MAC_SELECT_DISPLAY")),
             ("⌘R", clean("SC_SIZE")),
             ("⌘1–⌘9", clean("MAC_SC_TOOLS")),
@@ -81,7 +86,15 @@ final class HotkeysSettingsView: SettingsPage {
             ("C", clean("SC_COLOR")),
             ("Shift", "HEX ↔ RGB"),
             ("← ↑ ↓ → / WASD", clean("SC_NUDGE")),
-            ("Esc", clean("SC_CANCEL"))
+            ("Esc", clean("SC_CANCEL")),
+            ("Space", clean("PIN_EDIT_TITLE")),
+            (clean("MAC_K_WHEEL_PINCH"), clean("SC_ZOOM")),
+            (clean("MAC_K_CMD_WHEEL"), clean("SC_OPACITY")),
+            ("⌘0", clean("PM_RESET").components(separatedBy: "\t").first!),
+            ("⌘R / ⇧⌘R", clean("SC_PIN_ROTATE")),
+            ("⇧⌘H / ⇧⌘V", clean("SC_PIN_FLIP")),
+            ("⌘T", clean("SC_PIN_THROUGH")),
+            (clean("K_DBL_ESC"), clean("MAC_SC_PIN_CLOSE"))
         ]
     }
 
@@ -93,7 +106,7 @@ final class HotkeysSettingsView: SettingsPage {
         })
         grid.column(at: 1).xPlacement = .trailing
         grid.columnSpacing = 30
-        grid.rowSpacing = 10
+        grid.rowSpacing = 6
         grid.setFrameSize(grid.fittingSize)
         let alert = NSAlert()
         alert.messageText = title("P_BUILTIN")
