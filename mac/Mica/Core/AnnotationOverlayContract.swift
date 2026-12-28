@@ -24,6 +24,7 @@ struct AnnotationEdges: OptionSet {
 
 enum AnnotationAction {
     case save, exit, copy, pin, sample, toolChanged, canvasFailed, cursorChanged
+    case ocrPanel, ocrCopy
     case selection(CGRect)
 }
 
@@ -39,6 +40,8 @@ struct AnnotationDesktop {
     var onTextEditingChanged: ((Bool) -> Void)? { get set }
     var pictureCanvas: NSView? { get set }
     var onControlsLayout: ((CGRect) -> Void)? { get set }
+    var makeOcrPanel: (() -> OcrPanelControlling)? { get }
+    var ocrPanel: OcrPanelControlling? { get set }
     var isEditingText: Bool { get }
     var scale: CGFloat { get }
     var hasSelection: Bool { get }

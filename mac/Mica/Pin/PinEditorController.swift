@@ -127,10 +127,27 @@ final class PinToolbarPanel: NSPanel {
                 self.requestExit()
             case .toolChanged, .cursorChanged:
                 self.refreshCursorAtCurrentMouse()
-            case .pin, .sample, .canvasFailed, .selection:
+            case .ocrPanel:
+                self.toggleOcr()
+            case .ocrCopy, .pin, .sample, .canvasFailed, .selection:
                 break
             }
         }
+    }
+
+    private func toggleOcr() {
+        if let panel = editor.ocrPanel {
+            panel.close()
+            return
+        }
+        guard let pin, let panel = editor.makeOcrPanel?() else { return }
+        editor.ocrPanel = panel
+        panel.onClose = { [weak self] _ in
+            self?.editor.ocrPanel = nil
+            self?.restoreFocus()
+        }
+        panel.show(editor.exportOwnedImage(), space: colorSpace, beside: pin.panel.frame,
+                   pasteboard: manager?.pasteboard ?? .general, direct: false)
     }
 
     func mount() {
@@ -370,6 +387,7 @@ final class PinToolbarPanel: NSPanel {
             NSSound.beep()
             return
         }
+        editor.ocrPanel?.close()
         let mid = CGPoint(x: savedFrame.midX, y: savedFrame.midY)
         let center = DisplayGeometry(screens: NSScreen.screens).toQuartz(AppKitPt(point: mid))
         isModalActive = true
@@ -397,6 +415,10 @@ final class PinToolbarPanel: NSPanel {
 
     func requestExit() {
         guard !isTornDown, !isModalActive else { return }
+        if let panel = editor.ocrPanel {
+            panel.close()
+            return
+        }
         if editor.isDrawing {
             editor.cancelStroke()
             return

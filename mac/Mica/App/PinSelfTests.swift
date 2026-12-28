@@ -1144,7 +1144,8 @@ private func selfCPUTimeSeconds() -> Double {
     try requirePin(editor.isPictureMode && editor.scale == pin.originScale && pin.panel.alphaValue == 1 &&
                    pin.currentCornerRadius == 0 && controller.toolbarPanel.parent === pin.panel, "editing chrome")
     let buttons = editor.toolbar.main.buttons
-    try requirePin(buttons.map(\.tag).suffix(3) == [-3, -4, -5] &&
+    try requirePin(buttons.map(\.tag).suffix(4) == [AnnotationToolbarView.ocrTag, -3, -4, -5] &&
+                   !buttons.contains { $0.tag == AnnotationToolbarView.ocrCopyTag } &&
                    buttons.last?.toolTip == L10n.tr("PIN_EDIT_DONE") &&
                    !buttons.contains { $0.tag == AnnotationToolbarView.pinTag || $0.tag == AnnotationToolbarView.beautifyTag },
                    "picture toolbar actions")

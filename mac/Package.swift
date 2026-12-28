@@ -6,9 +6,20 @@ let package = Package(
     platforms: [.macOS(.v14)],
     dependencies: [.package(path: "..")],
     targets: [
+        .target(name: "MicaOCRProtocol", path: "OCRProtocol"),
+        .executableTarget(
+            name: "MicaOCRService",
+            dependencies: ["MicaOCRProtocol"],
+            path: "OCRService",
+            exclude: ["Resources"],
+            linkerSettings: [
+                .linkedFramework("Foundation"), .linkedFramework("IOSurface"),
+                .linkedFramework("CoreVideo"), .linkedFramework("Vision")
+            ]
+        ),
         .executableTarget(
             name: "Mica",
-            dependencies: [.product(name: "MicaCore", package: "Mica")],
+            dependencies: [.product(name: "MicaCore", package: "Mica"), "MicaOCRProtocol"],
             path: "Mica",
             exclude: ["Resources"],
             linkerSettings: [

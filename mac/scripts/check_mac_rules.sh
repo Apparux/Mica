@@ -10,15 +10,19 @@ reject() {
     else [[ $? == 1 ]] || fail "could not check $*"; fi
 }
 
-reject 'SwiftUI|NSHostingView|MicaProbes|Probes/' Mica
+reject 'SwiftUI|NSHostingView|MicaProbes|Probes/' Mica OCRProtocol OCRService
+reject 'import[[:space:]]+Vision' Mica OCRProtocol
+reject 'import[[:space:]]+(AppKit|MicaCore)' OCRService OCRProtocol
 reject 'SwiftUI|NSHostingView|import[[:space:]]+Mica([^[:alnum:]_]|$)|Mica/' Probes
 reject 'https?://|url[[:space:]]*:|unsafeFlags' Package.swift
 python3 ../tools/gen/gen_mac_strings.py --check
 python3 - <<'PY'
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 for root, dirs, files in os.walk(".."):
@@ -27,7 +31,7 @@ for root, dirs, files in os.walk(".."):
         if name.lower().endswith((".lproj", ".icns", ".p12", ".pem")):
             sys.exit(f"Mac rules: forbidden source artifact: {root}/{name}")
 
-features = ("Capture", "Overlay", "Annotate", "Pin", "Hotkeys", "Settings")
+features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Hotkeys", "Settings")
 declaration = re.compile(r"\b(?:class|struct|enum|protocol|actor)\s+(\w+)|[{}]")
 comments = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
 types = {feature: set() for feature in features}
@@ -46,36 +50,56 @@ for path, identifiers in sources.items():
         if owner != path.parts[1] and identifiers & names:
             sys.exit(f"Mac rules: {path} references {owner}: {sorted(identifiers & names)}")
 
+package = json.loads(subprocess.check_output(["swift", "package", "dump-package"]))
+if package["swiftLanguageVersions"] != ["5"] or package["platforms"][0]["version"] != "14.0":
+    sys.exit("Mac rules: expected Swift 5, macOS 14")
+deps = package["dependencies"]
+if len(deps) != 1 or deps[0]["fileSystem"][0]["path"] != str(Path("..").resolve()):
+    sys.exit("Mac rules: only the root package is allowed")
+targets = {
+    "Mica": ("Mica", "executable", ["MicaCore", "MicaOCRProtocol"]),
+    "MicaProbes": ("Probes", "executable", ["MicaCore"]),
+    "MicaOCRService": ("OCRService", "executable", ["MicaOCRProtocol"]),
+    "MicaOCRProtocol": ("OCRProtocol", "regular", []),
+}
+for target in package["targets"]:
+    name = target["name"]
+    dependencies = [next(iter(d.values()))[0] for d in target["dependencies"]]
+    if targets.pop(name, None) != (target["path"], target["type"], dependencies):
+        sys.exit(f"Mac rules: unexpected target, path or dependencies for {name}")
+    settings = json.dumps(target["settings"])
+    if name in {"Mica", "MicaOCRProtocol"} and "Vision" in settings:
+        sys.exit(f"Mac rules: {name} links Vision")
+    if name.startswith("MicaOCR") and "AppKit" in settings:
+        sys.exit(f"Mac rules: {name} links AppKit")
+if targets:
+    sys.exit(f"Mac rules: missing targets {list(targets)}")
+
 core = sorted(Path("Mica/Core").rglob("*.swift"))
-for feature in features:
-    feature_sources = sorted(path for path in sources if path.parts[1] == feature)
-    subprocess.run(["swiftc", "-typecheck", "-swift-version", "5", "-target", "arm64-apple-macos14.0",
-                    "-I", "../src/shared", *core, *feature_sources], check=True)
-    print(f"Typecheck OK: Core + {feature}")
+flags = ["-swift-version", "5", "-target", "arm64-apple-macos14.0"]
+with tempfile.TemporaryDirectory() as tmp:
+    subprocess.run(["swiftc", "-emit-module", "-module-name", "MicaOCRProtocol", *flags,
+                    *Path("OCRProtocol").glob("*.swift"), "-emit-module-path",
+                    Path(tmp, "MicaOCRProtocol.swiftmodule")], check=True)
+    for feature in features:
+        feature_sources = sorted(path for path in sources if path.parts[1] == feature)
+        subprocess.run(["swiftc", "-typecheck", *flags, "-I", tmp, "-I", "../src/shared",
+                        *core, *feature_sources], check=True)
+        print(f"Typecheck OK: Core + {feature}")
 PY
 while IFS= read -r -d '' file; do
     if [[ $(plutil -extract 'com\.apple\.security\.app-sandbox' raw "$file" 2>/dev/null) == true ]]; then
         fail "App Sandbox enabled in $file"
     fi
-done < <(find Mica -name '*.entitlements' -print0)
-manifest=$(swift package dump-package)
-field() { plutil -extract "$1" raw - <<< "$manifest"; }
-[[ $(field swiftLanguageVersions.0) == 5 ]] || fail "expected Swift 5"
-[[ $(field platforms.0.version) == 14.0 ]] || fail "expected macOS 14"
-[[ $(field dependencies) == 1 && $(field dependencies.0.fileSystem.0.path) == "$(cd .. && pwd -P)" ]] ||
-    fail "only the root package is allowed"
-[[ $(field targets) == 2 ]] || fail "expected two executable targets"
-for index in 0 1; do
-    target=targets.$index
-    case "$(field "$target.name")/$(field "$target.path")" in
-        Mica/Mica|MicaProbes/Probes) ;;
-        *) fail "unexpected target or source path" ;;
-    esac
-    [[ $(field "$target.dependencies") == 1 && $(field "$target.dependencies.0.product.0") == MicaCore ]] ||
-        fail "targets may only depend on MicaCore"
-done
+done < <(find Mica OCRProtocol OCRService -name '*.entitlements' -print0)
 plist=Mica/Resources/Info.plist
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == io.github.dark-hxx.Mica ]] || fail "bundle ID"
 [[ $(plutil -extract LSUIElement raw -expect bool "$plist") == true ]] || fail "LSUIElement"
 [[ $(plutil -extract LSMinimumSystemVersion raw "$plist") == 14.0 ]] || fail "minimum system version"
+plist=OCRService/Resources/Info.plist
+[[ $(plutil -extract CFBundleIdentifier raw "$plist") == io.github.dark-hxx.Mica.OCRService ]] || fail "XPC ID"
+[[ $(plutil -extract CFBundleExecutable raw "$plist") == MicaOCRService ]] || fail "XPC executable"
+[[ $(plutil -extract CFBundlePackageType raw "$plist") == 'XPC!' ]] || fail "XPC package type"
+[[ $(plutil -extract XPCService.ServiceType raw "$plist") == Application ]] || fail "XPC service type"
+[[ $(plutil -extract LSMinimumSystemVersion raw "$plist") == 14.0 ]] || fail "XPC minimum system version"
 echo "Mac rules OK"

@@ -2,10 +2,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-swift build --package-path mac -c release --product Mica
+swift build --package-path mac -c release --product Mica -Xswiftc -warnings-as-errors
+swift build --package-path mac -c release --product MicaOCRService -Xswiftc -warnings-as-errors
 bin=$(swift build --package-path mac -c release --show-bin-path)
 app=build/mac/Mica.app
-[[ $(lipo -archs "$bin/Mica") == arm64 ]] || { echo "Expected arm64" >&2; exit 1; }
+xpc="$app/Contents/XPCServices/io.github.dark-hxx.Mica.OCRService.xpc"
+for product in Mica MicaOCRService; do
+    [[ $(lipo -archs "$bin/$product") == arm64 ]] || { echo "Expected arm64: $product" >&2; exit 1; }
+done
+mkdir -p "$xpc/Contents/MacOS"
+cp "$bin/MicaOCRService" "$xpc/Contents/MacOS/"
+cp mac/OCRService/Resources/Info.plist "$xpc/Contents/"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin/Mica" "$app/Contents/MacOS/Mica"
 cp mac/Mica/Resources/Info.plist "$app/Contents/Info.plist"
@@ -19,7 +26,11 @@ for size in 16 32 128 256; do
 done
 /usr/bin/iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 
+codesign --force --sign "${MICA_SIGN_IDENTITY:--}" "$xpc"
 codesign --force --sign "${MICA_SIGN_IDENTITY:--}" "$app"
-codesign --verify --strict "$app"
-lipo -archs "$app/Contents/MacOS/Mica"
-du -sh "$app"
+codesign --verify --strict "$xpc"
+codesign --verify --deep --strict "$app"
+links=$(otool -L "$app/Contents/MacOS/Mica")
+[[ $links != *Vision.framework* ]] || { echo "Mica links Vision" >&2; exit 1; }
+echo "Mica + MicaOCRService: arm64, signatures OK, no Vision in Mica"
+du -sk "$app"

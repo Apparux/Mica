@@ -20,7 +20,9 @@ import os
     override init() {
         super.init()
         session.makeEditor = { image, space, scale in
-            AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
+            let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
+            editor?.makeOcrPanel = { OcrPanelController() }
+            return editor
         }
         session.onEnd = { [weak self] in
             self?.capture?.cancel()

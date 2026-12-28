@@ -44,6 +44,8 @@ import MicaCore
     private var quick: RECT?
     private var penCursor: NSCursor?
     private(set) var picked: Int?
+    var makeOcrPanel: (() -> OcrPanelControlling)?
+    var ocrPanel: OcrPanelControlling?
     var onAction: ((AnnotationAction) -> Void)?
     var scale: CGFloat { renderer.scale }
     var hasMarks: Bool { !history.annotations.isEmpty }
@@ -642,6 +644,7 @@ import MicaCore
     }
 
     func prepareToHide() {
+        ocrPanel?.close()
         if isDrawing { cancelStroke() }
         toolbar.closePopovers()
     }
@@ -844,6 +847,14 @@ import MicaCore
             }
         }
         if modified {
+            if code == kVK_ANSI_O && !flags.contains(.shift) {
+                if !event.isARepeat { onAction?(.ocrPanel) }
+                return true
+            }
+            if code == kVK_ANSI_C && flags.contains(.shift) && !isPictureMode {
+                if !event.isARepeat { onAction?(.ocrCopy) }
+                return true
+            }
             if code == kVK_ANSI_B && flags.contains(.shift) && !isPictureMode {
                 if !event.isARepeat { toggleBeautify() }
                 return true
@@ -954,6 +965,9 @@ import MicaCore
     }
 
     func teardown() {
+        ocrPanel?.onClose = nil
+        ocrPanel?.close()
+        ocrPanel = nil
         stopClock()
         if let view = textEditor {
             textEditor = nil

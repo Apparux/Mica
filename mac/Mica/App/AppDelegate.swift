@@ -276,7 +276,9 @@ import AppKit
         if let pins { return pins }
         let manager = PinManager()
         manager.makeEditor = { image, space, scale in
-            AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: true)
+            let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: true)
+            editor?.makeOcrPanel = { OcrPanelController() }
+            return editor
         }
         manager.onConfirmDiscard = OverlayDialogs.confirmExit
         manager.onStateChanged = { [weak self] in

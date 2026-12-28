@@ -74,8 +74,10 @@ final class AnnotationToolbarView: NSView {
     static let tools = [T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MARKER, T_MOSAIC, T_TEXT, T_NUMBER, T_SPOT, T_LENS]
     static let beautifyTag = -6
     static let pinTag = -7
+    static let ocrTag = -8
+    static let ocrCopyTag = -9
     private static let actions = [-1: "SC_UNDO", -2: "TIP_REDO", -3: "SC_SAVE", -4: "SC_CANCEL", -5: "SC_COPY",
-                                  -6: "SC_BEAUTIFY", -7: "SC_PIN"]
+                                  -6: "SC_BEAUTIFY", -7: "SC_PIN", ocrTag: "TIP_OCR", ocrCopyTag: "TIP_OCRCOPY"]
     let main = AnnotationBar()
     let isPictureMode: Bool
     private(set) var beautifyButton: NSButton?
@@ -121,6 +123,11 @@ final class AnnotationToolbarView: NSView {
                                   tag: Self.pinTag)
             pin.target = self
         }
+        main.button("", image: renderer.icon(IC_OCR), action: #selector(performAction), tag: Self.ocrTag).target = self
+        if !isPictureMode {
+            main.button("", image: renderer.icon(IC_OCRCOPY), action: #selector(performAction),
+                        tag: Self.ocrCopyTag).target = self
+        }
         let confirmIcon = isPictureMode ? IC_OK : IC_COPY
         for (tag, icon) in [(-3, IC_SAVE), (-4, IC_CLOSE), (-5, confirmIcon)] {
             let button = main.button("", image: renderer.icon(icon), action: #selector(performAction),
@@ -137,7 +144,8 @@ final class AnnotationToolbarView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func localize() {
-        let shortcuts = [-1: "  ⌘Z", -2: "  ⇧⌘Z", -3: "  ⌘S", -4: "  Esc", -5: "  ↩", -6: "  ⇧⌘B", -7: "  ⌘T"]
+        let shortcuts = [-1: "  ⌘Z", -2: "  ⇧⌘Z", -3: "  ⌘S", -4: "  Esc", -5: "  ↩", -6: "  ⇧⌘B", -7: "  ⌘T",
+                         Self.ocrTag: "  ⌘O", Self.ocrCopyTag: "  ⇧⌘C"]
         for (index, button) in main.buttons.enumerated() {
             if isPictureMode && button.tag == -5 {
                 let done = L10n.tr("PIN_EDIT_DONE")
@@ -174,6 +182,8 @@ final class AnnotationToolbarView: NSView {
         case -4: session?.onAction?(.exit)
         case -5: session?.onAction?(.copy)
         case Self.beautifyTag: session?.toggleBeautify()
+        case Self.ocrTag: session?.onAction?(.ocrPanel)
+        case Self.ocrCopyTag: session?.onAction?(.ocrCopy)
         case Self.pinTag: session?.onAction?(.pin)
         default: break
         }

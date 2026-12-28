@@ -1,0 +1,61 @@
+import AppKit
+import MicaCore
+import MicaOCRProtocol
+
+final class OwnedOcrOut {
+    var raw = OcrOut()
+
+    init() {}
+
+    init(frame: Data, width: Int32, height: Int32) throws {
+        let lines = try MicaOCRLine.decode(frame)
+        if lines.isEmpty { return }
+        let size = MemoryLayout<OcrLine>.stride
+        guard let storage = mem_alloc(lines.count * size) else { throw CocoaError(.fileReadTooLarge) }
+        raw.line = storage.bindMemory(to: OcrLine.self, capacity: lines.count)
+        for source in lines {
+            let points = source.corners.map { corner in
+                POINT(x: Int32((min(1, max(0, corner.x)) * CGFloat(width)).rounded()),
+                      y: Int32((min(1, max(0, 1 - corner.y)) * CGFloat(height)).rounded()))
+            }
+            let xs = points.map(\.x), ys = points.map(\.y)
+            var line = OcrLine()
+            let left = min(xs.min()!, width - 1), top = min(ys.min()!, height - 1)
+            line.rc = RECT(left: left, top: top, right: max(left + 1, xs.max()!), bottom: max(top + 1, ys.max()!))
+            let dx = Int64(xs[1] - xs[0]), dy = Int64(ys[1] - ys[0])
+            let cross = dx * Int64(ys[3] - ys[0]) - dy * Int64(xs[3] - xs[0])
+            line.quad = (points[0], points[1], points[2], points[3])
+            line.direction = Int32(OCR_SLANTED)
+            if cross == 0 || abs(dy) <= max(1, abs(dx) / 100) {
+                ocr_horizontal_quad(&line)
+            }
+            line.score = source.score
+            line.len = Int32(source.units.count)
+            guard ocr_take_text(&raw, &line, source.units, source.centers) else { throw CocoaError(.fileReadTooLarge) }
+            raw.line[Int(raw.n)] = line
+            raw.n += 1
+        }
+        guard ocr_arrange(&raw) else { throw CocoaError(.fileReadTooLarge) }
+    }
+
+    deinit { ocr_free(&raw) }
+}
+
+struct OcrTextOutput {
+    let plain: String
+    let tableTSV: String?
+    let markdown: String?
+}
+
+protocol OcrServiceProviding {
+    func recognize(_ image: OwnedImg, space: CGColorSpace, background: Bool) async throws -> (OwnedOcrOut, OcrTextOutput)
+}
+
+@MainActor protocol OcrPanelControlling: AnyObject {
+    var hasFocus: Bool { get }
+    var onFocusChange: ((Bool) -> Void)? { get set }
+    var onClose: ((Bool) -> Void)? { get set }
+    func show(_ image: OwnedImg?, space: CGColorSpace, beside frame: CGRect, pasteboard: NSPasteboard, direct: Bool)
+    func suspend()
+    func close()
+}

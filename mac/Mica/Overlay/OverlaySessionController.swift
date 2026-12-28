@@ -19,6 +19,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private var geometry: DisplayGeometry!
     private var desktop = CGRect.null
     private var selection: CGRect?
+    private var ocrArea: CGRect?
+    private var directOcr = false
     private var drag: Drag?
     private var pointer = CGPoint.zero
     private var warpedPosition: CGPoint?
@@ -93,7 +95,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func resumeEscapeHotKey() {
-        guard !modal, editor?.isEditingText != true, handler != nil, escapeHotKeyRef == nil else { return }
+        guard !modal, editor?.isEditingText != true, editor?.ocrPanel?.hasFocus != true,
+              handler != nil, escapeHotKeyRef == nil else { return }
         let id = EventHotKeyID(signature: 0x4D455343, id: 1)
         let result = RegisterEventHotKey(UInt32(kVK_Escape), 0, id, GetApplicationEventTarget(),
                                          OptionBits(kEventHotKeyExclusive), &escapeHotKeyRef)
@@ -145,6 +148,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         snapshots.append(snapshot)
         if let selection, snapshot.quartzFrame.intersects(selection) || editor?.hasMarks == true {
             editor?.updateFrozenImage()
+            ocrArea = nil
         }
         panel(for: snapshot.displayID).mount(snapshot, session: self)
         render()
@@ -166,7 +170,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     @objc func focus() {
         guard !modal, !snapshots.isEmpty else { return }
         for screen in snapshots { panels[screen.displayID]?.orderFrontRegardless() }
-        if editor?.isEditingText == true { return }
+        if editor?.isEditingText == true || editor?.ocrPanel?.hasFocus == true { return }
         let point = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point
         panels[display(at: point).displayID]?.makeKey()
     }
@@ -203,6 +207,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     private func discardEditor() {
+        ocrArea = nil
         editor?.teardown()
         editor = nil
         rightTracking = false
@@ -236,6 +241,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             case .exit: escape()
             case .copy: copyImage()
             case .pin: pinImage()
+            case .ocrPanel: openOcr(direct: false)
+            case .ocrCopy: openOcr(direct: true)
             case .sample:
                 isSampling = true
                 render()
@@ -251,6 +258,48 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                 NSApp.presentError(CocoaError(.fileReadUnknown))
             }
         }
+    }
+
+    private func openOcr(direct: Bool) {
+        guard let editor, let selection else { return }
+        if let panel = editor.ocrPanel {
+            panel.close()
+            if !direct { return }
+        }
+        guard let panel = editor.makeOcrPanel?() else { return }
+        editor.ocrPanel = panel
+        directOcr = direct
+        panel.onFocusChange = { [weak self] focused in
+            focused ? self?.suspendEscapeHotKey() : self?.resumeEscapeHotKey()
+        }
+        panel.onClose = { [weak self] copied in
+            guard let self else { return }
+            self.editor?.ocrPanel = nil
+            self.ocrArea = nil
+            if copied {
+                self.teardown()
+                return
+            }
+            self.resumeEscapeHotKey()
+            guard !self.modal, let area = self.selection else { return }
+            let center = CGPoint(x: area.midX, y: area.midY)
+            self.panels[self.display(at: center).displayID]?.makeKey()
+        }
+        followOcr(selection)
+    }
+
+    private func followOcr(_ rect: CGRect) {
+        guard let panel = editor?.ocrPanel, rect != ocrArea else { return }
+        if drag != nil {
+            if ocrArea != nil { panel.suspend() }
+            ocrArea = nil
+            return
+        }
+        ocrArea = rect
+        let crop = MicaSurface.cropSelection(rect, from: snapshots)
+        let source = crop.flatMap { MicaSurface.copyToOwnedImg($0.image) }
+        panel.show(source?.img, space: source?.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                   beside: geometry.toAppKit(rect), pasteboard: pasteboard ?? .general, direct: directOcr)
     }
 
     private func finishSampling(_ color: UInt32? = nil) {
@@ -330,6 +379,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             edit(rect, scale: scale)
             if editor == nil { return }
         }
+        if editing { followOcr(rect) }
         for screen in snapshots {
             let local = rect.offsetBy(dx: -screen.quartzFrame.minX, dy: -screen.quartzFrame.minY)
             let canvas = panels[screen.displayID]!.canvas
@@ -542,6 +592,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func keyDown(_ event: NSEvent) -> Bool {
+        if editor?.ocrPanel?.hasFocus == true { return false }
         if let editor, editor.isEditingText && !isSampling {
             if event.type == .flagsChanged { shiftDown = event.modifierFlags.contains(.shift) }
             return event.type == .keyDown && editor.keyDown(event)
@@ -577,6 +628,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return true
         }
         guard drag == nil else { return false }
+        if selection == nil, mode != .colorPicker, control || event.modifierFlags.contains(.command),
+           !event.modifierFlags.contains(.option), (code == kVK_ANSI_O && !shift) || (code == kVK_ANSI_C && shift) {
+            selection = highlight
+            render()
+        }
         if editor?.keyDown(event) == true { return true }
         if control || event.modifierFlags.contains(.command) {
             if mode == .colorPicker { return true }
@@ -656,6 +712,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
     private func beginDialog(hide: Bool = false) {
         modal = true
+        editor?.ocrPanel?.close()
         suspendEscapeHotKey()
         NSCursor.arrow.set()
         for screen in snapshots {
@@ -688,6 +745,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         if isSampling {
             finishSampling()
+            return
+        }
+        if let panel = editor?.ocrPanel {
+            panel.close()
             return
         }
         guard selection != nil && !selecting && AppConfig.shared.defaults.bool(forKey: "exit_ask")

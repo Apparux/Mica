@@ -563,7 +563,7 @@ func requireAnnotation(_ ok: Bool, _ check: String) throws {
         let buttons = editor.toolbar.main.buttons
         let undo = buttons.first { $0.tag == -1 }!
         let redo = buttons.first { $0.tag == -2 }!
-        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -6, -7, -3, -4, -5] &&
+        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -6, -7, -8, -9, -3, -4, -5] &&
                               buttons.allSatisfy { $0.image != nil && $0.target != nil }, "S2-A controls")
         func choose(_ tool: Int32) throws {
             if editor.toolbar.tool != tool { try press(buttons.first { $0.tag == tool }!) }
@@ -3070,18 +3070,19 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
-        let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c"]
+        let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c", "s4a"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
         }
         do {
             let test = args[index + 1]
-            if test == "s3b" || test == "s3c" {
+            if test == "s3b" || test == "s3c" || test == "s4a" {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
                         if test == "s3b" { try await checkS3B(suite: suite, desktop: desktop) }
+                        if test == "s4a" { try await checkS4A(suite: suite, desktop: desktop) }
                         if test == "s3c" { try await checkS3C(suite: suite, desktop: desktop) }
                         print("\(test.uppercased())_\(desktop ? "DESKTOP" : "SELF_TEST")_OK")
                         exit(0)
