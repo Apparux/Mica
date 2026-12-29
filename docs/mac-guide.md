@@ -43,6 +43,8 @@ mac/                   你的 Xcode 工程、Swift 代码、资源
 
 首版建议用 Swift 5 语言模式。共用代码有一个全局的 `scroll_state`，Swift 6 模式可能把直接访问它判为并发错误。
 
+构建与验证产物约定：仓内唯一允许被 Spotlight 索引的 `.app` 是 `build/mac/Mica.app`。任何回归对照基线、探针或临时测试 `.app` 都必须放在带 `.noindex` 后缀的目录（如 `build/tmp.noindex/`）或系统临时目录下，验证结束后删除并用 `lsregister -u` 注销，避免 Spotlight 出现重复图标。`mac/scripts/build_app.sh` 与 `mac/scripts/check_mac_rules.sh` 会自动拦截仓内多余的可索引 `.app`。
+
 ## 共用代码的约定
 
 先读 `src/shared/base.h` 和 `platform.h`，这两个文件加起来不到 200 行。

@@ -15,7 +15,7 @@
 ## 技术栈与运行时红线
 
 - **原生无 CRT**：Windows 应用代码仅用 **C11 + GNU as x86-64 汇编**（大写 `.S`、Intel 语法），直调 Win32/GDI/DXGI/D3D11；不引入 C++/Rust/托管运行时/Web UI；保留 MinGW-w64 `-nostdlib`、`-nostartfiles` 与入口 `start`，禁止链接 CRT 绕过问题。
-- **Mac 端例外**：`mac/` 用 Swift 与 AppKit，不受本节 Windows 限制，但同样不引入第三方库与 Web UI；`src/shared/` 两端共用，仍须满足无 CRT 要求。
+- **Mac 端例外**：`mac/` 用 Swift 与 AppKit，不受本节 Windows 限制，但同样不引入第三方库与 Web UI；`src/shared/` 两端共用，仍须满足无 CRT 要求。仓内唯一允许被 Spotlight 索引的 `.app` 为 `build/mac/Mica.app`，临时/对照/探针 `.app` 须放入 `*.noindex/` 或系统临时目录，并在验证结束后删除且用 `lsregister -u` 注销。
 - **库与内存**：仅用现有标准头及 `src/core/crt.c` 已实现函数；堆内存优先 `mem_alloc`/`mem_grow`/`mem_free`。
 - **自动选区**在冻结帧像素就绪后检测面板和控件，按同一容器内的控件位置推断分组，移动鼠标时复用检测结果。释放像素或解除映射前须停止后台读图。
 - **开发工具与可选模块**：Python/PowerShell/Batch 仅限开发构建打包，禁作运行时依赖；OCR（ONNX Runtime/模型）与离线翻译为可选辅助进程模块，不得成为基础截图前提。

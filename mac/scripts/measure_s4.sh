@@ -8,9 +8,12 @@ if [[ ${1:-} == --single-screen ]]; then
 fi
 [[ $# == 0 ]] || { echo "Usage: $0 [--single-screen]" >&2; exit 1; }
 mkdir -p "$dir"
-blank="$dir/BlankMenuApp.app/Contents"
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+blank_dir="$dir/app.noindex"
+blank="$blank_dir/BlankMenuApp.app/Contents"
+trap '"$lsregister" -u "$blank_dir/BlankMenuApp.app" >/dev/null 2>&1 || true; rm -rf "$blank_dir"' EXIT
 mkdir -p "$blank/MacOS"
-cat > "$dir/BlankMenuApp.swift" <<'SWIFT'
+cat > "$blank_dir/BlankMenuApp.swift" <<'SWIFT'
 import AppKit
 
 @MainActor final class Delegate: NSObject, NSApplicationDelegate {
@@ -39,8 +42,8 @@ cat > "$blank/Info.plist" <<'PLIST'
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-swiftc -O -swift-version 5 -target arm64-apple-macos14.0 "$dir/BlankMenuApp.swift" -o "$blank/MacOS/BlankMenuApp"
-codesign --force --sign - "$dir/BlankMenuApp.app"
+swiftc -O -swift-version 5 -target arm64-apple-macos14.0 "$blank_dir/BlankMenuApp.swift" -o "$blank/MacOS/BlankMenuApp"
+codesign --force --sign - "$blank_dir/BlankMenuApp.app"
 
 python3 -u - "$dir" <<'PY' | tee "$dir/summary.txt"
 import json
@@ -59,7 +62,7 @@ root = Path(sys.argv[1])
 single = root.name == "s4-metrics-single"
 app = Path("build/mac/Mica.app")
 mica = app / "Contents/MacOS/Mica"
-blank = root / "BlankMenuApp.app/Contents/MacOS/BlankMenuApp"
+blank = root / "app.noindex/BlankMenuApp.app/Contents/MacOS/BlankMenuApp"
 limit = 5 * 1024 * 1024
 failed = []
 print(f"S4 measurement mode={'single-screen' if single else 'dual-screen'}")

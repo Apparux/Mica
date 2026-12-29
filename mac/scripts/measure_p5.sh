@@ -2,7 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 dir="$root/build/s0-probes"
-probe="$dir/MicaProbes.app/Contents/MacOS/MicaProbes"
+probe="$dir/apps.noindex/MicaProbes.app/Contents/MacOS/MicaProbes"
 [[ -x $probe ]] || { echo "Run bash mac/scripts/build_probes_app.sh first" >&2; exit 1; }
 if [[ $# == 2 && $1 == --image ]]; then shift; fi
 [[ $# -le 1 && ${1-} != --image ]] || { echo "Usage: measure_p5.sh [--image] [image.png]" >&2; exit 1; }

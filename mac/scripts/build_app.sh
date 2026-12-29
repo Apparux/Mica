@@ -2,6 +2,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+extra_apps=""
+while IFS= read -r -d '' found; do
+    [[ $found == ./build/mac/Mica.app ]] || extra_apps+=$'\n  '"$found"
+done < <(find . \( -name '.git' -o -name '.build' -o -name '*.noindex' \) -prune -o -name '*.app' -print0 -prune)
+if [[ -n $extra_apps ]]; then
+    echo "Unexpected Spotlight-indexed .app bundle(s) outside *.noindex/:$extra_apps" >&2
+    echo "Remove them or place temporary/probe bundles under a *.noindex/ directory." >&2
+    exit 1
+fi
+
 swift build --package-path mac -c release --product Mica -Xswiftc -warnings-as-errors
 swift build --package-path mac -c release --product MicaOCRService -Xswiftc -warnings-as-errors
 bin=$(swift build --package-path mac -c release --show-bin-path)

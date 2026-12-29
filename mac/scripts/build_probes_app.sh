@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-app=build/s0-probes/MicaProbes.app
+app=build/s0-probes/apps.noindex/MicaProbes.app
 identifier=io.github.dark-hxx.Mica.probes
 version=1
 while (($#)); do
@@ -18,6 +18,8 @@ while (($#)); do
 done
 [[ $version =~ ^[1-9][0-9]*$ && $identifier =~ ^[a-zA-Z0-9.-]+$ && $app == *.app ]] ||
     { echo "Expected a positive version, bundle ID and .app path" >&2; exit 1; }
+[[ $app == *.noindex/* || $app == /tmp/* || $app == /private/tmp/* || ( -n ${TMPDIR:-} && $app == "${TMPDIR%/}"/* ) ]] ||
+    { echo "Probe bundle must live under a *.noindex/ or system temp directory: $app" >&2; exit 1; }
 [[ $identifier != io.github.dark-hxx.Mica ]] || { echo "Reserved Mica bundle ID" >&2; exit 1; }
 plist="$app/Contents/Info.plist"
 if [[ -e $app && ( ! -f $plist || $(plutil -extract CFBundleExecutable raw "$plist" 2>/dev/null) != MicaProbes ) ]]; then

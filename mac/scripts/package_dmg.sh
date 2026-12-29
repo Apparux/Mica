@@ -6,8 +6,9 @@ bash mac/scripts/build_app.sh
 app=build/mac/Mica.app
 xpc="$app/Contents/XPCServices/io.github.dark-hxx.Mica.OCRService.xpc"
 service="$xpc/Contents/MacOS/MicaOCRService"
-stage=build/mac/dmg-stage
+stage=build/mac/dmg-stage.noindex
 dmg=build/mac/Mica-macOS-arm64.dmg
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 identity=${MICA_SIGN_IDENTITY:--}
 size=$(du -sk "$app" | cut -f1)
 echo "Mica.app: $size KiB"
@@ -31,7 +32,7 @@ codesign --verify --deep --strict "$app"
 
 rm -rf "$stage"
 mkdir "$stage"
-trap 'rm -rf "$stage"' EXIT
+trap '"$lsregister" -u "$stage/Mica.app" >/dev/null 2>&1 || true; rm -rf "$stage"' EXIT
 ditto "$app" "$stage/Mica.app"
 ln -s /Applications "$stage/Applications"
 /usr/bin/hdiutil create -volname Mica -srcfolder "$stage" -ov -format UDZO "$dmg"

@@ -31,6 +31,29 @@ for root, dirs, files in os.walk(".."):
         if name.lower().endswith((".lproj", ".icns", ".p12", ".pem")):
             sys.exit(f"Mac rules: forbidden source artifact: {root}/{name}")
 
+for root, dirs, files in os.walk(".."):
+    kept = []
+    for name in dirs:
+        if name in {".git", ".build", ".workflow"} or name.endswith(".noindex"):
+            continue
+        rel = Path(root, name).relative_to("..")
+        if name.endswith(".app"):
+            if rel != Path("build/mac/Mica.app"):
+                sys.exit(
+                    f"Mac rules: unexpected Spotlight-indexed app bundle: {rel} "
+                    "(remove it or place temporary/probe bundles under a *.noindex/ directory)"
+                )
+            continue
+        kept.append(name)
+    for name in files:
+        if name.endswith(".app"):
+            rel = Path(root, name).relative_to("..")
+            sys.exit(
+                f"Mac rules: unexpected Spotlight-indexed app bundle: {rel} "
+                "(remove it or place temporary/probe bundles under a *.noindex/ directory)"
+            )
+    dirs[:] = kept
+
 features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Hotkeys", "Settings")
 declaration = re.compile(r"\b(?:class|struct|enum|protocol|actor)\s+(\w+)|[{}]")
 comments = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
