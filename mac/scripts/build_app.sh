@@ -12,8 +12,8 @@ if [[ -n $extra_apps ]]; then
     exit 1
 fi
 
-swift build --package-path mac -c release --product Mica -Xswiftc -warnings-as-errors
-swift build --package-path mac -c release --product MicaOCRService -Xswiftc -warnings-as-errors
+swift build --package-path mac -c release --product Mica -Xswiftc -warnings-as-errors -Xlinker -dead_strip
+swift build --package-path mac -c release --product MicaOCRService -Xswiftc -warnings-as-errors -Xlinker -dead_strip
 bin=$(swift build --package-path mac -c release --show-bin-path)
 app=build/mac/Mica.app
 xpc="$app/Contents/XPCServices/io.github.dark-hxx.Mica.OCRService.xpc"
@@ -36,6 +36,13 @@ for size in 16 32 128 256; do
 done
 /usr/bin/iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 
+report_size() {
+    echo "$1: $(du -sk "$app" | cut -f1) KiB, $(find "$app" -type f -exec stat -f %z {} + | awk '{n+=$1} END{print n}') bytes"
+    stat -f '%N: %z bytes' "$app/Contents/MacOS/Mica" "$xpc/Contents/MacOS/MicaOCRService"
+}
+report_size "Before strip"
+strip -x "$xpc/Contents/MacOS/MicaOCRService" "$app/Contents/MacOS/Mica"
+report_size "After strip"
 codesign --force --sign "${MICA_SIGN_IDENTITY:--}" "$xpc"
 codesign --force --sign "${MICA_SIGN_IDENTITY:--}" "$app"
 codesign --verify --strict "$xpc"

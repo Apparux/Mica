@@ -9,6 +9,7 @@ final class CaptureSettingsView: SettingsPage {
     private lazy var format = popup([], selected: -1, action: #selector(update))
     private lazy var source = popup(["C_APP_PROGRAM", "C_APP_TITLE"].map(L10n.tr), selected: 0, action: #selector(update))
     private lazy var delay = popup(delays.map { L10n.format("C_DELAY_SEC", $0) }, selected: 0, action: #selector(update))
+    lazy var detect = popup(["C_DETECT_ELEMENTS", "C_DETECT_WINDOWS"].map(L10n.tr), selected: 0, action: #selector(update))
     private lazy var color = popup(["HEX  #3A4651", "RGB  58, 70, 81"], selected: 0, action: #selector(update))
 
     override init() {
@@ -32,6 +33,7 @@ final class CaptureSettingsView: SettingsPage {
         row(NSTextField(labelWithString: title("C_NAME")), format)
         row(prefix, source)
         separator()
+        row(NSTextField(labelWithString: title("C_DETECT")), detect)
         addArrangedSubview(confirm)
         row(NSTextField(labelWithString: title("C_DELAY")), delay)
         row(NSTextField(labelWithString: title("P_FORMAT")), color)
@@ -69,6 +71,7 @@ final class CaptureSettingsView: SettingsPage {
         prefix.state = defaults.bool(forKey: "app_name") ? .on : .off
         source.isEnabled = prefix.state == .on
         source.selectItem(at: defaults.integer(forKey: "app_title") == 0 ? 0 : 1)
+        detect.selectItem(at: CaptureDetectMode.allCases.firstIndex(of: .current)!)
         confirm.state = defaults.bool(forKey: "exit_ask") ? .on : .off
         delay.selectItem(at: delays.firstIndex(of: defaults.integer(forKey: "capture_delay")) ?? 2)
         color.selectItem(at: defaults.bool(forKey: "color_hex") ? 0 : 1)
@@ -105,6 +108,7 @@ final class CaptureSettingsView: SettingsPage {
         defaults.set(prefix.state == .on, forKey: "app_name")
         source.isEnabled = prefix.state == .on
         defaults.set(source.indexOfSelectedItem, forKey: "app_title")
+        CaptureDetectMode.current = CaptureDetectMode.allCases[detect.indexOfSelectedItem]
         defaults.set(confirm.state == .on, forKey: "exit_ask")
         defaults.set(delays[delay.indexOfSelectedItem], forKey: "capture_delay")
         defaults.set(color.indexOfSelectedItem == 0, forKey: "color_hex")
@@ -112,7 +116,7 @@ final class CaptureSettingsView: SettingsPage {
 
     override func resetPage() {
         for key in ["save_dir", "last_dir", "also_save", "file_name", "app_name", "app_title",
-                    "exit_ask", "capture_delay", "color_hex"] {
+                    "exit_ask", "capture_delay", "color_hex", "detect"] {
             config.defaults.removeObject(forKey: key)
         }
         refresh()

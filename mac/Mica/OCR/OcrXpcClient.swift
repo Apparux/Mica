@@ -1,5 +1,4 @@
 import CoreGraphics
-import Darwin
 import Foundation
 import IOSurface
 import MicaCore
@@ -7,9 +6,6 @@ import MicaOCRProtocol
 
 actor OcrXpcClient: OcrServiceProviding {
     static let shared = OcrXpcClient()
-    private typealias Reclaim = @convention(c) (UInt32, UInt32, UnsafeMutablePointer<UInt64>,
-                                                 UnsafeMutablePointer<UInt64>) -> Int32
-    private static var reclaim: Reclaim?
     private let idleTimeoutMs: Int
     private var generation = 0
     private var connection: NSXPCConnection?
@@ -45,16 +41,7 @@ actor OcrXpcClient: OcrServiceProviding {
         link.invalidate()
         for fail in pending.values { fail(CocoaError(.xpcConnectionInterrupted)) }
         pending.removeAll()
-        if #available(macOS 26, *), Self.reclaim == nil {
-            Self.reclaim = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2),
-                                                "mach_vm_deferred_reclamation_buffer_flush"),
-                                         to: Reclaim?.self)
-        }
-        if #available(macOS 26, *), let reclaim = Self.reclaim {
-            var reclaimed: UInt64 = 0
-            var deadline: UInt64 = 0
-            _ = reclaim(UInt32(truncatingIfNeeded: mach_task_self_), .max, &reclaimed, &deadline)
-        }
+        MemoryReclaim.flushDeferred()
     }
 
     private func releaseIfIdle() {

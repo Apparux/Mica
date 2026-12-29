@@ -25,7 +25,13 @@ struct AnnotationEdges: OptionSet {
 enum AnnotationAction {
     case save, exit, copy, pin, sample, toolChanged, canvasFailed, cursorChanged
     case ocrPanel, ocrCopy, privacy
-    case selection(CGRect)
+    enum Selection {
+        case set(CGRect), longCapture
+    }
+
+    case selection(Selection)
+    static func selection(_ rect: CGRect) -> Self { .selection(.set(rect)) }
+    static let longCapture = Self.selection(.longCapture)
 }
 
 struct AnnotationDesktop {

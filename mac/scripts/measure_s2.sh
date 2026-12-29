@@ -165,7 +165,7 @@ check("M6 Brush5K",
 golden = Path("tools/checks/shared/shared_golden.txt").read_text(encoding="utf-8")
 shared_out = sp.check_output(["swift", "run", "-c", "release", "check_shared"], text=True)
 (root / "check_shared.txt").write_text(shared_out)
-shared_lines = len(golden.strip().splitlines())
+shared_lines = len(shared_out.splitlines())
 shared_ok = (shared_out == golden)
 
 with launch(mica, "--self-test", "s2d", stdout=sp.PIPE, text=True) as process:
@@ -188,9 +188,9 @@ m7_kv = dict(item.split("=", 1) for item in m7_line.split()[1:])
 m8_kv = dict(item.split("=", 1) for item in m8_line.split()[1:])
 m8_kv.update(item.split("=", 1) for item in alpha_line.split()[1:])
 check("M7 PixelParity",
-      f"check_shared={shared_lines if shared_ok else 'mismatch'}/{shared_lines} FNV-1a({m7_kv['cases']} items) "
+      f"check_shared={shared_lines if shared_ok else 'mismatch'}/{len(golden.splitlines())} FNV-1a({m7_kv['cases']} items) "
       f"1x={m7_kv['hash1x']} 2x={m7_kv['hash2x']} isPictureMode={m7_kv['picture_mode']}",
-      shared_ok and shared_lines == 55 and m7_kv["picture_mode"] == "PASS")
+      shared_ok and shared_lines == len(golden.splitlines()) and m7_kv["picture_mode"] == "PASS")
 check("M8 ExportParity",
       f"compared={m8_kv['compared']} preview_export_diff={m8_kv['preview_export_diff']} icc={m8_kv['icc']} "
       f"samples={m8_kv['samples']} transparent_alpha_halo={m8_kv['transparent_alpha_halo']} jpeg_corners={m8_kv['jpeg_corners']} "

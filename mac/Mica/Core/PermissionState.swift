@@ -1,7 +1,19 @@
 import AppKit
+import ApplicationServices
 
 @MainActor enum PermissionState {
     static var granted: Bool { CGPreflightScreenCaptureAccess() }
+
+    static var accessibilityGranted: Bool { AXIsProcessTrusted() }
+
+    static func requestAccessibilityPrompt() {
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    }
+
+    static func openAccessibilitySettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
 
     static func request() -> Bool {
         CGRequestScreenCaptureAccess()

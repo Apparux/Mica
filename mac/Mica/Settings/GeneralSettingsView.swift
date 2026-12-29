@@ -6,6 +6,7 @@ final class GeneralSettingsView: SettingsPage {
     private let themes = ["auto", "light", "dark"]
     private let login = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let permission = NSTextField(labelWithString: "")
+    private let accessibility = NSTextField(labelWithString: "")
     private let hint = NSTextField(wrappingLabelWithString: L10n.tr("MAC_AUTOSTART_APPROVAL_HINT"))
     private let loginSettings = NSButton()
     private lazy var themeMenu = popup(["MAC_THEME_AUTO", "G_THEME_LIGHT", "G_THEME_DARK"].map(L10n.tr),
@@ -36,15 +37,18 @@ final class GeneralSettingsView: SettingsPage {
         loginSettings.action = #selector(openLogin)
         addArrangedSubview(loginSettings)
         separator()
-        let settings = NSButton(title: L10n.tr("MAC_PERM_OPEN_SETTINGS"), target: self, action: #selector(openPrivacy))
-        settings.isBordered = false
-        settings.contentTintColor = .linkColor
-        let status = NSStackView(views: [NSTextField(labelWithString: L10n.tr("MAC_PERM_TITLE")), permission])
-        status.orientation = .vertical
-        status.alignment = .leading
-        status.spacing = 3
-        permission.font = .systemFont(ofSize: 12)
-        row(status, settings)
+        for (key, label, action) in [("MAC_PERM_TITLE", permission, #selector(openPrivacy)),
+                                       ("MAC_AX_TITLE", accessibility, #selector(openAccessibility))] {
+            let settings = NSButton(title: L10n.tr("MAC_PERM_OPEN_SETTINGS"), target: self, action: action)
+            settings.isBordered = false
+            settings.contentTintColor = .linkColor
+            let status = NSStackView(views: [NSTextField(labelWithString: L10n.tr(key)), label])
+            status.orientation = .vertical
+            status.alignment = .leading
+            status.spacing = 3
+            label.font = .systemFont(ofSize: 12)
+            row(status, settings)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(refresh),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
         refresh()
@@ -61,9 +65,11 @@ final class GeneralSettingsView: SettingsPage {
     }
 
     @objc private func refresh() {
-        let granted = PermissionState.granted
-        permission.stringValue = L10n.tr(granted ? "MAC_PERM_STATUS_OK" : "MAC_PERM_STATUS_DENIED")
-        permission.textColor = granted ? .systemGreen : .secondaryLabelColor
+        for (label, granted) in [(permission, PermissionState.granted),
+                                 (accessibility, PermissionState.accessibilityGranted)] {
+            label.stringValue = L10n.tr(granted ? "MAC_PERM_STATUS_OK" : "MAC_PERM_STATUS_DENIED")
+            label.textColor = granted ? .systemGreen : .secondaryLabelColor
+        }
         updateLogin()
     }
 
@@ -90,6 +96,7 @@ final class GeneralSettingsView: SettingsPage {
     }
 
     @objc private func openLogin() { SMAppService.openSystemSettingsLoginItems() }
+    @objc private func openAccessibility() { PermissionState.openAccessibilitySettings() }
     @objc private func openPrivacy() { PermissionState.openSettings() }
 
     override func resetPage() {

@@ -265,7 +265,7 @@ check("M6 accuracy", f"P50={match[1]} P95={match[2]} Max={match[3]} ms; 10/10 mu
 shared = sp.check_output(["swift", "run", "-c", "release", "check_shared"])
 (root / "m7_check_shared.txt").write_bytes(shared)
 golden = Path("tools/checks/shared/shared_golden.txt").read_bytes()
-check("M7 shared", f"check_shared={len(shared.splitlines())}/55", shared == golden and len(shared.splitlines()) == 55)
+check("M7 shared", f"check_shared={len(shared.splitlines())}/{len(golden.splitlines())}", shared == golden and len(shared.splitlines()) == len(golden.splitlines()))
 for test in ("s4b", "s4c", "s4d"):
     extra = ("--privacy-samples", "build/s4c/sample-wx0.png", "build/s4c/sample-wx2.png", "build/s4c/sample-wx3.png",
              "build/s4c/sample-wx-dark.png", "build/s4c/sample-qq1.png", "build/s4c/sample-qq3.png") if test == "s4c" else ()

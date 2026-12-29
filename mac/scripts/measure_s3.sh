@@ -156,8 +156,8 @@ check("M6 Zoom", f"2560x1600 steps={zoom['steps']} P50={zoom['p50']} P95={zoom['
 golden = Path("tools/checks/shared/shared_golden.txt").read_bytes()
 shared = sp.check_output(["swift", "run", "-c", "release", "check_shared"])
 (root / "check_shared.txt").write_bytes(shared)
-check("M7 Lossless", f"4 rotations + 2 flips memcmp={zoom['memcmp']} shared={len(shared.splitlines())}/55",
-      shared == golden and len(shared.splitlines()) == 55 and zoom["memcmp"] == "0")
+check("M7 Lossless", f"4 rotations + 2 flips memcmp={zoom['memcmp']} shared={len(shared.splitlines())}/{len(golden.splitlines())}",
+      shared == golden and len(shared.splitlines()) == len(golden.splitlines()) and zoom["memcmp"] == "0")
 verify = benchmark("verify")
 hashes = verify["hashes"].split(",")
 check("M8 Pixels", f"{verify['icc']} {verify['pixels']} px diff={verify['diff']} "

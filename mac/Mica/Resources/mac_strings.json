@@ -37,6 +37,28 @@
     "MAC_PERM_STATUS_DENIED": [
         "未授权", "未授權", "Access not granted", "未許可", "허용되지 않음", "Accès non autorisé", "Kein Zugriff", "Sin permiso"
     ],
+    "MAC_AX_TITLE": [
+        "辅助功能权限（可选）", "輔助使用權限（選用）", "Accessibility (optional)", "アクセシビリティ（任意）", "손쉬운 사용 권한(선택)",
+        "Accessibilité (facultatif)", "Bedienungshilfen (optional)", "Accesibilidad (opcional)"
+    ],
+    "MAC_LONG_AX": [
+        "可手动滚动。点此为自动滚动开启辅助功能", "可手動捲動。按此為自動捲動開啟輔助使用",
+        "Scroll manually or enable Accessibility for auto-scroll", "手動でスクロール、または自動用にアクセシビリティを許可",
+        "직접 스크롤하거나 자동 스크롤에 손쉬운 사용 허용", "Défilement manuel ou activer Accessibilité pour le mode auto",
+        "Manuell scrollen oder Bedienungshilfen für Automatik erlauben", "Desplázate a mano o activa Accesibilidad para el modo automático"
+    ],
+    "MAC_LONG_TARGET": [
+        "目标窗口已移动或被遮挡，自动滚动已暂停", "目標視窗已移動或被遮擋，自動捲動已暫停",
+        "Auto-scroll paused. Window moved or obscured.", "ウインドウが移動または隠れたため自動スクロールを一時停止しました",
+        "창이 이동하거나 가려져 자동 스크롤이 중지되었습니다", "Défilement auto suspendu. Fenêtre déplacée ou masquée.",
+        "Automatik pausiert. Fenster verschoben oder verdeckt.", "Desplazamiento en pausa. Ventana movida u oculta."
+    ],
+    "MAC_CROP": [
+        "裁剪", "裁切", "Crop", "切り取り", "자르기", "Recadrer", "Zuschneiden", "Recortar"
+    ],
+    "MAC_APPLY_CROP": [
+        "应用裁剪", "套用裁切", "Apply crop", "切り取りを適用", "자르기 적용", "Appliquer le recadrage", "Zuschnitt anwenden", "Aplicar recorte"
+    ],
     "MAC_AUTOSTART": [
         "登录时启动 Mica", "登入時啟動 Mica", "Open Mica at login", "ログイン時に Mica を開く", "로그인 시 Mica 열기",
         "Ouvrir Mica à la connexion", "Mica bei der Anmeldung öffnen", "Abrir Mica al iniciar sesión"
