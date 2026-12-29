@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import MicaCore
+import MicaOCRProtocol
 
 private func checkServiceAbsent() throws {
     let process = Process()
@@ -230,6 +231,79 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     try requireAnnotation(privacyItem.target === delegate && privacyItem.action != nil,
                           "privacy menu entry")
     print("PASS four OCR settings, live notifications, defaults reset, OCR and privacy menu entries, built-in shortcuts")
+    try checkSelectionGuards()
+}
+
+@MainActor private func checkSelectionGuards() throws {
+    let coordinator = CaptureCoordinator()
+    let overlay = coordinator.session
+    let image = codePage([0, 12])
+    let actions: [AnnotationAction] = [.ocrPanel, .ocrCopy, .privacy]
+    for mode in [OverlayMode.colorPicker, .copyOnSelect] {
+        _ = try showSelection(image, coordinator: coordinator, mode: mode, scale: 1)
+        for action in actions { overlay.performOnSelection(action) }
+        try requireAnnotation(overlay.pendingSelectionAction == nil && overlay.editor == nil, "OCR in \(mode)")
+        overlay.teardown()
+    }
+    let window = try showSelection(image, coordinator: coordinator, scale: 1)
+    defer { overlay.teardown() }
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let driver = try selectLiveArea(window, area: CGRect(x: 40, y: 90, width: 760, height: 390),
+                                    requests: LiveTextRequests(), board: board)
+    let editor = driver.editor
+    let forward = editor.onAction
+    var dispatched = 0
+    editor.onAction = { action in
+        switch action {
+        case .ocrPanel, .ocrCopy, .privacy: dispatched += 1
+        default: forward?(action)
+        }
+    }
+    func blocked() -> Bool {
+        for action in actions { overlay.performOnSelection(action) }
+        return dispatched == 0 && overlay.pendingSelectionAction == nil && !editor.hasMarks
+    }
+    var modalBlocked = false
+    overlay.onSave = { _, _ in
+        modalBlocked = !window.isVisible && blocked()
+        return false
+    }
+    overlay.save()
+    overlay.onSave = nil
+    try requireAnnotation(modalBlocked && window.isVisible && overlay.hasActiveEscapeHotKey, "OCR during save")
+    func overlayMouse(_ type: NSEvent.EventType, _ point: CGPoint) -> NSEvent {
+        let location = CGPoint(x: driver.origin.x + point.x,
+                               y: driver.panel.frame.height - driver.origin.y - point.y)
+        return NSEvent.mouseEvent(with: type, location: location, modifierFlags: .option,
+                                  timestamp: ProcessInfo.processInfo.systemUptime,
+                                  windowNumber: driver.panel.windowNumber, context: nil,
+                                  eventNumber: 1, clickCount: 1, pressure: 1)!
+    }
+    let point = CGPoint(x: 350, y: 230)
+    overlay.down(overlayMouse(.leftMouseDown, point))
+    try requireAnnotation(overlay.isDraggingSelection && blocked(), "OCR during selection drag")
+    overlay.up(overlayMouse(.leftMouseUp, CGPoint(x: point.x + 20, y: point.y + 12)))
+    try requireAnnotation(!overlay.isDraggingSelection, "selection drag finished")
+    editor.selectTool(T_PEN)
+    driver.mouse(.leftMouseDown, point)
+    try requireAnnotation(editor.isDrawing && blocked() && editor.isDrawing, "OCR during stroke")
+    overlay.escape()
+    editor.onAction?(.sample)
+    try requireAnnotation(overlay.isSampling && blocked() && overlay.isSampling, "OCR during sampling")
+    overlay.escape()
+    editor.selectTool(T_TEXT)
+    driver.drag(point, point)
+    guard let text = editor.textEditor else { throw AnnotationFailure(check: "selection text") }
+    text.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0),
+                       replacementRange: NSRange(location: NSNotFound, length: 0))
+    try requireAnnotation(blocked() && text.hasMarkedText() && window.firstResponder === text &&
+                          !overlay.hasActiveEscapeHotKey, "OCR during IME composition")
+    text.insertText("你好", replacementRange: text.markedRange())
+    overlay.performOnSelection(.ocrPanel)
+    try requireAnnotation(dispatched == 1 && !editor.isEditingText && editor.history.annotations.first?.text == "你好",
+                          "commit Chinese text before OCR")
+    print("PASS selection OCR/copy/privacy blocked in picker, copy-on-select, save, drag, stroke, sampling, IME and accepted after commit")
 }
 
 @MainActor func checkS4DDesktop(suite: String) async throws {
@@ -322,13 +396,43 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
             try await waitForText("automatic OCR") { driver.editor.ocrPanel != nil }
             let panel = try await readyPanel(driver.editor)
             try requireAnnotation(panel.editor.string.contains("Welcome"), "desktop OCR text \(label)")
+            let overlay = driver.panel.canvas.session!
+            driver.panel.makeKey()
+            try requireAnnotation(panel.isFloatingPanel && !panel.isKeyWindow && overlay.hasActiveEscapeHotKey,
+                                  "temporary OCR focus loss")
+            overlay.focus()
+            try requireAnnotation(panel.isKeyWindow && panel.firstResponder === panel.editor &&
+                                  !overlay.hasActiveEscapeHotKey, "visible OCR reclaims focus")
             panel.close()
             if fromMenu {
+                try driver.key(kVK_ANSI_C, [.command, .shift])
+                guard let direct = driver.editor.ocrPanel, !direct.isVisible else {
+                    throw AnnotationFailure(check: "background OCR copy")
+                }
+                overlay.focus()
+                try requireAnnotation(!direct.hasFocus && overlay.hasActiveEscapeHotKey, "hidden OCR took focus")
+                driver.panel.makeKey()
+                try driver.key(kVK_ANSI_O, .command)
+                let visible = try await readyPanel(driver.editor)
+                try requireAnnotation(visible !== direct && visible.editor.string.contains("Welcome") &&
+                                      board.string(forType: .string) == nil, "single Cmd O replaces direct copy")
+                visible.sendEvent(ocrKey(visible, kVK_ANSI_O, .command))
+                try requireAnnotation(driver.editor.ocrPanel == nil && driver.panel.isKeyWindow &&
+                                      overlay.hasActiveEscapeHotKey, "Cmd O closes visible panel")
                 try hotkey(.ocrCopy)
                 try await waitForText("copy current selection") { !driver.panel.isVisible }
                 try requireAnnotation(board.string(forType: .string)?.contains("Welcome") == true, "copied OCR")
                 continue
             }
+            driver.editor.selectTool(T_PEN)
+            let point = CGPoint(x: 140, y: 85)
+            driver.mouse(.leftMouseDown, point)
+            try hotkey(.ocr)
+            try hotkey(.ocrCopy)
+            try requireAnnotation(driver.editor.isDrawing && driver.editor.ocrPanel == nil &&
+                                  overlay.pendingSelectionAction == nil, "Carbon during stroke")
+            overlay.escape()
+            driver.editor.selectTool(T_NONE)
             menu.performActionForItem(at: privacy)
             try await waitForText("privacy on current selection") { driver.editor.hasMarks }
             driver.panel.canvas.session!.teardown()
@@ -341,6 +445,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
         menu.performActionForItem(at: privacy)
         let masked = try await selectPin()
         try await waitForText("automatic privacy") { masked.editor.hasMarks }
+        try requireAnnotation(masked.panel.canvas.session!.pendingSelectionAction == nil, "menu privacy consumed")
         try masked.key(kVK_ANSI_Z, .command)
         try requireAnnotation(!masked.editor.hasMarks, "undo privacy batch")
         try hotkey(.ocr)
@@ -348,6 +453,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
         try requireAnnotation(current.editor.string.contains("Welcome"), "recognize current selection")
         current.close()
         masked.panel.canvas.session!.teardown()
+        print("PASS \(label) floating OCR focus / Carbon Esc, direct copy → Cmd O → toggle, Carbon blocked during stroke")
         print("PASS \(label) pin menu ↔ OCR settings, status menu OCR/privacy, registered Carbon OCR/copy, new and existing selection, privacy undo")
     }
     try await Task.sleep(for: .seconds(6))
@@ -568,6 +674,25 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     try requireAnnotation(kill(after, 0) != 0 && errno == ESRCH, "idle PID still alive")
     try checkServiceAbsent()
     print("PASS idle 1200 ms, 2.5 s later pid=\(after) gone, pgrep -x MicaOCRService empty")
+    let short = OcrXpcClient(idleTimeoutMs: 500)
+    let original = try await short.ping()
+    let interrupted = Task { try await short.recognize(grid, space: space) }
+    try await waitForText("request before interruption") { await short.hasPendingRequest }
+    try requireAnnotation(original > 0 && original != getpid() && kill(original, SIGKILL) == 0, "interrupt OCR in flight")
+    let (_, recovered) = try await interrupted.value
+    let replacement = try await short.ping()
+    try requireAnnotation(replacement > 0 && replacement != original && recovered.tableTSV == tsv, "in-flight recovery")
+    for index in 0..<6 {
+        try await Task.sleep(for: .milliseconds(500))
+        if index.isMultiple(of: 2) {
+            try requireAnnotation(try await short.ping() > 0, "idle boundary ping \(index)")
+        }
+        let (_, result) = try await short.recognize(grid, space: space)
+        try requireAnnotation(result.tableTSV == tsv, "idle boundary TSV \(index)")
+    }
+    try await Task.sleep(for: .milliseconds(1500))
+    try checkServiceAbsent()
+    print("PASS in-flight XPC restart, 6/6 idle boundary 500 ms ping / OCR, identical TSV, service gone")
     if desktop { try await checkOcrDesktop(board, tsv: tsv) }
 }
 
@@ -906,6 +1031,30 @@ private let lineEnd = CGPoint(x: 420, y: 330)
     menu.performActionForItem(at: index)
 }
 
+@MainActor private func checkInvertedText() throws {
+    let corners = [CGPoint(x: 678, y: 138), CGPoint(x: 326, y: 136),
+                   CGPoint(x: 326, y: 96), CGPoint(x: 678, y: 98)]
+    let line = MicaOCRLine(corners: corners.map { CGPoint(x: $0.x / 800, y: 1 - $0.y / 200) },
+                           score: 1, units: Array("AB CD".utf16), centers: [6554, 19661, 32768, 45875, 58982])
+    let out = try OwnedOcrOut(frame: MicaOCRLine.encode([line]), width: 800, height: 200)
+    guard let text = OwnedPinText(out, pixelSize: CGSize(width: 800, height: 200)) else {
+        throw AnnotationFailure(check: "inverted PinText")
+    }
+    let live = LiveTextSession()
+    live.text = text
+    var first = PinPos(), last = PinPos()
+    try requireAnnotation(out.raw.line[0].direction == OCR_SLANTED &&
+                          pin_text_locate(text.handle, 660, 118, false, &first) && first.ch == 0 &&
+                          pin_text_locate(text.handle, 340, 116, false, &last) && last.ch == 5, "180° character order")
+    for (x, word) in [(660, "AB"), (340, "CD")] {
+        try requireAnnotation(live.beginSelection(at: CGPoint(x: x, y: 117), word: true) &&
+                              live.copySelection() == word, "180° word \(word)")
+    }
+    let quad = live.rangeQuads(first, last, padX: 0, padY: 0)
+    try requireAnnotation(quad.count == 4 && quad[0].x > quad[1].x && quad[0].y > quad[3].y, "180° marker")
+    print("PASS 180° Vision corners, right-to-left character / word / marker")
+}
+
 @MainActor func checkS4B(suite: String, desktop: Bool) async throws {
     let defaults = AppConfig.shared.defaults
     let saved = defaults.persistentDomain(forName: suite)
@@ -919,6 +1068,7 @@ private let lineEnd = CGPoint(x: 420, y: 330)
     try requireAnnotation(defaults.object(forKey: "pin_live_text") == nil &&
                           defaults.object(forKey: "capture_live_text") == nil, "eager OCR configuration")
     try requireAnnotation(OcrConfig.shared.pinLiveText && OcrConfig.shared.captureLiveText, "live defaults")
+    try checkInvertedText()
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
     let screens = NSScreen.screens
@@ -1279,18 +1429,80 @@ private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
 }
 
 @MainActor private func showSelection(_ image: OwnedImg, coordinator: CaptureCoordinator,
-                                      mode: OverlayMode, scale: CGFloat) throws -> OverlayPanel {
+                                      mode: OverlayMode = .selection, action: AnnotationAction? = nil,
+                                      scale: CGFloat) throws -> OverlayPanel {
     let screens = NSScreen.screens
     let geometry = DisplayGeometry(screens: screens)
     let frame = CGRect(x: 80, y: 80, width: CGFloat(image.raw.w) / scale, height: CGFloat(image.raw.h) / scale)
     let cg = MicaSurface.makeCGImage(from: image, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!
     let snapshot = DisplaySnapshot(displayID: screens[0].displayID, appKitFrame: geometry.toAppKit(frame),
                                    quartzFrame: frame, safeTopInset: 32, scale: scale, colorSpace: .sRGB, cgImage: cg)
-    coordinator.session.begin(geometry: geometry, desktop: frame, mode: mode)
+    coordinator.session.begin(geometry: geometry, desktop: frame, mode: mode, action: action)
     coordinator.session.present(snapshot)
     guard let panel = NSApp.windows.compactMap({ $0 as? OverlayPanel }).first(where: { $0.canvas.session === coordinator.session })
     else { throw AnnotationFailure(check: "test overlay") }
     return panel
+}
+
+@MainActor private func checkPinPrivacyCancellation(_ pin: PinWindowController, manager: PinManager) async throws {
+    let controller = pin.editorController!
+    let editor = controller.editor as! AnnotationSession
+    func start() async throws -> Task<Void, Never> {
+        editor.onAction?(.privacy)
+        guard let task = controller.privacyTask else { throw AnnotationFailure(check: "start pin privacy") }
+        try await waitForText("pin privacy XPC") { await OcrXpcClient.shared.hasPendingRequest }
+        return task
+    }
+
+    editor.selectTool(T_PEN)
+    let drawing = try await start()
+    pinMouse(pin, .leftMouseDown, 60, 70)
+    editor.onAction?(.privacy)
+    await drawing.value
+    try requireAnnotation(drawing.isCancelled && controller.privacyTask == nil && editor.isDrawing &&
+                          editor.toolbar.tool == T_PEN && !editor.hasMarks, "privacy during stroke")
+    controller.requestExit()
+    editor.selectTool(T_TEXT)
+    let typing = try await start()
+    pinMouse(pin, .leftMouseDown, 80, 80)
+    pinMouse(pin, .leftMouseUp, 80, 80)
+    guard let text = editor.textEditor else { throw AnnotationFailure(check: "pin privacy text") }
+    text.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0),
+                       replacementRange: NSRange(location: NSNotFound, length: 0))
+    editor.onAction?(.privacy)
+    await typing.value
+    try requireAnnotation(typing.isCancelled && controller.privacyTask == nil && text.hasMarkedText() &&
+                          editor.toolbar.tool == T_TEXT && !editor.hasMarks, "privacy during composition")
+    text.insertText("你好", replacementRange: text.markedRange())
+    let saving = try await start()
+    try requireAnnotation(!editor.isEditingText && editor.history.annotations.first?.text == "你好",
+                          "privacy commits unmarked text")
+    let save = manager.onSave, discard = manager.onConfirmDiscard
+    defer {
+        manager.onSave = save
+        manager.onConfirmDiscard = discard
+    }
+    var blocked = 0
+    func rejectPrivacy() -> Bool {
+        editor.onAction?(.privacy)
+        if controller.privacyTask == nil { blocked += 1 }
+        return false
+    }
+    manager.onSave = { _, _ in rejectPrivacy() }
+    controller.saveAndWriteBack()
+    await saving.value
+    try requireAnnotation(saving.isCancelled && blocked == 1 && editor.history.annotations.count == 1,
+                          "privacy during save")
+    AppConfig.shared.defaults.set(true, forKey: "exit_ask")
+    manager.onConfirmDiscard = rejectPrivacy
+    let exiting = try await start()
+    controller.requestExit()
+    await exiting.value
+    try requireAnnotation(exiting.isCancelled && blocked == 2 && editor.history.annotations.count == 1 &&
+                          pin.isEditing, "privacy during discard")
+    editor.undo()
+    try requireAnnotation(!editor.hasMarks, "stale privacy history")
+    print("PASS pin privacy in-flight cancellation and re-entry blocked during drawing, IME, save and discard")
 }
 
 @MainActor private func checkPrivacy(_ coordinator: CaptureCoordinator, space: CGColorSpace,
@@ -1310,9 +1522,10 @@ private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
             }
         }
     }
-    let panel = try showSelection(chat, coordinator: coordinator, mode: .privacy, scale: 2)
+    let panel = try showSelection(chat, coordinator: coordinator, action: .privacy, scale: 2)
     let overlay = coordinator.session
     defer { overlay.teardown() }
+    guard case .privacy? = overlay.pendingSelectionAction else { throw AnnotationFailure(check: "queued privacy") }
     var messages = [String]()
     overlay.showToast = { key, frame in
         messages.append(key)
@@ -1321,6 +1534,7 @@ private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
     let driver = try selectLiveArea(panel, area: CGRect(x: 20, y: 20, width: 840, height: 560),
                                     requests: LiveTextRequests(), board: board)
     let editor = driver.editor
+    try requireAnnotation(overlay.pendingSelectionAction == nil, "privacy consumed on selection")
     try await waitForText("privacy XPC") { await OcrXpcClient.shared.hasPendingRequest }
     driver.drag(CGPoint(x: 390, y: 300), CGPoint(x: 402, y: 308), .option)
     try await waitForText("privacy resubmission") { !messages.isEmpty }
@@ -1396,6 +1610,7 @@ private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
     let pin = manager.addCapturePin(img: base, colorSpace: space, originScale: 2,
                                     frame: CGRect(x: 70, y: 70, width: 840, height: 560))!
     pin.beginEditing()
+    try await checkPinPrivacyCancellation(pin, manager: manager)
     let controller = pin.editorController!
     let picture = controller.editor as! AnnotationSession
     let button = picture.toolbar.main.buttons.first { $0.tag == AnnotationToolbarView.privacyTag }!
@@ -1434,7 +1649,7 @@ private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     if !desktop {
         try await checkCodes(space: space, board: board)
-        let panel = try showSelection(codePage([0, 12]), coordinator: coordinator, mode: .selection, scale: 1)
+        let panel = try showSelection(codePage([0, 12]), coordinator: coordinator, scale: 1)
         try await checkCodeOverlay(panel, area: CGRect(x: 40, y: 90, width: 760, height: 390), board: board, desktop: false)
     }
     if desktop {

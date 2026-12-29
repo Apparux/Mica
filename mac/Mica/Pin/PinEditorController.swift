@@ -69,7 +69,7 @@ final class PinToolbarPanel: NSPanel {
     private var currentScreenFrame = CGRect.zero
     private var isModalActive = false
     private var isTornDown = false
-    private var privacyTask: Task<Void, Never>?
+    private(set) var privacyTask: Task<Void, Never>?
 
     init(pin: PinWindowController, editor: AnnotationSessionControlling) {
         self.pin = pin
@@ -114,7 +114,11 @@ final class PinToolbarPanel: NSPanel {
             self?.applyControlsLayout(controls)
         }
         editor.onTextEditingChanged = { [weak self] editing in
-            guard let self, !editing, let pin = self.pin, !pin.isClosed else { return }
+            if editing {
+                self?.cancelPrivacy()
+                return
+            }
+            guard let self, let pin = self.pin, !pin.isClosed else { return }
             if pin.panel.isKeyWindow {
                 pin.panel.makeFirstResponder(self.canvasView)
             }
@@ -143,14 +147,22 @@ final class PinToolbarPanel: NSPanel {
         }
     }
 
-    private func redact() {
-        guard let detect = manager?.detectPrivacy, let pin else { return }
-        editor.ocrPanel?.close()
+    private var canRedact: Bool { !isTornDown && !isModalActive && !editor.isDrawing }
+
+    private func cancelPrivacy() {
         privacyTask?.cancel()
+        privacyTask = nil
+    }
+
+    private func redact() {
+        guard canRedact, let detect = manager?.detectPrivacy, let pin, editor.commitTextEdit() else { return }
+        editor.ocrPanel?.close()
+        cancelPrivacy()
         privacyTask = Task { [weak self, image = pin.img, colorSpace] in
             let masks = try? await detect(image, colorSpace)
             guard !Task.isCancelled, let self, let pin = self.pin else { return }
             self.privacyTask = nil
+            guard self.canRedact, !self.editor.isEditingText else { return }
             let key = self.editor.applyPrivacy(masks)
             self.manager?.showToast?(key, pin.panel.frame)
         }
@@ -299,6 +311,7 @@ final class PinToolbarPanel: NSPanel {
         switch event.type {
         case .leftMouseDown:
             if editor.handle(event, at: pt, edges: []) {
+                if editor.isDrawing { cancelPrivacy() }
                 return
             }
             if !editor.hasTool && !editor.hasSelection && canvasView.bounds.contains(pt) && event.clickCount == 2 {
@@ -413,6 +426,7 @@ final class PinToolbarPanel: NSPanel {
         editor.ocrPanel?.close()
         let mid = CGPoint(x: savedFrame.midX, y: savedFrame.midY)
         let center = DisplayGeometry(screens: NSScreen.screens).toQuartz(AppKitPt(point: mid))
+        cancelPrivacy()
         isModalActive = true
         defer { isModalActive = false }
         do {
@@ -452,6 +466,7 @@ final class PinToolbarPanel: NSPanel {
         }
         if editor.hasMarks && AppConfig.shared.defaults.bool(forKey: "exit_ask"),
            let confirmDiscard = manager?.onConfirmDiscard {
+            cancelPrivacy()
             isModalActive = true
             let confirmed = confirmDiscard()
             isModalActive = false
@@ -487,7 +502,7 @@ final class PinToolbarPanel: NSPanel {
     func teardown() {
         guard !isTornDown else { return }
         isTornDown = true
-        privacyTask?.cancel()
+        cancelPrivacy()
         NotificationCenter.default.removeObserver(self)
         if let pin {
             if toolbarPanel.parent === pin.panel {

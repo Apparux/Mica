@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import IOSurface
 import MicaCore
@@ -6,11 +7,14 @@ import MicaOCRProtocol
 
 actor OcrXpcClient: OcrServiceProviding {
     static let shared = OcrXpcClient()
+    private typealias Reclaim = @convention(c) (UInt32, UInt32, UnsafeMutablePointer<UInt64>,
+                                                 UnsafeMutablePointer<UInt64>) -> Int32
+    private static var reclaim: Reclaim?
     private let idleTimeoutMs: Int
     private var generation = 0
     private var connection: NSXPCConnection?
     private var idleTask: Task<Void, Never>?
-    private var pending = [UInt64: CheckedContinuation<Data, Error>]()
+    private var pending = [UInt64: (Error) -> Void]()
     var hasPendingRequest: Bool { !pending.isEmpty }
 
     init(idleTimeoutMs: Int = MicaOCRInterface.idleTimeoutMs) {
@@ -39,8 +43,18 @@ actor OcrXpcClient: OcrServiceProviding {
         idleTask = nil
         connection = nil
         link.invalidate()
-        for continuation in pending.values { continuation.resume(throwing: CocoaError(.xpcConnectionInterrupted)) }
+        for fail in pending.values { fail(CocoaError(.xpcConnectionInterrupted)) }
         pending.removeAll()
+        if #available(macOS 26, *), Self.reclaim == nil {
+            Self.reclaim = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2),
+                                                "mach_vm_deferred_reclamation_buffer_flush"),
+                                         to: Reclaim?.self)
+        }
+        if #available(macOS 26, *), let reclaim = Self.reclaim {
+            var reclaimed: UInt64 = 0
+            var deadline: UInt64 = 0
+            _ = reclaim(UInt32(truncatingIfNeeded: mach_task_self_), .max, &reclaimed, &deadline)
+        }
     }
 
     private func releaseIfIdle() {
@@ -54,50 +68,58 @@ actor OcrXpcClient: OcrServiceProviding {
     }
 
     func ping() async throws -> Int32 {
-        let link = connect()
-        defer { releaseIfIdle() }
-        return try await withCheckedThrowingContinuation { continuation in
-            let proxy = link.remoteObjectProxyWithErrorHandler { continuation.resume(throwing: $0) }
-            (proxy as! MicaOCRServiceProtocol).ping { continuation.resume(returning: $0) }
+        try await send(deadline: .now + .seconds(10)) { proxy, _, reply in
+            proxy.ping { reply(.success($0)) }
         }
     }
 
     private func cancel(_ id: UInt64, error: Error) {
-        guard let continuation = pending.removeValue(forKey: id) else { return }
+        guard let fail = pending.removeValue(forKey: id) else { return }
         (connection?.remoteObjectProxy as? MicaOCRServiceProtocol)?.cancel(requestID: id)
-        continuation.resume(throwing: error)
+        fail(error)
         releaseIfIdle()
     }
 
-    private func finish(_ id: UInt64, result: Result<Data, Error>) {
-        guard let continuation = pending.removeValue(forKey: id) else { return }
+    private func finish<T>(_ id: UInt64, _ continuation: CheckedContinuation<T, Error>, _ result: Result<T, Error>) {
+        guard pending.removeValue(forKey: id) != nil else { return }
         continuation.resume(with: result)
         releaseIfIdle()
     }
 
-    private func send(_ surface: IOSurface, deadline: ContinuousClock.Instant) async throws -> Data {
-        let id = UInt64.random(in: 1...UInt64.max)
-        let timeout = Task {
-            try await Task.sleep(until: deadline, clock: .continuous)
-            cancel(id, error: URLError(.timedOut))
-        }
-        defer { timeout.cancel() }
-        return try await withTaskCancellationHandler {
+    private func send<T>(deadline: ContinuousClock.Instant,
+                         request: (MicaOCRServiceProtocol, UInt64, @escaping (Result<T, Error>) -> Void) -> Void)
+        async throws -> T {
+        var retried = false
+        while true {
             try Task.checkCancellation()
-            return try await withCheckedThrowingContinuation { continuation in
-                pending[id] = continuation
-                let proxy = connect().remoteObjectProxyWithErrorHandler { error in
-                    Task { self.finish(id, result: .failure(error)) }
-                } as! MicaOCRServiceProtocol
-                proxy.recognize(requestID: id, surface: surface, width: IOSurfaceGetWidth(surface),
-                                height: IOSurfaceGetHeight(surface), languages: MicaOCRInterface.languages,
-                                idleTimeoutMs: idleTimeoutMs) { data, reason in
-                    let error = CocoaError(.coderReadCorrupt, userInfo: [NSLocalizedDescriptionKey: reason ?? "OCR"])
-                    Task { self.finish(id, result: data.map(Result.success) ?? .failure(error)) }
-                }
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            let id = UInt64.random(in: 1...UInt64.max)
+            let link = connect()
+            let attempt = generation
+            let timeout = Task {
+                try await Task.sleep(until: deadline, clock: .continuous)
+                cancel(id, error: URLError(.timedOut))
             }
-        } onCancel: {
-            Task { await self.cancel(id, error: CancellationError()) }
+            defer { timeout.cancel() }
+            do {
+                return try await withTaskCancellationHandler {
+                    try await withCheckedThrowingContinuation { continuation in
+                        pending[id] = { continuation.resume(throwing: $0) }
+                        let reply: @Sendable (Result<T, Error>) -> Void = { result in
+                            Task { await self.finish(id, continuation, result) }
+                        }
+                        let proxy = link.remoteObjectProxyWithErrorHandler { reply(.failure($0)) }
+                        request(proxy as! MicaOCRServiceProtocol, id, reply)
+                    }
+                } onCancel: {
+                    Task { await self.cancel(id, error: CancellationError()) }
+                }
+            } catch let error as CocoaError where error.code == .xpcConnectionInterrupted || error.code == .xpcConnectionInvalid {
+                // An idle exit can race a send. Other callers may already be on a new connection.
+                disconnect(attempt)
+                guard !retried else { throw error }
+                retried = true
+            }
         }
     }
 
@@ -119,7 +141,13 @@ actor OcrXpcClient: OcrServiceProviding {
                 memcpy(base + row * stride, image.raw.px + (Int(band.y0) + row) * Int(width), Int(width) * 4)
             }
             guard IOSurfaceUnlock(surface, [], nil) == 0 else { throw CocoaError(.fileReadUnknown) }
-            let data = try await send(surface, deadline: deadline)
+            let data: Data = try await send(deadline: deadline) { proxy, id, reply in
+                proxy.recognize(requestID: id, surface: surface, width: Int(width), height: Int(rows),
+                                languages: MicaOCRInterface.languages, idleTimeoutMs: idleTimeoutMs) { data, reason in
+                    let error = CocoaError(.coderReadCorrupt, userInfo: [NSLocalizedDescriptionKey: reason ?? "OCR"])
+                    reply(data.map(Result.success) ?? .failure(error))
+                }
+            }
             try Task.checkCancellation()
             let part = try OwnedOcrOut(frame: data, width: width, height: rows)
             if rows == height { return (part, Self.output(part, image: image)) }

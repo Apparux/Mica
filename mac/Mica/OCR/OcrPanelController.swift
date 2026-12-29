@@ -27,6 +27,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
     init(service: OcrServiceProviding = OcrXpcClient.shared) {
         self.service = service
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        isFloatingPanel = true
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 2)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         isReleasedWhenClosed = false
@@ -148,7 +149,8 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         if !direct {
             place()
             display(nil)
-            makeKeyAndOrderFront(nil)
+            orderFrontRegardless()
+            makeKey()
             makeFirstResponder(editor)
         }
         working = Task { [weak self] in

@@ -8,7 +8,6 @@ import os
     private let capturer = ScreenCapturer()
     let session = OverlaySessionController()
     private var capture: Task<Void, Never>?
-    private var pendingSelectionAction: AnnotationAction?
     private(set) var isQuickCapturing = false
     var isOverlayActive: Bool { capture != nil }
     private var layout = [CGDirectDisplayID: CGRect]()
@@ -29,23 +28,14 @@ import os
         }
         session.makeLiveText = { LiveTextSession() }
         session.showToast = { OcrToastPanel.show($0, near: $1) }
-        session.makeEditor = { [weak self] image, space, scale in
+        session.makeEditor = { image, space, scale in
             let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
             editor?.makeOcrPanel = { OcrPanelController() }
-            if let action = self?.pendingSelectionAction {
-                self?.pendingSelectionAction = nil
-                // The overlay attaches onAction after this factory returns.
-                DispatchQueue.main.async { [weak self, weak editor] in
-                    guard let editor, self?.session.editor === editor else { return }
-                    editor.onAction?(action)
-                }
-            }
             return editor
         }
         session.onEnd = { [weak self] in
             self?.capture?.cancel()
             self?.capture = nil
-            self?.pendingSelectionAction = nil
         }
         session.onSave = { [weak self] image, name in try self?.save(image, name: name) == true }
         session.onAutoSave = { [weak self] image, name in
@@ -85,7 +75,7 @@ import os
         capturer.warmUpTopologyIfPermitted()
     }
 
-    func startCapture(mode: OverlayMode = .selection) {
+    func startCapture(mode: OverlayMode = .selection, action: AnnotationAction? = nil) {
         guard capture == nil, !isQuickCapturing else { return }
         if countdown.secondsRemaining > 0 { countdown.cancel() }
         let screens = NSScreen.screens
@@ -94,7 +84,7 @@ import os
         let geometry = DisplayGeometry(screens: screens)
         let desktop = screens.reduce(CGRect.null) { $0.union(geometry.toQuartz($1.frame)) }
         let pinIDs = visiblePinWindowIDs?() ?? []
-        session.begin(geometry: geometry, desktop: desktop, mode: mode)
+        session.begin(geometry: geometry, desktop: desktop, mode: mode, action: action)
         capture = Task(priority: .high) {
             do {
                 try await capturer.capture(interval: interval, geometry: geometry, screens: screens, cursor: cursor,
@@ -111,12 +101,11 @@ import os
     }
 
     func performOnSelection(_ action: AnnotationAction) {
-        if let editor = session.editor {
-            editor.onAction?(action)
+        if isOverlayActive {
+            session.performOnSelection(action)
             return
         }
-        if !isOverlayActive { startCapture() }
-        if isOverlayActive { pendingSelectionAction = action }
+        startCapture(action: action)
     }
 
     func quickCapture() {

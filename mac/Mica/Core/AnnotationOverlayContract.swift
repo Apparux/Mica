@@ -56,6 +56,7 @@ struct AnnotationDesktop {
     func mount(layer: CALayer, controlsIn host: NSView?, selection: CGRect, label: CGRect, safeTop: CGFloat)
     func attach(_ desktop: AnnotationDesktop)
     func setSelection(_ rect: CGRect, final: Bool)
+    func commitTextEdit() -> Bool
     func addPrivacyMasks(_ masks: [PrivacyMask]) -> Bool
     func updateFrozenImage()
     func keyDown(_ event: NSEvent) -> Bool

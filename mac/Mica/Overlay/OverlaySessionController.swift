@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
+enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
 @MainActor final class OverlaySessionController: NSObject {
     private typealias Edges = AnnotationEdges
@@ -26,12 +26,14 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
     private var warpedPosition: CGPoint?
     private var wholeScreen = false
     private var mode = OverlayMode.selection
+    private(set) var pendingSelectionAction: AnnotationAction?
     private var shiftDown = false
     private var modal = false
     private var escapeHotKeyRef: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var monitor: Any?
     var hasActiveEscapeHotKey: Bool { escapeHotKeyRef != nil }
+    var isDraggingSelection: Bool { drag != nil }
     var makeEditor: ((OwnedImg, CGColorSpace, CGFloat) -> AnnotationSessionControlling?)?
     private(set) var editor: AnnotationSessionControlling?
     private(set) var isSampling = false
@@ -67,7 +69,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
         })
     }
 
-    func begin(geometry: DisplayGeometry, desktop: CGRect, mode: OverlayMode) {
+    func begin(geometry: DisplayGeometry, desktop: CGRect, mode: OverlayMode, action: AnnotationAction? = nil) {
         panelRelease?.cancel()
         panelRelease = nil
         if handler != nil || monitor != nil || escapeHotKeyRef != nil || !snapshots.isEmpty {
@@ -76,6 +78,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
         self.geometry = geometry
         self.desktop = desktop
         self.mode = mode
+        pendingSelectionAction = action
         shiftDown = NSEvent.modifierFlags.contains(.shift)
         pointer = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point
         var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -134,6 +137,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
         if hadEditor { CATransaction.flush() }
         snapshots.removeAll()
         windows.removeAll()
+        pendingSelectionAction = nil
         selection = nil
         drag = nil
         warpedPosition = nil
@@ -187,7 +191,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
     @objc func focus() {
         guard !modal, !snapshots.isEmpty else { return }
         for screen in snapshots { panels[screen.displayID]?.orderFrontRegardless() }
-        if editor?.isEditingText == true || editor?.ocrPanel?.hasFocus == true { return }
+        if editor?.isEditingText == true { return }
+        if let panel = editor?.ocrPanel, panel.isVisible {
+            if !panel.hasFocus { panel.makeKey() }
+            return
+        }
         let point = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point
         panels[display(at: point).displayID]?.makeKey()
     }
@@ -291,11 +299,23 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
         }
     }
 
+    func performOnSelection(_ action: AnnotationAction) {
+        guard mode == .selection, !snapshots.isEmpty, !modal, !isSampling,
+              drag == nil, !selectingText else { return }
+        guard let editor else {
+            pendingSelectionAction = action
+            return
+        }
+        guard !editor.isDrawing, editor.commitTextEdit() else { return }
+        editor.onAction?(action)
+    }
+
     private func openOcr(direct: Bool) {
         guard let editor, let selection else { return }
         if let panel = editor.ocrPanel {
+            let toggle = !direct && !directOcr
             panel.close()
-            if !direct { return }
+            if toggle { return }
         }
         guard let panel = editor.makeOcrPanel?() else { return }
         editor.ocrPanel = panel
@@ -592,7 +612,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
                 canvas.annotationLayer?.isHidden = isSampling
             }
         }
-        if editing { syncRecognition() }
+        if editing {
+            syncRecognition()
+            if let action = pendingSelectionAction {
+                pendingSelectionAction = nil
+                performOnSelection(action)
+            }
+        }
     }
 
     private func updateMagnifier() {
@@ -792,7 +818,6 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, privacy }
             return
         }
         render()
-        if newSelection && mode == .privacy { requestPrivacy() }
     }
 
     func rightClick() {

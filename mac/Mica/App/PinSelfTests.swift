@@ -1128,8 +1128,8 @@ private func selfCPUTimeSeconds() -> Double {
     print(String(format: "PASS focus fallback, hint dismissed, stationary click-through CPU delta=%.4fs/10s (<0.05s, 0.0%%)", cpu))
 }
 
-@MainActor private func pinMouse(_ pin: PinWindowController, _ type: NSEvent.EventType,
-                                 _ x: CGFloat, _ y: CGFloat, clicks: Int = 1) {
+@MainActor func pinMouse(_ pin: PinWindowController, _ type: NSEvent.EventType,
+                         _ x: CGFloat, _ y: CGFloat, clicks: Int = 1) {
     let zoom = CGFloat(pin.zoom)
     let event = NSEvent.mouseEvent(with: type, location: CGPoint(x: x * zoom, y: pin.panel.frame.height - y * zoom),
                                    modifierFlags: .option, timestamp: ProcessInfo.processInfo.systemUptime,

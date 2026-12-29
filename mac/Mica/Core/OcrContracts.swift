@@ -26,7 +26,7 @@ final class OwnedOcrOut {
             let cross = dx * Int64(ys[3] - ys[0]) - dy * Int64(xs[3] - xs[0])
             line.quad = (points[0], points[1], points[2], points[3])
             line.direction = Int32(OCR_SLANTED)
-            if cross == 0 || abs(dy) <= max(1, abs(dx) / 100) {
+            if cross == 0 || (dx > 0 && ys[3] > ys[0] && abs(dy) <= max(1, dx / 100)) {
                 ocr_horizontal_quad(&line)
             }
             line.score = source.score
@@ -53,6 +53,8 @@ protocol OcrServiceProviding {
 
 @MainActor protocol OcrPanelControlling: AnyObject {
     var hasFocus: Bool { get }
+    var isVisible: Bool { get }
+    func makeKey()
     var onFocusChange: ((Bool) -> Void)? { get set }
     var onClose: ((Bool) -> Void)? { get set }
     func show(_ image: OwnedImg?, space: CGColorSpace, beside frame: CGRect, pasteboard: NSPasteboard, direct: Bool)
