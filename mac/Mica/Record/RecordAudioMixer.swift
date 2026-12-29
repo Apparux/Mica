@@ -45,16 +45,26 @@ final class RecordAudioMixer: NSObject, AVCaptureAudioDataOutputSampleBufferDele
             guard float ? stream.mBitsPerChannel == 32 : stream.mBitsPerChannel == 16 else { return }
             let step = stream.mSampleRate / 48_000
             try sample.withAudioBufferList { buffers, _ in
+                guard buffers.count > 0 else { return }
                 let right = min(1, buffers.count - 1)
                 let stride = Int(buffers[0].mNumberChannels)
+                guard stride > 0 else { return }
                 let lane = min(1, stride - 1)
+                let bytesPerSample = float ? MemoryLayout<Float>.size : MemoryLayout<Int16>.size
+                let (frameBytes, frameOverflow) = stride.multipliedReportingOverflow(by: bytesPerSample)
+                let (required, sampleOverflow) = sample.numSamples.multipliedReportingOverflow(by: frameBytes)
+                guard !frameOverflow, !sampleOverflow, buffers[0].mData != nil,
+                      Int(buffers[0].mDataByteSize) >= required,
+                      buffers[right].mData != nil, Int(buffers[right].mDataByteSize) >= required else { return }
                 let l = buffers[0].mData!, r = buffers[right].mData!
                 for frame in 0..<sample.numSamples {
                     let i = frame * stride
-                    let pair = float
+                    let raw = float
                         ? SIMD2(l.assumingMemoryBound(to: Float.self)[i], r.assumingMemoryBound(to: Float.self)[i + lane])
                         : SIMD2(Float(l.assumingMemoryBound(to: Int16.self)[i]),
                                 Float(r.assumingMemoryBound(to: Int16.self)[i + lane])) / 32768
+                    let pair = SIMD2(max(-1, min(1, raw.x.isFinite ? raw.x : 0)),
+                                     max(-1, min(1, raw.y.isFinite ? raw.y : 0)))
                     while phase < 1 {
                         if count == samples.count {
                             head = (head + 1) % samples.count

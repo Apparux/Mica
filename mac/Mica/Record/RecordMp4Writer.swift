@@ -18,6 +18,7 @@ struct RecordTimeline {
     }
 
     mutating func setPaused(_ value: Bool, at time: CMTime) {
+        guard value != paused else { return }
         if value {
             pausePTS = time
             return

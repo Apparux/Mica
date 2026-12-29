@@ -2755,7 +2755,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
         for _ in 1...10 {
             let (panel, _) = try await freeze()
             panel.canvas.session!.escape()
-            try await Task.sleep(for: .milliseconds(300))
+            try await Task.sleep(for: .seconds(1))
         }
         return
     }

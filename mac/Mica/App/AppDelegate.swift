@@ -41,22 +41,6 @@ import AppKit
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = AppConfig.shared
-        if let index = args.firstIndex(of: "--measure-s6") {
-            guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1) else {
-                FileHandle.standardError.write(Data("Measurement needs an isolated suite and a mode.\n".utf8))
-                exit(1)
-            }
-            Task {
-                do {
-                    try await measureS6(args[index + 1])
-                    NSApp.terminate(nil)
-                } catch {
-                    FileHandle.standardError.write(Data("--measure-s6 failed: \(error)\n".utf8))
-                    exit(1)
-                }
-            }
-            return
-        }
         config.applyTheme()
         installMainMenu()
         let icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Mica")
@@ -100,7 +84,7 @@ import AppKit
             return
         }
 
-        if let index = args.firstIndex(where: { ["--measure-s2", "--measure-s3", "--measure-s4", "--measure-s5"].contains($0) }) {
+        if let index = args.firstIndex(where: { ["--measure-s2", "--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6"].contains($0) }) {
             guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1) else {
                 FileHandle.standardError.write(Data("Measurement needs an isolated suite and a mode.\n".utf8))
                 exit(1)
@@ -113,7 +97,14 @@ import AppKit
             Task {
                 do {
                     if args[index] == "--measure-s6" {
-                        try await measureS6(args[index + 1])
+                        if args[index + 1] == "latency" {
+                            try await measureEditing("latency", pins: nil, capture: { self.handle(.capture) }, preferences: { tab in
+                                self.presentSettings(tab)
+                                return self.settings!
+                            })
+                        } else {
+                            try await measureS6(args[index + 1], host: self)
+                        }
                         NSApp.terminate(nil)
                         return
                     }
@@ -452,7 +443,7 @@ import AppKit
 
     private func warn(_ keys: [String]) {
         if disabledBeforeRecording != nil { return }
-        if AppConfig.defaultsSuite != nil && args.contains(where: { ["--measure-s3", "--measure-s4", "--measure-s5"].contains($0) }) {
+        if AppConfig.defaultsSuite != nil && args.contains(where: { ["--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6"].contains($0) }) {
             FileHandle.standardError.write(Data("Measurement hotkey conflict: \(keys)\n".utf8))
             return
         }

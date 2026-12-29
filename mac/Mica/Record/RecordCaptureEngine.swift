@@ -186,7 +186,7 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
             clearRipples()
             heartbeat?.cancel()
             heartbeat = nil
-            if !value && lastTime.isValid {
+            if !value && (lastTime.isValid || latest != nil) {
                 emit(at: now)
                 startHeartbeat()
             }
