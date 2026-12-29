@@ -8,6 +8,9 @@ import os
     private let capturer = ScreenCapturer()
     let session = OverlaySessionController()
     private var capture: Task<Void, Never>?
+    private var scroll: ScrollSessionControlling?
+    private var afterScroll: (() -> Void)?
+    var isScrollActive: Bool { scroll != nil }
     private(set) var isQuickCapturing = false
     var isOverlayActive: Bool { capture != nil }
     private var layout = [CGDirectDisplayID: CGRect]()
@@ -20,6 +23,7 @@ import os
 
     override init() {
         super.init()
+        session.onLongCapture = { [weak self] request in self?.startScroll(request) }
         session.scanQr = QrScanner.scan
         session.detectPrivacy = PrivacyRedactor.detect
         session.makeQrCapsule = { items, board, scale, finish in
@@ -50,6 +54,7 @@ import os
     @objc private func updateDisplays() {
         let screens = NSScreen.screens
         let frames = Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, $0.frame) })
+        if isScrollActive && frames != layout { scroll?.close() }
         if capture != nil && frames != layout { session.teardown() }
         if countdown.secondsRemaining > 0 && frames != layout { countdown.cancel() }
         layout = frames
@@ -57,8 +62,31 @@ import os
         capturer.warmUpTopologyIfPermitted()
     }
 
+    private func startScroll(_ request: ScrollCaptureRequest) {
+        let callbacks = ScrollSessionCallbacks(
+            pasteboard: session.pasteboard ?? .general, makeOcrPanel: { OcrPanelController() },
+            onPin: session.onPin!, onSave: session.onSave!, onAutoSave: session.onAutoSave!,
+            onConfirmExit: OverlayDialogs.confirmExit, showToast: session.showToast!,
+            onEnd: { [weak self] in
+                self?.scroll = nil
+                self?.afterScroll?()
+                self?.afterScroll = nil
+            })
+        let pins = visiblePinWindowIDs?() ?? []
+        let controller = ScrollSessionController(request: request, callbacks: callbacks) { chrome in
+            ScreenCapturer.windowCandidates(includingSelfWindowIDs: chrome.union(pins))
+        }
+        scroll = controller
+        controller.start()
+    }
+
+    func endScroll(completion: @escaping () -> Void) {
+        afterScroll = completion
+        scroll?.close()
+    }
+
     func startCountdown(seconds: Int) {
-        guard capture == nil, !isQuickCapturing else { return }
+        guard capture == nil, !isQuickCapturing, !isScrollActive else { return }
         if countdown.secondsRemaining > 0 {
             countdown.captureNow()
             return
@@ -76,7 +104,7 @@ import os
     }
 
     func startCapture(mode: OverlayMode = .selection, action: AnnotationAction? = nil) {
-        guard capture == nil, !isQuickCapturing else { return }
+        guard capture == nil, !isQuickCapturing, !isScrollActive else { return }
         if countdown.secondsRemaining > 0 { countdown.cancel() }
         let screens = NSScreen.screens
         guard let cursor = DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: screens) else { return }
@@ -109,7 +137,7 @@ import os
     }
 
     func quickCapture() {
-        guard capture == nil, !isQuickCapturing else { return }
+        guard capture == nil, !isQuickCapturing, !isScrollActive else { return }
         if countdown.secondsRemaining > 0 { countdown.cancel() }
         let point = NSEvent.mouseLocation
         let screens = NSScreen.screens

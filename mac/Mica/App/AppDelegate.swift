@@ -40,7 +40,10 @@ import AppKit
         coordinator.countdown.onChange = { [weak self] in self?.refreshDelay() }
         coordinator.visiblePinWindowIDs = { [weak self] in self?.pins?.visibleWindowIDs ?? [] }
         coordinator.onPin = { [weak self] img, space, scale, frame, text, codes in
-            self?.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes)
+            guard let self else { return }
+            let zoom = self.coordinator.isScrollActive ? Float(frame.width * scale / CGFloat(img.raw.w)) : 1
+            self.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame,
+                                                 initialZoom: zoom, text: text, codes: codes)
         }
         item.menu = statusMenu
         NotificationCenter.default.addObserver(self, selector: #selector(refreshMenu),
@@ -99,6 +102,12 @@ import AppKit
         if CommandLine.arguments.contains("--recheck") || (!config.onboardingShown && !PermissionState.granted) {
             showGuide()
         }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard coordinator.isScrollActive else { return .terminateNow }
+        coordinator.endScroll { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -186,6 +195,9 @@ import AppKit
     }
 
     @objc private func refreshMenu() {
+        for item in [screenshot, recognize, quick, delay, privacy, picker, pin, preferences] {
+            item.isHidden = coordinator.isScrollActive
+        }
         privacy.title = L10n.tr("PRIVACY_CAPTURE")
         screenshot.title = title("M_CAPTURE", for: .capture)
         recognize.title = title("SC_OCR", for: .ocr)
@@ -236,6 +248,7 @@ import AppKit
     }
 
     private func presentSettings(_ tab: SettingsWindowController.Tab? = nil) {
+        guard !coordinator.isScrollActive else { return }
         if let settings {
             settings.present(tab)
             return
@@ -345,6 +358,7 @@ import AppKit
     }
 
     private func handle(_ action: HotkeyAction, seconds: Int? = nil) {
+        guard !coordinator.isScrollActive || action == .pinThrough else { return }
         switch action {
         case .pin:
             if coordinator.pinActiveOverlayIfNeeded() { return }

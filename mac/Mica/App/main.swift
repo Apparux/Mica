@@ -567,7 +567,7 @@ func requireAnnotation(_ ok: Bool, _ check: String) throws {
         let buttons = editor.toolbar.main.buttons
         let undo = buttons.first { $0.tag == -1 }!
         let redo = buttons.first { $0.tag == -2 }!
-        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -6, -7, -8, -9, -10, -3, -4, -5] &&
+        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -6, -7, -11, -8, -9, -10, -3, -4, -5] &&
                               buttons.allSatisfy { $0.image != nil && $0.target != nil }, "S2-A controls")
         func choose(_ tool: Int32) throws {
             if editor.toolbar.tool != tool { try press(buttons.first { $0.tag == tool }!) }
@@ -2242,8 +2242,9 @@ func fnv1a64(_ image: OwnedImg) -> UInt64 {
     try requireAnnotation(existingOverlaysBefore == 0 && existingOverlaysDuring == 0, "zero OverlayPanel created")
     try requireAnnotation(!picSession.isBeautifyEnabled &&
                           picSession.toolbar.beautifyButton == nil &&
-                          !picSession.toolbar.main.buttons.contains { $0.tag == AnnotationToolbarView.beautifyTag },
-                          "picture mode hides beautify button")
+                          !picSession.toolbar.main.buttons.contains {
+                              $0.tag == AnnotationToolbarView.beautifyTag || $0.tag == AnnotationToolbarView.longTag
+                          }, "picture mode hides beautify and long capture")
     let confirmBtn = picSession.toolbar.main.buttons.first { $0.tag == -5 }!
     try requireAnnotation(confirmBtn.toolTip == L10n.tr("PIN_EDIT_DONE") &&
                           confirmBtn.accessibilityLabel() == L10n.tr("PIN_EDIT_DONE"),
@@ -3084,7 +3085,7 @@ MainActor.assumeIsolated {
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
         let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c",
-                     "s4a", "s4b", "s4c", "s4d", "s5a"]
+                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
@@ -3096,10 +3097,11 @@ MainActor.assumeIsolated {
                 print("S4D_SELF_TEST_OK")
                 exit(0)
             }
-            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a"].contains(test) {
+            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b"].contains(test) {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
+                        if test == "s5b" { try checkS5B() }
                         if test == "s5a" { try await checkS5A(suite: suite) }
                         if test == "s3b" { try await checkS3B(suite: suite, desktop: desktop) }
                         if test == "s4a" { try await checkS4A(suite: suite, desktop: desktop) }

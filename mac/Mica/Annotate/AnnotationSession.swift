@@ -883,6 +883,10 @@ import MicaCore
             }
         }
         if modified {
+            if code == kVK_ANSI_L && !flags.contains(.shift) && !isPictureMode {
+                if !event.isARepeat { onAction?(.longCapture) }
+                return true
+            }
             if code == kVK_ANSI_O {
                 if !event.isARepeat { onAction?(flags.contains(.shift) ? .privacy : .ocrPanel) }
                 return true

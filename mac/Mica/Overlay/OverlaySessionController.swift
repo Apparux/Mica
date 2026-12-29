@@ -44,6 +44,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     var onSave: ((CGImage, FileNaming) throws -> Bool)?
     var onAutoSave: ((CGImage, FileNaming) -> Void)?
     var onPin: CapturePinHandler?
+    var onLongCapture: ((ScrollCaptureRequest) -> Void)?
     var makeLiveText: (() -> LiveTextControlling)?
     var showToast: ((String, CGRect) -> Void)?
     private(set) var liveText: LiveTextControlling?
@@ -313,7 +314,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                 updateCursor(NSEvent.modifierFlags)
                 render()
             case .cursorChanged: updateCursor(NSEvent.modifierFlags)
-            case .selection(.longCapture): break
+            case .selection(.longCapture): longCapture()
             case .selection(.set(let area)):
                 selection = area
                 render()
@@ -333,6 +334,19 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         guard !editor.isDrawing, editor.commitTextEdit() else { return }
         editor.onAction?(action)
+    }
+
+    private func longCapture() {
+        guard let onLongCapture, mode == .selection, !selectingText, !isSampling, !modal, drag == nil,
+              editor?.isDrawing != true, editor?.isEditingText != true else { return }
+        let area = selection ?? highlight
+        guard let request = ScrollCaptureRequest(selection: area, screens: snapshots, windows: windows,
+                                                  geometry: geometry, hand: pointer) else {
+            showToast?("LONG_TOO_SMALL", geometry.toAppKit(area))
+            return
+        }
+        teardown()
+        onLongCapture(request)
     }
 
     private func openOcr(direct: Bool) {
@@ -913,6 +927,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return true
         }
         guard drag == nil else { return false }
+        if selection == nil, mode == .selection, code == kVK_ANSI_L, control || event.modifierFlags.contains(.command),
+           !shift, !event.modifierFlags.contains(.option) {
+            if !event.isARepeat { longCapture() }
+            return true
+        }
         if selection == nil, mode != .colorPicker, control || event.modifierFlags.contains(.command),
            !event.modifierFlags.contains(.option), code == kVK_ANSI_O || (code == kVK_ANSI_C && shift) {
             selection = highlight

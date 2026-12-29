@@ -54,7 +54,7 @@ for root, dirs, files in os.walk(".."):
             )
     dirs[:] = kept
 
-features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Hotkeys", "Settings")
+features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Hotkeys", "Settings")
 declaration = re.compile(r"\b(?:class|struct|enum|protocol|actor)\s+(\w+)|[{}]")
 comments = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
 types = {feature: set() for feature in features}

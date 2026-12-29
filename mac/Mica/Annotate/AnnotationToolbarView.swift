@@ -77,9 +77,10 @@ final class AnnotationToolbarView: NSView {
     static let ocrTag = -8
     static let ocrCopyTag = -9
     static let privacyTag = -10
+    static let longTag = -11
     private static let actions = [-1: "SC_UNDO", -2: "TIP_REDO", -3: "SC_SAVE", -4: "SC_CANCEL", -5: "SC_COPY",
                                   -6: "SC_BEAUTIFY", -7: "SC_PIN", ocrTag: "TIP_OCR", ocrCopyTag: "TIP_OCRCOPY",
-                                  privacyTag: "TIP_PRIVACY"]
+                                  privacyTag: "TIP_PRIVACY", longTag: "TIP_LONG"]
     let main = AnnotationBar()
     let isPictureMode: Bool
     private(set) var beautifyButton: NSButton?
@@ -124,6 +125,8 @@ final class AnnotationToolbarView: NSView {
             let pin = main.button("", image: renderer.icon(IC_PIN), action: #selector(performAction),
                                   tag: Self.pinTag)
             pin.target = self
+            main.button("", image: renderer.icon(IC_LONG), action: #selector(performAction),
+                        tag: Self.longTag).target = self
         }
         main.button("", image: renderer.icon(IC_OCR), action: #selector(performAction), tag: Self.ocrTag).target = self
         if !isPictureMode {
@@ -149,7 +152,8 @@ final class AnnotationToolbarView: NSView {
 
     @objc private func localize() {
         let shortcuts = [-1: "  ⌘Z", -2: "  ⇧⌘Z", -3: "  ⌘S", -4: "  Esc", -5: "  ↩", -6: "  ⇧⌘B", -7: "  ⌘T",
-                         Self.ocrTag: "  ⌘O", Self.ocrCopyTag: "  ⇧⌘C", Self.privacyTag: "  ⇧⌘O"]
+                         Self.ocrTag: "  ⌘O", Self.ocrCopyTag: "  ⇧⌘C", Self.privacyTag: "  ⇧⌘O",
+                         Self.longTag: "  ⌘L"]
         for (index, button) in main.buttons.enumerated() {
             if isPictureMode && button.tag == -5 {
                 let done = L10n.tr("PIN_EDIT_DONE")
@@ -190,6 +194,7 @@ final class AnnotationToolbarView: NSView {
         case Self.ocrCopyTag: session?.onAction?(.ocrCopy)
         case Self.privacyTag: session?.onAction?(.privacy)
         case Self.pinTag: session?.onAction?(.pin)
+        case Self.longTag: session?.onAction?(.longCapture)
         default: break
         }
     }
