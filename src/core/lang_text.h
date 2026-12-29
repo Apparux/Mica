@@ -1902,6 +1902,20 @@ X(LONG_AUTO_LOST, "接不上了，请手动慢慢滚动", "接不上了，請手
   "Passt nicht: langsam scrollen", "Sin encaje: desplaza despacio")
 X(LONG_AT_END, "已到底", "已到底", "End", "末尾", "끝", "Fin", "Ende", "Fin")
 X(LONG_PAUSED, "已暂停", "已暫停", "Paused", "一時停止", "일시 중지", "En pause", "Pause", "En pausa")
+X(LONG_TIP_EDIT,
+  "编辑长图", "編輯長圖", "Edit long screenshot", "長いスクショを編集", "긴 스크린샷 편집",
+  "Modifier la capture longue", "Scroll-Screenshot bearbeiten", "Editar captura larga")
+X(LONG_TOO_SMALL,
+  "选区太小，长截图的宽和高至少需要 32 像素", "選取範圍太小，長截圖的寬和高至少需要 32 像素",
+  "The selection is too small: a scrolling capture needs at least 32 × 32 pixels",
+  "選択範囲が小さすぎます。縦横とも 32 ピクセル以上必要です", "선택 영역이 너무 작습니다. 가로세로 32픽셀 이상이어야 합니다",
+  "Sélection trop petite : il faut au moins 32 × 32 pixels", "Auswahl zu klein: mindestens 32 × 32 Pixel nötig",
+  "Selección demasiado pequeña: se necesitan al menos 32 × 32 píxeles")
+X(LONG_INIT_FAILED,
+  "长截图启动失败，请缩小选区后重试", "長截圖啟動失敗，請縮小選取範圍後重試", "Could not start scrolling capture. Try a smaller selection.",
+  "スクロールキャプチャを開始できません。選択範囲を小さくしてください", "스크롤 캡처를 시작할 수 없습니다. 영역을 줄여 다시 시도하세요",
+  "Impossible de démarrer. Réduisez la sélection et réessayez", "Scrollaufnahme konnte nicht starten. Auswahl verkleinern und erneut versuchen",
+  "No se pudo iniciar. Reduce la selección e inténtalo de nuevo")
 X(LONG_EDIT_TITLE,
   "长图标注", "長圖標註", "Annotate long screenshot", "長いスクショを編集", "긴 스크린샷 편집",
   "Annoter la capture longue", "Scroll-Screenshot bearbeiten", "Anotar captura larga")

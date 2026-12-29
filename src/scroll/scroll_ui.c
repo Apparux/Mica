@@ -19,6 +19,7 @@
 #define QUIET_TICKS 90        /* ticks before backing off to TICK_QUIET_MS */
 #define UI_THROTTLE_MS 48     /* throttle preview & bar redraws while scrolling */
 #define TIMER_GRAB 1
+#define TIMER_LONG_TIP 2
 #define HK_CANCEL 1
 #define HK_DONE 2
 ScrollUi scroll_ui;
@@ -36,6 +37,10 @@ static void long_text(bool panel);
 static void hotkeys(bool on);
 static HWND make(DWORD ex, int x, int y, int w, int h);
 static POINT bar_position(RECT rc, RECT work, int bw, int bh, int gap);
+static const WCHAR *bar_btn_tip(int id);
+static void tip_hide(void);
+static void tip_show(int id);
+static LRESULT CALLBACK tip_proc(HWND h, UINT m, WPARAM wp, LPARAM lp);
 
 static const uint8_t kHandleEdge[8] = {
     SC_EDGE_L | SC_EDGE_T, SC_EDGE_T, SC_EDGE_R | SC_EDGE_T,
@@ -477,6 +482,8 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return 1;
     if (m == WM_MOUSEACTIVATE)
         return MA_NOACTIVATE; /* the keyboard stays with the page being scrolled */
+    if (h == U.tip)
+        return tip_proc(h, m, wp, lp);
     if (h == U.view && m == WM_PAINT) {
         scroll_view_paint(h);
         return 0;
@@ -487,7 +494,15 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return DefWindowProcW(h, m, wp, lp);
     switch (m) {
     case WM_PAINT: scroll_bar_paint(h); return 0;
-    case WM_TIMER: tick(); return 0;
+    case WM_TIMER:
+        if (wp == TIMER_LONG_TIP) {
+            KillTimer(h, TIMER_LONG_TIP);
+            if (U.hover >= 0)
+                tip_show(U.hover);
+        } else if (wp == TIMER_GRAB) {
+            tick();
+        }
+        return 0;
     case WM_HOTKEY:
         LOGF("scroll", "WM_HOTKEY wp=%d", (int)wp);
         if (wp == HK_DONE && U.drag_edges)
@@ -503,6 +518,9 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (at != U.hover) {
             U.hover = at;
             scroll_bar_update();
+            tip_hide();
+            if (at >= 0)
+                SetTimer(U.bar, TIMER_LONG_TIP, 450, NULL);
         }
         TRACKMOUSEEVENT tme = {sizeof tme, TME_LEAVE, h, 0};
         TrackMouseEvent(&tme);
@@ -510,10 +528,12 @@ static LRESULT CALLBACK long_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     }
     case WM_MOUSELEAVE:
         U.hover = U.down = -1;
+        tip_hide();
         scroll_bar_update();
         return 0;
     case WM_LBUTTONDOWN:
         U.down = bar_hit(lp);
+        tip_hide();
         scroll_bar_update();
         return 0;
     case WM_LBUTTONUP: {
@@ -539,6 +559,106 @@ static HWND make(DWORD ex, int x, int y, int w, int h)
 {
     return CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | ex, LONG_CLASS, L"Mica", WS_POPUP, x, y, w, h, NULL,
                            NULL, GetModuleHandleW(NULL), NULL);
+}
+
+static const WCHAR *bar_btn_tip(int id)
+{
+    switch (id) {
+    case BT_AUTO: return T(LONG_AUTO_TIP);
+    case BT_OCR: return T(TIP_OCR);
+    case BT_OCRCOPY: return T(TIP_OCRCOPY);
+    case BT_EDIT: return T(LONG_TIP_EDIT);
+    case BT_PIN: return T(TIP_PIN);
+    case BT_SAVE: return T(TIP_SAVE);
+    case BT_CLOSE: return T(TIP_QUIT);
+    case BT_OK: return T(TIP_COPY);
+    default: return L"";
+    }
+}
+
+static LRESULT CALLBACK tip_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    if (m == WM_ERASEBKGND)
+        return 1;
+    if (m == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        RECT rc;
+        GetClientRect(h, &rc);
+        uint32_t bg = ui_pal[P_TIP_BG], ed = ui_pal[P_TIP_EDGE], fg = ui_pal[P_TIP_TEXT];
+        HBRUSH br = CreateSolidBrush(RGB(bg >> 16, bg >> 8 & 255, bg & 255));
+        FillRect(dc, &rc, br);
+        DeleteObject(br);
+        HBRUSH ebr = CreateSolidBrush(RGB(ed >> 16, ed >> 8 & 255, ed & 255));
+        FrameRect(dc, &rc, ebr);
+        DeleteObject(ebr);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(fg >> 16, fg >> 8 & 255, fg & 255));
+        HFONT font = CreateFontW(-scroll_px(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH,
+                                 ui_font_face());
+        HGDIOBJ old = SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
+        DrawTextW(dc, U.tip_text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, old);
+        if (font) DeleteObject(font);
+        EndPaint(h, &ps);
+        return 0;
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+static void tip_hide(void)
+{
+    if (U.bar)
+        KillTimer(U.bar, TIMER_LONG_TIP);
+    if (U.tip)
+        ShowWindow(U.tip, SW_HIDE);
+}
+
+static void tip_show(int id)
+{
+    const WCHAR *text = bar_btn_tip(id);
+    if (!text || !text[0] || !U.bar)
+        return;
+    lstrcpynW(U.tip_text, text, COUNTOF(U.tip_text));
+    /* The texts are the capture's, with its keys after two spaces: here only Esc and Enter work. */
+    for (WCHAR *p = U.tip_text; *p && id != BT_CLOSE; p++)
+        if (p[0] == L' ' && (id == BT_OK ? p[1] == L'/' : p[1] == L' ')) {
+            *p = 0;
+            break;
+        }
+    if (!U.tip) {
+        U.tip = make(WS_EX_TRANSPARENT, 0, 0, 1, 1);
+        if (!U.tip)
+            return;
+        SetWindowDisplayAffinity(U.tip, 0x11); /* it may stand on the region: never in the picture */
+    }
+    HDC dc = GetDC(U.tip);
+    if (!dc)
+        return;
+    HFONT font = CreateFontW(-scroll_px(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH,
+                             ui_font_face());
+    HGDIOBJ old = SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
+    SIZE size = {0, 0};
+    GetTextExtentPoint32W(dc, U.tip_text, lstrlenW(U.tip_text), &size);
+    SelectObject(dc, old);
+    if (font) DeleteObject(font);
+    ReleaseDC(U.tip, dc);
+    int tw = size.cx + scroll_px(14), th = scroll_px(24);
+    RECT br;
+    GetWindowRect(U.bar, &br);
+    RECT b = scroll_bar_button(id);
+    int cx = br.left + (b.left + b.right) / 2;
+    MONITORINFO mi = {sizeof mi};
+    GetMonitorInfoW(MonitorFromWindow(U.bar, MONITOR_DEFAULTTONEAREST), &mi);
+    int tx = CLAMPI(cx - tw / 2, mi.rcWork.left + scroll_px(4),
+                    MAXI(mi.rcWork.left + scroll_px(4), mi.rcWork.right - tw - scroll_px(4)));
+    int ty = br.bottom + scroll_px(4);
+    if (ty + th > mi.rcWork.bottom - scroll_px(4))
+        ty = br.top - th - scroll_px(4);
+    SetWindowPos(U.tip, HWND_TOPMOST, tx, ty, tw, th, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    InvalidateRect(U.tip, NULL, FALSE);
 }
 
 static void show_windows(bool show)
@@ -580,14 +700,15 @@ static void long_end_ex(bool notify)
     U.on = false;
     if (U.bar) {
         KillTimer(U.bar, TIMER_GRAB);
+        KillTimer(U.bar, TIMER_LONG_TIP);
         hotkeys(false);
     }
     if (U.reading)
         ocr_picture_hide();
     if (U.drag_edges && U.frame && GetCapture() == U.frame)
         ReleaseCapture();
-    HWND w[3] = {U.frame, U.bar, U.view};
-    for (int i = 0; i < 3; i++)
+    HWND w[4] = {U.frame, U.bar, U.view, U.tip};
+    for (int i = 0; i < 4; i++)
         if (w[i])
             DestroyWindow(w[i]);
     scroll_stitch_free();
@@ -778,6 +899,13 @@ static POINT bar_position(RECT rc, RECT work, int bw, int bh, int gap)
 /* Called by the capture, which closes right after: the selection becomes the region. */
 bool long_active(void) { return U.on; }
 
+/* The capture is still open: off the screen first, or it could be clicked behind the message. */
+static void begin_failed(const WCHAR *why)
+{
+    ShowWindow(*(HWND *)(O + OV_HWND), SW_HIDE);
+    MessageBoxW(NULL, why, L"Mica", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+}
+
 void long_begin(void)
 {
     long_end();
@@ -791,6 +919,7 @@ void long_begin(void)
          rc.left, rc.top, rc.right, rc.bottom, w, h, ocr_there);
     if (w < 32 || h < 32) {
         LOGF("scroll", "long_begin abort: too small w=%d h=%d", w, h);
+        begin_failed(T(LONG_TOO_SMALL));
         return;
     }
     POINT mid = {(rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2};
@@ -804,7 +933,8 @@ void long_begin(void)
         LOGF("scroll", "long_begin abort: stitch_start failed canvas=%d chash=%d fhash=%d phash=%d table=%d vote=%d shot=%d",
              L.canvas != NULL, L.chash != NULL, L.fhash != NULL, L.phash != NULL,
              L.table != NULL, L.vote != NULL, L.shot.px != NULL);
-        long_end();
+        long_end_ex(false);
+        begin_failed(T(LONG_INIT_FAILED));
         return;
     }
 
@@ -820,6 +950,12 @@ void long_begin(void)
 
     /* the frame: a solid accent ring + 8 handles matching the capture overlay until scrolling starts */
     U.frame = win_make_frame(LONG_CLASS, rc, frame_border_t(), WS_EX_LAYERED);
+    if (!U.frame) {
+        LOGF("scroll", "long_begin abort: frame creation failed err=%lu", (unsigned long)GetLastError());
+        long_end_ex(false);
+        begin_failed(T(LONG_INIT_FAILED));
+        return;
+    }
     frame_sync_geom();
     int gap = U.frame_t + scroll_px(6);
     /* the bar: below the region, else above it, else inside its bottom edge */
@@ -839,7 +975,8 @@ void long_begin(void)
     if (!bar_img_ok) {
         LOGF("scroll", "long_begin abort: bar=%d barimg=%d err=%lu", U.bar != NULL, U.barimg.px != NULL,
              (unsigned long)bar_err);
-        long_end();
+        long_end_ex(false);
+        begin_failed(T(LONG_INIT_FAILED));
         return;
     }
     int round = 1; /* DWMWCP_DONOTROUND: SDF rounded corners handle transparency */
