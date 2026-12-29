@@ -86,11 +86,13 @@ struct ScrollAutoDriver {
         wantMouse = false
         guard turn.delta != 0, let target else { return }
         let current = input()
+        let visibleRegion = region.intersection(target.quartzBounds)
         guard let index = current.windows.firstIndex(where: { $0.windowID == target.windowID }),
               current.windows[index].ownerPID == target.ownerPID,
               current.windows[index].quartzBounds == target.quartzBounds,
+              !visibleRegion.isEmpty,
               !current.windows[..<index].contains(where: {
-                  $0.ownerPID != getpid() && $0.quartzBounds.intersects(target.quartzBounds)
+                  $0.ownerPID != getpid() && $0.quartzBounds.intersects(visibleRegion)
               }) else {
             pause()
             warning = "MAC_LONG_TARGET"

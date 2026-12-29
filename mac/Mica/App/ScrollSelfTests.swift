@@ -228,7 +228,37 @@ private func checkScrollAuto() throws {
         Input(windows: [covered, window], cursor: point, flags: [], buttons: 0)
     }, send: { _ in preconditionFailure("covered") })
     try requireAnnotation(!driver.run.on && driver.warning == "MAC_LONG_TARGET", "target occluded")
-    print("PASS ScrollAuto turns=\(sent) bottom=960 modifier=defer mouse=defer covered=stop AX=manual Esc=pause/exit")
+
+    let region = test.request.selection
+    let occlusionPoint = CGPoint(x: region.midX, y: region.midY)
+    let targetBounds = region.insetBy(dx: -100, dy: -80)
+    let wideTarget = WindowCandidate(windowID: 8, ownerPID: 1, ownerName: "Fixture", title: "",
+                                     quartzBounds: targetBounds)
+    let outsideRegion = WindowCandidate(windowID: 10, ownerPID: 2, ownerName: "Overlay", title: "",
+                                        quartzBounds: CGRect(x: region.maxX + 20,
+                                                             y: region.minY,
+                                                             width: 40, height: 40))
+    var outsideDriver = ScrollAutoDriver(region: region)
+    try requireAnnotation(outsideDriver.start(authorized: true, sideways: false, windows: [wideTarget]) == .started,
+                          "wide target start")
+    var outsideSent = 0
+    outsideDriver.step(now: 15000, changed: false, input: {
+        Input(windows: [outsideRegion, wideTarget], cursor: occlusionPoint, flags: [], buttons: 0)
+    }, send: { _ in outsideSent += 1 })
+    try requireAnnotation(outsideSent == 1 && outsideDriver.run.on && outsideDriver.warning == nil,
+                          "occlusion outside selection sends wheel \(outsideSent) \(outsideDriver.status ?? "nil")")
+    let insideRegion = WindowCandidate(windowID: 11, ownerPID: 2, ownerName: "Overlay", title: "",
+                                       quartzBounds: CGRect(x: occlusionPoint.x - 20, y: occlusionPoint.y - 20,
+                                                            width: 40, height: 40))
+    var insideDriver = ScrollAutoDriver(region: region)
+    try requireAnnotation(insideDriver.start(authorized: true, sideways: false, windows: [wideTarget]) == .started,
+                          "covered target restart")
+    insideDriver.step(now: 15000, changed: false, input: {
+        Input(windows: [insideRegion, wideTarget], cursor: occlusionPoint, flags: [], buttons: 0)
+    }, send: { _ in preconditionFailure("covered selection") })
+    try requireAnnotation(!insideDriver.run.on && insideDriver.warning == "MAC_LONG_TARGET",
+                          "occlusion inside selection pauses")
+    print("PASS ScrollAuto turns=\(sent) outside-selection=send inside-selection=stop bottom=960 modifier=defer mouse=defer AX=manual Esc=pause/exit")
 }
 
 @MainActor func checkS5B() throws {
@@ -431,13 +461,33 @@ private func longPicture(across: Bool) throws -> (ScrollCaptureRequest, MmapImag
     try requireAnnotation(PermissionState.granted, "Screen Recording permission required for S5 --desktop")
     try requireAnnotation(screens.count == (args.contains("--single-screen") ? 1 : 2), "desktop display count")
     let cursor = DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: screens)!
+    let geometry = DisplayGeometry(screens: screens)
+    let desktop = screens.reduce(CGRect.null) { $0.union(geometry.toQuartz($1.frame)) }
+    do {
+        let originalMouse = NSEvent.mouseLocation
+        defer { _ = CGWarpMouseCursorPosition(geometry.toQuartz(AppKitPt(point: originalMouse)).point) }
+        let coordinator = CaptureCoordinator()
+        for screen in screens {
+            let center = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
+            try requireAnnotation(CGWarpMouseCursorPosition(geometry.toQuartz(AppKitPt(point: center)).point) == .success,
+                                  "warp cursor to display \(screen.displayID)")
+            try requireAnnotation(DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: screens)?.displayID ==
+                                  screen.displayID, "cursor display \(screen.displayID)")
+            coordinator.startCapture()
+            let serial = coordinator.captureSerial
+            let pending = coordinator.prepareTask
+            coordinator.session.teardown()
+            try requireAnnotation(pending?.isCancelled == true && coordinator.prepareTask == nil &&
+                                  coordinator.captureSerial > serial,
+                                  "cancel pending prepare on display \(screen.displayID)")
+        }
+        print("PASS CaptureCoordinator prepareTask=cancelled across \(screens.count) rapid display retriggers")
+    }
     let capturer = ScreenCapturer()
     let overlay = OverlaySessionController()
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
     overlay.pasteboard = board
-    let geometry = DisplayGeometry(screens: screens)
-    let desktop = screens.reduce(CGRect.null) { $0.union(geometry.toQuartz($1.frame)) }
     var snapshots = [DisplaySnapshot]()
     overlay.prepare(screens: screens)
     overlay.begin(geometry: geometry, desktop: desktop, mode: .selection)
@@ -453,6 +503,11 @@ private func longPicture(across: Bool) throws -> (ScrollCaptureRequest, MmapImag
     }
     guard let snap = overlay.snapSession else { throw AnnotationFailure(check: "desktop snap") }
     try requireAnnotation(snap.detectedScreens == screens.count && snap.usesAX == trusted, "desktop panel and AX")
+    overlay.prepare(screens: [cursor])
+    overlay.updateWindows(snap.windows, cursor: cursor)
+    try requireAnnotation(snap.detectedScreens == screens.count,
+                          "incremental prepare keeps both visible panels renderable")
+    print("PASS OverlaySessionController prepare=incremental dual-screen render=PASS")
     for screen in snapshots {
         let rect = screen.quartzFrame
         let point = CGPoint(x: rect.midX, y: rect.midY)

@@ -8,6 +8,8 @@ import os
     private let capturer = ScreenCapturer()
     let session = OverlaySessionController()
     private var capture: Task<Void, Never>?
+    private(set) var captureSerial = 0
+    private(set) var prepareTask: Task<Void, Never>?
     private var scroll: ScrollSessionControlling?
     private var scrollEditor: ScrollEditWindowController?
     private var afterScroll: (() -> Void)?
@@ -39,6 +41,9 @@ import os
             return editor
         }
         session.onEnd = { [weak self] in
+            self?.captureSerial += 1
+            self?.prepareTask?.cancel()
+            self?.prepareTask = nil
             self?.capture?.cancel()
             self?.capture = nil
         }
@@ -122,6 +127,10 @@ import os
 
     func startCapture(mode: OverlayMode = .selection, action: AnnotationAction? = nil) {
         guard capture == nil, !isQuickCapturing, !isScrollActive else { return }
+        prepareTask?.cancel()
+        prepareTask = nil
+        captureSerial += 1
+        let serial = captureSerial
         if countdown.secondsRemaining > 0 { countdown.cancel() }
         let screens = NSScreen.screens
         guard let cursor = DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: screens) else { return }
@@ -130,12 +139,17 @@ import os
         let desktop = screens.reduce(CGRect.null) { $0.union(geometry.toQuartz($1.frame)) }
         let pinIDs = visiblePinWindowIDs?() ?? []
         session.begin(geometry: geometry, desktop: desktop, mode: mode, action: action)
-        capture = Task(priority: .high) {
-            Task { @MainActor in
-                await Task.yield()
-                guard capture != nil else { return }
-                session.prepare(screens: [cursor])
+        prepareTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self else { return }
+            guard !Task.isCancelled, self.captureSerial == serial, self.capture != nil else {
+                if self.captureSerial == serial { self.prepareTask = nil }
+                return
             }
+            self.session.prepare(screens: [cursor])
+            if self.captureSerial == serial { self.prepareTask = nil }
+        }
+        capture = Task(priority: .high) {
             do {
                 try await capturer.capture(interval: interval, geometry: geometry, screens: screens, cursor: cursor,
                                            visiblePinWindowIDs: pinIDs,
@@ -143,7 +157,14 @@ import os
                     session.updateWindows(candidates, cursor: cursor)
                 })
             } catch {
-                if Task.isCancelled { return }
+                if Task.isCancelled {
+                    if captureSerial == serial {
+                        prepareTask?.cancel()
+                        prepareTask = nil
+                        capture = nil
+                    }
+                    return
+                }
                 session.teardown()
                 NSApp.presentError(error)
             }

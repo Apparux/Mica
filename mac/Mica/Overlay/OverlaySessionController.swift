@@ -63,11 +63,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private var overText = false
 
     func prepare(screens: [NSScreen]) {
-        panels = Dictionary(uniqueKeysWithValues: screens.map { screen in
-            let panel = panels[screen.displayID] ?? OverlayPanel()
+        for screen in screens {
+            let panel = panel(for: screen.displayID)
             if !panel.isVisible { panel.canvas.prepareDimensions(screen) }
-            return (screen.displayID, panel)
-        })
+        }
     }
 
     func begin(geometry: DisplayGeometry, desktop: CGRect, mode: OverlayMode, action: AnnotationAction? = nil) {
@@ -640,7 +639,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         for screen in snapshots {
             let local = rect.offsetBy(dx: -screen.quartzFrame.minX, dy: -screen.quartzFrame.minY)
-            let canvas = panels[screen.displayID]!.canvas
+            let canvas = panel(for: screen.displayID).canvas
             canvas.render(rect: local, editing: editing,
                           dimensions: screen.displayID == start?.displayID ? dimensions : nil,
                           safeTop: screen.safeTopInset)
