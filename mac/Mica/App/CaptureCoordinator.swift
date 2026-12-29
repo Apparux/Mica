@@ -10,6 +10,12 @@ import os
     private var capture: Task<Void, Never>?
     private(set) var captureSerial = 0
     private(set) var prepareTask: Task<Void, Never>?
+    private(set) var recording: RecordSessionControlling?
+    var makeRecording: (RecordRequest, RecordSessionCallbacks) -> RecordSessionControlling = {
+        RecordSessionController(request: $0, callbacks: $1)
+    }
+    var onRecordChange: (() -> Void)?
+    private var afterRecording: (() -> Void)?
     private var scroll: ScrollSessionControlling?
     private var scrollEditor: ScrollEditWindowController?
     private var afterScroll: (() -> Void)?
@@ -17,6 +23,7 @@ import os
     private(set) var isQuickCapturing = false
     var isOverlayActive: Bool { capture != nil }
     private var layout = [CGDirectDisplayID: CGRect]()
+    private var scales = [CGDirectDisplayID: CGFloat]()
     private let files = DispatchQueue(label: "io.github.dark-hxx.Mica.save", qos: .utility)
     var visiblePinWindowIDs: (() -> Set<CGWindowID>)?
     var onPin: CapturePinHandler? {
@@ -26,6 +33,7 @@ import os
 
     override init() {
         super.init()
+        session.onRecord = { [weak self] request in self?.startRecording(request) }
         session.onLongCapture = { [weak self] request in self?.startScroll(request) }
         session.scanQr = QrScanner.scan
         session.detectPrivacy = PrivacyRedactor.detect
@@ -58,16 +66,50 @@ import os
     }
 
     @objc private func updateDisplays() {
-        let screens = NSScreen.screens
+        displayLayoutChanged(NSScreen.screens)
+        capturer.warmUpTopologyIfPermitted()
+    }
+
+    func displayLayoutChanged(_ screens: [NSScreen]) {
         let frames = Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, $0.frame) })
+        let newScales = Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, $0.backingScaleFactor) })
+        if frames != layout || newScales != scales { recording?.interrupt() }
+        scales = newScales
         if isScrollActive && frames != layout { scroll?.close() }
         if capture != nil && frames != layout { session.teardown() }
         if countdown.secondsRemaining > 0 && frames != layout { countdown.cancel() }
         layout = frames
-        capturer.warmUpTopologyIfPermitted()
+    }
+
+    private func startRecording(_ request: RecordRequest) {
+        guard recording == nil, !isScrollActive, !isQuickCapturing else { return }
+        let callbacks = RecordSessionCallbacks(
+            pasteboard: session.pasteboard ?? .general,
+            onState: { [weak self] _ in self?.onRecordChange?() },
+            onEnd: { [weak self] _ in
+                guard let self else { return }
+                recording = nil
+                onRecordChange?()
+                afterRecording?()
+                afterRecording = nil
+            },
+            showMessage: { OcrToastPanel.show($0, near: request.geometry.toAppKit(request.selection)) })
+        let controller = makeRecording(request, callbacks)
+        recording = controller
+        controller.start()
+    }
+
+    func toggleRecording() {
+        guard let recording else {
+            performOnSelection(.selection(.record(.mp4)))
+            return
+        }
+        if recording.state.live { return recording.stop() }
+        OcrToastPanel.show("REC_BUSY", near: NSScreen.screens[0].frame)
     }
 
     private func startScroll(_ request: ScrollCaptureRequest) {
+        guard recording == nil else { return }
         let callbacks = ScrollSessionCallbacks(
             pasteboard: session.pasteboard ?? .general, makeOcrPanel: { OcrPanelController() },
             onPin: session.onPin!, onSave: session.onSave!, onAutoSave: session.onAutoSave!,
@@ -95,7 +137,12 @@ import os
         controller.start()
     }
 
-    func endScroll(completion: @escaping () -> Void) -> NSApplication.TerminateReply {
+    func endSessions(completion: @escaping () -> Void) -> NSApplication.TerminateReply {
+        if let recording {
+            afterRecording = completion
+            recording.stop()
+            return .terminateLater
+        }
         if let editor = scrollEditor {
             guard editor.windowShouldClose(editor.window!) else { return .terminateCancel }
             editor.close()
@@ -108,7 +155,7 @@ import os
     }
 
     func startCountdown(seconds: Int) {
-        guard capture == nil, !isQuickCapturing, !isScrollActive else { return }
+        guard recording == nil, capture == nil, !isQuickCapturing, !isScrollActive else { return }
         if countdown.secondsRemaining > 0 {
             countdown.captureNow()
             return
@@ -126,7 +173,7 @@ import os
     }
 
     func startCapture(mode: OverlayMode = .selection, action: AnnotationAction? = nil) {
-        guard capture == nil, !isQuickCapturing, !isScrollActive else { return }
+        guard recording == nil, capture == nil, !isQuickCapturing, !isScrollActive else { return }
         prepareTask?.cancel()
         prepareTask = nil
         captureSerial += 1
@@ -172,6 +219,7 @@ import os
     }
 
     func performOnSelection(_ action: AnnotationAction) {
+        guard recording == nil else { return }
         if isOverlayActive {
             session.performOnSelection(action)
             return
@@ -180,7 +228,7 @@ import os
     }
 
     func quickCapture() {
-        guard capture == nil, !isQuickCapturing, !isScrollActive else { return }
+        guard recording == nil, capture == nil, !isQuickCapturing, !isScrollActive else { return }
         if countdown.secondsRemaining > 0 { countdown.cancel() }
         let point = NSEvent.mouseLocation
         let screens = NSScreen.screens

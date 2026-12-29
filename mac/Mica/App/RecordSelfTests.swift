@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -380,4 +381,243 @@ private func checkRecordBackpressure(in dir: URL) throws {
         try await checkRecordMP4(in: dir, fps: fps, seconds: fps == 60 ? 600 : 1)
     }
     print("PASS first video PTS anchor, pre-video audio dropped, immutable ripple source, dual mix and mute")
+}
+
+@MainActor private func recordingRequest(_ format: RecordFormat, width: Int = 192, height: Int = 108) throws -> RecordRequest {
+    let screen = NSScreen.screens[0]
+    let geometry = DisplayGeometry(screens: NSScreen.screens)
+    let display = geometry.toQuartz(screen.frame)
+    let scale = screen.backingScaleFactor
+    let size = CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
+    let area = CGRect(x: floor(display.midX - size.width / 2), y: floor(display.midY - size.height / 2),
+                      width: size.width, height: size.height)
+    let snapshot = DisplaySnapshot(displayID: screen.displayID, appKitFrame: screen.frame, quartzFrame: display,
+                                   safeTopInset: 0, scale: scale, colorSpace: .sRGB, cgImage: recordImage(try recordFrame()))
+    return RecordRequest(format: format, selection: area, screens: [snapshot], geometry: geometry)!
+}
+
+@MainActor private func waitRecord(_ stage: String, _ condition: () -> Bool) async throws {
+    let end = ContinuousClock.now + .seconds(15)
+    while !condition() {
+        try requireAnnotation(.now < end, "timeout waiting for \(stage)")
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
+@MainActor private func recordKey(_ code: Int) throws {
+    var event: EventRef?
+    guard CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed),
+                      GetCurrentEventTime(), 0, &event) == noErr, let event else {
+        throw AnnotationFailure(check: "record key")
+    }
+    defer { ReleaseEvent(event) }
+    var key = EventHotKeyID(signature: 0x4d524543, id: UInt32(code))
+    try requireAnnotation(SetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                            MemoryLayout<EventHotKeyID>.size, &key) == noErr &&
+                          SendEventToEventTarget(event, GetApplicationEventTarget()) == noErr, "Carbon record \(code)")
+}
+
+@MainActor private func checkRecordEntry() throws {
+    let frame = try recordFrame()
+    for picture in [true, false] {
+        let editor = AnnotationSession(baseImg: MicaSurface.copyFromBGRA(pixelBuffer: frame)!,
+                                       colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, scale: 1,
+                                       annotations: [], isPictureMode: picture)!
+        let buttons = editor.toolbar.main.buttons.filter { [-12, -13].contains($0.tag) }
+        try requireAnnotation(buttons.map(\.tag) == (picture ? [] : [-12, -13]), "record toolbar \(picture)")
+        var received = [RecordFormat]()
+        editor.onAction = { if case .selection(.record(let format)) = $0 { received.append(format) } }
+        for button in buttons { try press(button) }
+        for flag in [NSEvent.ModifierFlags.command, .control] {
+            for code in [kVK_ANSI_R, kVK_ANSI_G] {
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [flag, .shift], timestamp: 0,
+                                             windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                                             isARepeat: false, keyCode: UInt16(code))!
+                try requireAnnotation(editor.keyDown(event) == !picture, "picture shortcut \(code) \(picture)")
+            }
+        }
+        try requireAnnotation(received == (picture ? [] : [.mp4, .gif, .mp4, .gif, .mp4, .gif]), "toolbar and shortcuts")
+    }
+    let overlay = OverlaySessionController()
+    let area = CGRect(x: 0, y: 0, width: 192, height: 108)
+    overlay.makeEditor = { AnnotationSession(baseImg: $0, colorSpace: $1, scale: $2, annotations: [], isPictureMode: false) }
+    var format: RecordFormat?
+    overlay.onRecord = { format = $0.format }
+    overlay.begin(geometry: DisplayGeometry(primaryHeight: 108), desktop: area, mode: .selection,
+                  action: .selection(.record(.gif)))
+    defer { overlay.teardown() }
+    overlay.present(DisplaySnapshot(displayID: 1, appKitFrame: area.offsetBy(dx: -12000, dy: -12000),
+                                    quartzFrame: area, safeTopInset: 0, scale: 1, colorSpace: .sRGB, cgImage: recordImage(frame)))
+    let select = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                  windowNumber: 0, context: nil, characters: "a", charactersIgnoringModifiers: "a",
+                                  isARepeat: false, keyCode: UInt16(kVK_ANSI_A))!
+    try requireAnnotation(overlay.keyDown(select) && format == .gif && !overlay.hasActiveEscapeHotKey,
+                          "pending recording starts on selection and releases overlay")
+    print("PASS toolbar IC_REC/IC_GIF, Shift+Cmd/Ctrl R/G, disabled in picture mode, pending selection")
+}
+
+@MainActor private func checkRecordSettings(_ dir: URL) throws {
+    let settings = SettingsWindowController()
+    defer { settings.close() }
+    let window = try checkSettingsLayout(settings)
+    settings.select(.record)
+    let page = window.contentView as! RecordSettingsView
+    page.setDirectory(dir.path)
+    page.videoRate.selectItem(at: 2)
+    page.gifRate.selectItem(at: 0)
+    page.audio.selectItem(at: 3)
+    page.countdown.state = .off
+    page.clickFX.state = .on
+    page.cursor.state = .off
+    try press(page.cursor)
+    try requireAnnotation(!page.clickFX.isEnabled && RecordConfig.current ==
+                          RecordConfig(directory: dir.path, fps: 60, gifFPS: 10, countdown: 0, cursor: false,
+                                       clickFX: true, audio: .both), "all seven persisted controls")
+    page.destination.selectItem(at: 0)
+    try press(page.destination)
+    try requireAnnotation(RecordConfig.current.directory.isEmpty, "follow screenshot directory")
+    page.resetPage()
+    try requireAnnotation(page.clickFX.isEnabled && RecordConfig.current == RecordConfig(), "reset recording settings")
+    try press(page.shortcuts)
+    try requireAnnotation(window.contentView is HotkeysSettingsView && HotkeyAction.allCases.count == 11 &&
+                          AppConfig.shared[.record] == "none", "record shortcut page")
+    print("PASS S6B tabs=8x8 hotkeys=11 record settings persistence, reset and shortcut link")
+}
+
+@MainActor private func checkRecordToast(_ board: NSPasteboard) throws -> URL {
+    guard let toast = RecordToastPanel.current, toast.isVisible, toast.buttons.count == 4,
+          let string = board.string(forType: .fileURL), let url = URL(string: string) else {
+        throw AnnotationFailure(check: "saved recording file URL and Toast")
+    }
+    defer { toast.close() }
+    var actions = [URL]()
+    toast.reveal = { actions.append($0) }
+    toast.play = { actions.append($0) }
+    board.clearContents()
+    for (i, button) in toast.buttons.enumerated() {
+        try requireAnnotation(button.toolTip?.isEmpty == false, "toast action \(i)")
+        try press(button)
+        if i == 0 { try requireAnnotation(board.string(forType: .fileURL) == string, "copy recording file") }
+    }
+    try requireAnnotation(actions == [url, url] && board.string(forType: .string) == url.path, "reveal/play/copy path")
+    return url
+}
+
+private func playableMovie(_ url: URL) async throws -> CGImage {
+    let asset = AVURLAsset(url: url)
+    let (playable, duration) = try await asset.load(.isPlayable, .duration)
+    try requireAnnotation(playable && duration.seconds > 0, "playable MP4 \(duration.seconds)")
+    return try await AVAssetImageGenerator(asset: asset).image(at: .zero).image
+}
+
+@MainActor func checkS6B(suite: String) async throws {
+    let config = AppConfig.shared
+    let saved = config.defaults.persistentDomain(forName: suite)
+    let board = NSPasteboard.withUniqueName()
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer {
+        RecordToastPanel.current?.close()
+        board.releaseGlobally()
+        config.defaults.setPersistentDomain(saved ?? [:], forName: suite)
+        L10n.reload()
+        try? FileManager.default.removeItem(at: dir)
+    }
+    try checkRecordEntry()
+    try checkRecordSettings(dir)
+    config.onboardingShown = true
+    config[.pin] = "none"
+    config[.capture] = "none"
+    config[.record] = "Cmd+Ctrl+Alt+Shift+8"
+    let delegate = AppDelegate()
+    delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+    let menu = delegate.statusMenu
+    delegate.menuNeedsUpdate(menu)
+    let coordinator = delegate.coordinator
+    coordinator.session.pasteboard = board
+    defer {
+        delegate.hotkeys.isTemporarilyDisabled = true
+        NSApp.mainMenu = nil
+    }
+    let entry = menu.items.first { $0.representedObject as? HotkeyAction == .record }!
+    try requireAnnotation(!entry.isHidden && delegate.hotkeys.status[.record] == .registered, "idle recording hotkey")
+    let request = try recordingRequest(.mp4)
+    let frame = try recordFrame()
+    coordinator.makeRecording = { request, callbacks in
+        RecordSessionController(request: request, callbacks: callbacks) { engine in
+            let settings = engine.configuration(cursor: true)
+            try requireAnnotation(settings.queueDepth == 4 && settings.width == 192 && settings.height == 108 &&
+                                  settings.sourceRect == request.sourceRect && settings.colorSpaceName == CGColorSpace.sRGB &&
+                                  settings.showsCursor && settings.excludesCurrentProcessAudio, "SCStream configuration")
+            engine.video.sync { engine.receive(frame, at: RecordCaptureEngine.now) }
+        }
+    }
+    for reason in ["cancel", "stop-sharing", "display", "sleep", "hotkey", "discard", "quit"] {
+        RecordConfig.current = RecordConfig(directory: dir.path, countdown: 3, clickFX: true)
+        coordinator.session.onRecord?(request)
+        guard let controller = coordinator.recording as? RecordSessionController else {
+            throw AnnotationFailure(check: "record factory")
+        }
+        let controls = controller.bar.controls
+        try requireAnnotation(controller.state == .ready && controls[.audio] != nil && controller.keys[kVK_Return] != nil &&
+                              controller.keys[kVK_Escape] != nil && entry.isHidden, "ready keys and menu")
+        controller.perform(.format, index: 1)
+        try requireAnnotation(controller.request.format == .gif && controller.bar.controls[.audio] == nil, "silent GIF")
+        controller.perform(.format, index: 0)
+        try recordKey(kVK_Return)
+        try requireAnnotation(controller.state == .countdown && controller.keys[kVK_Escape] != nil, "countdown")
+        if reason == "cancel" {
+            try recordKey(kVK_Escape)
+            try await waitRecord("cancel") { controller.ended }
+            try requireAnnotation(coordinator.recording == nil && controller.keys.isEmpty &&
+                                  (try FileManager.default.contentsOfDirectory(atPath: dir.path)).isEmpty, "cancel cleanup")
+            continue
+        }
+        try recordKey(kVK_Return)
+        try await waitRecord("first frame") { controller.engine?.hasFrame == true || controller.ended }
+        guard let url = controller.engine?.url else { throw AnnotationFailure(check: "first frame \(reason)") }
+        try requireAnnotation(controller.state == .recording && Set(controller.keys.keys) == [kVK_ANSI_P] &&
+                              menu.item(withTitle: L10n.tr("REC_TRAY_PAUSE"))?.isHidden == false &&
+                              menu.items.contains { !$0.isHidden && $0.title.hasPrefix(L10n.tr("REC_TRAY_END")) },
+                              "recording keys and menu")
+        coordinator.quickCapture()
+        coordinator.startCountdown(seconds: 3)
+        coordinator.startCapture()
+        try requireAnnotation(!coordinator.isQuickCapturing && coordinator.countdown.secondsRemaining == 0 &&
+                              !coordinator.isOverlayActive, "recording mutual exclusion")
+        if reason == "stop-sharing" {
+            try recordKey(kVK_ANSI_P)
+            try requireAnnotation(controller.state == .paused && controller.keys[kVK_Escape] == nil &&
+                                  menu.item(withTitle: L10n.tr("REC_TRAY_RESUME"))?.isHidden == false, "pause and menu")
+            try recordKey(kVK_ANSI_P)
+            try requireAnnotation(controller.state == .recording, "resume")
+            controller.engine?.click(CGPoint(x: request.selection.midX, y: request.selection.midY), right: true)
+            try requireAnnotation(controller.engine?.hasRippleTimer == true, "click driver started")
+            try await waitRecord("ripple timer suspended") { controller.engine?.hasRippleTimer == false }
+        }
+        var quit = false
+        switch reason {
+        case "stop-sharing": controller.engine?.captureStopped()
+        case "display": coordinator.displayLayoutChanged([])
+        case "sleep": NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
+        case "hotkey": delegate.hotkeys.trigger(.record, fullscreen: false)
+        case "quit":
+            let reply = coordinator.endSessions { quit = true }
+            try requireAnnotation(reply == .terminateLater && !quit, "termination waits for finalization")
+        default: try press(controller.bar.controls[.discard]!)
+        }
+        try await waitRecord(reason) { [weak engine = controller.engine] in controller.ended && engine == nil }
+        try requireAnnotation(controller.keys.isEmpty && !controller.bar.isVisible && coordinator.recording == nil &&
+                              !entry.isHidden && quit == (reason == "quit"), "release \(reason)")
+        if reason == "discard" {
+            try requireAnnotation(!FileManager.default.fileExists(atPath: url.path) && RecordToastPanel.current == nil,
+                                  "discard removes file and suppresses toast")
+            continue
+        }
+        let copied = try checkRecordToast(board)
+        let image = try await playableMovie(url)
+        try requireAnnotation(copied.path == url.path && image.width == 192 && image.height == 108, "saved \(reason)")
+        print("PASS recording \(reason) playable MP4 \(image.width)x\(image.height) pasteboard=URL toast=4 released=YES")
+    }
+    print("PASS ready/countdown/live/paused/saving, Carbon Return/Esc/Ctrl-Shift-P, mutual exclusion, cancel/discard")
 }

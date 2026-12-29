@@ -1,0 +1,219 @@
+import AVFoundation
+import ScreenCaptureKit
+
+final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
+    let video = DispatchQueue(label: "RecordVideoQueue", qos: .userInitiated)
+    private let request: RecordRequest
+    private let config: RecordConfig
+    private let fps: Int
+    private let mp4: RecordMp4Writer?
+    private let gif: RecordGifEncoder?
+    private var stream: SCStream?
+    private var latest: CVPixelBuffer?
+    private var lastTime = CMTime.invalid
+    private var ripples = RecordClickRipple()
+    private var rippleTimer: DispatchSourceTimer?
+    private var heartbeat: DispatchSourceTimer?
+    private var closing = false
+    private var interrupted = false
+    let url: URL
+    var onInterrupt: (@MainActor () -> Void)?
+    var onMicrophoneUnavailable: (@MainActor () -> Void)?
+
+    init(request: RecordRequest, config: RecordConfig, url: URL) throws {
+        self.request = request
+        self.config = config
+        self.url = url
+        fps = request.format == .mp4 ? config.fps : config.gifFPS
+        mp4 = request.format == .mp4
+            ? try RecordMp4Writer(url: url, width: request.width, height: request.height, fps: fps, audio: config.audio != .off)
+            : nil
+        gif = request.format == .gif
+            ? try RecordGifEncoder(url: url, width: request.width, height: request.height, fps: fps)
+            : nil
+    }
+
+    static var now: CMTime { CMClockGetTime(CMClockGetHostTimeClock()) }
+    private var timeline: RecordTimeline { mp4?.timeline ?? gif!.timeline }
+    var duration: TimeInterval { video.sync { timeline.elapsed(at: Self.now).seconds } }
+    var hasFrame: Bool { video.sync { lastTime.isValid } }
+    var hasRippleTimer: Bool { video.sync { rippleTimer != nil } }
+
+    func configuration(cursor: Bool) -> SCStreamConfiguration {
+        let settings = SCStreamConfiguration()
+        settings.sourceRect = request.sourceRect
+        settings.width = request.width
+        settings.height = request.height
+        settings.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fps))
+        settings.pixelFormat = kCVPixelFormatType_32BGRA
+        settings.colorSpaceName = CGColorSpace.sRGB
+        settings.queueDepth = 4
+        settings.showsCursor = cursor
+        settings.capturesAudio = mp4 != nil && config.audio.systemAudio
+        settings.excludesCurrentProcessAudio = true
+        settings.sampleRate = 48_000
+        settings.channelCount = 2
+        return settings
+    }
+
+    func start() async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        try Task.checkCancellation()
+        guard let display = content.displays.first(where: { $0.displayID == request.displayID }),
+              let selfApp = content.applications.first(where: { $0.processID == getpid() }) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        let filter = SCContentFilter(display: display, excludingApplications: [selfApp], exceptingWindows: [])
+        if #available(macOS 14.2, *) { filter.includeMenuBar = true }
+        let settings = configuration(cursor: config.cursor)
+        let capture = SCStream(filter: filter, configuration: settings, delegate: self)
+        try capture.addStreamOutput(self, type: .screen, sampleHandlerQueue: video)
+        if let mixer = mp4?.mixer {
+            if settings.capturesAudio {
+                try capture.addStreamOutput(self, type: .audio, sampleHandlerQueue: mixer.queue)
+            }
+            if config.audio.microphone && !mixer.startMicrophone() {
+                await onMicrophoneUnavailable?()
+            }
+        }
+        try Task.checkCancellation()
+        stream = capture
+        try await capture.startCapture()
+    }
+
+    func updateCursor(_ enabled: Bool) async throws {
+        try await stream?.updateConfiguration(configuration(cursor: enabled))
+        if !enabled { video.sync { clearRipples() } }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        autoreleasepool { captureStopped() }
+    }
+
+    func captureStopped() {
+        video.async { [weak self] in self?.interrupt() }
+    }
+
+    private func interrupt() {
+        guard !closing, !interrupted else { return }
+        interrupted = true
+        Task { @MainActor [weak self] in self?.onInterrupt?() }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        autoreleasepool {
+            if type == .audio {
+                mp4?.mixer?.ingest(sample, microphone: false, at: sample.presentationTimeStamp)
+                return
+            }
+            guard type == .screen, sample.isValid, sample.dataReadiness == .ready,
+                  let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+                      as? [[SCStreamFrameInfo: Any]],
+                  info.first?[.status] as? Int == SCFrameStatus.complete.rawValue,
+                  let frame = sample.imageBuffer else { return }
+            receive(frame, at: sample.presentationTimeStamp)
+        }
+    }
+
+    func receive(_ frame: CVPixelBuffer, at time: CMTime) {
+        dispatchPrecondition(condition: .onQueue(video))
+        guard !closing, !interrupted else { return }
+        latest = frame
+        emit(at: time)
+        if heartbeat == nil && lastTime.isValid && !timeline.paused { startHeartbeat() }
+    }
+
+    private func emit(at time: CMTime) {
+        guard let latest, !timeline.paused, !closing, !interrupted else { return }
+        if lastTime.isValid, (time - lastTime).seconds < 0.5 / Double(fps) { return }
+        do {
+            let written = try mp4?.append(latest, at: time, ripples: ripples)
+                ?? gif!.submit(latest, at: time, ripples: ripples)
+            if written { lastTime = time }
+        } catch {
+            interrupt()
+        }
+    }
+
+    private func startHeartbeat() {
+        let timer = DispatchSource.makeTimerSource(queue: video)
+        timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(25))
+        timer.setEventHandler { [weak self] in
+            autoreleasepool {
+                guard let self, (Self.now - self.lastTime).seconds >= 0.95 else { return }
+                self.emit(at: Self.now)
+            }
+        }
+        heartbeat = timer
+        timer.resume()
+    }
+
+    func click(_ position: CGPoint, right: Bool) {
+        let time = Self.now
+        video.async { [weak self] in
+            guard let self, !self.closing, !self.timeline.paused, self.request.selection.contains(position) else { return }
+            let point = CGPoint(x: position.x - self.request.selection.minX, y: position.y - self.request.selection.minY)
+            self.ripples.add(at: point, scale: self.request.scale, right: right, time: time)
+            guard self.rippleTimer == nil else { return }
+            let timer = DispatchSource.makeTimerSource(queue: self.video)
+            timer.schedule(deadline: .now(), repeating: 1.0 / Double(self.fps), leeway: .milliseconds(1))
+            timer.setEventHandler { [weak self] in
+                autoreleasepool {
+                    guard let self else { return }
+                    let time = Self.now
+                    self.ripples.expire(at: time)
+                    self.emit(at: time)
+                    if !self.ripples.active { self.clearRipples() }
+                }
+            }
+            self.rippleTimer = timer
+            timer.resume()
+        }
+    }
+
+    private func clearRipples() {
+        rippleTimer?.cancel()
+        rippleTimer = nil
+        ripples = RecordClickRipple()
+    }
+
+    func setPaused(_ value: Bool) {
+        video.sync {
+            let now = Self.now
+            mp4?.setPaused(value, at: now)
+            gif?.setPaused(value, at: now)
+            clearRipples()
+            heartbeat?.cancel()
+            heartbeat = nil
+            if !value && lastTime.isValid {
+                emit(at: now)
+                startHeartbeat()
+            }
+        }
+    }
+
+    func setMuted(_ muted: Bool) { mp4?.mixer?.setMuted(muted) }
+
+    func finish(save: Bool, at time: CMTime) async throws -> RecordResult? {
+        video.sync {
+            closing = true
+            clearRipples()
+            heartbeat?.cancel()
+            heartbeat = nil
+        }
+        if let stream {
+            try? await stream.stopCapture()
+            try? stream.removeStreamOutput(self, type: .screen)
+            if mp4 != nil && config.audio.systemAudio { try? stream.removeStreamOutput(self, type: .audio) }
+            self.stream = nil
+        }
+        video.sync { latest = nil }
+        guard save else {
+            mp4?.cancel()
+            gif?.cancel()
+            return nil
+        }
+        if let mp4 { return try await mp4.finish(at: time) }
+        return try gif!.close(at: time)
+    }
+}

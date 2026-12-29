@@ -118,7 +118,7 @@ private func panelFixture() -> CGImage {
             try requireAnnotation(CaptureDetectMode.current == .elements && menu.indexOfSelectedItem == 0, "detect reset")
         }
     }
-    print(String(format: "S5A panels=%d cuts=PASS lock=PASS noAX=PASS queries=200 P95=%.6fms tabs=7x8", list.boxes.count, p95))
+    print(String(format: "S5A panels=%d cuts=PASS lock=PASS noAX=PASS queries=200 P95=%.6fms tabs=8x8", list.boxes.count, p95))
 }
 
 private struct ScrollFixture {

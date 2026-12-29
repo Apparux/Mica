@@ -28,6 +28,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         case beautify = "C_BEAUTIFY_HEAD"
         case pin = "SC_G_PIN"
         case ocr = "TAB_OCR"
+        case record = "P_RECORD"
         case hotkeys = "TAB_HOTKEYS"
 
         @MainActor var label: String {
@@ -164,6 +165,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         case .beautify: page = BeautifySettingsView()
         case .pin: page = PinSettingsView()
         case .ocr: page = OcrSettingsView()
+        case .record:
+            let recording = RecordSettingsView()
+            recording.onHotkeys = { [weak self] in self?.select(.hotkeys) }
+            page = recording
         case .hotkeys:
             let keys = HotkeysSettingsView()
             keys.onRecording = onRecording

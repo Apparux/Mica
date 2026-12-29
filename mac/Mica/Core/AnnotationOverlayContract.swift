@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import MicaCore
 
 struct AnnotationEdges: OptionSet {
@@ -26,12 +27,24 @@ enum AnnotationAction {
     case save, exit, copy, pin, sample, toolChanged, canvasFailed, cursorChanged
     case ocrPanel, ocrCopy, privacy
     enum Selection {
-        case set(CGRect), longCapture
+        case set(CGRect), longCapture, record(RecordFormat)
     }
 
     case selection(Selection)
     static func selection(_ rect: CGRect) -> Self { .selection(.set(rect)) }
     static let longCapture = Self.selection(.longCapture)
+}
+
+extension RecordFormat {
+    static func shortcut(_ event: NSEvent) -> Self? {
+        let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
+        guard flags == [.shift, .command] || flags == [.shift, .control] else { return nil }
+        switch Int(event.keyCode) {
+        case kVK_ANSI_R: return .mp4
+        case kVK_ANSI_G: return .gif
+        default: return nil
+        }
+    }
 }
 
 struct AnnotationDesktop {

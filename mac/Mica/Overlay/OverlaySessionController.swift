@@ -44,6 +44,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     var onSave: ((CGImage, FileNaming) throws -> Bool)?
     var onAutoSave: ((CGImage, FileNaming) -> Void)?
     var onPin: CapturePinHandler?
+    var onRecord: ((RecordRequest) -> Void)?
     var onLongCapture: ((ScrollCaptureRequest) -> Void)?
     var makeLiveText: (() -> LiveTextControlling)?
     var showToast: ((String, CGRect) -> Void)?
@@ -314,6 +315,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
                 render()
             case .cursorChanged: updateCursor(NSEvent.modifierFlags)
             case .selection(.longCapture): longCapture()
+            case .selection(.record(let format)): record(format)
             case .selection(.set(let area)):
                 selection = area
                 render()
@@ -333,6 +335,18 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         }
         guard !editor.isDrawing, editor.commitTextEdit() else { return }
         editor.onAction?(action)
+    }
+
+    private func record(_ format: RecordFormat) {
+        guard let onRecord, mode == .selection, !selectingText, !isSampling, !modal, drag == nil,
+              editor?.isDrawing != true, editor?.isEditingText != true else { return }
+        let area = selection ?? highlight
+        guard let request = RecordRequest(format: format, selection: area, screens: snapshots, geometry: geometry) else {
+            showToast?("MAC_REC_TOO_SMALL", geometry.toAppKit(area))
+            return
+        }
+        teardown()
+        onRecord(request)
     }
 
     private func longCapture() {
@@ -926,6 +940,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return true
         }
         guard drag == nil else { return false }
+        if mode == .selection, let format = RecordFormat.shortcut(event) {
+            if !event.isARepeat { record(format) }
+            return true
+        }
         if selection == nil, mode == .selection, code == kVK_ANSI_L, control || event.modifierFlags.contains(.command),
            !shift, !event.modifierFlags.contains(.option) {
             if !event.isARepeat { longCapture() }

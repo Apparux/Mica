@@ -18,15 +18,15 @@ let args = CommandLine.arguments
     defer {
         for key in ["mac_onboarding_shown", "theme", "lang", "hotkey", "copy_hotkey", "quick_hotkey",
                     "delay_hotkey", "pick_hotkey", "ocr_hotkey", "ocr_copy_hotkey", "pin_hotkey",
-                    "toggle_hotkey", "through_hotkey", "hotkeys_warned"] {
+                    "toggle_hotkey", "through_hotkey", "record_hotkey", "hotkeys_warned"] {
             defaults.set(saved?[key], forKey: key)
         }
     }
     try expect(config.lang == "auto" && config.theme == "auto" && !config.onboardingShown, "first launch")
     try expect(config.hotkeysWarned.isEmpty && !config.blockFullscreen, "hotkey defaults")
     try expect(HotkeyAction.allCases.map { config[$0] } ==
-               ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none"],
-               "ten bindings")
+               ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none", "none"],
+               "eleven bindings")
     try expect(defaults.string(forKey: "file_name") == "Mica_yyyy-MM-dd_HH-mm-ss" &&
                defaults.string(forKey: "last_dir") == "" && defaults.string(forKey: "save_dir") == "" &&
                defaults.integer(forKey: "app_title") == 0 && defaults.integer(forKey: "capture_delay") == 3 &&
@@ -567,7 +567,7 @@ func requireAnnotation(_ ok: Bool, _ check: String) throws {
         let buttons = editor.toolbar.main.buttons
         let undo = buttons.first { $0.tag == -1 }!
         let redo = buttons.first { $0.tag == -2 }!
-        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -6, -7, -11, -8, -9, -10, -3, -4, -5] &&
+        try requireAnnotation(buttons.map(\.tag) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, -1, -2, -6, -7, -11, -12, -13, -8, -9, -10, -3, -4, -5] &&
                               buttons.allSatisfy { $0.image != nil && $0.target != nil }, "S2-A controls")
         func choose(_ tool: Int32) throws {
             if editor.toolbar.tool != tool { try press(buttons.first { $0.tag == tool }!) }
@@ -2307,84 +2307,10 @@ func fnv1a64(_ image: OwnedImg) -> UInt64 {
     print(String(format: "VERIFY_M7 cases=%d hash1x=%016llx hash2x=%016llx picture_mode=PASS",
                  parity.cases, parity.hash1x, parity.hash2x))
 
-    // 5. Preferences 7 tabs × 8 languages layout check, dual palette 1..12 persistence & reset, and toolbar Shift+Cmd+B
+    // 5. Preferences 8 tabs × 8 languages layout check, dual palette 1..12 persistence & reset, and toolbar Shift+Cmd+B
     let settings = SettingsWindowController()
     defer { settings.close() }
-    try requireAnnotation(SettingsWindowController.Tab.allCases == [.general, .capture, .annotation, .beautify,
-                                                                     .pin, .ocr, .hotkeys], "seven preference tabs")
-    settings.present(.general)
-    guard let win = settings.window else { throw AnnotationFailure(check: "settings window") }
-
-    func verifyNoOverflow(in root: NSView, context: String) throws {
-        let bounds = root.bounds.insetBy(dx: -1.5, dy: -1.5)
-        var tips = Set<String>()
-        func walk(_ view: NSView) throws {
-            guard !view.isHidden else { return }
-            if let tip = view.toolTip { tips.insert(tip) }
-            if view !== root {
-                let frame = view.convert(view.bounds, to: root)
-                try requireAnnotation(bounds.contains(frame),
-                                      "overflow in \(context): \(type(of: view)) frame=\(frame) root=\(root.bounds)")
-            }
-            if let field = view as? NSTextField, field.maximumNumberOfLines == 1 || field.usesSingleLineMode,
-               field.lineBreakMode != .byTruncatingMiddle {
-                let needed = ceil((field.stringValue as NSString).size(withAttributes: [.font: field.font!]).width)
-                try requireAnnotation(field.bounds.width + 4 >= needed,
-                                      "text clipped in \(context): '\(field.stringValue)' \(field.bounds.width) < \(needed)")
-            }
-            if let button = view as? NSButton, !(view is NSPopUpButton), !button.title.isEmpty {
-                let font = button.font ?? .systemFont(ofSize: 13)
-                let needed = ceil((button.title as NSString).size(withAttributes: [.font: font]).width)
-                try requireAnnotation(button.bounds.width + 4 >= needed,
-                                      "button clipped in \(context): '\(button.title)' \(button.bounds.width) < \(needed)")
-            }
-            if let popup = view as? NSPopUpButton, let item = popup.selectedItem {
-                let needed = ceil((item.title as NSString).size(withAttributes: [.font: popup.font!]).width) + 20
-                try requireAnnotation(popup.bounds.width >= needed,
-                                      "popup clipped in \(context): '\(item.title)' \(popup.bounds.width) < \(needed)")
-            }
-            for child in view.subviews { try walk(child) }
-        }
-        try walk(root)
-        if win.title == SettingsWindowController.Tab.annotation.label {
-            for key in ["MAC_ANNO_QUICK_MARK_TIP", "MAC_ANNO_CAP_REMEMBER_TIP", "MAC_ANNO_CLIP_SEL_TIP"] {
-                let value = L10n.tr(key)
-                try requireAnnotation(!value.isEmpty && value != key && tips.contains(value), "missing tip \(context) \(key)")
-            }
-        }
-    }
-
-    let requiredShortcutKeys = ["⌘1–⌘9", "⌘Z / ⇧⌘Z", "⌘E", "⇧⌘B", "⌘B / ⌘I / ⌘U", "+ / -", "⌫",
-                                "⌘O", "⇧⌘C", "⇧⌘O", "⌘A"]
-    for language in L10n.languages {
-        AppConfig.shared.lang = language
-        let tabButtons = settings.tabButtons
-        try requireAnnotation(tabButtons.count == 7, "7 tab buttons \(language)")
-        var previousMaxX: CGFloat = 0
-        for btn in tabButtons {
-            let needed = ceil((btn.title as NSString).size(withAttributes: [.font: btn.font!]).width)
-            let inWin = btn.convert(btn.bounds, to: nil)
-            try requireAnnotation(!btn.title.isEmpty && btn.bounds.width >= needed &&
-                                  inWin.minX >= 60 && inWin.maxX <= win.frame.width - 8 &&
-                                  inWin.minX >= previousMaxX,
-                                  "tab bar clipped \(language): '\(btn.title)' frame=\(inWin) win=\(win.frame.width)")
-            previousMaxX = inWin.maxX
-        }
-        for (tab, button) in zip(SettingsWindowController.Tab.allCases, tabButtons) {
-            try press(button)
-            win.layoutIfNeeded()
-            win.displayIfNeeded()
-            try requireAnnotation(win.title == tab.label, "tab selection \(language)/\(tab.rawValue)")
-            guard let content = win.contentView else { throw AnnotationFailure(check: "content \(tab)") }
-            try verifyNoOverflow(in: content, context: "\(language)/\(tab.rawValue)")
-        }
-        let builtIn = HotkeysSettingsView.builtInShortcuts()
-        for key in requiredShortcutKeys {
-            try requireAnnotation(builtIn.contains { $0.keys == key && !$0.description.isEmpty && !$0.description.hasPrefix("MAC_") },
-                                  "missing built-in shortcut \(key) in \(language)")
-        }
-    }
-    AppConfig.shared.lang = "zh-Hans"
+    let win = try checkSettingsLayout(settings)
 
     // BeautifySettingsView appearance, click + arrow keys, and reset
     settings.select(.beautify)
@@ -2527,7 +2453,7 @@ func fnv1a64(_ image: OwnedImg) -> UInt64 {
     win.cancelOperation(nil)
     try requireAnnotation(!win.isVisible && win.contentView == nil, "settings Escape teardown")
     print("PASS annotation settings 3 Mac tooltips × 8 languages")
-    print("PASS 7 preference tabs × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
+    print("PASS 8 preference tabs × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
 }
 
 private extension AnnotationSettingsView.SwatchCanvasView {
@@ -2542,6 +2468,85 @@ private extension AnnotationSettingsView.SwatchCanvasView {
         default: break
         }
     }
+}
+
+@MainActor func checkSettingsLayout(_ settings: SettingsWindowController) throws -> NSWindow {
+    try requireAnnotation(SettingsWindowController.Tab.allCases == [.general, .capture, .annotation, .beautify,
+                                                                     .pin, .ocr, .record, .hotkeys], "eight preference tabs")
+    settings.present(.general)
+    guard let win = settings.window else { throw AnnotationFailure(check: "settings window") }
+
+    func verifyNoOverflow(in root: NSView, context: String) throws {
+        let bounds = root.bounds.insetBy(dx: -1.5, dy: -1.5)
+        var tips = Set<String>()
+        func walk(_ view: NSView) throws {
+            guard !view.isHidden else { return }
+            if let tip = view.toolTip { tips.insert(tip) }
+            if view !== root {
+                let frame = view.convert(view.bounds, to: root)
+                try requireAnnotation(bounds.contains(frame),
+                                      "overflow in \(context): \(type(of: view)) frame=\(frame) root=\(root.bounds)")
+            }
+            if let field = view as? NSTextField, field.maximumNumberOfLines == 1 || field.usesSingleLineMode,
+               field.lineBreakMode != .byTruncatingMiddle {
+                let needed = ceil((field.stringValue as NSString).size(withAttributes: [.font: field.font!]).width)
+                try requireAnnotation(field.bounds.width + 4 >= needed,
+                                      "text clipped in \(context): '\(field.stringValue)' \(field.bounds.width) < \(needed)")
+            }
+            if let button = view as? NSButton, !(view is NSPopUpButton), !button.title.isEmpty {
+                let font = button.font ?? .systemFont(ofSize: 13)
+                let needed = ceil((button.title as NSString).size(withAttributes: [.font: font]).width)
+                try requireAnnotation(button.bounds.width + 4 >= needed,
+                                      "button clipped in \(context): '\(button.title)' \(button.bounds.width) < \(needed)")
+            }
+            if let popup = view as? NSPopUpButton, let item = popup.selectedItem {
+                let needed = ceil((item.title as NSString).size(withAttributes: [.font: popup.font!]).width) + 20
+                try requireAnnotation(popup.bounds.width >= needed,
+                                      "popup clipped in \(context): '\(item.title)' \(popup.bounds.width) < \(needed)")
+            }
+            for child in view.subviews { try walk(child) }
+        }
+        try walk(root)
+        if win.title == SettingsWindowController.Tab.annotation.label {
+            for key in ["MAC_ANNO_QUICK_MARK_TIP", "MAC_ANNO_CAP_REMEMBER_TIP", "MAC_ANNO_CLIP_SEL_TIP"] {
+                let value = L10n.tr(key)
+                try requireAnnotation(!value.isEmpty && value != key && tips.contains(value), "missing tip \(context) \(key)")
+            }
+        }
+    }
+
+    let requiredShortcutKeys = ["⌘1–⌘9", "⌘Z / ⇧⌘Z", "⌘E", "⇧⌘B", "⌘B / ⌘I / ⌘U", "+ / -", "⌫",
+                                "⌘O", "⇧⌘C", "⇧⌘O", "⌘A", "⇧⌘R", "⇧⌘G", "⌃⇧P"]
+    for language in L10n.languages {
+        AppConfig.shared.lang = language
+        let tabButtons = settings.tabButtons
+        try requireAnnotation(tabButtons.count == 8, "8 tab buttons \(language)")
+        var previousMaxX: CGFloat = 0
+        for btn in tabButtons {
+            let needed = ceil((btn.title as NSString).size(withAttributes: [.font: btn.font!]).width)
+            let inWin = btn.convert(btn.bounds, to: nil)
+            try requireAnnotation(!btn.title.isEmpty && btn.bounds.width >= needed &&
+                                  inWin.minX >= 60 && inWin.maxX <= win.frame.width - 8 &&
+                                  inWin.minX >= previousMaxX,
+                                  "tab bar clipped \(language): '\(btn.title)' frame=\(inWin) win=\(win.frame.width)")
+            previousMaxX = inWin.maxX
+        }
+        for (tab, button) in zip(SettingsWindowController.Tab.allCases, tabButtons) {
+            try press(button)
+            win.layoutIfNeeded()
+            win.displayIfNeeded()
+            try requireAnnotation(win.title == tab.label, "tab selection \(language)/\(tab.rawValue)")
+            guard let content = win.contentView else { throw AnnotationFailure(check: "content \(tab)") }
+            try verifyNoOverflow(in: content, context: "\(language)/\(tab.rawValue)")
+        }
+        let builtIn = HotkeysSettingsView.builtInShortcuts()
+        for key in requiredShortcutKeys {
+            try requireAnnotation(builtIn.contains { $0.keys == key && !$0.description.isEmpty && !$0.description.hasPrefix("MAC_") },
+                                  "missing built-in shortcut \(key) in \(language)")
+        }
+    }
+    AppConfig.shared.lang = "zh-Hans"
+    return win
 }
 
 @MainActor private func checkS2DDesktop(suite: String) async throws {
@@ -3085,7 +3090,7 @@ MainActor.assumeIsolated {
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
         let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c",
-                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a"]
+                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
@@ -3097,10 +3102,11 @@ MainActor.assumeIsolated {
                 print("S4D_SELF_TEST_OK")
                 exit(0)
             }
-            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a"].contains(test) {
+            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b"].contains(test) {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
+                        if test == "s6b" { try await checkS6B(suite: suite) }
                         if test == "s6a" { try await checkS6A(suite: suite) }
                         if test == "s5a" || test == "s5" { try await checkS5A(suite: suite) }
                         if test == "s5b" || test == "s5" { try checkS5B() }

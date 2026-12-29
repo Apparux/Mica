@@ -1405,7 +1405,7 @@ private func selfCPUTimeSeconds() -> Double {
         for tab in SettingsWindowController.Tab.allCases {
             settings.select(tab)
             win.layoutIfNeeded()
-            try requirePin(settings.tabButtons.count == 7 && settings.tabButtons.allSatisfy {
+            try requirePin(settings.tabButtons.count == 8 && settings.tabButtons.allSatisfy {
                 let rect = $0.convert($0.bounds, to: nil)
                 return rect.minX >= 60 && rect.maxX <= win.frame.width - 8
             }, "tabs in \(language)/\(tab)")
@@ -1445,7 +1445,7 @@ private func selfCPUTimeSeconds() -> Double {
     try requirePin(manager.pins.allSatisfy { $0.panel.level == .floating && $0.panel.hasShadow &&
                                             $0.currentBorderWidth > 0 } && buttons.prefix(2).allSatisfy { $0.state == .on },
                    "reset all pins")
-    print("PASS 7 tabs × 8 languages \(widths.joined(separator: " ")) pt, pin settings ↔ menus, reset, no text/shelf controls")
+    print("PASS 8 tabs × 8 languages \(widths.joined(separator: " ")) pt, pin settings ↔ menus, reset, no text/shelf controls")
 }
 
 @MainActor private func checkPinBars(_ manager: PinManager, desktop: Bool) async throws {

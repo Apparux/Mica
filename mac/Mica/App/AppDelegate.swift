@@ -13,6 +13,9 @@ import AppKit
     private lazy var quick = NSMenuItem()
     private lazy var delay = NSMenuItem()
     private lazy var picker = NSMenuItem()
+    private lazy var record = NSMenuItem()
+    private lazy var pauseRecord = NSMenuItem()
+    private lazy var endRecord = NSMenuItem()
     private lazy var pin = NSMenuItem()
     private lazy var pinsGroup = NSMenuItem()
     private lazy var restorePins = NSMenuItem()
@@ -25,7 +28,15 @@ import AppKit
     private lazy var quit = NSMenuItem()
     let hotkeys = GlobalHotkeyManager()
     let statusMenu = NSMenu()
-    private lazy var coordinator = CaptureCoordinator()
+    private(set) lazy var coordinator: CaptureCoordinator = {
+        let capture = CaptureCoordinator()
+        capture.onRecordChange = { [weak self] in
+            guard let self else { return }
+            if self.coordinator.recording?.state == .ready { self.settings?.close() }
+            if !self.statusMenu.items.isEmpty { self.refreshMenu() }
+        }
+        return capture
+    }()
     private lazy var guide = PermissionGuideWindowController { [weak self] in self?.restart() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -115,7 +126,7 @@ import AppKit
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        return coordinator.endScroll { sender.reply(toApplicationShouldTerminate: true) }
+        return coordinator.endSessions { sender.reply(toApplicationShouldTerminate: true) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -126,11 +137,15 @@ import AppKit
         defer { refreshMenu() }
         guard menu.items.isEmpty else { return }
         for (entry, action) in [(screenshot, HotkeyAction.capture), (recognize, .ocr),
-                                (quick, .quickCapture), (picker, .colorPicker)] {
+                                (quick, .quickCapture), (picker, .colorPicker), (record, .record)] {
             entry.target = self
             entry.action = #selector(menuCapture(_:))
             entry.representedObject = action
         }
+        pauseRecord.target = self
+        pauseRecord.action = #selector(togglePause)
+        endRecord.target = self
+        endRecord.action = #selector(stopRecording)
         privacy.target = self
         privacy.action = #selector(menuPrivacy)
         pin.target = self
@@ -147,8 +162,8 @@ import AppKit
         preferences.keyEquivalent = ","
         quit.action = #selector(NSApplication.terminate(_:))
         quit.keyEquivalent = "q"
-        menu.items = [screenshot, recognize, quick, delay, privacy, picker, pin, restorePins, pinsGroup, .separator(),
-                      permission, disable, preferences, .separator(), quit]
+        menu.items = [screenshot, recognize, quick, delay, privacy, picker, record, pauseRecord, endRecord,
+                      pin, restorePins, pinsGroup, .separator(), permission, disable, preferences, .separator(), quit]
     }
 
     private func title(_ key: String, for action: HotkeyAction) -> String {
@@ -203,9 +218,15 @@ import AppKit
     }
 
     @objc private func refreshMenu() {
-        for item in [screenshot, recognize, quick, delay, privacy, picker, pin, preferences] {
-            item.isHidden = coordinator.isScrollActive
+        let state = coordinator.recording?.state
+        for item in [screenshot, recognize, quick, delay, privacy, picker, pin, preferences, record] {
+            item.isHidden = coordinator.isScrollActive || state != nil
         }
+        record.title = title("P_RECORD", for: .record)
+        pauseRecord.title = L10n.tr(state == .paused ? "REC_TRAY_RESUME" : "REC_TRAY_PAUSE")
+        endRecord.title = title("REC_TRAY_END", for: .record)
+        pauseRecord.isHidden = state?.live != true
+        endRecord.isHidden = state?.live != true
         privacy.title = L10n.tr("PRIVACY_CAPTURE")
         screenshot.title = title("M_CAPTURE", for: .capture)
         recognize.title = title("SC_OCR", for: .ocr)
@@ -256,7 +277,7 @@ import AppKit
     }
 
     private func presentSettings(_ tab: SettingsWindowController.Tab? = nil) {
-        guard !coordinator.isScrollActive else { return }
+        guard coordinator.recording == nil, !coordinator.isScrollActive else { return }
         if let settings {
             settings.present(tab)
             return
@@ -349,6 +370,9 @@ import AppKit
         pins?.closeAll()
     }
 
+    @objc private func togglePause() { coordinator.recording?.togglePause() }
+    @objc private func stopRecording() { coordinator.recording?.stop() }
+
     @objc private func menuPrivacy() {
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(180)) {
             guard PermissionState.granted else {
@@ -367,6 +391,10 @@ import AppKit
 
     private func handle(_ action: HotkeyAction, seconds: Int? = nil) {
         guard !coordinator.isScrollActive || action == .pinThrough else { return }
+        if coordinator.recording != nil && action != .pinThrough {
+            if action == .record { coordinator.toggleRecording() }
+            return
+        }
         switch action {
         case .pin:
             if coordinator.pinActiveOverlayIfNeeded() { return }
@@ -380,7 +408,7 @@ import AppKit
                 pins?.handleThroughHotkey()
             }
             return
-        case .capture, .captureAndCopy, .quickCapture, .delayedCapture, .colorPicker, .ocr, .ocrCopy:
+        case .capture, .captureAndCopy, .quickCapture, .delayedCapture, .colorPicker, .ocr, .ocrCopy, .record:
             break
         }
         guard PermissionState.granted else {
@@ -396,6 +424,7 @@ import AppKit
         case .colorPicker: coordinator.startCapture(mode: .colorPicker)
         case .ocr: coordinator.performOnSelection(.ocrPanel)
         case .ocrCopy: coordinator.performOnSelection(.ocrCopy)
+        case .record: coordinator.toggleRecording()
         case .pin, .togglePins, .pinThrough: break
         }
     }

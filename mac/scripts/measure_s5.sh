@@ -275,7 +275,7 @@ shared = sp.check_output(["swift", "run", "-c", "release", "check_shared"])
 golden = Path("tools/checks/shared/shared_golden.txt").read_bytes()
 check("M7 shared", f"check_shared={len(shared.splitlines())}/{len(golden.splitlines())}",
       shared == golden and len(shared.splitlines()) == len(golden.splitlines()))
-snap = re.search(r"S5A panels=(\d+) cuts=PASS lock=PASS noAX=PASS queries=200 P95=([0-9.]+)ms tabs=7x8", output)
+snap = re.search(r"S5A panels=(\d+) cuts=PASS lock=PASS noAX=PASS queries=200 P95=([0-9.]+)ms tabs=8x8", output)
 check("M7 controls", snap[0] if snap else "missing S5A summary", snap is not None and float(snap[2]) < 1)
 history = ("s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c", "s4a", "s4b", "s4c", "s4d")
 for test in history:

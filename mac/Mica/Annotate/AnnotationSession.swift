@@ -883,6 +883,10 @@ import MicaCore
             }
         }
         if modified {
+            if !isPictureMode, let format = RecordFormat.shortcut(event) {
+                if !event.isARepeat { onAction?(.selection(.record(format))) }
+                return true
+            }
             if code == kVK_ANSI_L && !flags.contains(.shift) && !isPictureMode {
                 if !event.isARepeat { onAction?(.longCapture) }
                 return true

@@ -11,6 +11,7 @@ enum HotkeyAction: String, CaseIterable {
     case pin = "pin_hotkey"
     case togglePins = "toggle_hotkey"
     case pinThrough = "through_hotkey"
+    case record = "record_hotkey"
 }
 
 struct HotkeyBinding: Equatable {
