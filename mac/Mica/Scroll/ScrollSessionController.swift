@@ -232,9 +232,10 @@ extension ScrollSessionCallbacks {
             for panel in [frame, bar, preview] { panel.orderOut(nil) }
         }
         do {
-            guard let picture = ScrollQueue.shared.sync(execute: { engine.picture(detach: action == .edit) })
+            let edit = action == .edit && callbacks.onOpenEditor != nil
+            guard let picture = ScrollQueue.shared.sync(execute: { engine.picture(detach: edit) })
             else { throw CocoaError(.fileReadTooLarge) }
-            if action == .edit {
+            if edit {
                 finish(edit: picture)
                 return
             }
@@ -290,9 +291,9 @@ extension ScrollSessionCallbacks {
             await launch?.value
             if let stream { try? await stream.stopCapture() }
             stream = nil
+            lastUpdate = nil
             if let engine { ScrollQueue.shared.sync { engine.release() } }
             self.engine = nil
-            lastUpdate = nil
             if let edit, let open = callbacks.onOpenEditor {
                 open(request, edit, callbacks)
                 return

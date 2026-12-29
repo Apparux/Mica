@@ -3085,7 +3085,7 @@ MainActor.assumeIsolated {
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
         let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c",
-                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b"]
+                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
@@ -3097,12 +3097,14 @@ MainActor.assumeIsolated {
                 print("S4D_SELF_TEST_OK")
                 exit(0)
             }
-            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b"].contains(test) {
+            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5"].contains(test) {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
-                        if test == "s5b" { try checkS5B() }
-                        if test == "s5a" { try await checkS5A(suite: suite) }
+                        if test == "s5a" || test == "s5" { try await checkS5A(suite: suite) }
+                        if test == "s5b" || test == "s5" { try checkS5B() }
+                        if test == "s5c" || test == "s5" { try checkS5C() }
+                        if test == "s5" && desktop { try await checkS5Desktop() }
                         if test == "s3b" { try await checkS3B(suite: suite, desktop: desktop) }
                         if test == "s4a" { try await checkS4A(suite: suite, desktop: desktop) }
                         if test == "s4b" { try await checkS4B(suite: suite, desktop: desktop) }

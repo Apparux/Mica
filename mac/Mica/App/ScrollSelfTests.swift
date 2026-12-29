@@ -271,3 +271,290 @@ private func checkScrollAuto() throws {
                           request(CGRect(x: 0, y: 0, width: 15, height: 80)) == nil, "cross-screen crop and minimum")
     print("S5B cases=6 diff=0 auto=PASS manual=PASS release=PASS")
 }
+
+private func longPicture(across: Bool) throws -> (ScrollCaptureRequest, MmapImageBuffer) {
+    try ScrollQueue.shared.sync {
+        let step = across ? 144 : 96
+        let fixture = try ScrollFixture(across: across, distance: step * 30)
+        defer { fixture.engine.release() }
+        for frame in 0...30 { fixture.show(frame * step) }
+        try requireAnnotation(fixture.engine.preview()?.faded == true && scroll_state.across == across, "10-screen thumb")
+        guard let result = fixture.engine.picture(detach: true) else { throw AnnotationFailure(check: "detach") }
+        let width = across ? 4800 : 480, height = across ? 320 : 3200
+        try requireAnnotation(result.width == width && result.height == height, "10 screens \(result.width)x\(result.height)")
+        let source = fixture.page.raw
+        for y in 0..<height {
+            try requireAnnotation(memcmp(result.pixels + y * width, source.px + y * Int(source.w), width * 4) == 0,
+                                  "10-screen row \(y)")
+        }
+        return (fixture.request, result)
+    }
+}
+
+@MainActor private func testCallbacks(_ board: NSPasteboard, end: @escaping () -> Void) -> ScrollSessionCallbacks {
+    ScrollSessionCallbacks(pasteboard: board, makeOcrPanel: { OcrPanelController() },
+                           onPin: { _, _, _, _, _, _ in preconditionFailure("unexpected pin") },
+                           onSave: { _, _ in throw AnnotationFailure(check: "unexpected save") },
+                           onAutoSave: { _, _ in preconditionFailure("unexpected save") },
+                           onConfirmExit: { false }, showToast: { print("Scroll error \($0) at \($1)") }, onEnd: end)
+}
+
+@MainActor private func cropAndPaint(_ canvas: ScrollEditCanvasView) throws {
+    let full = canvas.crop
+    canvas.setFrameSize(CGSize(width: 1080, height: 710))
+    canvas.zoom(to: 0.2, at: .zero)
+    canvas.startCrop()
+    let rect = canvas.viewRect(full)
+    canvas.begin(at: rect.origin)
+    canvas.drag(to: CGPoint(x: rect.minX + 3, y: rect.minY + 4), end: true)
+    canvas.begin(at: CGPoint(x: rect.maxX, y: rect.maxY))
+    canvas.drag(to: CGPoint(x: rect.maxX - 6, y: rect.maxY - 7), end: true)
+    try requireAnnotation(canvas.crop == full && !canvas.canUndo, "non-destructive preview")
+    canvas.applyCrop()
+    let crop = CGRect(x: 15, y: 20, width: full.width - 45, height: full.height - 55)
+    try requireAnnotation(canvas.crop == crop && canvas.canUndo, "four edges \(canvas.crop)")
+    canvas.select(.mosaicBrush)
+    let region = canvas.viewRect(crop)
+    canvas.begin(at: CGPoint(x: region.minX + 12, y: region.minY + 6))
+    canvas.drag(to: CGPoint(x: region.minX + 15, y: region.minY + 40), end: true)
+}
+
+@MainActor func checkS5C() throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    var ended = false
+    weak var owner: MmapImageBuffer?
+    let editor = try autoreleasepool {
+        let (request, picture) = try longPicture(across: false)
+        owner = picture
+        return ScrollEditWindowController(request: request, picture: picture, callbacks: testCallbacks(board) { ended = true })
+    }
+    let canvas = editor.canvas
+    try requireAnnotation(owner != nil && canvas.viewport.height < canvas.crop.height, "mmap handoff")
+    try cropAndPaint(canvas)
+    let crop = canvas.crop
+    let expected = try owner!.owned()
+    let brush = [POINT(x: 75, y: 50), POINT(x: 90, y: 220)]
+    let block = RECT(left: 135, top: 70, right: 246, bottom: 161)
+    DrawQueue.sync {
+        expected.withSurf { dst in
+            var original = Surf(px: owner!.pixels, stride: dst.stride, ox: 0, oy: 0, clip: dst.clip)
+            d_mosaic_brush(&dst, &original, brush, 2, 20)
+        }
+    }
+    canvas.select(.mosaic)
+    let origin = canvas.viewRect(crop).origin
+    canvas.begin(at: CGPoint(x: origin.x + 24, y: origin.y + 10))
+    canvas.drag(to: CGPoint(x: origin.x + 46, y: origin.y + 28), end: true)
+    DrawQueue.sync {
+        var destination = Surf(px: expected.raw.px, stride: expected.raw.w, ox: 0, oy: 0,
+                               clip: RECT(left: 0, top: 0, right: expected.raw.w, bottom: expected.raw.h))
+        var original = destination
+        d_mosaic(&destination, &original, block, 10)
+    }
+    func compare(_ pixels: UnsafePointer<UInt32>, _ rect: CGRect, _ reference: UnsafePointer<UInt32>) throws {
+        let x = Int(rect.minX), y = Int(rect.minY), w = Int(rect.width)
+        for row in 0..<Int(rect.height) {
+            try requireAnnotation(memcmp(pixels + row * w, reference + (row + y) * 480 + x, w * 4) == 0,
+                                  "pixel mismatch row \(row) in \(rect)")
+        }
+    }
+    let annotated = canvas.render(crop)!
+    try compare(annotated.pixels, crop, expected.raw.px)
+    for _ in 0..<3 { canvas.changeHistory(redo: false) }
+    try requireAnnotation(canvas.crop.size == CGSize(width: 480, height: 3200) && !canvas.canUndo, "undo crop")
+    let plain = canvas.render(canvas.crop)!
+    try compare(plain.pixels, canvas.crop, owner!.pixels)
+    for _ in 0..<3 { canvas.changeHistory(redo: true) }
+    try requireAnnotation(canvas.crop == crop && !canvas.canRedo, "redo crop")
+    canvas.setFrameSize(CGSize(width: 171, height: 97))
+    canvas.zoom(to: 1, at: .zero)
+    canvas.scroll(dx: -48, dy: -71)
+    let slice = canvas.viewport
+    let preview = canvas.render(slice)!
+    try requireAnnotation(preview.width == 171 && preview.height == 97 && slice.minY > 20, "slice \(slice)")
+    try compare(preview.pixels, slice, expected.raw.px)
+    let anchor = CGPoint(x: 40, y: 30)
+    let before = canvas.viewport
+    canvas.zoom(to: 8, at: anchor)
+    try requireAnnotation(canvas.zoom == 4 && canvas.viewport.minX == before.minX + 30, "cursor zoom")
+    canvas.resetZoom()
+    canvas.begin(at: .zero, middle: true)
+    canvas.drag(to: CGPoint(x: 500, y: 500), end: true)
+    try requireAnnotation(canvas.offset == .zero && canvas.zoom == 1, "middle pan and reset")
+    for tool in ScrollEditTool.allCases where tool != .mosaic && tool != .mosaicBrush {
+        canvas.select(tool)
+        canvas.begin(at: CGPoint(x: 18, y: 21))
+        if tool == .text {
+            let text = canvas.subviews.compactMap { $0 as? NSTextView }.first!
+            text.setMarkedText("拼", selectedRange: NSRange(location: 1, length: 0),
+                               replacementRange: NSRange(location: NSNotFound, length: 0))
+            try requireAnnotation(!canvas.finishText(commit: true), "IME guard")
+            text.unmarkText()
+            text.string = "长图\nMica"
+            try requireAnnotation(canvas.finishText(commit: true), "text commit")
+        }
+        canvas.drag(to: CGPoint(x: 106, y: 72), shift: true, end: true)
+        let tile = canvas.render(canvas.viewport)!
+        let first = canvas.viewport
+        try requireAnnotation(memcmp(tile.pixels, annotated.pixels, 4) == 0, "\(tool) outside")
+        let whole = canvas.render(crop)!
+        try requireAnnotation(memcmp(whole.pixels, annotated.pixels, whole.width * whole.height * 4) != 0, "\(tool) unchanged")
+        for y in 0..<Int(first.height) {
+            try requireAnnotation(memcmp(tile.pixels + y * tile.width, whole.pixels + y * whole.width, tile.width * 4) == 0,
+                                  "\(tool) slice row \(y)")
+        }
+        canvas.changeHistory(redo: false)
+    }
+    try requireAnnotation(!editor.windowShouldClose(editor.window!), "decline discard")
+    editor.perform(.copy)
+    guard let data = board.data(forType: .png), let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let cg = CGImageSourceCreateImageAtIndex(source, 0, nil), let decoded = MicaSurface.copyToOwnedImg(cg)
+    else { throw AnnotationFailure(check: "copy PNG") }
+    try requireAnnotation(cg.width == Int(crop.width) && cg.height == Int(crop.height) &&
+                          decoded.colorSpace.name == CGColorSpace.displayP3, "Display P3 PNG")
+    try compare(decoded.img.raw.px, crop, expected.raw.px)
+    try requireAnnotation(ended && owner == nil && canvas.render(crop) == nil, "close releases mmap")
+    let (request, wide) = try longPicture(across: true)
+    let horizontal = ScrollEditCanvasView(picture: wide, request: request)
+    horizontal.setFrameSize(CGSize(width: 500, height: 400))
+    horizontal.scroll(dx: 0, dy: -64)
+    try requireAnnotation(horizontal.offset == CGPoint(x: 64, y: 0), "wide wheel")
+    horizontal.release()
+    print("S5C tools=10 IME=PASS viewport=PASS mosaic=PASS brush=PASS crop=435x3145 history=PASS wide=PASS P3=PASS diff=0 release=PASS")
+}
+
+@MainActor func checkS5Desktop() async throws {
+    let screens = NSScreen.screens
+    let trusted = PermissionState.accessibilityGranted
+    print("S5 desktop screens=\(screens.count) recording=\(PermissionState.granted) AX=\(trusted)")
+    try requireAnnotation(PermissionState.granted, "Screen Recording permission required for S5 --desktop")
+    try requireAnnotation(screens.count == (args.contains("--single-screen") ? 1 : 2), "desktop display count")
+    let cursor = DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: screens)!
+    let capturer = ScreenCapturer()
+    let overlay = OverlaySessionController()
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    overlay.pasteboard = board
+    let geometry = DisplayGeometry(screens: screens)
+    let desktop = screens.reduce(CGRect.null) { $0.union(geometry.toQuartz($1.frame)) }
+    var snapshots = [DisplaySnapshot]()
+    overlay.prepare(screens: screens)
+    overlay.begin(geometry: geometry, desktop: desktop, mode: .selection)
+    defer { if overlay.hasActiveEscapeHotKey { overlay.teardown() } }
+    try await capturer.capture(interval: ScreenCapturer.poster.beginInterval("HotkeyToFreeze"), geometry: geometry,
+                               screens: screens, cursor: cursor, visiblePinWindowIDs: [], present: {
+        snapshots.append($0)
+        overlay.present($0)
+    }, candidates: { overlay.updateWindows($0, cursor: cursor) })
+    let until = ContinuousClock.now + .seconds(5)
+    while overlay.snapSession?.detectedScreens != screens.count && .now < until {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    guard let snap = overlay.snapSession else { throw AnnotationFailure(check: "desktop snap") }
+    try requireAnnotation(snap.detectedScreens == screens.count && snap.usesAX == trusted, "desktop panel and AX")
+    for screen in snapshots {
+        let rect = screen.quartzFrame
+        let point = CGPoint(x: rect.midX, y: rect.midY)
+        snap.follow(point)
+        try requireAnnotation(snap.highlight(at: point, on: screen).contains(point) && snap.chain.last == rect,
+                              "desktop control chain")
+        print("PASS snap id=\(screen.displayID) scale=\(screen.scale) levels=\(snap.chain.count) AX=\(snap.usesAX)")
+    }
+    overlay.teardown()
+    try requireAnnotation(snap.detectedScreens == 0 && overlay.snapSession == nil, "desktop detector stop")
+    for screen in snapshots {
+        let rect = screen.quartzFrame
+        let area = CGRect(x: rect.minX + 140, y: rect.minY + 128, width: 480, height: 320)
+        let request = ScrollCaptureRequest(selection: area, screens: snapshots, windows: [], geometry: geometry, hand: .zero)!
+        var ended = false
+        var editor: ScrollEditWindowController?
+        var callbacks = testCallbacks(board) { ended = true }
+        callbacks.onOpenEditor = { request, picture, actions in
+            editor = ScrollEditWindowController(request: request, picture: picture, callbacks: actions)
+        }
+        let capture = ScrollSessionController(request: request, callbacks: callbacks) {
+            ScreenCapturer.windowCandidates(includingSelfWindowIDs: $0)
+        }
+        capture.start()
+        defer { capture.close(); editor?.close() }
+        let deadline = ContinuousClock.now + .seconds(6)
+        while !capture.ready && !ended && .now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let first = capture.lastUpdate
+        let local = area.offsetBy(dx: -rect.minX, dy: -rect.minY)
+        try requireAnnotation(capture.ready && capture.sourceRect.contains(local) && capture.sourceRect.size != rect.size &&
+                              first?.width == Int(local.width * screen.scale) && first?.height == Int(local.height * screen.scale),
+                              "SCStream source \(capture.sourceRect), first frame \(String(describing: first?.width))")
+        if !trusted {
+            capture.perform(.auto)
+            try await Task.sleep(for: .milliseconds(160))
+            try requireAnnotation(capture.lastUpdate?.message == "MAC_LONG_AX" && capture.lastUpdate?.automatic == false,
+                                  "no-AX manual continuation")
+        }
+        capture.perform(.edit)
+        let stop = ContinuousClock.now + .seconds(4)
+        while editor == nil && !ended && .now < stop { try await Task.sleep(for: .milliseconds(20)) }
+        try requireAnnotation(editor?.canvas.crop.width == area.width * screen.scale, "SCStream to editor")
+        editor?.close()
+        editor = nil
+        try requireAnnotation(ended && ScrollQueue.shared.sync { scroll_state.canvas == nil && scroll_state.thumb == nil },
+                              "SCStream release")
+        print("PASS SCStream id=\(screen.displayID) source=\(capture.sourceRect) edit/release=PASS AX=\(trusted)")
+    }
+}
+
+@MainActor func measureS5(_ mode: String) async throws {
+    func sample(_ phase: String) async throws {
+        print("PHASE=\(phase) pid=\(getpid())")
+        fflush(stdout)
+        let ack = await Task.detached { readLine() }.value
+        try requireAnnotation(ack == "sampled", "S5 sampling handshake \(phase)")
+    }
+
+    func round(peak: Bool) async throws {
+        let detector = OverlayPanelDetector(frame: CGRect(x: 0, y: 0, width: 900, height: 600), scale: 1)
+        let panels = detector.detect(panelFixture())
+        detector.stop()
+        try requireAnnotation((panels?.boxes.count ?? 0) >= 6, "stress panel_detect")
+        for across in [false, true] {
+            let (canvas, export) = try autoreleasepool {
+                let (request, picture) = try longPicture(across: across)
+                let canvas = ScrollEditCanvasView(picture: picture, request: request)
+                try cropAndPaint(canvas)
+                guard let slice = canvas.render(canvas.viewport), let output = canvas.render(canvas.crop),
+                      slice.width == output.width && slice.height == output.height,
+                      memcmp(slice.pixels, output.pixels, output.width * output.height * 4) == 0
+                else { throw AnnotationFailure(check: "stress crop/brush export") }
+                return (canvas, output)
+            }
+            if peak && across { try await sample("PEAK") }
+            withExtendedLifetime(export) { canvas.release() }
+        }
+        DrawQueue.sync { DrawQueue.releaseScratch() }
+        MemoryReclaim.flushDeferred()
+    }
+
+    if mode == "cpu" {
+        try ScrollQueue.shared.sync { try checkScrollAuto() }
+        try await round(peak: false)
+        try await Task.sleep(for: .seconds(5))
+        try await sample("CPU_START")
+        try await Task.sleep(for: .seconds(10))
+        try await sample("CPU_END")
+        return
+    }
+    try requireAnnotation(mode == "scroll-stress", "unknown S5 measurement \(mode)")
+    try await Task.sleep(for: .seconds(10))
+    try await sample("BASELINE")
+    for n in 1...20 {
+        try await round(peak: n == 20)
+        print("ROUND=\(n) vertical=10 horizontal=10 thumb=PASS crop=PASS brush=PASS export=PASS panels=PASS")
+        fflush(stdout)
+    }
+    MemoryReclaim.flushDeferred()
+    let end = ContinuousClock.now
+    try await Task.sleep(until: end + .seconds(6), clock: .continuous)
+    try await sample("IDLE_6S")
+    try await Task.sleep(until: end + .seconds(30), clock: .continuous)
+    try await sample("IDLE_30S")
+}

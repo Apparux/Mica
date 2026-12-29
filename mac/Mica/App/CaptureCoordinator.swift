@@ -9,8 +9,9 @@ import os
     let session = OverlaySessionController()
     private var capture: Task<Void, Never>?
     private var scroll: ScrollSessionControlling?
+    private var scrollEditor: ScrollEditWindowController?
     private var afterScroll: (() -> Void)?
-    var isScrollActive: Bool { scroll != nil }
+    var isScrollActive: Bool { scroll != nil || scrollEditor != nil }
     private(set) var isQuickCapturing = false
     var isOverlayActive: Bool { capture != nil }
     private var layout = [CGDirectDisplayID: CGRect]()
@@ -58,7 +59,6 @@ import os
         if capture != nil && frames != layout { session.teardown() }
         if countdown.secondsRemaining > 0 && frames != layout { countdown.cancel() }
         layout = frames
-        session.prepare(screens: screens)
         capturer.warmUpTopologyIfPermitted()
     }
 
@@ -69,8 +69,18 @@ import os
             onConfirmExit: OverlayDialogs.confirmExit, showToast: session.showToast!,
             onEnd: { [weak self] in
                 self?.scroll = nil
+                self?.scrollEditor = nil
                 self?.afterScroll?()
                 self?.afterScroll = nil
+            }, onOpenEditor: { [weak self] request, picture, callbacks in
+                guard let self, self.afterScroll == nil else {
+                    callbacks.onEnd()
+                    return
+                }
+                let editor = ScrollEditWindowController(request: request, picture: picture, callbacks: callbacks)
+                self.scroll = nil
+                self.scrollEditor = editor
+                editor.show()
             })
         let pins = visiblePinWindowIDs?() ?? []
         let controller = ScrollSessionController(request: request, callbacks: callbacks) { chrome in
@@ -80,9 +90,16 @@ import os
         controller.start()
     }
 
-    func endScroll(completion: @escaping () -> Void) {
+    func endScroll(completion: @escaping () -> Void) -> NSApplication.TerminateReply {
+        if let editor = scrollEditor {
+            guard editor.windowShouldClose(editor.window!) else { return .terminateCancel }
+            editor.close()
+            return .terminateNow
+        }
+        guard let scroll else { return .terminateNow }
         afterScroll = completion
-        scroll?.close()
+        scroll.close()
+        return .terminateLater
     }
 
     func startCountdown(seconds: Int) {
@@ -114,6 +131,11 @@ import os
         let pinIDs = visiblePinWindowIDs?() ?? []
         session.begin(geometry: geometry, desktop: desktop, mode: mode, action: action)
         capture = Task(priority: .high) {
+            Task { @MainActor in
+                await Task.yield()
+                guard capture != nil else { return }
+                session.prepare(screens: [cursor])
+            }
             do {
                 try await capturer.capture(interval: interval, geometry: geometry, screens: screens, cursor: cursor,
                                            visiblePinWindowIDs: pinIDs,

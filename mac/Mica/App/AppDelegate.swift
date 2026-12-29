@@ -73,13 +73,23 @@ import AppKit
             return
         }
 
-        if let index = args.firstIndex(where: { ["--measure-s2", "--measure-s3", "--measure-s4"].contains($0) }) {
-            guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1), PermissionState.granted else {
+        if let index = args.firstIndex(where: { ["--measure-s2", "--measure-s3", "--measure-s4", "--measure-s5"].contains($0) }) {
+            guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1) else {
+                FileHandle.standardError.write(Data("Measurement needs an isolated suite and a mode.\n".utf8))
+                exit(1)
+            }
+            let offline = args[index] == "--measure-s5" && args[index + 1] != "latency"
+            guard offline || PermissionState.granted else {
                 FileHandle.standardError.write(Data("Measurement needs an isolated suite and screen recording access.\n".utf8))
                 exit(1)
             }
             Task {
                 do {
+                    if offline {
+                        try await measureS5(args[index + 1])
+                        NSApp.terminate(nil)
+                        return
+                    }
                     if args[index] == "--measure-s4", args[index + 1] != "latency" {
                         try await measureS4D(args[index + 1])
                         NSApp.terminate(nil)
@@ -105,9 +115,7 @@ import AppKit
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard coordinator.isScrollActive else { return .terminateNow }
-        coordinator.endScroll { sender.reply(toApplicationShouldTerminate: true) }
-        return .terminateLater
+        return coordinator.endScroll { sender.reply(toApplicationShouldTerminate: true) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -394,7 +402,7 @@ import AppKit
 
     private func warn(_ keys: [String]) {
         if disabledBeforeRecording != nil { return }
-        if AppConfig.defaultsSuite != nil && (args.contains("--measure-s3") || args.contains("--measure-s4")) {
+        if AppConfig.defaultsSuite != nil && args.contains(where: { ["--measure-s3", "--measure-s4", "--measure-s5"].contains($0) }) {
             FileHandle.standardError.write(Data("Measurement hotkey conflict: \(keys)\n".utf8))
             return
         }
