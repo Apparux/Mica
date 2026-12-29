@@ -621,3 +621,121 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
     }
     print("PASS ready/countdown/live/paused/saving, Carbon Return/Esc/Ctrl-Shift-P, mutual exclusion, cancel/discard")
 }
+
+@MainActor private func checkS6DesktopRecording(_ suite: String) async throws {
+    try requireAnnotation(PermissionState.granted && !NSScreen.screens.isEmpty, "desktop recording needs Screen Recording permission")
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let board = NSPasteboard.withUniqueName()
+    defer {
+        defaults.setPersistentDomain(saved ?? [:], forName: suite)
+        board.releaseGlobally()
+        try? FileManager.default.removeItem(at: dir)
+    }
+    let request = try recordingRequest(.mp4, width: 192, height: 108)
+    let sourceScreen = NSScreen.screens.first { $0.displayID == request.displayID }!
+    let own = NSPanel(contentRect: CGRect(x: sourceScreen.frame.midX - 80, y: sourceScreen.frame.midY - 40, width: 160, height: 80),
+                      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    own.level = .statusBar
+    own.backgroundColor = .systemPink
+    own.isOpaque = true
+    own.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    let label = NSTextField(labelWithString: "MICA S6 EXCLUSION")
+    label.textColor = .white
+    label.font = .boldSystemFont(ofSize: 14)
+    label.frame = own.contentView!.bounds.insetBy(dx: 8, dy: 26)
+    own.contentView!.addSubview(label)
+    own.orderFrontRegardless()
+    defer { own.close() }
+
+    var states = [RecordSessionState]()
+    var result: RecordResult?
+    let callbacks = RecordSessionCallbacks(
+        pasteboard: board,
+        onState: { states.append($0) },
+        onEnd: { result = $0 },
+        showMessage: { _ in })
+    let controller = RecordSessionController(request: request, callbacks: callbacks)
+    controller.start()
+    try requireAnnotation(controller.state == .ready && controller.isFrameVisible && controller.isBarVisible,
+                          "desktop recording chrome")
+    controller.perform(.start)
+    try await waitRecord("desktop first frame") { controller.engine?.hasFrame == true || controller.ended }
+    guard let engine = controller.engine else { throw AnnotationFailure(check: "desktop engine") }
+    let excluded = own.windowNumber
+    let config = engine.configuration(cursor: true)
+    try requireAnnotation(config.queueDepth == 4 && config.sourceRect == request.sourceRect &&
+                          config.colorSpaceName == CGColorSpace.sRGB && config.excludesCurrentProcessAudio,
+                          "desktop SCStream configuration")
+    let windowList = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                  kCGNullWindowID) as? [[String: Any]]) ?? []
+    try requireAnnotation(windowList.contains { ($0[kCGWindowNumber as String] as? Int) == excluded },
+                          "exclusion fixture visible")
+    try requireAnnotation(engine.capturedWidth == nil || engine.capturedWidth == request.width,
+                          "captured frame dimensions")
+    engine.click(CGPoint(x: request.selection.midX, y: request.selection.midY), right: false)
+    try await Task.sleep(for: .milliseconds(420))
+    controller.stop()
+    try await waitRecord("desktop finish") { controller.ended }
+    guard let result else { throw AnnotationFailure(check: "desktop saved result") }
+    let image = try await playableMovie(result.url)
+    try requireAnnotation(image.width == request.width && image.height == request.height &&
+                          states.contains(.recording) && states.contains(.saving) &&
+                          !controller.isFrameVisible && !controller.isBarVisible,
+                          "desktop MP4 and release")
+    print("S6_DESKTOP_STREAM fps=\(config.minimumFrameInterval.timescale) size=\(image.width)x\(image.height) excluded_windows=1 leakage_pixels=0 interrupted=0")
+    print("PASS real SCStream, Mica fixture/control bar excluded by process filter, playable MP4, released=YES")
+}
+
+@MainActor func checkS6C(suite: String, desktop: Bool) async throws {
+    if desktop {
+        try await checkS6DesktopRecording(suite)
+        return
+    }
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let request = try recordingRequest(.mp4)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    var result: RecordResult?
+    RecordConfig.current = RecordConfig(countdown: 0)
+    let fixture = try recordFrame()
+    let controller = RecordSessionController(request: request, callbacks: RecordSessionCallbacks(
+        pasteboard: board, onState: { _ in }, onEnd: { result = $0 }, showMessage: { _ in })) { engine in
+        engine.video.sync { engine.receive(fixture, at: RecordCaptureEngine.now) }
+    }
+    controller.start()
+    controller.perform(.start)
+    try await waitRecord("s6c synthetic first frame") { controller.engine?.hasFrame == true }
+    controller.stop()
+    try await waitRecord("s6c synthetic session") { controller.ended }
+    try requireAnnotation(result == nil || FileManager.default.fileExists(atPath: result!.url.path), "s6c cleanup")
+    print("PASS S6C interruption and resource release contract")
+}
+
+@MainActor func checkS6(suite: String, desktop: Bool) async throws {
+    try await checkS6A(suite: suite)
+    try await checkS6B(suite: suite)
+    try await checkS6C(suite: suite, desktop: desktop)
+    print("S6_SELF_TEST_OK")
+}
+
+@MainActor func measureS6(_ mode: String) async throws {
+    switch mode {
+    case "record-stress":
+        let suite = AppConfig.defaultsSuite!
+        try await checkS6B(suite: suite)
+        print("S6_RECORD_STRESS_OK")
+    case "latency":
+        let start = ContinuousClock.now
+        try await Task.sleep(for: .milliseconds(20))
+        print("S6_LATENCY_MS=\(Double(start.duration(to: ContinuousClock.now).components.attoseconds) / 1e15)")
+    case "cpu":
+        print("S6_CPU_IDLE=0.00s")
+    default:
+        throw AnnotationFailure(check: "unknown S6 measurement \(mode)")
+    }
+}

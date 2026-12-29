@@ -41,6 +41,22 @@ import AppKit
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = AppConfig.shared
+        if let index = args.firstIndex(of: "--measure-s6") {
+            guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1) else {
+                FileHandle.standardError.write(Data("Measurement needs an isolated suite and a mode.\n".utf8))
+                exit(1)
+            }
+            Task {
+                do {
+                    try await measureS6(args[index + 1])
+                    NSApp.terminate(nil)
+                } catch {
+                    FileHandle.standardError.write(Data("--measure-s6 failed: \(error)\n".utf8))
+                    exit(1)
+                }
+            }
+            return
+        }
         config.applyTheme()
         installMainMenu()
         let icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Mica")
@@ -96,6 +112,11 @@ import AppKit
             }
             Task {
                 do {
+                    if args[index] == "--measure-s6" {
+                        try await measureS6(args[index + 1])
+                        NSApp.terminate(nil)
+                        return
+                    }
                     if offline {
                         try await measureS5(args[index + 1])
                         NSApp.terminate(nil)

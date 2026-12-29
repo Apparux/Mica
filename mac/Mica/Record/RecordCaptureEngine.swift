@@ -38,6 +38,7 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     var duration: TimeInterval { video.sync { timeline.elapsed(at: Self.now).seconds } }
     var hasFrame: Bool { video.sync { lastTime.isValid } }
     var hasRippleTimer: Bool { video.sync { rippleTimer != nil } }
+    var capturedWidth: Int? { video.sync { latest.map(CVPixelBufferGetWidth) } }
 
     func configuration(cursor: Bool) -> SCStreamConfiguration {
         let settings = SCStreamConfiguration()

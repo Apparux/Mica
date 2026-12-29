@@ -21,6 +21,8 @@ import Carbon
     private(set) var engine: RecordCaptureEngine?
     private(set) var muted = false
     private(set) var ended = false
+    var isFrameVisible: Bool { frame.isVisible }
+    var isBarVisible: Bool { bar.isVisible }
 
     init(request: RecordRequest, callbacks: RecordSessionCallbacks,
          connect: @escaping (RecordCaptureEngine) async throws -> Void = { try await $0.start() }) {
