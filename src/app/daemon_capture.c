@@ -767,6 +767,31 @@ void update_schedule(const Config *c)
     }
 }
 
+#ifndef UPDATE_FULLSCREEN_ACTIVE
+static bool update_fullscreen_active(void)
+{
+    HWND w = GetForegroundWindow();
+    if (!w || !IsWindowVisible(w) || IsIconic(w))
+        return false;
+    RECT r;
+    MONITORINFO mi = {sizeof mi};
+    WCHAR cls[32];
+    DWORD pid = 0, shell = 0;
+    GetWindowThreadProcessId(w, &pid);
+    GetWindowThreadProcessId(GetShellWindow(), &shell);
+    if (pid == shell || (GetWindowLongW(w, GWL_STYLE) & WS_MAXIMIZE) ||
+        (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) || !GetClassNameW(w, cls, COUNTOF(cls)) ||
+        !lstrcmpW(cls, L"Windows.UI.Core.CoreWindow") || !GetClientRect(w, &r) ||
+        !GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mi))
+        return false;
+    MapWindowPoints(w, NULL, (POINT *)&r, 2);
+    return r.left <= mi.rcMonitor.left && r.top <= mi.rcMonitor.top && r.right >= mi.rcMonitor.right &&
+           r.bottom >= mi.rcMonitor.bottom;
+}
+#else
+#define update_fullscreen_active() UPDATE_FULLSCREEN_ACTIVE()
+#endif
+
 bool update_is_idle(bool check_input)
 {
     if (once_busy() || ov_dialog_asking() || FindWindowW(L"Mica.long", NULL))
@@ -783,7 +808,7 @@ static void update_show_card(const WCHAR *tag)
 {
     if (!lstrcmpW(tag, D.update_announced))
         return;
-    if (ov_active() || delay_active() || g_rec_busy || ov_dialog_asking()) {
+    if (ov_active() || delay_active() || g_rec_busy || ov_dialog_asking() || update_fullscreen_active()) {
         D.update_card_pending = true;
         SetTimer(D.hwnd, TIMER_UPDATE_IDLE, 5000, NULL);
         return;
@@ -868,7 +893,7 @@ void update_idle_tick(void)
     }
     if (D.update_card_pending && D.update_avail[0] && lstrcmpW(D.update_avail, D.cfg.skip_update) != 0 &&
         lstrcmpW(D.update_avail, D.update_announced) != 0) {
-        if (!ov_active() && !delay_active() && !g_rec_busy && !ov_dialog_asking()) {
+        if (!ov_active() && !delay_active() && !g_rec_busy && !ov_dialog_asking() && !update_fullscreen_active()) {
             D.update_card_pending = false;
             lstrcpyW(D.update_announced, D.update_avail);
             notice_update(D.update_avail, D.hwnd);

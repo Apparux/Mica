@@ -6,7 +6,7 @@ void tray_check(bool ok, const char *message);
 
 static UINT check_delay;
 static int attempts, cards;
-static bool fail_launch, recent_input;
+static bool fail_launch, recent_input, fullscreen_active;
 
 static UINT_PTR fixture_timer(HWND h, UINT_PTR id, UINT ms, TIMERPROC proc)
 {
@@ -30,6 +30,12 @@ static BOOL fixture_input(LASTINPUTINFO *li)
     return TRUE;
 }
 
+static bool fixture_fullscreen_active(void)
+{
+    return fullscreen_active;
+}
+
+#define UPDATE_FULLSCREEN_ACTIVE fixture_fullscreen_active
 #define SetTimer fixture_timer
 #define run_helper fixture_launch
 #define GetLastInputInfo fixture_input
@@ -122,6 +128,18 @@ void check_auto_update(HWND window)
     reply(L"_update", tag);
     tray_check(!D.update_timer && !D.update_avail[0] && !D.update_auto_pending,
                "Late check result must be ignored after turning off updates");
+
+    D.cfg.auto_update = true;
+    D.cfg.auto_install = false;
+    D.update_avail[0] = D.update_announced[0] = 0;
+    WCHAR game_tag[] = L"v999.0.3";
+    fullscreen_active = true;
+    reply(L"_update", game_tag);
+    tray_check(D.update_card_pending && cards == 2, "Full-screen foreground app must defer the update card");
+    fullscreen_active = false;
+    update_idle_tick();
+    tray_check(!D.update_card_pending && cards == 3, "Deferred update card must appear after full-screen app exits");
+
     KillTimer(window, TIMER_UPDATE_IDLE);
     KillTimer(window, TIMER_UPDATE);
     D = saved;
