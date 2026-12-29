@@ -24,5 +24,7 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Mica uses the microphone to include your voice in screen recordings when you choose microphone audio.</string>
 </dict>
 </plist>

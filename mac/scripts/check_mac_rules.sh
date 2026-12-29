@@ -54,7 +54,7 @@ for root, dirs, files in os.walk(".."):
             )
     dirs[:] = kept
 
-features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Hotkeys", "Settings")
+features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings")
 declaration = re.compile(r"\b(?:class|struct|enum|protocol|actor)\s+(\w+)|[{}]")
 comments = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
 types = {feature: set() for feature in features}
@@ -106,6 +106,8 @@ with tempfile.TemporaryDirectory() as tmp:
                     Path(tmp, "MicaOCRProtocol.swiftmodule")], check=True)
     for feature in features:
         feature_sources = sorted(path for path in sources if path.parts[1] == feature)
+        if not feature_sources:
+            sys.exit(f"Mac rules: no sources for {feature}")
         subprocess.run(["swiftc", "-typecheck", *flags, "-I", tmp, "-I", "../src/shared",
                         *core, *feature_sources], check=True)
         print(f"Typecheck OK: Core + {feature}")
@@ -119,6 +121,7 @@ plist=Mica/Resources/Info.plist
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == io.github.dark-hxx.Mica ]] || fail "bundle ID"
 [[ $(plutil -extract LSUIElement raw -expect bool "$plist") == true ]] || fail "LSUIElement"
 [[ $(plutil -extract LSMinimumSystemVersion raw "$plist") == 14.0 ]] || fail "minimum system version"
+[[ -n $(plutil -extract NSMicrophoneUsageDescription raw -expect string "$plist") ]] || fail "microphone usage description"
 plist=OCRService/Resources/Info.plist
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == io.github.dark-hxx.Mica.OCRService ]] || fail "XPC ID"
 [[ $(plutil -extract CFBundleExecutable raw "$plist") == MicaOCRService ]] || fail "XPC executable"

@@ -212,6 +212,29 @@
         "⌘ + 滚轮", "⌘ + 滾輪", "⌘ + Wheel", "⌘ + ホイール", "⌘ + 휠",
         "⌘ + Molette", "⌘ + Mausrad", "⌘ + Rueda"
     ],
+    "MAC_MIC_TITLE": [
+        "麦克风不可用", "麥克風無法使用", "Microphone unavailable", "マイクを使用できません", "마이크를 사용할 수 없음",
+        "Microphone indisponible", "Mikrofon nicht verfügbar", "Micrófono no disponible"
+    ],
+    "MAC_MIC_DENIED": [
+        "本次录屏将不含麦克风声音。请检查设备和系统设置中的麦克风权限。",
+        "本次錄影將不含麥克風聲音。請檢查裝置與系統設定中的麥克風權限。",
+        "Recording will continue without microphone audio. Check your microphone and its permissions in System Settings.",
+        "マイクの音声なしで録画します。マイクとシステム設定のアクセス権を確認してください。",
+        "마이크 소리 없이 녹화합니다. 마이크와 시스템 설정의 접근 권한을 확인하세요.",
+        "L’enregistrement se poursuivra sans le son du micro. Vérifiez le micro et ses autorisations dans Réglages Système.",
+        "Die Aufnahme wird ohne Mikrofonton fortgesetzt. Prüfe das Mikrofon und die Zugriffsrechte in den Systemeinstellungen.",
+        "La grabación continuará sin el sonido del micrófono. Comprueba el micrófono y sus permisos en Ajustes del Sistema."
+    ],
+    "MAC_REC_INTERRUPTED": [
+        "录屏已中断", "錄影已中斷", "Recording interrupted", "録画が中断されました", "녹화가 중단되었습니다",
+        "Enregistrement interrompu", "Aufnahme unterbrochen", "Grabación interrumpida"
+    ],
+    "MAC_REC_TOO_SMALL": [
+        "录屏区域至少需要 32 × 32 像素", "錄影區域至少需要 32 × 32 像素", "Select an area of at least 32 × 32 pixels",
+        "32 × 32 ピクセル以上の範囲を選択してください", "32 × 32픽셀 이상의 영역을 선택하세요",
+        "Sélectionnez au moins 32 × 32 pixels", "Mindestens 32 × 32 Pixel auswählen", "Selecciona al menos 32 × 32 píxeles"
+    ],
     "MAC_SC_PIN_CLOSE": [
         "关闭贴图", "關閉貼圖", "Close pin", "ピンを閉じる", "핀 닫기",
         "Fermer l’épingle", "Pin schließen", "Cerrar imagen fijada"

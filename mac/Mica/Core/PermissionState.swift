@@ -1,8 +1,21 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 
 @MainActor enum PermissionState {
     static var granted: Bool { CGPreflightScreenCaptureAccess() }
+
+    static var microphoneStatus: AVAuthorizationStatus {
+        AVCaptureDevice.authorizationStatus(for: .audio)
+    }
+
+    static func requestMicrophoneAccess() async -> Bool {
+        await AVCaptureDevice.requestAccess(for: .audio)
+    }
+
+    static func openMicrophoneSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+    }
 
     static var accessibilityGranted: Bool { AXIsProcessTrusted() }
 

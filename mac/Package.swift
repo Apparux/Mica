@@ -28,7 +28,9 @@ let package = Package(
                 .linkedFramework("ImageIO"), .linkedFramework("UniformTypeIdentifiers"),
                 .linkedFramework("ScreenCaptureKit"), .linkedFramework("Carbon"),
                 .linkedFramework("ServiceManagement"), .linkedFramework("IOSurface"),
-                .linkedFramework("CoreText"), .linkedFramework("ApplicationServices")
+                .linkedFramework("CoreText"), .linkedFramework("ApplicationServices"),
+                .linkedFramework("AVFoundation"), .linkedFramework("CoreMedia"),
+                .linkedFramework("AudioToolbox")
             ]
         ),
         .executableTarget(

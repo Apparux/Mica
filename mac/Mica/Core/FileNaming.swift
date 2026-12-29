@@ -66,6 +66,18 @@ struct FileNaming {
         }
     }
 
+    @MainActor func recordingDirectory() -> URL {
+        let path = [RecordConfig.current.directory, savePath].first { !$0.isEmpty }
+        let directory = path.map { URL(filePath: $0, directoryHint: .isDirectory) }
+            ?? URL.downloadsDirectory.appending(path: "Mica/Recordings", directoryHint: .isDirectory)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return FileManager.default.isWritableFile(atPath: directory.path) ? directory : .moviesDirectory
+        } catch {
+            return .moviesDirectory
+        }
+    }
+
     static func resolveUniqueFileURL(dir: URL, baseName: String, ext: String) throws -> URL {
         for index in 1...99 {
             let name = index == 1 ? baseName : "\(baseName)_\(index)"
