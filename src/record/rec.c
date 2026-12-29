@@ -2,7 +2,8 @@
  *   Ready (resizable hollow border + quick settings bar) ->
  *   3-2-1 Countdown (skippable) ->
  *   Live recording (click-through border + draggable themed control pill).
- * All UI windows set WDA_EXCLUDEFROMCAPTURE so they never appear in the recording. */
+ * Recording UI windows only set WDA_EXCLUDEFROMCAPTURE when overlapping the recording
+ * region during active capture, so remote desktop viewers can see them otherwise. */
 #include "record/rec_internal.h"
 #include "core/lang.h"
 #include "ui/ui_chrome.h"
@@ -90,6 +91,7 @@ static void rec_hotkeys_live(bool on)
 
 static void rec_begin_worker(void)
 {
+    bool had_cd = g_rec.cd != NULL;
     if (g_rec.cd) {
         DestroyWindow(g_rec.cd);
         g_rec.cd = NULL;
@@ -109,9 +111,15 @@ static void rec_begin_worker(void)
     g_rec.hover = g_rec.down = RB_NONE;
     rec_frame_set_live_style(true);
     rec_bar_layout();
+    bool was_excl = g_rec.bar_excluded;
     rec_bar_place(g_rec.bar_img.w, g_rec.bar_img.h, true);
+    rec_sync_bar_affinity(NULL);
     rec_bar_update(NULL);
     ShowWindow(g_rec.bar, SW_SHOWNOACTIVATE);
+    if (had_cd || (!was_excl && g_rec.bar_excluded)) {
+        DwmFlush();
+        DwmFlush();
+    }
     rec_hotkeys_live(true);
     SetTimer(g_rec.bar, TMR_TICK, 200, NULL);
 
@@ -143,7 +151,6 @@ static void rec_start_countdown_or_run(void)
     g_rec.cd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, REC_CD_CLASS, L"", WS_POPUP,
                                cx, cy, sz, sz, NULL, NULL, GetModuleHandleW(NULL), NULL);
     if (g_rec.cd) {
-        SetWindowDisplayAffinity(g_rec.cd, 0x11);
         int round = 1;
         DwmSetWindowAttribute(g_rec.cd, 33, &round, sizeof round);
         POINT pt = {cx, cy};
@@ -294,13 +301,17 @@ static void rec_emit_result_stdout(void)
 static LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     switch (m) {
-    case WM_CREATE:
-        SetWindowDisplayAffinity(h, 0x11);
-        return 0;
     case WM_ERASEBKGND:
         return 1;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
+    case WM_MOVING:
+        if ((g_rec.state == ST_RECORDING || g_rec.state == ST_SAVING) && !g_rec.bar_excluded && lp)
+            rec_sync_bar_affinity((const RECT *)lp);
+        break;
+    case WM_WINDOWPOSCHANGED:
+        rec_sync_bar_affinity(NULL);
+        break;
     case WM_NCHITTEST: {
         POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         ScreenToClient(h, &p);
@@ -309,14 +320,15 @@ static LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_EXITSIZEMOVE: {
         RECT wr;
         if (GetWindowRect(h, &wr)) {
-            int w = wr.right - wr.left, hgt = wr.bottom - wr.top;
-            int x = CLAMPI(wr.left, g_rec.work_rc.left + rec_px(4),
-                           MAXI(g_rec.work_rc.left + rec_px(4), g_rec.work_rc.right - w - rec_px(4)));
-            int y = CLAMPI(wr.top, g_rec.work_rc.top + rec_px(4),
-                           MAXI(g_rec.work_rc.top + rec_px(4), g_rec.work_rc.bottom - hgt - rec_px(4)));
+            int w = wr.right - wr.left, hgt = wr.bottom - wr.top, pad = rec_px(4);
+            int x = CLAMPI(wr.left, g_rec.mon_rc.left + pad,
+                           MAXI(g_rec.mon_rc.left + pad, g_rec.mon_rc.right - w - pad));
+            int y = CLAMPI(wr.top, g_rec.mon_rc.top + pad,
+                           MAXI(g_rec.mon_rc.top + pad, g_rec.mon_rc.bottom - hgt - pad));
             if (x != wr.left || y != wr.top)
                 SetWindowPos(h, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
+        rec_sync_bar_affinity(NULL);
         return 0;
     }
     case WM_PAINT:
@@ -401,9 +413,14 @@ static LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             rec_bar_layout();
             RECT wr;
             if (GetWindowRect(h, &wr)) {
-                int x = CLAMPI(wr.left, g_rec.work_rc.left + rec_px(4),
-                               MAXI(g_rec.work_rc.left + rec_px(4), g_rec.work_rc.right - g_rec.bar_img.w - rec_px(4)));
+                int pad = rec_px(4);
+                int x = CLAMPI(wr.left, g_rec.mon_rc.left + pad,
+                               MAXI(g_rec.mon_rc.left + pad, g_rec.mon_rc.right - g_rec.bar_img.w - pad));
+                RECT next_rc = {x, wr.top, x + g_rec.bar_img.w, wr.top + g_rec.bar_img.h};
+                if (!g_rec.bar_excluded)
+                    rec_sync_bar_affinity(&next_rc);
                 SetWindowPos(h, HWND_TOPMOST, x, wr.top, g_rec.bar_img.w, g_rec.bar_img.h, SWP_NOACTIVATE | SWP_NOZORDER);
+                rec_sync_bar_affinity(NULL);
                 POINT pt = {x, wr.top};
                 rec_bar_update(&pt);
                 return 0;

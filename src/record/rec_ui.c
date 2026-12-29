@@ -52,6 +52,30 @@ LRESULT CALLBACK rec_tip_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcW(h, m, wp, lp);
 }
 
+static bool rec_apply_affinity(HWND hwnd, bool *cur, bool want)
+{
+    if (!hwnd || !IsWindow(hwnd) || *cur == want)
+        return false;
+    if (!SetWindowDisplayAffinity(hwnd, want ? 0x11u : 0u))
+        return false;
+    *cur = want;
+    return want;
+}
+
+bool rec_sync_bar_affinity(const RECT *proposed)
+{
+    if (!g_rec.bar || !IsWindow(g_rec.bar))
+        return false;
+    RECT r, common;
+    if (proposed)
+        r = *proposed;
+    else if (!GetWindowRect(g_rec.bar, &r))
+        return false;
+    bool capturing = g_rec.state == ST_RECORDING || g_rec.state == ST_SAVING;
+    bool want = capturing && !GetSystemMetrics(SM_REMOTESESSION) && IntersectRect(&common, &r, &g_rec.rc);
+    return rec_apply_affinity(g_rec.bar, &g_rec.bar_excluded, want);
+}
+
 void rec_tip_hide(void)
 {
     if (g_rec.tip)
@@ -70,7 +94,6 @@ void rec_tip_show(const WCHAR *text, RECT btn_client)
                                     REC_TIP_CLASS, L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
         if (!g_rec.tip)
             return;
-        SetWindowDisplayAffinity(g_rec.tip, 0x11);
         int round = 3; /* DWMWCP_ROUNDSMALL */
         DwmSetWindowAttribute(g_rec.tip, 33, &round, sizeof round);
     }
@@ -89,6 +112,10 @@ void rec_tip_show(const WCHAR *text, RECT btn_client)
     int ty = br.bottom + rec_px(4);
     if (ty + th > g_rec.work_rc.bottom - rec_px(4))
         ty = br.top - th - rec_px(4);
+    RECT tip_rc = {tx, ty, tx + tw, ty + th}, common;
+    bool capturing = g_rec.state == ST_RECORDING || g_rec.state == ST_SAVING;
+    bool want = capturing && !GetSystemMetrics(SM_REMOTESESSION) && IntersectRect(&common, &tip_rc, &g_rec.rc);
+    rec_apply_affinity(g_rec.tip, &g_rec.tip_excluded, want);
     SetWindowPos(g_rec.tip, HWND_TOPMOST, tx, ty, tw, th, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(g_rec.tip, NULL, FALSE);
 }
@@ -402,21 +429,50 @@ static int measure_text_w(HFONT font, const WCHAR *text)
 
 void rec_bar_place(int bw, int bh, bool move_win)
 {
-    int gap = g_rec.frame_t + rec_px(8);
-    int wx = g_rec.rc.right - bw;
-    int wy = g_rec.rc.bottom + gap;
-    if (wy + bh > g_rec.work_rc.bottom)
-        wy = g_rec.rc.top - gap - bh;
-    if (wy < g_rec.work_rc.top) {
-        wx = g_rec.work_rc.right - bw - rec_px(14);
-        wy = g_rec.work_rc.bottom - bh - rec_px(14);
+    int pad = rec_px(4), gap = g_rec.frame_t + rec_px(8);
+    RECT work = g_rec.work_rc, mon = g_rec.mon_rc, rc = g_rec.rc;
+    int x_min = work.left + pad, x_max = MAXI(x_min, work.right - bw - pad);
+    int y_min = work.top + pad, y_max = MAXI(y_min, work.bottom - bh - pad);
+    int wx = CLAMPI(rc.right - bw, x_min, x_max);
+    int wy;
+    if (rc.bottom + gap + bh <= work.bottom - pad) {
+        wy = MAXI(y_min, rc.bottom + gap);
+    } else if (rc.top - gap - bh >= y_min) {
+        wy = MINI(y_max, rc.top - gap - bh);
+    } else {
+        int side_y = CLAMPI(rc.bottom - bh, y_min, y_max);
+        int mx = CLAMPI(rc.right - bw, mon.left + pad, MAXI(mon.left + pad, mon.right - bw - pad));
+        int my = CLAMPI(rc.bottom - bh, mon.top + pad, MAXI(mon.top + pad, mon.bottom - bh - pad));
+        if (rc.right + gap + bw <= work.right - pad) {
+            wx = MAXI(x_min, rc.right + gap);
+            wy = side_y;
+        } else if (rc.left - gap - bw >= x_min) {
+            wx = MINI(x_max, rc.left - gap - bw);
+            wy = side_y;
+        } else if (mon.bottom - rc.bottom >= bh) {
+            wx = mx;
+            wy = rc.bottom + (mon.bottom - rc.bottom - bh) / 2;
+        } else if (rc.top - mon.top >= bh) {
+            wx = mx;
+            wy = mon.top + (rc.top - mon.top - bh) / 2;
+        } else if (mon.right - rc.right >= bw) {
+            wx = rc.right + (mon.right - rc.right - bw) / 2;
+            wy = my;
+        } else if (rc.left - mon.left >= bw) {
+            wx = mon.left + (rc.left - mon.left - bw) / 2;
+            wy = my;
+        } else {
+            wx = CLAMPI(work.right - bw - rec_px(14), x_min, x_max);
+            wy = CLAMPI(work.bottom - bh - rec_px(14), y_min, y_max);
+        }
     }
-    wx = CLAMPI(wx, g_rec.work_rc.left + rec_px(4),
-                MAXI(g_rec.work_rc.left + rec_px(4), g_rec.work_rc.right - bw - rec_px(4)));
-    wy = CLAMPI(wy, g_rec.work_rc.top + rec_px(4),
-                MAXI(g_rec.work_rc.top + rec_px(4), g_rec.work_rc.bottom - bh - rec_px(4)));
-    if (move_win && g_rec.bar)
+    if (move_win && g_rec.bar) {
+        RECT next_rc = {wx, wy, wx + bw, wy + bh};
+        if ((g_rec.state == ST_RECORDING || g_rec.state == ST_SAVING) && !g_rec.bar_excluded)
+            rec_sync_bar_affinity(&next_rc);
         SetWindowPos(g_rec.bar, HWND_TOPMOST, wx, wy, bw, bh, SWP_NOACTIVATE | SWP_NOZORDER);
+        rec_sync_bar_affinity(NULL);
+    }
 }
 
 void rec_bar_layout(void)

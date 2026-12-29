@@ -36,7 +36,7 @@ static void long_done(int button);
 static void long_text(bool panel);
 static void hotkeys(bool on);
 static HWND make(DWORD ex, int x, int y, int w, int h);
-static POINT bar_position(RECT rc, RECT work, int bw, int bh, int gap);
+static POINT bar_position(RECT rc, RECT mon, RECT work, int bw, int bh, int gap);
 static const WCHAR *bar_btn_tip(int id);
 static void tip_hide(void);
 static void tip_show(int id);
@@ -177,7 +177,7 @@ static RECT bar_reposition(void)
         return bar_rc;
     MONITORINFO mi = {sizeof mi};
     GetMonitorInfoW(MonitorFromRect(&L.rc, MONITOR_DEFAULTTONEAREST), &mi);
-    POINT bar = bar_position(L.rc, mi.rcWork, U.barimg.w, U.barimg.h, U.frame_t + scroll_px(6));
+    POINT bar = bar_position(L.rc, mi.rcMonitor, mi.rcWork, U.barimg.w, U.barimg.h, U.frame_t + scroll_px(6));
     bar_rc = (RECT){bar.x, bar.y, bar.x + U.barimg.w, bar.y + U.barimg.h};
     SetWindowPos(U.bar, HWND_TOPMOST, bar.x, bar.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
     return bar_rc;
@@ -213,20 +213,23 @@ static void view_setup(const RECT *mon, const RECT *work, const RECT *bar_rc)
     }
 }
 
-/* Other screenshot tools may capture these windows, but the region is read off the screen
- * too: one that has to stand on it is excluded from capture, the others are told to the tracker.
- * A low region needs the rows right next to it (U.clear): then none may cover them. */
+/* Other screenshot tools (and remote desktop) capture these windows, so only
+ * windows overlapping the region during local sessions are excluded from capture;
+ * the rest are passed to the tracker instead. U.frame sits outside L.rc and is never excluded. */
 static void cover_sync(void)
 {
     RECT r, common;
     L.ncover = 0;
-    HWND windows[] = {U.frame, U.bar, U.view};
+    bool remote = GetSystemMetrics(SM_REMOTESESSION) != 0;
+    HWND windows[] = {U.frame, U.bar, U.view, U.tip};
     for (int i = 0; i < COUNTOF(windows); i++) {
-        if (!windows[i] || !GetWindowRect(windows[i], &r))
+        if (!windows[i] || (windows[i] == U.tip && !IsWindowVisible(windows[i])) ||
+            !GetWindowRect(windows[i], &r))
             continue;
-        bool over = U.clear || (windows[i] != U.frame && IntersectRect(&common, &r, &L.rc));
-        bool hidden = SetWindowDisplayAffinity(windows[i], over ? 0x11u : 0u) && over; /* WDA_EXCLUDEFROMCAPTURE */
-        if (!hidden)
+        bool over = windows[i] != U.frame && IntersectRect(&common, &r, &L.rc);
+        bool excl = over && !remote;
+        bool hidden = SetWindowDisplayAffinity(windows[i], excl ? 0x11u : 0u) && excl; /* WDA_EXCLUDEFROMCAPTURE */
+        if (!hidden && L.ncover < COUNTOF(L.cover))
             L.cover[L.ncover++] = r;
     }
 }
@@ -276,6 +279,7 @@ static void long_apply_resize(void)
         return;
     }
     view_refit();
+    DwmFlush();
     SetTimer(U.bar, TIMER_GRAB, TICK_MS, NULL);
 }
 
@@ -294,13 +298,8 @@ static bool sample_frame(void)
     bool was_first = L.first, was_lost = L.lost, was_across = L.across;
     int rows = L.rows, pos = L.pos;
     if (was_first) { /* only now: the capture window is gone and the page is what lies below */
-        U.wide = scroll_grab_open();
-        U.clear = U.wide && L.h < scroll_px(480);
+        (void)scroll_grab_open();
         cover_sync();
-        if (U.clear) {
-            DwmFlush();
-            DwmFlush(); /* gone from what is read */
-        }
     }
     if (!scroll_grab())
         return false;
@@ -328,7 +327,6 @@ static bool sample_frame(void)
         frame_lock();
     if (was_across != L.across) {
         LOGF("scroll", "across=%d", L.across);
-        U.clear = U.wide && L.h < scroll_px(480);
         view_refit();
         DwmFlush();
         DwmFlush(); /* what is read next must show the windows as they are now */
@@ -611,8 +609,10 @@ static void tip_hide(void)
 {
     if (U.bar)
         KillTimer(U.bar, TIMER_LONG_TIP);
-    if (U.tip)
+    if (U.tip && IsWindowVisible(U.tip)) {
         ShowWindow(U.tip, SW_HIDE);
+        cover_sync();
+    }
 }
 
 static void tip_show(int id)
@@ -631,7 +631,6 @@ static void tip_show(int id)
         U.tip = make(WS_EX_TRANSPARENT, 0, 0, 1, 1);
         if (!U.tip)
             return;
-        SetWindowDisplayAffinity(U.tip, 0x11); /* it may stand on the region: never in the picture */
     }
     HDC dc = GetDC(U.tip);
     if (!dc)
@@ -657,8 +656,12 @@ static void tip_show(int id)
     int ty = br.bottom + scroll_px(4);
     if (ty + th > mi.rcWork.bottom - scroll_px(4))
         ty = br.top - th - scroll_px(4);
+    RECT tip_rc = {tx, ty, tx + tw, ty + th}, common;
+    bool excl = !GetSystemMetrics(SM_REMOTESESSION) && IntersectRect(&common, &tip_rc, &L.rc);
+    SetWindowDisplayAffinity(U.tip, excl ? 0x11u : 0u);
     SetWindowPos(U.tip, HWND_TOPMOST, tx, ty, tw, th, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(U.tip, NULL, FALSE);
+    cover_sync();
 }
 
 static void show_windows(bool show)
@@ -788,6 +791,7 @@ static void long_done(int button)
         if (!U.on)
             return; /* ended meanwhile: a capture began */
         if (!go) {
+            DwmFlush();
             SetTimer(U.bar, TIMER_GRAB, U.reading ? 300 : TICK_MS, NULL);
             if (keys && !U.reading)
                 hotkeys(true);
@@ -886,14 +890,32 @@ static void long_done(int button)
     VirtualFree(px, 0, MEM_RELEASE);
 }
 
-/* Keep the buttons clear of the taskbar on the selection's monitor, even for a spanning selection. */
-static POINT bar_position(RECT rc, RECT work, int bw, int bh, int gap)
+/* Keep the buttons outside the selection whenever room allows (work area first, then monitor
+ * margins such as the taskbar band) so capture exclusion is only needed as a last resort. */
+static POINT bar_position(RECT rc, RECT mon, RECT work, int bw, int bh, int gap)
 {
+    int y_max = MAXI(work.top, work.bottom - bh);
     int x = CLAMPI(rc.right - bw, work.left, MAXI(work.left, work.right - bw));
-    int y = rc.bottom + gap;
-    if (y + bh > work.bottom)
-        y = rc.top - gap - bh >= work.top ? rc.top - gap - bh : rc.bottom - bh - scroll_px(6);
-    return (POINT){x, CLAMPI(y, work.top, MAXI(work.top, work.bottom - bh))};
+    if (rc.bottom + gap + bh <= work.bottom)
+        return (POINT){x, MAXI(work.top, rc.bottom + gap)};
+    if (rc.top - gap - bh >= work.top)
+        return (POINT){x, MINI(y_max, rc.top - gap - bh)};
+    int side_y = CLAMPI(rc.bottom - bh, work.top, y_max);
+    if (rc.right + gap + bw <= work.right)
+        return (POINT){rc.right + gap, side_y};
+    if (rc.left - gap - bw >= work.left)
+        return (POINT){rc.left - gap - bw, side_y};
+    int mx = CLAMPI(rc.right - bw, mon.left, MAXI(mon.left, mon.right - bw));
+    int my = CLAMPI(rc.bottom - bh, mon.top, MAXI(mon.top, mon.bottom - bh));
+    if (mon.bottom - rc.bottom >= bh)
+        return (POINT){mx, rc.bottom + (mon.bottom - rc.bottom - bh) / 2};
+    if (rc.top - mon.top >= bh)
+        return (POINT){mx, mon.top + (rc.top - mon.top - bh) / 2};
+    if (mon.right - rc.right >= bw)
+        return (POINT){rc.right + (mon.right - rc.right - bw) / 2, my};
+    if (rc.left - mon.left >= bw)
+        return (POINT){mon.left + (rc.left - mon.left - bw) / 2, my};
+    return (POINT){x, CLAMPI(rc.bottom - bh - scroll_px(6), work.top, y_max)};
 }
 
 /* Called by the capture, which closes right after: the selection becomes the region. */
@@ -926,7 +948,7 @@ void long_begin(void)
     int vx0 = GetSystemMetrics(SM_XVIRTUALSCREEN), vy0 = GetSystemMetrics(SM_YVIRTUALSCREEN);
     U.vscr_rc = (RECT){vx0, vy0, vx0 + GetSystemMetrics(SM_CXVIRTUALSCREEN), vy0 + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
     L.rc = rc, L.s = dpi_scale_at(mid);
-    U.locked = U.clear = false;
+    U.locked = false;
     U.hover = U.down = -1;
     U.on = true;
     if (!scroll_stitch_start(w, h)) {
@@ -961,7 +983,7 @@ void long_begin(void)
     /* the bar: below the region, else above it, else inside its bottom edge */
     int bw, bh;
     bar_size(&bw, &bh);
-    POINT bar = bar_position(rc, mi.rcWork, bw, bh, gap);
+    POINT bar = bar_position(rc, *mon, mi.rcWork, bw, bh, gap);
     RECT bar_rc = {bar.x, bar.y, bar.x + bw, bar.y + bh};
     /* the strip with the long picture: right of the region, else left, else over it; once the
      * page turns out to go sideways, above or below it (view_refit) */

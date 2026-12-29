@@ -61,6 +61,7 @@ typedef struct {
     /* windows */
     HWND frame, bar, cd, tip;
     Img bar_img, frame_img, cd_img;
+    bool bar_excluded, tip_excluded;
     HFONT font_ui, font_ui_sub, font_mono, font_mono_sub, font_cd;
     RecBtn btns[12];
     int nbtn;
@@ -107,3 +108,4 @@ void rec_bar_place(int bw, int bh, bool move_win);
 void rec_bar_layout(void);
 void rec_bar_update(const POINT *pt_dst);
 void rec_bar_paint(HWND h);
+bool rec_sync_bar_affinity(const RECT *proposed);

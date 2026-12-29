@@ -29,7 +29,7 @@ typedef struct {
     /* set by the program */
     RECT rc; /* the region on the screen */
     float s;
-    RECT cover[3]; /* the program's own windows that stand outside the region and show up in what is read */
+    RECT cover[4]; /* the program's own windows that stand outside the region and show up in what is read */
     int ncover;
     uint32_t *thumb; /* the canvas, small: tw wide, room for tcap rows; NULL when there is none */
     int tw, tcap;

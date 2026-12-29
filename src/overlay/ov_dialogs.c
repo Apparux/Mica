@@ -24,8 +24,6 @@ static INT_PTR CALLBACK leave_fallback_proc(HWND h, UINT m, WPARAM wp, LPARAM lp
     (void)lp;
     switch (m) {
     case WM_INITDIALOG:
-        if (GetWindow(h, GW_OWNER) != *(HWND *)(O + OV_HWND)) /* a long screenshot goes on beneath it: not in its picture */
-            SetWindowDisplayAffinity(h, 0x11);                /* WDA_EXCLUDEFROMCAPTURE */
         SetDlgItemTextW(h, IDC_L_TEXT, T(LEAVE_ASK));
         SetDlgItemTextW(h, IDC_L_ASK, T(LEAVE_KEEP));
         SetDlgItemTextW(h, IDOK, T(LEAVE_YES));
