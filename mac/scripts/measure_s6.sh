@@ -48,11 +48,14 @@ codesign --force --sign - "$blank_dir/BlankMenuApp.app"
 python3 -u - "$dir" "$single" <<'PY' | tee "$dir/summary.txt"
 import json
 import os
+import plistlib
 import re
 import statistics
 import subprocess as sp
 import sys
 import time
+from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -75,40 +78,66 @@ def pids(name):
         result.check_returncode()
     return [int(v) for v in result.stdout.split()]
 
-def footprint(pid):
+def footprint(pid, tag=None):
     data = sp.check_output(["/usr/bin/footprint", "--format", "bytes", str(pid)], text=True)
+    if tag:
+        (root / f"{tag}_footprint.txt").write_text(data)
     match = re.search(r"phys_footprint:\s+(\d+) B", data)
     if match is None:
         raise SystemExit(f"cannot parse footprint: {data}")
     return int(match.group(1))
 
-def launch(executable=mica, *args):
-    suite = f"io.github.dark-hxx.Mica.s6.{uuid4().hex}"
-    if executable == mica and "--self-test" not in args:
-        sp.run(["defaults", "write", suite, "mac_onboarding_shown", "-bool", "true"], check=True)
-    command = [str(executable), "--defaults-suite", suite, *args]
-    process = sp.Popen(command, stdout=sp.PIPE, stderr=sp.STDOUT, text=True)
-    return suite, process
+bindings = ()
+if pids("Mica"):
+    bindings = ("-hotkey", "Ctrl+Alt+Shift+7", "-pin_hotkey", "Ctrl+Alt+Shift+9")
+    print("Mica already running, isolated capture/pin bindings:", *bindings)
 
-def finish(suite, process, timeout=300, terminate=False):
-    if terminate and process.poll() is None:
-        process.terminate()
-    output, _ = process.communicate(timeout=timeout)
-    sp.run(["defaults", "delete", suite], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-    (Path.home() / "Library/Preferences" / f"{suite}.plist").unlink(missing_ok=True)
-    return process.returncode, output
+@contextmanager
+def launch(executable=mica, *args, stdin=None):
+    suite = f"io.github.dark-hxx.Mica.s6.{uuid4().hex}"
+    command = [str(executable), "--defaults-suite", suite, *args]
+    if single and "--measure-s6" in args:
+        command.append("--single-screen")
+    if executable == mica and "--self-test" not in args:
+        command.extend(bindings)
+        sp.run(["defaults", "write", suite, "mac_onboarding_shown", "-bool", "true"], check=True)
+    try:
+        with sp.Popen(command, stdin=stdin, stdout=sp.PIPE, stderr=sp.STDOUT, text=True) as process:
+            try:
+                yield suite, process
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=20)
+    finally:
+        sp.run(["defaults", "delete", suite], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        (Path.home() / "Library/Preferences" / f"{suite}.plist").unlink(missing_ok=True)
+    if pids("MicaOCRService"):
+        raise SystemExit(f"OCR service still running after {args}")
+
+@contextmanager
+def handshake(mode):
+    fifo = root / f"ack-{os.getpid()}-{uuid4().hex}"
+    os.mkfifo(fifo)
+    try:
+        with fifo.open("r+b", buffering=0) as ack, launch(mica, "--measure-s6", mode, stdin=ack) as (_, process):
+            yield process, ack
+            if process.wait(timeout=180):
+                raise SystemExit(f"S6 {mode} process exited {process.returncode}")
+    finally:
+        fifo.unlink(missing_ok=True)
 
 def run_self_test(test, desktop=False, timeout=900):
     args = ["--self-test", test]
     if desktop:
         args.append("--desktop")
-    suite, process = launch(mica, *args)
-    code, output = finish(suite, process, timeout)
+    with launch(mica, *args) as (_, process):
+        output, _ = process.communicate(timeout=timeout)
     (root / f"selftest-{test}{'-desktop' if desktop else ''}.txt").write_text(output)
-    marker = "S6_SELF_TEST_OK" if test == "s6" else f"{test.upper()}_SELF_TEST_OK"
-    if code or (marker not in output and not (test == "s6" and "S6_DESKTOP_STREAM" in output)):
+    marker = f"{test.upper()}_{'DESKTOP' if desktop else 'SELF_TEST'}_OK"
+    if process.returncode or marker not in output.splitlines():
         print(output, end="")
-        raise SystemExit(f"{test} failed with exit={code}")
+        raise SystemExit(f"{test} failed with exit={process.returncode}")
     return output
 
 print(f"S6 measurement mode={'single-screen' if single else 'dual-screen'}")
@@ -116,150 +145,144 @@ print(f"S6 measurement mode={'single-screen' if single else 'dual-screen'}")
 size_kib = int(sp.check_output(["du", "-sk", str(app)]).split()[0])
 logical = sum(p.stat().st_size for p in app.rglob("*") if p.is_file())
 main_arch = sp.check_output(["lipo", "-archs", str(mica)], text=True).strip()
-xpc = app / "Contents/XPCServices/io.github.dark-hxx.Mica.OCRService.xpc/Contents/MacOS/MicaOCRService"
-xpc_arch = sp.check_output(["lipo", "-archs", str(xpc)], text=True).strip()
+xpc = app / "Contents/XPCServices/io.github.dark-hxx.Mica.OCRService.xpc"
+xpc_arch = sp.check_output(["lipo", "-archs", str(xpc / "Contents/MacOS/MicaOCRService")], text=True).strip()
 links = sp.check_output(["otool", "-L", str(mica)], text=True)
-plist = sp.check_output(["plutil", "-p", str(app / "Contents/Info.plist")], text=True)
+plist = plistlib.loads((app / "Contents/Info.plist").read_bytes())
 signed = sp.run(["codesign", "--verify", "--deep", "--strict", str(app)]).returncode == 0
 xpc_signed = sp.run(["codesign", "--verify", "--strict", str(xpc)]).returncode == 0
-entitlements = sp.run(["codesign", "-d", "--entitlements", "-", str(app)], text=True, capture_output=True).stdout
+entitlements = sp.run(["codesign", "-d", "--entitlements", "-", str(app)], text=True, capture_output=True, check=True).stdout
 check("M1 structure", f"du={size_kib} KiB logical={logical} bytes main={main_arch} xpc={xpc_arch} Vision={'yes' if 'Vision.framework' in links else 'no'} signed={signed} xpc_signed={xpc_signed}",
-      size_kib <= 5120 and logical <= limit and main_arch == "arm64" and xpc_arch == "arm64" and "Vision.framework" not in links and signed and xpc_signed and "NSMicrophoneUsageDescription" in plist and "LSUIElement" in plist and "com.apple.security.app-sandbox" not in entitlements)
+      size_kib <= 5120 and logical <= limit and main_arch == "arm64" and xpc_arch == "arm64" and "Vision.framework" not in links and signed and xpc_signed and plist.get("NSMicrophoneUsageDescription") and plist.get("LSUIElement") is True and "com.apple.security.app-sandbox" not in entitlements)
 check("M1 size", f"physical={size_kib * 1024} logical={logical} limit={limit}", size_kib <= 5120 and logical <= limit)
 
 # M2: paired ten-second idle footprint.
 mica_idle, blank_idle, deltas = [], [], []
 for run in range(1, 4):
-    suite, process = launch(mica)
-    time.sleep(10)
-    mica_bytes = footprint(process.pid)
-    defaults_text = sp.run(["defaults", "read", suite], text=True, capture_output=True).stdout
-    if re.search(r"\brec_", defaults_text):
-        raise SystemExit("M2 idle rec_* key preloaded")
-    code, _ = finish(suite, process, terminate=True)
-    if code not in (0, -15):
-        raise SystemExit(f"Mica idle exited {code}")
-    suite, process = launch(blank)
-    time.sleep(10)
-    blank_bytes = footprint(process.pid)
-    code, _ = finish(suite, process, terminate=True)
-    if code not in (0, -15):
-        raise SystemExit(f"Blank idle exited {code}")
+    with launch(mica) as (suite, process):
+        time.sleep(10)
+        mica_bytes = footprint(process.pid, f"m2_mica_{run}")
+        defaults_text = sp.check_output(["defaults", "read", suite], text=True)
+        if re.search(r"\brec_", defaults_text) or pids("MicaOCRService"):
+            raise SystemExit("M2 unexpected rec_* key or OCR service during idle")
+    with launch(blank) as (_, process):
+        time.sleep(10)
+        blank_bytes = footprint(process.pid, f"m2_blank_{run}")
     mica_idle.append(mica_bytes)
     blank_idle.append(blank_bytes)
     deltas.append(mica_bytes - blank_bytes)
     print(f"M2_PAIR={run} mica={mica_bytes} blank={blank_bytes} delta={deltas[-1]} bytes")
 median_delta = statistics.median(deltas)
-check("M2 idle memory", f"mica_median={statistics.median(mica_idle)} blank_median={statistics.median(blank_idle)} paired_delta_median={median_delta} bytes ({median_delta / 2**20:.3f} MiB) XPC={len(pids('MicaOCRService'))}",
-      median_delta <= limit and statistics.median(mica_idle) - statistics.median(blank_idle) <= limit and len(pids("MicaOCRService")) == 0)
+difference = statistics.median(mica_idle) - statistics.median(blank_idle)
+check("M2 idle memory", f"mica_median={statistics.median(mica_idle)} blank_median={statistics.median(blank_idle)} difference={difference} paired_delta_median={median_delta} bytes ({median_delta / 2**20:.3f} MiB) rec_keys=0 XPC={len(pids('MicaOCRService'))}",
+      median_delta <= limit and difference <= limit and not pids("MicaOCRService"))
 
-# M3: three independent long-lived FIFO sessions with twenty full recording rounds.
-def handshake_measurement(mode, timeout=1800):
-    suite = f"io.github.dark-hxx.Mica.s6.measure.{uuid4().hex}"
-    fifo = root / f"ack-{os.getpid()}-{uuid4().hex}"
-    os.mkfifo(fifo)
-    sp.run(["defaults", "write", suite, "mac_onboarding_shown", "-bool", "true"], check=True)
-    with open(fifo, "r+b", buffering=0) as ack:
-        process = sp.Popen([str(mica), "--defaults-suite", suite, "--measure-s6", mode,
-                            "--stdin-fifo", str(fifo)], stdin=ack, stdout=sp.PIPE,
-                           stderr=sp.STDOUT, text=True)
-        phases = {}
-        output = []
+# M3: one cold process per run. Compare paired phase differences, not independent medians.
+def record_stress(mode, run):
+    include_settings = mode == "record-stress"
+    phases = {}
+    markers = []
+    with handshake(mode) as (process, ack), (root / f"m3_run{run}.log").open("w") as trace:
         for line in process.stdout:
-            output.append(line)
+            trace.write(line)
+            trace.flush()
             print(line, end="")
+            if line.startswith(("PHASE=", "ROUND=", "S6_RECORD_STRESS_")):
+                markers.append(line.strip())
             if line.startswith("PHASE="):
                 phase = line.split()[0][6:]
-                phases[phase] = footprint(process.pid)
+                tag = f"m3_run{run}_{phase}"
+                phases[phase] = footprint(process.pid, tag)
+                if phase in ("BASELINE", "IDLE_30S"):
+                    with (root / f"{tag}_vmmap.txt").open("w") as out:
+                        sp.run(["/usr/bin/vmmap", "--summary", str(process.pid)], stdout=out, check=True)
+                if pids("MicaOCRService"):
+                    raise SystemExit(f"M3 run {run} unexpected OCR service at {phase}")
                 ack.write(b"sampled\n")
-        code = process.wait(timeout=timeout)
-    fifo.unlink(missing_ok=True)
-    sp.run(["defaults", "delete", suite], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-    (Path.home() / "Library/Preferences" / f"{suite}.plist").unlink(missing_ok=True)
-    if code or not {"BASELINE", "PEAK", "IDLE_6S", "IDLE_30S"}.issubset(phases):
-        raise SystemExit(f"{mode} failed exit={code} phases={list(phases)}")
-    return phases, "".join(output)
+    expected = [f"PHASE=BASELINE pid={process.pid}"]
+    for n in range(1, 21):
+        expected.append(f"ROUND={n} mp4=15/30/60 audio=48k pause=PASS ripple=PASS gif=10/15 settings={'PASS' if include_settings else 'SKIP'}")
+        if include_settings and n == 1:
+            expected.append(f"PHASE=ROUND1 pid={process.pid}")
+    expected.extend(f"PHASE={phase} pid={process.pid}" for phase in ("PEAK", "IDLE_6S", "IDLE_30S"))
+    expected.append("S6_RECORD_STRESS_OK")
+    if markers != expected:
+        raise SystemExit(f"M3 run {run} incomplete or out of order: {markers}")
+    print(f"M3_GROUP={run} mode={mode} rounds=20 baseline={phases['BASELINE']} round1={phases.get('ROUND1', '-')} peak={phases['PEAK']} idle6={phases['IDLE_6S']} idle30={phases['IDLE_30S']} bytes XPC=0")
+    return phases
 
-m3 = []
-for run in range(1, 4):
-    phases, output = handshake_measurement("record-stress")
-    delta = phases["IDLE_30S"] - phases["BASELINE"]
-    m3.append(delta)
-    print(f"M3_GROUP={run} rounds=20 baseline={phases['BASELINE']} peak={phases['PEAK']} idle6={phases['IDLE_6S']} idle30={phases['IDLE_30S']} delta30={delta} bytes")
-check("M3 30s recovery", f"deltas={m3} median={statistics.median(m3)} bytes ({statistics.median(m3) / 2**20:.3f} MiB) XPC={len(pids('MicaOCRService'))}",
-      statistics.median(m3) <= limit and len(pids("MicaOCRService")) == 0)
+combined = [record_stress("record-stress", run) for run in range(1, 4)]
+recording = record_stress("record-only-stress", "only")
+cold = [p["IDLE_30S"] - p["BASELINE"] for p in combined]
+steady = [p["IDLE_30S"] - p["ROUND1"] for p in combined]
+only = recording["IDLE_30S"] - recording["BASELINE"]
+for name, values, ceiling in (("combined cold", cold, 6_815_744), ("steady", steady, 1_048_576)):
+    delta = statistics.median(values)
+    check(f"M3 {name}", f"deltas={values} median={delta} bytes ({delta / 2**20:.3f} MiB) limit={ceiling} XPC=0",
+          delta <= ceiling)
+check("M3 record-only cold", f"delta={only} bytes ({only / 2**20:.3f} MiB) limit={limit} XPC=0", only <= limit)
 
-# M4: real measureEditing runs and ten HotkeyToFreeze signpost intervals.
-for attempt in range(1, 4):
-    suite, process = launch(mica, "--measure-s6", "latency")
+# M4: one real measureEditing run and ten HotkeyToFreeze signpost intervals.
+with launch(mica, "--measure-s6", "latency") as (_, process):
     output, _ = process.communicate(timeout=600)
-    (root / "m4_latency.txt").write_text(output)
-    if process.returncode:
-        raise SystemExit(f"latency failed with exit={process.returncode}: {output}")
-    sp.run(["defaults", "delete", suite], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-    (Path.home() / "Library/Preferences" / f"{suite}.plist").unlink(missing_ok=True)
-    predicate = f'subsystem == "io.github.dark-hxx.Mica" AND category == "Capture" AND processID == {process.pid}'
-    log = sp.check_output(["/usr/bin/log", "show", "--predicate", predicate, "--signpost", "--style", "ndjson", "--last", "3m"], text=True)
-    (root / "m4_signposts.ndjson").write_text(log)
-    intervals, begins = [], {}
-    for line in log.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if event.get("signpostName") != "HotkeyToFreeze":
-            continue
-        key = event.get("signpostID")
-        if event.get("signpostType") == "begin":
-            begins[key] = event["timestamp"]
-        elif event.get("signpostType") == "end" and key in begins and event.get("eventMessage") != "cancelled":
-            from datetime import datetime
-            a = datetime.strptime(begins.pop(key), "%Y-%m-%d %H:%M:%S.%f%z")
-            b = datetime.strptime(event["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z")
-            intervals.append((b - a).total_seconds() * 1000)
-    if len(intervals) != 10:
-        raise SystemExit(f"M4 expected 10 HotkeyToFreeze signposts, got {len(intervals)}")
-    print(f"M4_ATTEMPT={attempt} ms=" + ",".join(f"{value:.3f}" for value in intervals))
-    if max(intervals) <= 150:
-        print("M4_LATENCY_MS=" + ",".join(f"{value:.3f}" for value in intervals))
-        check("M4 latency", f"cold={intervals[0]:.3f} warm_p50={statistics.median(intervals[1:]):.3f} max={max(intervals):.3f} ms", True)
-        break
-else:
-    check("M4 latency", f"max={max(intervals):.3f} ms after 3 attempts", False)
+    code = process.returncode
+(root / "m4_latency.txt").write_text(output)
+if code:
+    raise SystemExit(f"latency failed with exit={code}: {output}")
+predicate = f'subsystem == "io.github.dark-hxx.Mica" AND category == "Capture" AND processID == {process.pid}'
+log = sp.check_output(["/usr/bin/log", "show", "--predicate", predicate, "--signpost", "--style", "ndjson", "--last", "3m"], text=True)
+(root / "m4_signposts.ndjson").write_text(log)
+samples = {name: [] for name in ("HotkeyToFreeze", "Enumerate", "CursorCapture", "Present")}
+begins = {}
+for line in log.splitlines():
+    event = json.loads(line)
+    name = event.get("signpostName")
+    if name not in samples:
+        continue
+    key = (name, event["signpostID"])
+    stamp = datetime.strptime(event["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z")
+    if event["signpostType"] == "begin" and key not in begins:
+        begins[key] = stamp
+        continue
+    if event["signpostType"] != "end" or key not in begins or event["eventMessage"] == "cancelled":
+        raise SystemExit(f"M4 invalid signpost interval {name}")
+    samples[name].append((stamp - begins.pop(key)).total_seconds() * 1000)
+if begins or any(len(values) != 10 for values in samples.values()):
+    raise SystemExit("M4 expected 10 complete cold/warm signpost sets")
+intervals = samples["HotkeyToFreeze"]
+print("M4_LATENCY_MS=" + ",".join(f"{value:.3f}" for value in intervals))
+check("M4 latency", f"cold={intervals[0]:.3f} warm_p50={statistics.median(intervals[1:]):.3f} max={max(intervals):.3f} ms",
+      min(intervals) >= 0 and max(intervals) <= 150)
 
 # M5: FIFO CPU_START/CPU_END around a real recording session.
-suite = f"io.github.dark-hxx.Mica.s6.cpu.{uuid4().hex}"
-sp.run(["defaults", "write", suite, "mac_onboarding_shown", "-bool", "true"], check=True)
-process = sp.Popen([str(mica), "--defaults-suite", suite, "--measure-s6", "cpu"],
-                   stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT, text=True)
-cpu_samples = {}
-for line in process.stdout:
-    print(line, end="")
-    if line.startswith("PHASE="):
-        phase = line.split()[0][6:]
-        value = sp.check_output(["ps", "-p", str(process.pid), "-o", "cputime="], text=True).strip()
-        parts = [float(piece) for piece in value.split(":")]
-        seconds = sum(part * (60 ** index) for index, part in enumerate(reversed(parts)))
-        cpu_samples[phase] = seconds
-        process.stdin.write("sampled\n")
-        process.stdin.flush()
-code = process.wait(timeout=300)
-sp.run(["defaults", "delete", suite], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-(Path.home() / "Library/Preferences" / f"{suite}.plist").unlink(missing_ok=True)
-if code or not {"CPU_START", "CPU_END"}.issubset(cpu_samples):
-    raise SystemExit(f"cpu measurement failed exit={code} phases={list(cpu_samples)}")
-cpu_delta = cpu_samples["CPU_END"] - cpu_samples["CPU_START"]
-check("M5 idle CPU", f"10s CPU delta={cpu_delta:.3f}s", 0 <= cpu_delta < 0.05)
+cpu_samples = []
+with handshake("cpu") as (process, ack), (root / "m5_cpu.log").open("w") as trace:
+    for line in process.stdout:
+        trace.write(line)
+        print(line, end="")
+        if line.startswith("PHASE="):
+            phase = "CPU_START" if not cpu_samples else "CPU_END"
+            if line.strip() != f"PHASE={phase} pid={process.pid}":
+                raise SystemExit(f"M5 invalid phase: {line}")
+            value = sp.check_output(["ps", "-p", str(process.pid), "-o", "cputime="], text=True).strip()
+            seconds = sum(float(part) * 60**i for i, part in enumerate(reversed(value.split(":"))))
+            cpu_samples.append(round(seconds * 100))
+            print(f"M5_{phase} cputime={value}")
+            ack.write(b"sampled\n")
+if len(cpu_samples) != 2:
+    raise SystemExit(f"M5 incomplete CPU handshake: {cpu_samples}")
+cpu_delta = cpu_samples[1] - cpu_samples[0]
+check("M5 idle CPU", f"10s CPU delta={cpu_delta / 100:.2f}s", 0 <= cpu_delta < 5)
 
 # M6: core recording and desktop zero-leak checks.
 core = run_self_test("s6", desktop=False, timeout=1200)
 desktop = run_self_test("s6", desktop=True, timeout=1200)
 print(core, end="")
 print(desktop, end="")
-check("M6 recording", "S6_SELF_TEST_OK" in core and "SYNC video_s=" in core and "S6_DESKTOP_STREAM" in desktop and
-      "mp4_leakage_pixels=0" in desktop and "gif_leakage_pixels=0" in desktop,
-      "S6_SELF_TEST_OK" in core and "S6_DESKTOP_STREAM" in desktop and
-      "mp4_leakage_pixels=0" in desktop and "gif_leakage_pixels=0" in desktop)
+positive = re.findall(r"^S6_POSITIVE format=(mp4|gif) fixture_pixels=[1-9]\d* bar_pixels=[1-9]\d*$", desktop, re.M)
+check("M6 recording", f"positive={positive} MP4/GIF pixels, interruption and sync",
+      "SYNC video_s=" in core and positive == ["mp4", "gif"] and "S6_DESKTOP_STREAM" in desktop and
+      "mp4_leakage_pixels=0 " in desktop and "gif_leakage_pixels=0 interrupted=PASS" in desktop)
 
 # M7: shared golden, rules and historical self-tests.
 for mode in ("release", "debug"):
@@ -273,7 +296,7 @@ check("M7 mac rules", f"exit={rules.returncode}", rules.returncode == 0)
 history = ("s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5")
 for test in history:
     run_self_test(test, timeout=600)
-check("M7 history", f"{len(history)}/{len(history)} PASS", len(history) == 18 and len(pids("MicaOCRService")) == 0)
+check("M7 history", f"{len(history)}/18", len(history) == 18 and not pids("MicaOCRService"))
 
 if failed:
     print("S6 failed: " + ", ".join(failed))

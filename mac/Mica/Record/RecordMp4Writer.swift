@@ -117,7 +117,9 @@ final class RecordMp4Writer {
 
     func cancel() {
         mixer?.stopCapture()
+        let buffers = pool
         discard()
+        if let buffers { CVPixelBufferPoolFlush(buffers, .excessBuffers) }
     }
 
     private func discard() {
@@ -128,9 +130,11 @@ final class RecordMp4Writer {
 
     func finish(at time: CMTime) async throws -> RecordResult? {
         mixer?.stopCapture()
+        let buffers = pool
         defer {
             tail = nil
             if writer.status != .completed { discard() }
+            if let buffers { CVPixelBufferPoolFlush(buffers, .excessBuffers) }
         }
         guard let tail else { return nil }
         let duration = max(lastPTS + frameDuration, timeline.elapsed(at: time))

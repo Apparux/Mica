@@ -262,10 +262,15 @@ import Carbon
         if let result {
             RecordToastPanel.show(result, on: screen, board: callbacks.pasteboard, interrupted: interrupted)
         }
-        DrawQueue.sync { DrawQueue.releaseScratch() }
-        MemoryReclaim.flushDeferred()
+        Self.releaseRecordingBuffers()
         ended = true
         callbacks.onEnd(result)
+    }
+
+    static func releaseRecordingBuffers() {
+        DrawQueue.sync { DrawQueue.releaseScratch() }
+        MemoryReclaim.flushDeferred()
+        DispatchQueue.main.async { MemoryReclaim.flushDeferred() }
     }
 
     private func installHandler() {

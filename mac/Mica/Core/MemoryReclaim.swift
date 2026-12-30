@@ -8,6 +8,7 @@ enum MemoryReclaim {
                                                to: Reclaim?.self)
 
     static func flushDeferred() {
+        _ = malloc_zone_pressure_relief(nil, 0)
         guard #available(macOS 26, *), let reclaim else { return }
         var reclaimed: UInt64 = 0
         var deadline: UInt64 = 0

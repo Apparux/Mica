@@ -18,8 +18,8 @@ final class RecordSettingsView: SettingsPage {
         path.usesSingleLineMode = true
         path.lineBreakMode = .byTruncatingMiddle
         path.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let change = NSButton(title: title("C_CHANGE"), target: self, action: #selector(choose))
-        let open = NSButton(title: title("G_OPEN_DIR"), target: self, action: #selector(reveal))
+        let change = actionButton(title("C_CHANGE"), action: #selector(choose))
+        let open = actionButton(title("G_OPEN_DIR"), action: #selector(reveal))
         row(path, change, open)
         separator()
         row(NSTextField(labelWithString: "MP4 · " + title("P_FPS")), videoRate)
@@ -29,6 +29,8 @@ final class RecordSettingsView: SettingsPage {
         addArrangedSubview(cursor)
         addArrangedSubview(clickFX)
         addArrangedSubview(countdown)
+        shortcuts.isBordered = false
+        shortcuts.contentTintColor = .linkColor
         addArrangedSubview(shortcuts)
         refresh()
     }

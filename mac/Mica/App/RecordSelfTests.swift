@@ -53,16 +53,21 @@ private func recordImage(_ frame: CVPixelBuffer) -> CGImage {
                             colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!
 }
 
-private func recordPinkPixels(_ data: Data) -> Int {
-    var count = 0
-    for index in stride(from: 0, to: data.count - 3, by: 4) {
-        let first = data[index], middle = data[index + 1], third = data[index + 2]
-        if middle < 160 && ((first > 180 && third > 120) || (third > 180 && first > 120)) { count += 1 }
+private func recordMarkerPixels(_ image: OwnedImg?, request: RecordRequest) throws -> (panel: Int, bar: Int) {
+    guard let image, image.raw.w == request.width, image.raw.h == request.height else {
+        throw AnnotationFailure(check: "desktop frame dimensions")
     }
-    return count
+    var panel = 0, bar = 0
+    for i in 0..<(request.width * request.height) {
+        let pixel = image.raw.px[i]
+        let red = (pixel >> 16) & 255, green = (pixel >> 8) & 255, blue = pixel & 255
+        if red > 215 && green < 40 && blue > 215 { panel += 1 }
+        if red < 40 && green > 215 && blue < 40 { bar += 1 }
+    }
+    return (panel, bar)
 }
 
-private func recordPCM(rate: Int, channels: Int, frames: Int, level: Int16) throws -> CMSampleBuffer {
+private func recordPCM(rate: Int, channels: Int, frames: Int, level: Int16, malformed: Bool = false) throws -> CMSampleBuffer {
     let format = AVAudioFormat(commonFormat: channels == 1 ? .pcmFormatInt16 : .pcmFormatFloat32,
                                sampleRate: Double(rate), channels: AVAudioChannelCount(channels),
                                interleaved: channels == 1)!
@@ -75,6 +80,12 @@ private func recordPCM(rate: Int, channels: Int, frames: Int, level: Int16) thro
     pcm.frameLength = pcm.frameCapacity
     for lane in 0..<channels {
         for i in 0..<frames { pcm.floatChannelData![lane][i] = Float(wave[i] / 32768) }
+    }
+    if malformed {
+        pcm.floatChannelData![0][0] = .nan
+        pcm.floatChannelData![1][0] = .infinity
+        pcm.floatChannelData![0][1] = -.infinity
+        pcm.floatChannelData![1][1] = .greatestFiniteMagnitude
     }
     let timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: Int32(rate)),
                                     presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
@@ -169,10 +180,10 @@ private func verifyRecordVideo(_ url: URL, fps: Int, seconds: Int) async throws 
     try verifyRecordAudio(asset, track: audio)
 }
 
-private func checkRecordMP4(in dir: URL, fps: Int, seconds: Int, stress: Bool = false) async throws {
+private func checkRecordMP4(in dir: URL, fps: Int, seconds: Int) async throws {
     let url = dir.appending(path: "\(fps).mp4")
     let writer = try RecordMp4Writer(url: url, width: 192, height: 108, fps: fps,
-                                     audio: stress || seconds == 600, automaticClock: false)
+                                     audio: seconds == 600, automaticClock: false)
     let frame = try recordFrame()
     let source = recordBytes(frame)
     let system = try recordPCM(rate: 48_000, channels: 2, frames: 48_000 / fps, level: 5000)
@@ -180,21 +191,14 @@ private func checkRecordMP4(in dir: URL, fps: Int, seconds: Int, stress: Bool = 
     let base = CMTime(value: 42, timescale: 1)
     let gap = CMTime(value: 5, timescale: 1)
     let mixer = writer.mixer
-    let malformed = try recordPCM(rate: 48_000, channels: 2, frames: 8, level: 1000)
-    try malformed.withAudioBufferList { buffers, _ in
-        buffers[0].mData!.assumingMemoryBound(to: Float.self)[0] = .nan
-    }
-    let empty = try emptyRecordPCM(rate: 48_000)
     if let mixer {
         let invalid = try writer.append(frame, at: .invalid)
         try requireAnnotation(!invalid && !writer.timeline.started, "invalid video cannot anchor the session")
         try mixer.queue.sync {
             mixer.ingest(system, microphone: false, at: base)
             mixer.ingest(mic, microphone: true, at: base)
-            mixer.ingest(malformed, microphone: false, at: base)
-            mixer.ingest(empty, microphone: false, at: base)
             try requireAnnotation(mixer.buffered == (0, 0) && mixer.samplesWritten == 0 && !writer.timeline.started,
-                                  "pre-video audio and malformed PCM dropped")
+                                  "pre-video audio dropped")
         }
     }
     var ripples = RecordClickRipple()
@@ -205,7 +209,7 @@ private func checkRecordMP4(in dir: URL, fps: Int, seconds: Int, stress: Bool = 
     for i in 0..<(seconds * fps) {
         try autoreleasepool {
             let elapsed = CMTime(value: Int64(i), timescale: Int32(fps))
-            if (stress && i == fps / 2) || (!stress && [100, 250, 450].contains(i / fps) && i % fps == 0) {
+            if [100, 250, 450].contains(i / fps) && i % fps == 0 {
                 writer.setPaused(true, at: offset + elapsed)
                 offset = offset + gap
                 let appended = try writer.append(frame, at: offset + elapsed)
@@ -233,6 +237,13 @@ private func checkRecordMP4(in dir: URL, fps: Int, seconds: Int, stress: Bool = 
                     try requireAnnotation(mixer.buffered == (6000, 0), "250ms queue trims to 125ms")
                 }
                 mixer.setMuted(false)
+                try mixer.queue.sync {
+                    mixer.ingest(try emptyRecordPCM(rate: 48_000), microphone: false, at: time)
+                    try requireAnnotation(mixer.buffered == (0, 0) && mixer.failure == nil, "empty PCM after video anchor")
+                    let malformed = try recordPCM(rate: 48_000, channels: 2, frames: 8, level: 1000, malformed: true)
+                    mixer.ingest(malformed, microphone: false, at: time)
+                    try requireAnnotation(mixer.buffered == (8, 0), "non-finite PCM reaches active mixer")
+                }
             }
             if i == fps || i == fps * 3 / 2 { mixer.setMuted(i == fps) }
             mixer.queue.sync {
@@ -251,13 +262,9 @@ private func checkRecordMP4(in dir: URL, fps: Int, seconds: Int, stress: Bool = 
     let result = try await writer.finish(at: offset + CMTime(value: Int64(seconds), timescale: 1))
     try requireAnnotation(result?.url == url && source == recordBytes(frame), "finish, immutable capture source")
     if let mixer {
-        if seconds == 600 {
-            print("FOOTPRINT interval_s=60 bytes=\(memory) samples=\(mixer.samplesWritten)")
-            try requireAnnotation(memory.count == 10 && memory.last! <= memory[1] + 5 * 1024 * 1024 &&
-                                  mixer.samplesWritten == 28_800_000, "600s memory and sample count")
-        } else {
-            try requireAnnotation(mixer.samplesWritten > 0, "stress audio samples \(mixer.samplesWritten)")
-        }
+        print("FOOTPRINT interval_s=60 bytes=\(memory) samples=\(mixer.samplesWritten)")
+        try requireAnnotation(memory.count == 10 && memory.last! <= memory[1] + 5 * 1024 * 1024 &&
+                              mixer.samplesWritten == 28_800_000, "600s memory and sample count")
     }
     try await verifyRecordVideo(url, fps: fps, seconds: seconds)
 }
@@ -338,6 +345,88 @@ private func checkRecordGIF(in dir: URL, fps: Int) throws {
     try requireAnnotation(saved >= 60, "GIF size reduction")
 }
 
+private func produceRecordMP4(in dir: URL, fps: Int) async throws {
+    let url = dir.appending(path: "production-\(fps).mp4")
+    let writer = try RecordMp4Writer(url: url, width: 192, height: 108, fps: fps, audio: true, automaticClock: false)
+    guard let mixer = writer.mixer else { throw AnnotationFailure(check: "production audio mixer") }
+    let frame = try recordFrame()
+    let system = try recordPCM(rate: 48_000, channels: 2, frames: 48_000 / fps, level: 5000)
+    let mic = try recordPCM(rate: 24_000, channels: 1, frames: 24_000 / fps, level: 6000)
+    let base = CMTime(value: 1, timescale: 1)
+    let pauseGap = CMTime(value: 1, timescale: 1)
+    var offset = base
+    var ripples = RecordClickRipple()
+    ripples.add(at: CGPoint(x: 40, y: 40), scale: 1, right: false, time: base)
+    for i in 0..<fps {
+        try autoreleasepool {
+            let elapsed = CMTime(value: Int64(i), timescale: Int32(fps))
+            if i == fps / 2 {
+                writer.setPaused(true, at: offset + elapsed)
+                offset = offset + pauseGap
+                writer.setPaused(false, at: offset + elapsed)
+            }
+            let time = offset + elapsed
+            ripples.expire(at: time)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while try !writer.append(frame, at: time, ripples: ripples) {
+                try requireAnnotation(.now < deadline, "production MP4 backpressure")
+                usleep(500)
+            }
+            try mixer.queue.sync {
+                mixer.ingest(system, microphone: false, at: time)
+                mixer.ingest(mic, microphone: true, at: time)
+                try requireAnnotation(mixer.buffered.0 > 0 && mixer.buffered.1 > 0, "production audio inputs")
+            }
+            let next = CMTime(value: Int64(i + 1), timescale: Int32(fps))
+            while !mixer.queue.sync(execute: { mixer.advance(to: next) }) {
+                if let failure = mixer.queue.sync(execute: { mixer.failure }) { throw failure }
+                try requireAnnotation(.now < deadline, "production audio backpressure")
+                usleep(500)
+            }
+        }
+    }
+    let result = try await writer.finish(at: offset + CMTime(value: 1, timescale: 1))
+    try requireAnnotation(result?.duration == 1 && (result?.bytes ?? 0) > 0 &&
+                          mixer.samplesWritten == 48_000 / 1024 * 1024, "production MP4 and 48 kHz mix")
+    try FileManager.default.removeItem(at: url)
+}
+
+private func produceRecordGIF(in dir: URL, fps: Int) throws {
+    let url = dir.appending(path: "production-\(fps).gif")
+    let encoder = try RecordGifEncoder(url: url, width: 320, height: 180, fps: fps)
+    for i in 0..<fps {
+        let frame = try recordFrame(width: 320, height: 180, tick: i)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !encoder.submit(frame, at: CMTime(value: Int64(i), timescale: Int32(fps))) {
+            try requireAnnotation(.now < deadline, "production GIF backpressure")
+            usleep(500)
+        }
+    }
+    let result = try encoder.close(at: CMTime(value: 1, timescale: 1))
+    try requireAnnotation(result?.duration == 1 && (result?.bytes ?? 0) > 0, "production GIF")
+    try FileManager.default.removeItem(at: url)
+}
+
+@MainActor private func exerciseRecordSettings() throws {
+    let settings = SettingsWindowController()
+    defer { settings.close() }
+    settings.present(.record)
+    settings.window?.displayIfNeeded()
+    guard let page = settings.window?.contentView as? RecordSettingsView else {
+        throw AnnotationFailure(check: "production record settings")
+    }
+    page.videoRate.selectItem(at: 2)
+    page.gifRate.selectItem(at: 0)
+    page.audio.selectItem(at: 3)
+    NSApp.sendAction(page.audio.action!, to: page.audio.target, from: page.audio)
+    page.clickFX.performClick(nil)
+    page.countdown.performClick(nil)
+    let changed = RecordConfig(fps: 60, gifFPS: 10, countdown: 0, clickFX: true, audio: .both)
+    try requireAnnotation(RecordConfig.current == changed, "record controls changed")
+    page.resetPage()
+    try requireAnnotation(RecordConfig.current == RecordConfig(), "record settings reset")
+}
+
 private func checkRecordBackpressure(in dir: URL) throws {
     let url = dir.appending(path: "gradient.gif")
     let encoder = try RecordGifEncoder(url: url, width: 640, height: 360, fps: 10)
@@ -413,7 +502,7 @@ private func checkRecordBackpressure(in dir: URL) throws {
     for fps in RecordConfig.videoRates {
         try await checkRecordMP4(in: dir, fps: fps, seconds: fps == 60 ? 600 : 1)
     }
-    print("PASS first video PTS anchor, pre-video audio dropped, immutable ripple source, dual mix and mute")
+    print("PASS first video PTS anchor, pre-video audio dropped, empty/NaN/Inf PCM after anchor, immutable ripple source, dual mix and mute")
 }
 
 @MainActor private func recordingRequest(_ format: RecordFormat, width: Int = 192, height: Int = 108) throws -> RecordRequest {
@@ -669,117 +758,110 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
         try? FileManager.default.removeItem(at: dir)
     }
     RecordConfig.current = RecordConfig(directory: dir.path, countdown: 0, clickFX: true)
-    let request = try recordingRequest(.mp4, width: 192, height: 108)
-    let sourceScreen = NSScreen.screens.first { $0.displayID == request.displayID }!
-    let own = NSPanel(contentRect: CGRect(x: sourceScreen.frame.midX - 80, y: sourceScreen.frame.midY - 40, width: 160, height: 80),
+    let request = try recordingRequest(.mp4, width: 1024, height: 320)
+    let area = request.geometry.toAppKit(request.selection)
+    let own = NSPanel(contentRect: CGRect(x: area.midX - 64, y: area.midY + 6, width: 128, height: 40),
                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     own.level = .statusBar
-    own.backgroundColor = .systemPink
+    own.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
     own.isOpaque = true
     own.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    let label = NSTextField(labelWithString: "MICA S6 EXCLUSION")
-    label.textColor = .white
-    label.font = .boldSystemFont(ofSize: 14)
-    label.frame = own.contentView!.bounds.insetBy(dx: 8, dy: 26)
-    own.contentView!.addSubview(label)
     own.orderFrontRegardless()
     defer { own.close() }
-
-    var states = [RecordSessionState]()
-    var result: RecordResult?
-    let callbacks = RecordSessionCallbacks(
-        pasteboard: board,
-        onState: { states.append($0) },
-        onEnd: { result = $0 },
-        showMessage: { _ in })
-    let controller = RecordSessionController(request: request, callbacks: callbacks)
-    controller.start()
-    try requireAnnotation(controller.state == .ready && controller.isFrameVisible && controller.isBarVisible,
-                          "desktop recording chrome")
-    controller.perform(.start)
-    try await waitRecord("desktop first frame") { controller.engine?.hasFrame == true || controller.ended }
-    guard let engine = controller.engine else { throw AnnotationFailure(check: "desktop engine") }
-    let excluded = own.windowNumber
-    let config = engine.configuration(cursor: true)
-    try requireAnnotation(config.queueDepth == 4 && config.sourceRect == request.sourceRect &&
-                          config.colorSpaceName == CGColorSpace.sRGB && config.excludesCurrentProcessAudio,
-                          "desktop SCStream configuration")
-    let windowList = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                  kCGNullWindowID) as? [[String: Any]]) ?? []
-    try requireAnnotation(windowList.contains { ($0[kCGWindowNumber as String] as? Int) == excluded },
-                          "exclusion fixture visible")
     let desktop = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     guard let display = desktop.displays.first(where: { $0.displayID == request.displayID }) else {
         throw AnnotationFailure(check: "positive fixture display")
     }
-    guard let fixtureWindow = desktop.windows.first(where: { $0.windowID == CGWindowID(excluded) }) else {
-        throw AnnotationFailure(check: "positive fixture window")
-    }
-    let positiveFilter = SCContentFilter(desktopIndependentWindow: fixtureWindow)
-    let positiveConfig = SCStreamConfiguration()
-    positiveConfig.width = display.width
-    positiveConfig.height = display.height
-    positiveConfig.showsCursor = false
-    var fixturePink = 0
-    for _ in 0..<3 where fixturePink == 0 {
-        try await Task.sleep(for: .milliseconds(120))
-        let positive = try await SCScreenshotManager.captureImage(contentFilter: positiveFilter, configuration: positiveConfig)
-        if let positiveData = positive.dataProvider?.data as Data? { fixturePink = recordPinkPixels(positiveData) }
-    }
-    try requireAnnotation(fixturePink > 0, "positive fixture pixels (fixturePink)")
-    try requireAnnotation(engine.capturedWidth == nil || engine.capturedWidth == request.width,
-                          "captured frame dimensions")
-    engine.click(CGPoint(x: request.selection.midX, y: request.selection.midY), right: false)
-    try await Task.sleep(for: .milliseconds(420))
-    controller.stop()
-    try await waitRecord("desktop finish") { controller.ended }
-    guard let result else { throw AnnotationFailure(check: "desktop saved result") }
-    let image = try await playableMovie(result.url)
-    guard let provider = image.dataProvider?.data as Data? else {
-        throw AnnotationFailure(check: "desktop MP4 image pixels")
-    }
-    let pinkPixels = recordPinkPixels(provider)
-    try requireAnnotation(image.width == request.width && image.height == request.height &&
-                          states.contains(.recording) && states.contains(.saving) &&
-                          !controller.isFrameVisible && !controller.isBarVisible && fixturePink > 0 && pinkPixels == 0,
-                          "desktop MP4 pixels and release fixture=\(fixturePink) leakage=\(pinkPixels)")
+    let unfiltered = SCContentFilter(display: display, excludingWindows: [])
+    if #available(macOS 14.2, *) { unfiltered.includeMenuBar = true }
 
-    let gifRequest = try recordingRequest(.gif, width: 192, height: 108)
-    var gifResult: RecordResult?
-    let gifController = RecordSessionController(request: gifRequest, callbacks: RecordSessionCallbacks(
-        pasteboard: board, onState: { _ in }, onEnd: { gifResult = $0 }, showMessage: { _ in }))
-    gifController.start()
-    gifController.perform(.start)
-    try await waitRecord("desktop GIF first frame") { gifController.engine?.hasFrame == true || gifController.ended }
-    gifController.stop()
-    try await waitRecord("desktop GIF finish") { gifController.ended }
-    guard let gifResult else { throw AnnotationFailure(check: "desktop GIF result") }
-    guard let gifSource = CGImageSourceCreateWithURL(gifResult.url as CFURL, nil) else {
+    func capture(_ format: RecordFormat, interrupt: Bool = false) async throws -> URL {
+        var selection = request
+        selection.format = format
+        var states = [RecordSessionState]()
+        var result: RecordResult?
+        let controller = RecordSessionController(request: selection, callbacks: RecordSessionCallbacks(
+            pasteboard: board, onState: { states.append($0) }, onEnd: { result = $0 }, showMessage: { _ in }))
+        controller.start()
+        try requireAnnotation(controller.state == .ready && controller.isFrameVisible && controller.isBarVisible,
+                              "desktop recording chrome")
+        controller.perform(.start)
+        try await waitRecord("desktop first frame") { controller.engine?.hasFrame == true || controller.ended }
+        guard let config = controller.engine?.configuration(cursor: false), controller.engine?.capturedWidth == request.width else {
+            throw AnnotationFailure(check: "desktop \(format) engine or first frame")
+        }
+        try requireAnnotation(config.queueDepth == 4 && config.sourceRect == request.sourceRect &&
+                              config.colorSpaceName == CGColorSpace.sRGB && config.excludesCurrentProcessAudio,
+                              "desktop SCStream configuration")
+        if !interrupt {
+            let bar = controller.bar
+            bar.setFrameOrigin(CGPoint(x: area.midX - bar.frame.width / 2, y: area.midY - bar.frame.height - 6))
+            bar.controls[.cursor]?.layer?.backgroundColor = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1).cgColor
+            bar.displayIfNeeded()
+            try requireAnnotation(area.contains(own.frame) && area.contains(bar.frame), "both fixtures in capture rect")
+            try await Task.sleep(for: .milliseconds(150))
+            let positive = try await SCScreenshotManager.captureImage(contentFilter: unfiltered, configuration: config)
+            let markers = try recordMarkerPixels(MicaSurface.copyToOwnedImg(positive)?.img, request: request)
+            try requireAnnotation(markers.panel > 0 && markers.bar > 0, "positive \(format) pixels \(markers)")
+            print("S6_POSITIVE format=\(format.rawValue) fixture_pixels=\(markers.panel) bar_pixels=\(markers.bar)")
+            controller.engine?.click(CGPoint(x: request.selection.midX, y: request.selection.midY), right: false)
+            try await Task.sleep(for: .milliseconds(420))
+            controller.stop()
+        }
+        if interrupt { controller.engine?.captureStopped() }
+        try await waitRecord("desktop \(format) finish") { [weak engine = controller.engine] in
+            controller.ended && engine == nil
+        }
+        guard let result else { throw AnnotationFailure(check: "desktop \(format) saved result") }
+        try requireAnnotation(states.contains(.recording) && states.contains(.saving) && controller.keys.isEmpty &&
+                              !controller.isFrameVisible && !controller.isBarVisible && RecordToastPanel.current?.isVisible == true &&
+                              result.url.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path,
+                              "desktop \(format) release, toast and output directory")
+        RecordToastPanel.current?.close()
+        return result.url
+    }
+
+    let movie = try await capture(.mp4)
+    let asset = AVURLAsset(url: movie)
+    guard try await asset.load(.isPlayable), let track = try await asset.loadTracks(withMediaType: .video).first else {
+        throw AnnotationFailure(check: "desktop MP4 playback")
+    }
+    let reader = try AVAssetReader(asset: asset)
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+    ])
+    reader.add(output)
+    try requireAnnotation(reader.startReading(), "desktop MP4 reader")
+    var mp4Frames = 0, mp4LeakPixels = 0
+    while let sample = output.copyNextSampleBuffer() {
+        guard let frame = sample.imageBuffer else { throw AnnotationFailure(check: "desktop MP4 frame \(mp4Frames)") }
+        let markers = try recordMarkerPixels(MicaSurface.copyFromBGRA(pixelBuffer: frame), request: request)
+        mp4LeakPixels += markers.panel + markers.bar
+        mp4Frames += 1
+    }
+    try requireAnnotation(reader.status == .completed && mp4Frames > 1 && mp4LeakPixels == 0,
+                          "desktop MP4 pixels frames=\(mp4Frames) leakage=\(mp4LeakPixels)")
+
+    let gif = try await capture(.gif)
+    guard let gifSource = CGImageSourceCreateWithURL(gif as CFURL, nil) else {
         throw AnnotationFailure(check: "desktop GIF source")
     }
     let gifFrames = CGImageSourceGetCount(gifSource)
     var gifLeakPixels = 0
     for index in 0..<gifFrames {
-        guard let frame = CGImageSourceCreateImageAtIndex(gifSource, index, nil),
-              let data = frame.dataProvider?.data as Data? else {
-            throw AnnotationFailure(check: "desktop GIF frame (index)")
+        guard let frame = CGImageSourceCreateImageAtIndex(gifSource, index, nil) else {
+            throw AnnotationFailure(check: "desktop GIF frame \(index)")
         }
-        gifLeakPixels += recordPinkPixels(data)
+        let markers = try recordMarkerPixels(MicaSurface.copyToOwnedImg(frame)?.img, request: request)
+        gifLeakPixels += markers.panel + markers.bar
     }
-    try requireAnnotation(gifFrames > 0 && gifLeakPixels == 0, "desktop GIF pixels frames=(gifFrames) leakage=(gifLeakPixels)")
+    try requireAnnotation(gifFrames > 1 && gifLeakPixels == 0, "desktop GIF pixels frames=\(gifFrames) leakage=\(gifLeakPixels)")
 
-    var interruptedResult: RecordResult?
-    let interrupted = RecordSessionController(request: request, callbacks: RecordSessionCallbacks(
-        pasteboard: board, onState: { _ in }, onEnd: { interruptedResult = $0 }, showMessage: { _ in }))
-    interrupted.start()
-    interrupted.perform(.start)
-    try await waitRecord("desktop interruption first frame") { interrupted.engine?.hasFrame == true || interrupted.ended }
-    interrupted.engine?.captureStopped()
-    try await waitRecord("desktop interruption finish") { interrupted.ended }
-    guard let interruptedResult else { throw AnnotationFailure(check: "desktop interruption result") }
-    _ = try await playableMovie(interruptedResult.url)
-    print("S6_DESKTOP_STREAM fps=\(config.minimumFrameInterval.timescale) size=\(image.width)x\(image.height) fixture_pixels=\(fixturePink) mp4_leakage_pixels=\(pinkPixels) gif_frames=\(gifFrames) gif_leakage_pixels=\(gifLeakPixels) interrupted=PASS")
-    print("PASS real SCStream MP4/GIF, positive fixture, zero leakage pixels, captureStopped playable, released=YES")
+    let interrupted = try await capture(.mp4, interrupt: true)
+    let image = try await playableMovie(interrupted)
+    try requireAnnotation(image.width == request.width && image.height == request.height, "interrupted frame dimensions")
+    print("S6_DESKTOP_STREAM size=\(image.width)x\(image.height) mp4_frames=\(mp4Frames) mp4_leakage_pixels=\(mp4LeakPixels) gif_frames=\(gifFrames) gif_leakage_pixels=\(gifLeakPixels) interrupted=PASS")
+    print("PASS real SCStream MP4/GIF, positive panel and bar, zero leakage pixels, captureStopped playable, released=YES")
 }
 
 @MainActor func checkS6C(suite: String, desktop: Bool) async throws {
@@ -787,30 +869,47 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
         try await checkS6DesktopRecording(suite)
         return
     }
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
     let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let request = try recordingRequest(.mp4)
     let board = NSPasteboard.withUniqueName()
-    defer { board.releaseGlobally(); RecordToastPanel.current?.close() }
+    defer {
+        RecordToastPanel.current?.close()
+        board.releaseGlobally()
+        defaults.setPersistentDomain(saved ?? [:], forName: suite)
+        try? FileManager.default.removeItem(at: dir)
+    }
+    let second = CMTime(value: 1, timescale: 1)
+    var timeline = RecordTimeline()
+    timeline.begin(at: .zero)
+    timeline.setPaused(true, at: second)
+    timeline.setPaused(true, at: second + second)
+    try requireAnnotation(timeline.elapsed(at: second + second) == second, "duplicate pause must keep first PTS")
+    timeline.setPaused(false, at: second + second)
+    timeline.setPaused(false, at: second + second + second)
+    try requireAnnotation(timeline.elapsed(at: second + second + second) == second + second, "duplicate resume offset")
     var result: RecordResult?
     RecordConfig.current = RecordConfig(directory: dir.path, countdown: 0)
     let fixture = try recordFrame()
-    let controller = RecordSessionController(request: request, callbacks: RecordSessionCallbacks(
+    let controller = RecordSessionController(request: try recordingRequest(.mp4), callbacks: RecordSessionCallbacks(
         pasteboard: board, onState: { _ in }, onEnd: { result = $0 }, showMessage: { _ in })) { engine in
+        engine.setPaused(true)
         engine.video.sync { engine.receive(fixture, at: RecordCaptureEngine.now) }
+        try requireAnnotation(!engine.hasFrame, "paused first frame must stay pending")
+        engine.setPaused(false)
     }
     controller.start()
     controller.perform(.start)
-    try await waitRecord("s6c engine") { controller.engine != nil }
-    controller.engine?.setPaused(true)
-    controller.engine?.video.sync { controller.engine?.receive(fixture, at: RecordCaptureEngine.now) }
-    controller.engine?.setPaused(false)
-    try await waitRecord("s6c synthetic first frame") { controller.engine?.hasFrame == true }
+    try await waitRecord("s6c static first frame") { controller.engine?.hasFrame == true || controller.ended }
+    try requireAnnotation(controller.engine?.hasFrame == true, "resume emits the single pending frame")
     controller.stop()
     try await waitRecord("s6c synthetic session") { controller.ended }
-    try requireAnnotation(result == nil || FileManager.default.fileExists(atPath: result!.url.path), "s6c cleanup")
-    print("PASS S6C interruption and resource release contract")
+    guard let result else { throw AnnotationFailure(check: "s6c missing movie") }
+    let image = try await playableMovie(result.url)
+    try requireAnnotation(image.width == 192 && image.height == 108 && controller.engine == nil &&
+                          controller.keys.isEmpty && !controller.isBarVisible && !controller.isFrameVisible, "s6c cleanup")
+    print("PASS S6C idempotent pause/resume, pause before first frame, static frame playable, released=YES")
 }
 
 @MainActor func checkS6(suite: String, desktop: Bool) async throws {
@@ -821,10 +920,6 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
 }
 
 @MainActor func measureS6(_ mode: String, host: AppDelegate? = nil) async throws {
-    let savedHotkeysDisabled = host?.hotkeys.isTemporarilyDisabled ?? false
-    host?.hotkeys.isTemporarilyDisabled = true
-    defer { host?.hotkeys.isTemporarilyDisabled = savedHotkeysDisabled }
-
     func sample(_ phase: String) async throws {
         print("PHASE=\(phase) pid=\(getpid())")
         fflush(stdout)
@@ -835,43 +930,39 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
     }
 
     switch mode {
-    case "record-stress":
+    case "record-stress", "record-only-stress":
+        try await Task.sleep(for: .seconds(10))
+        try await sample("BASELINE")
+        let includeSettings = mode == "record-stress"
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        try checkRecordSettings(dir)
-        try await checkRecordMP4(in: dir, fps: 30, seconds: 1)
-        try checkRecordGIF(in: dir, fps: 10)
-        for name in ["30.mp4", "10.gif", "optimized-10.gif"] {
-            try? FileManager.default.removeItem(at: dir.appending(path: name))
-        }
-        DrawQueue.sync { DrawQueue.releaseScratch() }
-        MemoryReclaim.flushDeferred()
-        _ = malloc_zone_pressure_relief(nil, 0)
-        try await Task.sleep(for: .seconds(10))
-        try await sample("BASELINE")
         for round in 1...20 {
-            try checkRecordSettings(dir)
-            for fps in RecordConfig.videoRates { try await checkRecordMP4(in: dir, fps: fps, seconds: 1, stress: true) }
-            for fps in RecordConfig.gifRates { try checkRecordGIF(in: dir, fps: fps) }
-            print("ROUND=\(round) mp4=15/30/60 audio=48k pause=PASS ripple=PASS gif=10/15 settings=PASS")
-            fflush(stdout)
-            for name in ["15.mp4", "30.mp4", "60.mp4", "10.gif", "15.gif", "optimized-10.gif", "optimized-15.gif"] {
-                try? FileManager.default.removeItem(at: dir.appending(path: name))
+            for fps in RecordConfig.videoRates {
+                try await produceRecordMP4(in: dir, fps: fps)
             }
-            DrawQueue.sync { DrawQueue.releaseScratch() }
-            MemoryReclaim.flushDeferred()
-            _ = malloc_zone_pressure_relief(nil, 0)
+            for fps in RecordConfig.gifRates {
+                try autoreleasepool { try produceRecordGIF(in: dir, fps: fps) }
+            }
+            RecordSessionController.releaseRecordingBuffers()
+            if includeSettings { try autoreleasepool { try exerciseRecordSettings() } }
+            print("ROUND=\(round) mp4=15/30/60 audio=48k pause=PASS ripple=PASS gif=10/15 settings=\(includeSettings ? "PASS" : "SKIP")")
+            fflush(stdout)
+            if includeSettings && round == 1 { try await sample("ROUND1") }
         }
         try await sample("PEAK")
-        try await Task.sleep(for: .seconds(6))
+        let end = ContinuousClock.now
+        try await Task.sleep(until: end + .seconds(6), clock: .continuous)
         try await sample("IDLE_6S")
-        try await Task.sleep(for: .seconds(24))
+        try await Task.sleep(until: end + .seconds(30), clock: .continuous)
         try await sample("IDLE_30S")
         print("S6_RECORD_STRESS_OK")
     case "latency":
         throw AnnotationFailure(check: "latency is dispatched through measureEditing")
     case "cpu":
+        let savedHotkeysDisabled = host?.hotkeys.isTemporarilyDisabled ?? false
+        host?.hotkeys.isTemporarilyDisabled = true
+        defer { host?.hotkeys.isTemporarilyDisabled = savedHotkeysDisabled }
         try await checkS6DesktopRecording(AppConfig.defaultsSuite!)
         try await Task.sleep(for: .seconds(5))
         try await sample("CPU_START")

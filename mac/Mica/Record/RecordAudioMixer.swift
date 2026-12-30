@@ -37,7 +37,7 @@ final class RecordAudioMixer: NSObject, AVCaptureAudioDataOutputSampleBufferDele
         }
 
         mutating func append(_ sample: CMSampleBuffer) throws {
-            guard let format = sample.formatDescription,
+            guard sample.dataBuffer != nil, let format = sample.formatDescription,
                   let stream = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
                   stream.mFormatID == kAudioFormatLinearPCM, stream.mSampleRate > 0,
                   stream.mChannelsPerFrame > 0 else { return }

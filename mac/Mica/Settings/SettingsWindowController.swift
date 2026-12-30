@@ -64,8 +64,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.isMovableByWindowBackground = true
-        NotificationCenter.default.addObserver(self, selector: #selector(localize),
-                                               name: .micaLanguageDidChange, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -91,11 +89,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self, name: .micaLanguageDidChange, object: nil)
         dismissSheet()
         window?.makeFirstResponder(nil)
+        window?.setAccessibilityCloseButton(nil)
+        tabStack.removeFromSuperview()
+        closeButton.removeFromSuperview()
         window?.contentView = nil
         DrawQueue.sync { DrawQueue.releaseScratch() }
+        MemoryReclaim.flushDeferred()
         onClose?()
+        // Let AppKit drain the closing window's autoreleased views first.
+        DispatchQueue.main.async { MemoryReclaim.flushDeferred() }
     }
 
     private lazy var closeButton: NSButton = {
@@ -131,7 +136,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let stack = NSStackView(views: tabs)
         stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
-        updateTabWidths()
         return stack
     }()
 
@@ -177,6 +181,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             page = keys
         }
         page.finish()
+        if tabStack.superview == nil {
+            updateTabWidths()
+            NotificationCenter.default.addObserver(self, selector: #selector(localize),
+                                                   name: .micaLanguageDidChange, object: nil)
+        }
         tabStack.removeFromSuperview()
         closeButton.removeFromSuperview()
         page.addSubview(tabStack)
@@ -255,7 +264,37 @@ class SettingsPage: NSStackView {
         return button
     }
 
+    func actionButton(_ title: String, action: Selector) -> NSButton {
+        let button = ActionButton(title: title, target: self, action: action)
+        button.isBordered = false
+        return button
+    }
+
     // Keep AppKit's tracking, keyboard and accessibility behavior without caching themed bitmaps.
+    private final class ActionButton: NSButton {
+        override var intrinsicContentSize: NSSize {
+            let size = (title as NSString).size(withAttributes: [.font: font!])
+            return NSSize(width: ceil(size.width) + 24, height: ceil(size.height) + 8)
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
+            let outline = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+            if isHighlighted {
+                NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
+                outline.fill()
+            }
+            (isHighlighted ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
+            outline.stroke()
+            let color = isEnabled ? NSColor.labelColor : NSColor.disabledControlTextColor
+            let attributes: [NSAttributedString.Key: Any] = [.font: font!, .foregroundColor: color]
+            let text = title as NSString
+            let size = text.size(withAttributes: attributes)
+            text.draw(at: NSPoint(x: floor(bounds.midX - size.width / 2), y: floor(bounds.midY - size.height / 2)),
+                      withAttributes: attributes)
+        }
+    }
+
     private final class SettingsPopup: NSPopUpButton {
         override func draw(_ dirtyRect: NSRect) {
             let text = title as NSString
