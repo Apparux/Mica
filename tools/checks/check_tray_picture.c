@@ -148,14 +148,44 @@ static void check_in_long_editor(void)
     pin_close_all();
 }
 
+static WNDPROC g_ov_orig_proc;
+static bool g_ov_ncdestroy_seen;
+static bool g_ov_nonrude_cleared;
+
+static LRESULT CALLBACK nonrude_probe_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    LRESULT r = CallWindowProcW(g_ov_orig_proc, h, m, wp, lp);
+    if (m == WM_NCDESTROY) {
+        g_ov_ncdestroy_seen = true;
+        g_ov_nonrude_cleared = GetPropW(h, L"NonRudeHWND") == NULL;
+    }
+    return r;
+}
+
 void check_pin_edit(void)
 {
     AnnoPrefs saved = *ov_style_prefs(), pr = saved;
     pr.clip_selection = false; /* a given picture clips all the same */
     ov_style_apply_prefs(&pr);
     if (ov_init(GetModuleHandleW(NULL), NULL)) {
-        check_in_overlay();
+        tray_check(GetPropW(ov_get_hwnd(OV_HWND_GDI), L"NonRudeHWND") == (HANDLE)1,
+                   "GDI overlay must carry NonRudeHWND property");
         HWND dc = ov_get_hwnd(OV_HWND_DC), none = NULL; /* once more as without a GPU */
+        tray_check(!dc || GetPropW(dc, L"NonRudeHWND") == (HANDLE)1,
+                   "DComp overlay must carry NonRudeHWND property");
+        HWND tmp = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"Mica.overlay", L"Mica", WS_POPUP,
+                                   0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+        tray_check(tmp != NULL, "Probe overlay window must be created");
+        if (tmp) {
+            SetPropW(tmp, L"NonRudeHWND", (HANDLE)1);
+            g_ov_ncdestroy_seen = false;
+            g_ov_nonrude_cleared = false;
+            g_ov_orig_proc = (WNDPROC)SetWindowLongPtrW(tmp, GWLP_WNDPROC, (LONG_PTR)nonrude_probe_proc);
+            DestroyWindow(tmp);
+            tray_check(g_ov_ncdestroy_seen && g_ov_nonrude_cleared,
+                       "Overlay WM_NCDESTROY must remove NonRudeHWND property");
+        }
+        check_in_overlay();
         memcpy(O + OV_HWND_DC, &none, sizeof none);
         check_in_overlay();
         memcpy(O + OV_HWND_DC, &dc, sizeof dc);

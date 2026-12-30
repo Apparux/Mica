@@ -17,6 +17,7 @@
 #define W_WM_ERASEBKGND 0x0014
 #define W_WM_SETCURSOR 0x0020
 #define W_WM_DISPLAYCHANGE 0x007E
+#define W_WM_NCDESTROY 0x0082
 #define W_WM_KEYDOWN 0x0100
 #define W_WM_KEYUP 0x0101
 #define W_WM_CHAR 0x0102
@@ -57,7 +58,6 @@
 #define W_WS_EX_TOPMOST 0x00000008
 #define W_WS_EX_TOOLWINDOW 0x00000080
 #define W_WS_EX_NOREDIRECTIONBITMAP 0x00200000
-#define W_DWMWA_TRANSITIONS_FORCEDISABLED 3
 #define W_IDC_ARROW 32512               /* = (int)(uintptr_t)IDC_ARROW */
 #define W_IDC_IBEAM 32513               /* = (int)(uintptr_t)IDC_IBEAM */
 #define W_IDC_CROSS 32515               /* = (int)(uintptr_t)IDC_CROSS */
@@ -2181,7 +2181,10 @@ HFUNC ov_proc, 16
 .Lp_def:
         add rsp, 120
 .Lp_inactive:
+        cmp edx, W_WM_NCDESTROY
+        je 1f
         jmp qword ptr [rip + __imp_DefWindowProcW]
+1:      jmp ov_ncdestroy
 .Lp_snap:                               /* UI Automation or panel results */
         cmp qword ptr [rip + snap_session], 0
         je .Lp_zero
@@ -2367,7 +2370,8 @@ ENDF
 
 /* HWND ov_window(DWORD ex_style, HINSTANCE inst): a 1x1 overlay window, hidden */
 SFUNC ov_window
-        ALLOC 104                       /* 12 arguments */
+        PUSHREG rbx
+        ALLOC 96                        /* 12 arguments (max [rsp+88]); 8 + 8 + 96 = 112 */
         ENDPROLOG
         xor eax, eax
         mov qword ptr [rsp + 32], rax   /* x, y */
@@ -2382,15 +2386,21 @@ SFUNC ov_window
         lea r8, [rip + w_ov_title]
         mov r9d, W_WS_POPUP
         API CreateWindowExW
-        add rsp, 104
+        mov rbx, rax
+        test rax, rax
+        jz 1f
+        mov rcx, rax
+        call ov_window_init
+1:      mov rax, rbx
+        add rsp, 96
+        pop rbx
         ret
 ENDF
 
 /* bool ov_init(HINSTANCE inst, HWND daemon) */
 #define OI_WC 32                        /* WNDCLASSW */
-#define OI_NO (OI_WC + W_WC_SIZE)       /* BOOL */
 #define OI_FRAME 120
-        .if OI_NO + 4 > OI_FRAME
+        .if OI_WC + W_WC_SIZE > OI_FRAME
         .error "ov_init frame"
         .endif
 FUNC ov_init
@@ -2428,20 +2438,7 @@ FUNC ov_init
         mov rdx, rbx
         call ov_window
         mov qword ptr [rip + O + OV_HWND_DC], rax
-        mov dword ptr [rsp + OI_NO], 1  /* BOOL no = TRUE: no show / hide animations */
-        mov rcx, qword ptr [rip + O + OV_HWND_GDI]
-        mov edx, W_DWMWA_TRANSITIONS_FORCEDISABLED
-        lea r8, [rsp + OI_NO]
-        mov r9d, 4
-        API DwmSetWindowAttribute
-        mov rcx, qword ptr [rip + O + OV_HWND_DC]
-        test rcx, rcx
-        jz 1f
-        mov edx, W_DWMWA_TRANSITIONS_FORCEDISABLED
-        lea r8, [rsp + OI_NO]
-        mov r9d, 4
-        API DwmSetWindowAttribute
-1:      lea rcx, [rip + ov_gpu_changed]
+        lea rcx, [rip + ov_gpu_changed]
         call shot_on_ready
         /* keep the IME away unless the text tool is typing, so plain keys (C, Shift) work */
         mov rcx, qword ptr [rip + O + OV_HWND_GDI]

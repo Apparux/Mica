@@ -18,6 +18,8 @@
 
 /* ---- Windows values ------------------------------------------------------------------ */
 #define W_DWMWA_CLOAK 13
+#define W_DWMWA_TRANSITIONS_FORCEDISABLED 3
+#define W_WM_NCDESTROY 0x0082
 #define W_HWND_TOPMOST -1
 #define W_SWP_SHOW 0x50                 /* SWP_NOACTIVATE | SWP_SHOWWINDOW */
 #define W_SWP_SHRINK 0x94               /* SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW */
@@ -58,6 +60,8 @@
 .Lw_dec: .short 0x0025, 0x0064, 0x002C, 0x0020, 0x0025, 0x0064, 0x002C, 0x0020, 0x0025, 0x0064, 0
 /* L"Mica" */
 .Lw_title: .short 0x004D, 0x0069, 0x0063, 0x0061, 0
+/* L"NonRudeHWND" */
+.Lw_non_rude: .short 0x004E, 0x006F, 0x006E, 0x0052, 0x0075, 0x0064, 0x0065, 0x0048, 0x0057, 0x004E, 0x0044, 0
 
 /* dst (32-bit register) = S(v) = max(1, lroundf(v * O.s)), v the label of a float.
  * Clobbers xmm0, xmm1. */
@@ -1594,4 +1598,50 @@ FUNC ruler_copy
 .Lrulerc_ret:
         add rsp, 136
         ret
+ENDF
+
+/* void ov_window_init(HWND h): disable show/hide transitions and exempt from
+ * Shell's fullscreen/rude detection (avoids triggering Win11 auto Do Not Disturb
+ * and shifting taskbar UIA coordinates). */
+FUNC ov_window_init
+        PUSHREG rbx
+        ALLOC 48                        /* 32 shadow + 4 BOOL at [rsp + 32]; 8 + 8 + 48 = 64 */
+        ENDPROLOG
+        mov rbx, rcx
+        mov dword ptr [rsp + 32], 1     /* BOOL yes = TRUE */
+        mov edx, W_DWMWA_TRANSITIONS_FORCEDISABLED
+        lea r8, [rsp + 32]
+        mov r9d, 4
+        API DwmSetWindowAttribute
+        mov rcx, rbx
+        lea rdx, [rip + .Lw_non_rude]
+        mov r8d, 1
+        API SetPropW
+        add rsp, 48
+        pop rbx
+        ret
+ENDF
+
+/* LRESULT ov_ncdestroy(HWND h, UINT m, WPARAM wp, LPARAM lp): clean up NonRudeHWND
+ * on window teardown before forwarding to DefWindowProcW. */
+FUNC ov_ncdestroy
+        PUSHREG rbx
+        PUSHREG rsi
+        PUSHREG rdi
+        ALLOC 32                        /* 8 + 24 + 32 = 64 */
+        ENDPROLOG
+        mov rbx, rcx
+        mov rsi, r8
+        mov rdi, r9
+        lea rdx, [rip + .Lw_non_rude]
+        API RemovePropW
+        mov rcx, rbx
+        mov edx, W_WM_NCDESTROY
+        mov r8, rsi
+        mov r9, rdi
+        add rsp, 32
+        pop rdi
+        pop rsi
+        pop rbx
+        jmp qword ptr [rip + __imp_DefWindowProcW]
 ENDF
