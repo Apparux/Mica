@@ -24,6 +24,14 @@ bool ocr_remove(void) { return true; }
 void tr_offline_remove(void) {}
 bool config_load(Config *c) { (void)c; return false; }
 void ov_history_clear(const WCHAR *save_dir) { (void)save_dir; }
+bool uninstall_ui_run(int theme, const WCHAR *dir, void (*on_uninstall)(void *ctx), void *ctx)
+{
+    (void)theme;
+    (void)dir;
+    (void)on_uninstall;
+    (void)ctx;
+    return false;
+}
 
 static int g_checks, g_failures;
 

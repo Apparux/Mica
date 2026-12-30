@@ -19,6 +19,7 @@ try {
         'src/ocr/ocr.c',
         'src/shared/ocr/ocr_lines.c',
         'src/shared/ocr/pp_ocr.c',
+        'src/app/uninstall_ui.c',
         'build/preferences-check/app.res'
     )
     & gcc @flags '-DPREF_TEST' '-Wl,--subsystem,console' -o build/preferences-check/check.exe @sources `

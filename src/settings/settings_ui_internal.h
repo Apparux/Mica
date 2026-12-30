@@ -23,13 +23,14 @@ typedef struct {
 } ToolPreviewState;
 typedef struct { HFONT title, heading, body, strong, small; } PrefPopupFonts;
 typedef struct {
-    bool ask, keys;
-    int result, focus, hot, down;
+    bool ask, keys, border, standalone;
+    int theme, result, focus, hot, down, sep_y;
+    UINT beep;
     HWND owner;
     UINT dpi;
     PrefPopupFonts fonts;
-    RECT button[2], icon, body;
-    const WCHAR *text;
+    RECT button[2], title_rc, body;
+    const WCHAR *title, *text, *ok_label, *cancel_label;
     const WCHAR (*conflicts)[40];
     RECT list;
     int row_height;
