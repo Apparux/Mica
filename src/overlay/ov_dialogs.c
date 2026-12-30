@@ -42,85 +42,71 @@ static INT_PTR CALLBACK leave_fallback_proc(HWND h, UINT m, WPARAM wp, LPARAM lp
     return FALSE;
 }
 
-/* Themed modal confirmation matching preferences' alert card (light, dark, high contrast). */
+/* Tactile single-surface modal confirmation matching Mica's Slate + Emerald theme. */
 #define LEAVE_CLASS L"Mica.leave"
 enum { LV_OK = 0, LV_CANCEL = 1, LV_CHECK = 2 };
 
 static struct {
     bool dark, high, border, keep, keys;
-    int result;          /* 0 while open, else IDOK or IDCANCEL */
+    int result;           /* 0 while open, else IDOK or IDCANCEL */
     int focus, hot, down; /* LV_* or -1 */
     float scale;
-    COLORREF card, ink, field, line, accent, on_accent;
-    HFONT body, bold;
-    RECT icon, ask, check_row, check_box, check_text, button[2];
+    uint32_t card, card_sheen, line, ink, muted, muted_hot;
+    uint32_t sec_top, sec_bot, sec_hover_t, sec_hover_b, sec_down_t, sec_down_b;
+    uint32_t sec_bdr_t, sec_bdr_b, sec_bdr_hot_t, sec_bdr_hot_b, sec_ink, sec_ink_hot;
+    uint32_t pri_top, pri_bot, pri_hover_t, pri_hover_b, pri_down_t, pri_down_b;
+    uint32_t pri_bdr_t, pri_bdr_b, pri_bdr_hot_t, pri_bdr_hot_b, on_pri;
+    uint32_t cb_on_bg, cb_on_hot, cb_on_down, cb_on_bdr, cb_on_bdr_hot, cb_tick, cb_tick_hot;
+    uint32_t cb_off_bg, cb_off_hot, cb_off_bdr, cb_off_bdr_hot;
+    uint32_t focus_ring;
+    HFONT title, btn, small;
+    RECT ask, check_row, check_box, check_text, button[2];
 } lv;
 
 static int lv_dip(int v) { return (int)((float)v * lv.scale + 0.5f); }
 
-static COLORREF lv_tone(COLORREF a, COLORREF b, int alpha)
+static void lv_free_fonts(void)
 {
-    return RGB((GetRValue(a) * (255 - alpha) + GetRValue(b) * alpha) / 255,
-               (GetGValue(a) * (255 - alpha) + GetGValue(b) * alpha) / 255,
-               (GetBValue(a) * (255 - alpha) + GetBValue(b) * alpha) / 255);
-}
-
-static DWORD lv_dib(COLORREF c) { return (DWORD)GetRValue(c) << 16 | (DWORD)GetGValue(c) << 8 | GetBValue(c); }
-
-static void lv_put(DWORD *d, COLORREF c, float coverage)
-{
-    if (coverage >= .999f)
-        *d = lv_dib(c);
-    else if (coverage > .002f) {
-        COLORREF bg = RGB((*d >> 16) & 255, (*d >> 8) & 255, *d & 255);
-        *d = lv_dib(lv_tone(bg, c, (int)(coverage * 255.f + .5f)));
-    }
-}
-
-static void lv_shape(DWORD *bits, int w, int h, float l, float t, float r, float b, float radius, float ring, COLORREF c)
-{
-    if (!bits || r <= l || b <= t)
-        return;
-    GdiFlush();
-    float cx = (l + r) * .5f, cy = (t + b) * .5f, hw = (r - l) * .5f, hh = (b - t) * .5f;
-    radius = CLAMPI(radius, 0.f, MINI(hw, hh));
-    int x0 = MAXI(0, (int)l - 1), y0 = MAXI(0, (int)t - 1);
-    int x1 = MINI(w, (int)r + 1), y1 = MINI(h, (int)b + 1);
-    for (int y = y0; y < y1; y++) {
-        float qy = fabsf(y + .5f - cy) - (hh - radius);
-        DWORD *row = bits + (size_t)y * (size_t)w;
-        for (int x = x0; x < x1; x++) {
-            float qx = fabsf(x + .5f - cx) - (hw - radius), d;
-            if (qx <= 0.f && qy <= 0.f)
-                d = MAXI(qx, qy) - radius;
-            else {
-                float ax = MAXI(qx, 0.f), ay = MAXI(qy, 0.f);
-                d = sqrtf(ax * ax + ay * ay) - radius;
-            }
-            float cover = CLAMPI(.5f - d, 0.f, 1.f);
-            if (ring > 0.f)
-                cover -= CLAMPI(.5f - d - ring, 0.f, 1.f);
-            lv_put(row + x, c, cover);
+    HFONT *all[] = {&lv.title, &lv.btn, &lv.small};
+    for (int i = 0; i < (int)COUNTOF(all); i++) {
+        if (*all[i]) {
+            DeleteObject(*all[i]);
+            *all[i] = NULL;
         }
     }
 }
 
-static void lv_line(DWORD *bits, int w, int h, float ax, float ay, float bx, float by, float width, COLORREF c)
+static void lv_round_grad_box(const Surf *s, RECT r, float radius, float border_w,
+                              uint32_t fill_top, uint32_t fill_bot,
+                              uint32_t bdr_top, uint32_t bdr_bot)
 {
-    if (!bits)
+    if (!s || !s->px || r.right <= r.left || r.bottom <= r.top)
         return;
     GdiFlush();
-    float half = width * .5f, dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-    int x0 = MAXI(0, (int)(MINI(ax, bx) - half) - 1), y0 = MAXI(0, (int)(MINI(ay, by) - half) - 1);
-    int x1 = MINI(w, (int)(MAXI(ax, bx) + half) + 2), y1 = MINI(h, (int)(MAXI(ay, by) + half) + 2);
+    float w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
+    float cx = (float)r.left + w * 0.5f, cy = (float)r.top + h * 0.5f;
+    float hw = w * 0.5f, hh = h * 0.5f;
+    float rad = CLAMPI(radius, 0.f, MINI(hw, hh));
+    int x0 = MAXI(s->clip.left, r.left - 1), y0 = MAXI(s->clip.top, r.top - 1);
+    int x1 = MINI(s->clip.right, r.right + 1), y1 = MINI(s->clip.bottom, r.bottom + 1);
+    if (x0 >= x1 || y0 >= y1)
+        return;
     for (int y = y0; y < y1; y++) {
-        DWORD *row = bits + (size_t)y * (size_t)w;
-        for (int x = x0; x < x1; x++) {
-            float qx = x + .5f - ax, qy = y + .5f - ay;
-            float k = len2 > 0.f ? CLAMPI((qx * dx + qy * dy) / len2, 0.f, 1.f) : 0.f;
-            qx -= k * dx;
-            qy -= k * dy;
-            lv_put(row + x, c, CLAMPI(half + .5f - sqrtf(qx * qx + qy * qy), 0.f, 1.f));
+        float t = CLAMPI(((float)y + 0.5f - (float)r.top) / h, 0.f, 1.f);
+        uint32_t fill = ui_mix_rgb(fill_top, fill_bot, t);
+        uint32_t bdr = ui_mix_rgb(bdr_top, bdr_bot, t);
+        float qy = fabsf((float)y + 0.5f - cy) - (hh - rad);
+        uint32_t *row = surf_at(s, x0, y);
+        for (int x = x0; x < x1; x++, row++) {
+            float qx = fabsf((float)x + 0.5f - cx) - (hw - rad);
+            float d = (qx > 0.f && qy > 0.f) ? sqrtf(qx * qx + qy * qy) - rad : MAXI(qx, qy) - rad;
+            float cov_out = CLAMPI(0.5f - d, 0.f, 1.f);
+            if (cov_out <= 0.002f)
+                continue;
+            float cov_in = border_w > 0.f ? CLAMPI(0.5f - d - border_w, 0.f, 1.f) : cov_out;
+            uint32_t bg = *row & 0xFFFFFFu;
+            uint32_t target = border_w > 0.f ? ui_mix_rgb(bdr, fill, cov_in / cov_out) : fill;
+            *row = 0xFF000000u | ui_mix_rgb(bg, target, cov_out);
         }
     }
 }
@@ -132,25 +118,101 @@ static void lv_palette(void)
     lv.high = (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
     lv.dark = !lv.high && theme_is_dark(ov_host_theme());
     if (lv.high) {
-        lv.card = GetSysColor(COLOR_WINDOW);
-        lv.ink = lv.line = GetSysColor(COLOR_WINDOWTEXT);
-        lv.field = GetSysColor(COLOR_BTNFACE);
-        lv.accent = GetSysColor(COLOR_HIGHLIGHT);
-        lv.on_accent = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        lv.card = lv.card_sheen = lv.cb_off_bg = lv.cb_off_hot = ui_sys_rgb(COLOR_WINDOW);
+        lv.ink = lv.muted = lv.muted_hot = lv.line = lv.sec_ink = lv.sec_ink_hot = lv.focus_ring =
+            ui_sys_rgb(COLOR_WINDOWTEXT);
+        lv.sec_bdr_t = lv.sec_bdr_b = lv.sec_bdr_hot_t = lv.sec_bdr_hot_b = lv.pri_bdr_t = lv.pri_bdr_b =
+            lv.pri_bdr_hot_t = lv.pri_bdr_hot_b = lv.cb_on_bdr = lv.cb_on_bdr_hot = lv.cb_off_bdr =
+                lv.cb_off_bdr_hot = lv.ink;
+        lv.sec_top = lv.sec_bot = lv.sec_hover_t = lv.sec_hover_b = lv.sec_down_t = lv.sec_down_b =
+            ui_sys_rgb(COLOR_BTNFACE);
+        lv.pri_top = lv.pri_bot = lv.pri_hover_t = lv.pri_hover_b = lv.pri_down_t = lv.pri_down_b =
+            lv.cb_on_bg = lv.cb_on_hot = lv.cb_on_down = ui_sys_rgb(COLOR_HIGHLIGHT);
+        lv.on_pri = lv.cb_tick = lv.cb_tick_hot = ui_sys_rgb(COLOR_HIGHLIGHTTEXT);
     } else if (lv.dark) {
-        lv.card = RGB(44, 44, 46);
-        lv.ink = RGB(245, 245, 247);
-        lv.field = RGB(58, 58, 60);
-        lv.line = RGB(72, 72, 74);
-        lv.accent = RGB(10, 132, 255);
-        lv.on_accent = RGB(255, 255, 255);
+        lv.card = 0x1B2536u;
+        lv.card_sheen = 0x29374Fu;
+        lv.line = 0x334155u;
+        lv.ink = 0xF8FAFCu;
+        lv.muted = 0x94A3B8u;
+        lv.muted_hot = 0xE2E8F0u;
+        lv.sec_top = 0x2A374Cu;
+        lv.sec_bot = 0x232F42u;
+        lv.sec_hover_t = 0x33425Bu;
+        lv.sec_hover_b = 0x2B384Eu;
+        lv.sec_down_t = 0x1E293Bu;
+        lv.sec_down_b = 0x232F42u;
+        lv.sec_bdr_t = 0x3E4F6Bu;
+        lv.sec_bdr_b = 0x303F57u;
+        lv.sec_bdr_hot_t = 0x4E6282u;
+        lv.sec_bdr_hot_b = 0x3B4C68u;
+        lv.sec_ink = 0xE2E8F0u;
+        lv.sec_ink_hot = 0xF8FAFCu;
+        lv.pri_top = 0x1DB97Du;
+        lv.pri_bot = 0x159D69u;
+        lv.pri_hover_t = 0x23C788u;
+        lv.pri_hover_b = 0x18AC73u;
+        lv.pri_down_t = 0x128A5Bu;
+        lv.pri_down_b = 0x159865u;
+        lv.pri_bdr_t = 0x34D399u;
+        lv.pri_bdr_b = 0x138E5Fu;
+        lv.pri_bdr_hot_t = 0x4ADEA8u;
+        lv.pri_bdr_hot_b = 0x169C68u;
+        lv.on_pri = 0xFFFFFFu;
+        lv.cb_on_bg = 0x13392Cu;
+        lv.cb_on_hot = 0x174636u;
+        lv.cb_on_down = 0x0F2E23u;
+        lv.cb_on_bdr = 0x236D55u;
+        lv.cb_on_bdr_hot = 0x2E8A6Cu;
+        lv.cb_tick = 0x4ADEA8u;
+        lv.cb_tick_hot = 0x6EE7B7u;
+        lv.cb_off_bg = 0x151E2Du;
+        lv.cb_off_hot = 0x1E293Bu;
+        lv.cb_off_bdr = 0x3B4B64u;
+        lv.cb_off_bdr_hot = 0x546885u;
+        lv.focus_ring = 0x34D399u;
     } else {
-        lv.card = RGB(255, 255, 255);
-        lv.ink = RGB(29, 29, 31);
-        lv.field = RGB(240, 240, 244);
-        lv.line = RGB(222, 222, 228);
-        lv.accent = RGB(0, 122, 255);
-        lv.on_accent = RGB(255, 255, 255);
+        lv.card = 0xFFFFFFu;
+        lv.card_sheen = 0xFFFFFFu;
+        lv.line = 0xE2E8F0u;
+        lv.ink = 0x111827u;
+        lv.muted = 0x6B7280u;
+        lv.muted_hot = 0x374151u;
+        lv.sec_top = 0xF5F6F8u;
+        lv.sec_bot = 0xECEEF2u;
+        lv.sec_hover_t = 0xECEFF3u;
+        lv.sec_hover_b = 0xE3E7EDu;
+        lv.sec_down_t = 0xE0E4EAu;
+        lv.sec_down_b = 0xE6E9EFu;
+        lv.sec_bdr_t = 0xE5E7EBu;
+        lv.sec_bdr_b = 0xD8DCE3u;
+        lv.sec_bdr_hot_t = 0xD6DAE2u;
+        lv.sec_bdr_hot_b = 0xC8CED8u;
+        lv.sec_ink = 0x1F2937u;
+        lv.sec_ink_hot = 0x111827u;
+        lv.pri_top = 0x1AB879u;
+        lv.pri_bot = 0x139E67u;
+        lv.pri_hover_t = 0x15AA6Fu;
+        lv.pri_hover_b = 0x10905Du;
+        lv.pri_down_t = 0x0E8556u;
+        lv.pri_down_b = 0x11915Eu;
+        lv.pri_bdr_t = 0x26C486u;
+        lv.pri_bdr_b = 0x12915Fu;
+        lv.pri_bdr_hot_t = 0x20B67Bu;
+        lv.pri_bdr_hot_b = 0x0E8354u;
+        lv.on_pri = 0xFFFFFFu;
+        lv.cb_on_bg = 0xE7F7F0u;
+        lv.cb_on_hot = 0xD7F2E6u;
+        lv.cb_on_down = 0xC5EBD9u;
+        lv.cb_on_bdr = 0x8FD9B8u;
+        lv.cb_on_bdr_hot = 0x69CA9Fu;
+        lv.cb_tick = 0x129460u;
+        lv.cb_tick_hot = 0x0E7D51u;
+        lv.cb_off_bg = 0xFFFFFFu;
+        lv.cb_off_hot = 0xF9FAFBu;
+        lv.cb_off_bdr = 0xD1D5DBu;
+        lv.cb_off_bdr_hot = 0x9CA3AFu;
+        lv.focus_ring = 0x15AC70u;
     }
 }
 
@@ -171,97 +233,93 @@ static void lv_paint(HWND h, HDC target)
     GetClientRect(h, &r);
     if (r.right <= 0 || r.bottom <= 0)
         return;
-    BITMAPINFO bi = {.bmiHeader = {sizeof(BITMAPINFOHEADER), r.right, -r.bottom, 1, 32, BI_RGB}};
-    DWORD *bits = NULL;
-    HDC dc = CreateCompatibleDC(target);
-    HBITMAP bmp = dc ? CreateDIBSection(target, &bi, DIB_RGB_COLORS, (void **)&bits, NULL, 0) : NULL;
-    if (!bmp) {
-        if (dc)
-            DeleteDC(dc);
+    Img im = {0};
+    if (!img_create(&im, r.right, r.bottom))
         return;
-    }
-    HGDIOBJ old_bmp = SelectObject(dc, bmp), old_font = SelectObject(dc, lv.bold);
-    SetDCBrushColor(dc, lv.card);
-    FillRect(dc, &r, GetStockObject(DC_BRUSH));
-    if (lv.border) {
-        HBRUSH br = CreateSolidBrush(lv.line);
-        if (br) {
-            FrameRect(dc, &r, br);
-            DeleteObject(br);
-        }
-    }
-    int side = lv.icon.right - lv.icon.left;
-    HICON icon = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, side, side, 0);
-    if (icon) {
-        DrawIconEx(dc, lv.icon.left, lv.icon.top, icon, side, side, 0, NULL, DI_NORMAL);
-        DestroyIcon(icon);
-    }
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, lv.ink);
-    RECT ask = lv.ask;
-    DrawTextW(dc, T(LEAVE_ASK), -1, &ask, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    Surf s = surf_img(&im, 0, 0);
 
-    /* Checkbox row */
+    d_fill(&s, r, lv.card);
+    if (lv.dark && !lv.border)
+        d_fill(&s, (RECT){0, 0, r.right, 1}, lv.card_sheen);
+
+    /* Quiet tinted checkbox */
     bool c_lit = lv.hot == LV_CHECK, c_down = c_lit && lv.down == LV_CHECK;
-    float cb_rad = (float)lv_dip(4);
+    float cb_rad = 3.5f * lv.scale;
+    float ring_w = 1.4f * lv.scale;
+    if (ring_w < 1.4f)
+        ring_w = 1.4f;
     RECT cb = lv.check_box;
     if (lv.keep) {
-        COLORREF fill = lv.accent;
-        if (c_down)
-            fill = lv_tone(fill, lv.ink, 50);
-        else if (c_lit)
-            fill = lv_tone(fill, RGB(255, 255, 255), 24);
-        lv_shape(bits, r.right, r.bottom, (float)cb.left, (float)cb.top, (float)cb.right, (float)cb.bottom, cb_rad, 0.f, fill);
-        RECT in = cb;
-        InflateRect(&in, -lv_dip(3), -lv_dip(3));
-        float cl = (float)in.left, ct = (float)in.top, cs = (float)(in.right - in.left);
-        float cw = MAXI(1.4f, (float)lv_dip(17) / 10.f);
-        lv_line(bits, r.right, r.bottom, cl + cs * .14f, ct + cs * .54f, cl + cs * .40f, ct + cs * .78f, cw, lv.on_accent);
-        lv_line(bits, r.right, r.bottom, cl + cs * .40f, ct + cs * .78f, cl + cs * .88f, ct + cs * .24f, cw, lv.on_accent);
+        uint32_t fill = c_down ? lv.cb_on_down : c_lit ? lv.cb_on_hot : lv.cb_on_bg;
+        uint32_t bdr = c_lit ? lv.cb_on_bdr_hot : lv.cb_on_bdr;
+        ui_round_box(&s, cb, cb_rad, 1.f, fill, bdr);
+        float cl = (float)cb.left, ct_y = (float)cb.top, cs = (float)(cb.right - cb.left);
+        float cw = 1.45f * lv.scale;
+        if (cw < 1.35f)
+            cw = 1.35f;
+        uint32_t tick_c = c_lit ? lv.cb_tick_hot : lv.cb_tick;
+        d_line(&s, cl + cs * .24f, ct_y + cs * .52f, cl + cs * .43f, ct_y + cs * .70f, cw, tick_c, 255);
+        d_line(&s, cl + cs * .43f, ct_y + cs * .70f, cl + cs * .77f, ct_y + cs * .32f, cw, tick_c, 255);
     } else {
-        COLORREF edge = lv.high ? lv.ink : lv_tone(lv.card, lv.ink, c_lit ? 130 : lv.dark ? 95 : 68);
-        lv_shape(bits, r.right, r.bottom, (float)cb.left, (float)cb.top, (float)cb.right, (float)cb.bottom, cb_rad, 0.f, edge);
-        lv_shape(bits, r.right, r.bottom, (float)cb.left + 1.f, (float)cb.top + 1.f, (float)cb.right - 1.f,
-                 (float)cb.bottom - 1.f, MAXI(0.f, cb_rad - 1.f), 0.f, lv.card);
+        ui_round_box(&s, cb, cb_rad, 1.f, c_lit ? lv.cb_off_hot : lv.cb_off_bg,
+                     c_lit ? lv.cb_off_bdr_hot : lv.cb_off_bdr);
     }
     if (lv.keys && lv.focus == LV_CHECK) {
-        float g = (float)lv_dip(3);
-        lv_shape(bits, r.right, r.bottom, cb.left - g, cb.top - g, cb.right + g, cb.bottom + g, cb_rad + g,
-                 MAXI(1.5f, (float)lv_dip(15) / 10.f), lv.high ? lv.ink : lv_tone(lv.card, lv.accent, 150));
+        RECT fr = cb;
+        int pad_f = lv_dip(2);
+        InflateRect(&fr, pad_f, pad_f);
+        ui_round_stroke(&s, fr, cb_rad + (float)pad_f, ring_w, lv.focus_ring);
     }
-    SelectObject(dc, lv.body);
-    SetTextColor(dc, lv.ink);
-    RECT ct = lv.check_text;
-    DrawTextW(dc, T(LEAVE_KEEP), -1, &ct, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-    /* Action buttons: 0 primary (Leave), 1 secondary (Cancel) */
+    /* Compact right-aligned buttons: Cancel (left) and Leave (right) */
+    float rad = (float)lv_dip(6);
     for (int i = 0; i < 2; i++) {
         RECT b = lv.button[i];
         bool primary = i == LV_OK, lit = lv.hot == i, pressed = lit && lv.down == i;
-        COLORREF face = primary ? lv.accent : lv.field;
-        if (pressed)
-            face = lv_tone(face, lv.ink, primary ? 60 : 30);
-        else if (lit)
-            face = primary ? lv_tone(face, RGB(255, 255, 255), 30) : lv_tone(face, lv.ink, 14);
-        float rad = (float)lv_dip(7);
-        lv_shape(bits, r.right, r.bottom, (float)b.left, (float)b.top, (float)b.right, (float)b.bottom, rad, 0.f, face);
-        if (lv.high && !primary)
-            lv_shape(bits, r.right, r.bottom, (float)b.left, (float)b.top, (float)b.right, (float)b.bottom, rad, 1.f, lv.ink);
+        uint32_t ft = primary ? (pressed ? lv.pri_down_t : lit ? lv.pri_hover_t : lv.pri_top)
+                              : (pressed ? lv.sec_down_t : lit ? lv.sec_hover_t : lv.sec_top);
+        uint32_t fb = primary ? (pressed ? lv.pri_down_b : lit ? lv.pri_hover_b : lv.pri_bot)
+                              : (pressed ? lv.sec_down_b : lit ? lv.sec_hover_b : lv.sec_bot);
+        uint32_t bt = primary ? (pressed ? lv.pri_bdr_b : lit ? lv.pri_bdr_hot_t : lv.pri_bdr_t)
+                              : (pressed ? lv.sec_bdr_b : lit ? lv.sec_bdr_hot_t : lv.sec_bdr_t);
+        uint32_t bb = primary ? (pressed ? lv.pri_bdr_b : lit ? lv.pri_bdr_hot_b : lv.pri_bdr_b)
+                              : (pressed ? lv.sec_bdr_b : lit ? lv.sec_bdr_hot_b : lv.sec_bdr_b);
+        lv_round_grad_box(&s, b, rad, 1.f, ft, fb, bt, bb);
         if (lv.keys && lv.focus == i) {
-            float g = (float)lv_dip(3);
-            lv_shape(bits, r.right, r.bottom, b.left - g, b.top - g, b.right + g, b.bottom + g, rad + g,
-                     MAXI(1.5f, (float)lv_dip(15) / 10.f), lv.high ? lv.ink : lv_tone(lv.card, lv.accent, 150));
+            RECT fr = b;
+            int pad_f = lv_dip(2);
+            InflateRect(&fr, pad_f, pad_f);
+            ui_round_stroke(&s, fr, rad + (float)pad_f, ring_w, lv.focus_ring);
         }
-        SelectObject(dc, primary ? lv.bold : lv.body);
-        SetTextColor(dc, primary ? lv.on_accent : lv.ink);
-        DrawTextW(dc, primary ? T(LEAVE_YES) : T(O_CANCEL_BTN), -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
+
+    if (lv.border)
+        d_frame(&s, r, 1, lv.line);
+
+    HGDIOBJ old_font = SelectObject(im.dc, lv.title);
+    SetBkMode(im.dc, TRANSPARENT);
+    SetTextColor(im.dc, ui_cref(lv.ink));
+    RECT ask = lv.ask;
+    DrawTextW(im.dc, T(LEAVE_ASK), -1, &ask, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+
+    SelectObject(im.dc, lv.small);
+    SetTextColor(im.dc, ui_cref(c_lit ? lv.muted_hot : lv.muted));
+    RECT ct = lv.check_text;
+    DrawTextW(im.dc, T(LEAVE_KEEP), -1, &ct, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+    SelectObject(im.dc, lv.btn);
+    for (int i = 0; i < 2; i++) {
+        RECT b = lv.button[i];
+        bool primary = i == LV_OK, lit = lv.hot == i;
+        SetTextColor(im.dc, ui_cref(primary ? lv.on_pri : (lit ? lv.sec_ink_hot : lv.sec_ink)));
+        DrawTextW(im.dc, primary ? T(LEAVE_YES) : T(O_CANCEL_BTN), -1, &b,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+
     GdiFlush();
-    BitBlt(target, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, old_font);
-    SelectObject(dc, old_bmp);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+    BitBlt(target, 0, 0, r.right, r.bottom, im.dc, 0, 0, SRCCOPY);
+    SelectObject(im.dc, old_font);
+    img_destroy(&im);
 }
 
 static LRESULT CALLBACK leave_wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
@@ -278,6 +336,16 @@ static LRESULT CALLBACK leave_wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             EndPaint(h, &ps);
         return 0;
     }
+    case WM_SETCURSOR:
+        if (LOWORD(l) == HTCLIENT && (HWND)w == h) {
+            POINT pt;
+            GetCursorPos(&pt);
+            ScreenToClient(h, &pt);
+            int hit = lv_hit(MAKELPARAM(pt.x, pt.y));
+            SetCursor(LoadCursorW(NULL, hit >= 0 ? IDC_HAND : IDC_ARROW));
+            return TRUE;
+        }
+        break;
     case WM_MOUSEMOVE: {
         int hot = lv_hit(l);
         if (hot != lv.hot) {
@@ -384,67 +452,84 @@ static int leave_popup(HWND owner)
     lv_palette();
 
     LOGFONTW lf = {0};
-    lstrcpynW(lf.lfFaceName, ui_font_face(), LF_FACESIZE);
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfOutPrecision = OUT_DEFAULT_PRECIS;
+    lf.lfClipPrecision = CLIP_DEFAULT_PRECIS;
     lf.lfQuality = CLEARTYPE_QUALITY;
-    lf.lfHeight = -lv_dip(14);
+    lf.lfPitchAndFamily = DEFAULT_PITCH;
+    lstrcpynW(lf.lfFaceName, ui_font_face(), LF_FACESIZE);
+    lf.lfHeight = -lv_dip(15);
+    lf.lfWeight = FW_MEDIUM;
+    lv.title = CreateFontIndirectW(&lf);
+    lf.lfHeight = -lv_dip(12);
+    lf.lfWeight = FW_MEDIUM;
+    lv.btn = CreateFontIndirectW(&lf);
+    lf.lfHeight = -lv_dip(12);
     lf.lfWeight = FW_NORMAL;
-    lv.body = CreateFontIndirectW(&lf);
-    lf.lfWeight = FW_SEMIBOLD;
-    lv.bold = CreateFontIndirectW(&lf);
+    lv.small = CreateFontIndirectW(&lf);
 
-    int pad = lv_dip(22), side = lv_dip(36), gap = lv_dip(14), cb_sz = lv_dip(16), cb_gap = lv_dip(8);
-    int bh = lv_dip(32), bgap = lv_dip(10);
-    int width = lv_dip(340);
-    int btn_w[2] = {lv_dip(84), lv_dip(84)};
-    int ask_h = lv_dip(20), chk_w = lv_dip(120), chk_h = lv_dip(18);
+    int pad_x = lv_dip(18), pad_top = lv_dip(18), pad_bot = lv_dip(16);
+    int gap_chk = lv_dip(8), gap_btn = lv_dip(16);
+    int cb_sz = lv_dip(14), cb_gap = lv_dip(7), bh = lv_dip(28), bgap = lv_dip(8);
+    int btn_each = lv_dip(58);
+    int ask_h = lv_dip(20), ask_one_w = lv_dip(170), chk_w = lv_dip(96), chk_h = cb_sz;
+    int max_w = MAXI(lv_dip(220), (work.right - work.left) - lv_dip(32));
+    int width = MINI(lv_dip(240), max_w);
     HDC dc = GetDC(owner);
     if (dc) {
-        HGDIOBJ old = SelectObject(dc, lv.bold);
-        for (int i = 0; i < 2; i++) {
-            SelectObject(dc, i == LV_OK ? lv.bold : lv.body);
-            RECT t = {0};
-            DrawTextW(dc, i == LV_OK ? T(LEAVE_YES) : T(O_CANCEL_BTN), -1, &t, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-            btn_w[i] = MAXI(lv_dip(84), t.right + lv_dip(32));
-        }
+        HGDIOBJ old = SelectObject(dc, lv.btn);
+        RECT t_ok = {0}, t_cancel = {0};
+        DrawTextW(dc, T(LEAVE_YES), -1, &t_ok, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(dc, T(O_CANCEL_BTN), -1, &t_cancel, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        btn_each = MAXI(lv_dip(58), MAXI(t_ok.right, t_cancel.right) + lv_dip(24));
+
         RECT ct = {0};
-        SelectObject(dc, lv.body);
+        SelectObject(dc, lv.small);
         DrawTextW(dc, T(LEAVE_KEEP), -1, &ct, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
         chk_w = ct.right;
         chk_h = MAXI(cb_sz, ct.bottom);
 
-        int min_w = MAXI(width, pad * 2 + side + gap + cb_sz + cb_gap + chk_w + lv_dip(8));
-        min_w = MAXI(min_w, pad * 2 + btn_w[0] + btn_w[1] + bgap);
-        int max_w = MAXI(lv_dip(240), (work.right - work.left) - lv_dip(32));
-        width = MINI(min_w, max_w);
+        RECT ask1 = {0};
+        SelectObject(dc, lv.title);
+        DrawTextW(dc, T(LEAVE_ASK), -1, &ask1, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        ask_one_w = ask1.right;
 
-        RECT ask_rc = {0, 0, MAXI(1, width - pad * 2 - side - gap), 0};
-        SelectObject(dc, lv.bold);
+        int chk_total = cb_sz + cb_gap + chk_w;
+        int btns_w = btn_each * 2 + bgap;
+        int need_w = MAXI(lv_dip(240),
+                          pad_x * 2 + MAXI(btns_w, MAXI(chk_total, MINI(lv_dip(320), ask_one_w))));
+        width = MINI(need_w, max_w);
+
+        RECT ask_rc = {0, 0, MAXI(1, width - pad_x * 2), 0};
+        SelectObject(dc, lv.title);
         DrawTextW(dc, T(LEAVE_ASK), -1, &ask_rc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
         ask_h = MAXI(ask_rc.bottom, lv_dip(20));
         SelectObject(dc, old);
         ReleaseDC(owner, dc);
+    } else {
+        int chk_total = cb_sz + cb_gap + chk_w;
+        int btns_w = btn_each * 2 + bgap;
+        int need_w = MAXI(lv_dip(240),
+                          pad_x * 2 + MAXI(btns_w, MAXI(chk_total, MINI(lv_dip(320), ask_one_w))));
+        width = MINI(need_w, max_w);
     }
 
-    int text_x = pad + side + gap;
-    int chk_row_h = chk_h + lv_dip(6);
-    int content_h = ask_h + lv_dip(10) + chk_row_h;
-    int block_h = MAXI(side, content_h);
-    int height = pad + block_h + lv_dip(20) + bh + pad;
+    int chk_total = cb_sz + cb_gap + chk_w;
+    lv.ask = (RECT){pad_x, pad_top, width - pad_x, pad_top + ask_h};
+    int chk_row_h = MAXI(lv_dip(18), chk_h + lv_dip(2));
+    int chk_y = lv.ask.bottom + gap_chk;
+    int cb_y = chk_y + (chk_row_h - cb_sz + 1) / 2;
+    lv.check_box = (RECT){pad_x, cb_y, pad_x + cb_sz, cb_y + cb_sz};
+    lv.check_text = (RECT){pad_x + cb_sz + cb_gap, chk_y, width - pad_x, chk_y + chk_row_h};
+    lv.check_row = (RECT){pad_x - lv_dip(2), chk_y, MINI(width - pad_x, pad_x + chk_total + lv_dip(4)), chk_y + chk_row_h};
 
-    lv.icon = (RECT){pad, pad, pad + side, pad + side};
-    lv.ask = (RECT){text_x, pad, width - pad, pad + ask_h};
-    int chk_top = pad + ask_h + lv_dip(10);
-    int cb_top = chk_top + (chk_row_h - cb_sz) / 2;
-    lv.check_box = (RECT){text_x, cb_top, text_x + cb_sz, cb_top + cb_sz};
-    lv.check_text = (RECT){text_x + cb_sz + cb_gap, chk_top, width - pad, chk_top + chk_row_h};
-    lv.check_row = (RECT){text_x - lv_dip(2), chk_top, MINI(width - pad, text_x + cb_sz + cb_gap + chk_w + lv_dip(6)),
-                          chk_top + chk_row_h};
-
-    int btop = height - pad - bh, bright = width - pad;
-    for (int i = 0; i < 2; i++) {
-        lv.button[i] = (RECT){bright - btn_w[i], btop, bright, btop + bh};
-        bright -= btn_w[i] + bgap;
-    }
+    int btn_y = chk_y + chk_row_h + gap_btn;
+    int inner_w = width - pad_x * 2;
+    if (btn_each * 2 + bgap > inner_w)
+        btn_each = MAXI(lv_dip(48), (inner_w - bgap) / 2);
+    lv.button[LV_OK] = (RECT){width - pad_x - btn_each, btn_y, width - pad_x, btn_y + bh};
+    lv.button[LV_CANCEL] = (RECT){lv.button[LV_OK].left - bgap - btn_each, btn_y, lv.button[LV_OK].left - bgap, btn_y + bh};
+    int height = btn_y + bh + pad_bot;
 
     int margin = lv_dip(8);
     int x = CLAMPI(pt.x - width / 2, work.left + margin, MAXI(work.left + margin, work.right - width - margin));
@@ -452,14 +537,15 @@ static int leave_popup(HWND owner)
 
     HWND w = CreateWindowExW(WS_EX_TOOLWINDOW, LEAVE_CLASS, L"Mica", WS_POPUP, x, y, width, height, owner, NULL, inst, NULL);
     if (!w) {
-        if (lv.body) DeleteObject(lv.body);
-        if (lv.bold) DeleteObject(lv.bold);
+        lv_free_fonts();
         return (int)lang_dialog_box(inst, IDD_LEAVE, owner, leave_fallback_proc);
     }
     DWORD round = 2; /* DWMWCP_ROUND */
     lv.border = FAILED(DwmSetWindowAttribute(w, 33, &round, sizeof round)) || lv.high;
     BOOL use_dark = lv.dark;
     DwmSetWindowAttribute(w, 20, &use_dark, sizeof use_dark);
+    COLORREF bcol = lv.high ? 0xFFFFFFFF : ui_cref(lv.line);
+    DwmSetWindowAttribute(w, 34, &bcol, sizeof bcol);
 
     bool owner_enabled = owner && IsWindowEnabled(owner);
     if (owner_enabled)
@@ -484,11 +570,7 @@ static int leave_popup(HWND owner)
         EnableWindow(owner, TRUE); /* first, so owner keeps focus cleanly */
     if (IsWindow(w))
         DestroyWindow(w);
-    if (lv.body)
-        DeleteObject(lv.body);
-    if (lv.bold)
-        DeleteObject(lv.bold);
-    lv.body = lv.bold = NULL;
+    lv_free_fonts();
     if (!keep) /* not again: for this run, and into the file */
         ov_host_disable_exit_ask();
     if (res != IDOK && owner && IsWindow(owner) && IsWindowVisible(owner))
