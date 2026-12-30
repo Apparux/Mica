@@ -6,44 +6,74 @@
 
 ## 现在的状态
 
-- `src/shared/` 的算法已从 Windows 代码中分离，Windows 版正在使用同一份代码。
-- `Package.swift`、模块映射和核对程序已写好。它们在 Windows 上用 clang 以 macOS 为目标编译通过，**但还没有在真正的 Mac 上构建和运行过**。
-- `mac/` 目录和 Mac 应用还不存在，由你创建。
+- `src/shared/` 的算法由 Windows 与 macOS 共用，Release 和 Debug 的 57 项基准已在 Apple Silicon Mac 上核对。
+- macOS 版使用 Swift 5、AppKit 与 Vision，部署目标为 macOS 14+、Apple Silicon。命令行构建使用 Apple Command Line Tools，`mac/Mica.xcodeproj` 与 scheme 仍待安装 `Xcode.app` 后补齐。
+- S1–S7 的自动化回归和 DMG 打包脚本已在 macOS 27.3.1 实测。跨 macOS 版本、固定签名、公证和真实应用的人工复核见[开发路线](mac-roadmap.md)的 S7 记录。
 
-## 第一步：确认共用代码在你的 Mac 上结果一致
+## 安装与权限
 
-安装 Xcode 后，在仓库根目录运行：
+从项目 [Releases](https://github.com/dark-hxx/Mica/releases) 中选择带有 `Mica-macOS-arm64.dmg` 的发布版本，核对发布页列出的 SHA-256。打开 DMG，将 Mica 拖入“应用程序”。首次启动未公证的构建若被拦截，先关闭提示，再到“系统设置 → 隐私与安全性”选择“仍要打开”并确认。启动后从菜单栏相机图标打开首选项。
+
+截图与录屏使用屏幕录制权限。辅助功能权限用于查询系统控件和自动滚动，未授权时仍可手动截图、滚动拼接。只有选择麦克风音轨时才需要允许麦克风访问。默认用 ⌃⌥A 截图、⌃⌥P 贴图，在“快捷键”页可以改键和查看内置快捷键。
+
+“常规”页底部显示版本与更新状态。默认在启动 15 秒后检查一次 GitHub 正式版，失败时保持静默。全屏或忙碌时只更新菜单。可关闭自动检查，也可从菜单栏手动检查，发现新版后前往发布页下载。
+
+## 核对共用代码
+
+安装 Apple Command Line Tools 后，在仓库根目录运行：
 
 ```sh
-swift run -c release check_shared | diff - tools/checks/shared/shared_golden.txt
+set -o pipefail
+swift run -c release check_shared | diff -u tools/checks/shared/shared_golden.txt -
+swift run -c debug check_shared | diff -u tools/checks/shared/shared_golden.txt -
 ```
 
-没有任何输出就是通过。它用固定输入跑 55 个用例，并核对每个结果的哈希。
+两次 diff 均无差异且退出码为 0 即通过。它用固定输入跑 57 个用例，并核对每个结果的哈希。
 
 - 编译失败：多半是工具链差异，请直接修 `Package.swift`、`module.modulemap` 或 `platform_posix.c`。
 - 某几行不同：运行 `swift run -c release check_shared <用例名>` 单独看。**不要改基准文件**，先找出两端为什么不同。
-- 只有编码相关的二维码用例不同：先检查 `platform_posix.c` 里的 `iconv`；只有 `history_file` 不同：检查同一文件里的 `mem_pack` 和 `mem_unpack`（系统的 Compression 库）。这两处是还没有在 macOS 上运行过的系统调用。
+- 只有编码相关的二维码用例不同时，先检查 `platform_posix.c` 里的 `iconv`。只有 `history_file` 不同时，检查同一文件里的 `mem_pack` 和 `mem_unpack`（系统的 Compression 库）。
 
-通过后再开始写界面。
+S7 已完成该验证。后续修改共用算法时仍须按此流程核对两端基准。
 
-## 建立 Mac 工程
+## 构建 Mac 应用
 
 ```text
 Package.swift          Swift 包 MicaCore，必须留在根目录
 src/shared/            共用代码
 tools/checks/shared/   核对程序和基准
-mac/                   你的 Xcode 工程、Swift 代码、资源
+mac/Package.swift      主程序、OCR 服务、进程间协议与独立探针
+mac/Mica/              Swift 代码、应用资源
+mac/scripts/           规则检查、构建、打包与验收
 ```
 
-1. 在 `mac/` 下新建 AppKit 应用工程，最低系统 macOS 14，`LSUIElement` 设为 `YES`，Bundle ID 用 `io.github.dark-hxx.Mica`。
-2. 选择 **File → Add Package Dependencies → Add Local**，添加仓库根目录，链接 `MicaCore`。
-3. Swift 里写 `import MicaCore`。
+在仓库根目录运行以下命令。打包脚本包含构建步骤，只需要 DMG 时可直接运行最后一行。
 
-建议按功能分目录，如 `mac/Mica/Capture`、`Overlay`、`Pin`、`Record`、`Settings`。每个功能只依赖 `MicaCore` 和一个很薄的公共层，功能之间不互相引用。
+```sh
+bash mac/scripts/check_mac_rules.sh
+bash mac/scripts/build_app.sh
+bash mac/scripts/package_dmg.sh
+```
 
-首版建议用 Swift 5 语言模式。共用代码有一个全局的 `scroll_state`，Swift 6 模式可能把直接访问它判为并发错误。
+应用标识为 `io.github.dark-hxx.Mica`，`LSUIElement` 为 `YES`。主程序只通过内嵌的 `MicaOCRService` 调用 Vision。构建输出位于 `build/mac/`，不包含 `MicaProbes`。在具备屏幕录制权限的双屏 Mac 上，可继续运行 `bash mac/scripts/measure_s7.sh`，结果写入 `build/s7-metrics/summary.txt`。
+
+现有 Swift 包按 `Capture`、`Overlay`、`Annotate`、`Pin`、`OCR`、`Scroll`、`Record`、`Hotkeys`、`Settings` 九个平级目录组织。每个功能只依赖 `MicaCore` 和公共层，功能目录之间不互相引用。
+
+项目使用 Swift 5 语言模式。共用代码有一个全局的 `scroll_state`，Swift 6 模式可能把直接访问它判为并发错误。
 
 构建与验证产物约定：仓内唯一允许被 Spotlight 索引的 `.app` 是 `build/mac/Mica.app`。任何回归对照基线、探针或临时测试 `.app` 都必须放在带 `.noindex` 后缀的目录（如 `build/tmp.noindex/`）或系统临时目录下，验证结束后删除并用 `lsregister -u` 注销，避免 Spotlight 出现重复图标。`mac/scripts/build_app.sh` 与 `mac/scripts/check_mac_rules.sh` 会自动拦截仓内多余的可索引 `.app`。
+
+## 签名、公证与 DMG
+
+默认构建使用 ad-hoc 签名。设置 `MICA_SIGN_IDENTITY` 可选择钥匙串里的固定自签名身份或 Developer ID Application 身份。脚本先签 XPC 再签主程序。Developer ID Application 自动开启 Hardened Runtime 和时间戳，主程序保留麦克风输入权限。
+
+```sh
+MICA_SIGN_IDENTITY='Developer ID Application: …' bash mac/scripts/package_dmg.sh
+MICA_SIGN_IDENTITY='Developer ID Application: …' MICA_NOTARIZE=1 \
+  MICA_NOTARY_PROFILE='profile-name' bash mac/scripts/package_dmg.sh
+```
+
+`MICA_HARDENED_RUNTIME=1` 可显式启用 Hardened Runtime。设置 `MICA_NOTARIZE=1` 时需要 Developer ID Application 身份，脚本优先使用钥匙串配置 `MICA_NOTARY_PROFILE`，也可通过环境变量提供 `APPLE_ID`、`APPLE_TEAM_ID` 与 `APPLE_APP_PASSWORD`。脚本提交 DMG 并等待结果，随后用 `stapler` 附加并验证公证票据，再用 `spctl` 检查。未开启公证时只执行常规签名和 DMG 校验。`.github/workflows/release.yml` 尚未接入 macOS 产物。
 
 ## 共用代码的约定
 
@@ -164,9 +194,9 @@ scroll_auto_start(&a, 1, 是否指定横向)
 
 下列几种不在 `ov_*` 函数里，直接用栅格化函数：画笔 `d_polyline`，马赛克 `d_mosaic`、`d_mosaic_brush`、`d_gaussian_blur`，聚光灯 `d_spot`，放大镜 `d_lens`。文字由 Core Text 绘制，编号的圆和文本框尺寸来自 `ov_num_*`。
 
-## 需要在 Mac 端实现的部分
+## 平台相关实现与 Windows 参照
 
-右列是 Windows 版的对应代码，用来查交互细节和边界情况，不要照搬写法。
+右列是 Windows 版的对应代码，用来查交互细节和边界情况。截图记录、贴图架、标尺、翻译和命令行目前仅限 Windows。
 
 | 功能 | 参照 |
 | --- | --- |
@@ -202,7 +232,7 @@ scroll_auto_start(&a, 1, 是否指定横向)
 
 工具栏右侧功能按钮包含「退出」（`close`）与「复制」（`copy`）：默认排在右侧动作末尾且在主栏显示，开启折叠时「…」按钮紧邻末尾连续的退出/复制按钮之前；两者的快捷键（`Esc` 与 `Enter / Ctrl+C`）保持只读不可改绑。在贴图继续标注模式下，即使平时停用或折叠了这两项，也始终在主栏保留「退出」与「写回贴图」。
 
-八种语言的界面文案集中在 `src/core/lang_text.h`。建议写一个 `tools/gen/` 下的 Python 脚本，从它生成 Mac 的字符串资源，不要另外维护一份翻译。Mac 独有的文案放在 `mac/` 内。
+八种语言的共用文案集中在 `src/core/lang_text.h`。构建时 `tools/gen/gen_mac_strings.py` 将其与 `mac/Mica/Resources/mac_strings.json` 中的 Mac 专属文案合并。可用 `python3 tools/gen/gen_mac_strings.py --check` 核对。
 
 快捷键不要照搬 F1、F3：Mac 键盘默认把它们用作媒体键。也不要占用系统的 ⇧⌘3、⇧⌘4、⇧⌘5。默认截图 ⌃⌥A，贴图 ⌃⌥P，都可修改。
 

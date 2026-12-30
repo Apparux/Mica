@@ -154,7 +154,7 @@ final class ScrollBarPanel: ScrollPanel {
         for item in ScrollAction.allCases {
             if item == .edit && !canEdit { continue }
             let index = item.rawValue
-            let title = item == .copy ? L10n.tr("S_FINISH") : ""
+            let title = item == .copy ? L10n.tr("SC_COPY") : ""
             let button = NSButton(title: title, target: self, action: #selector(click))
             button.image = MicaIcons.template(icons[index], scale: scale)
             button.imagePosition = item == .copy ? .imageLeading : .imageOnly

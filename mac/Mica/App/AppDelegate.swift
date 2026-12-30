@@ -97,7 +97,7 @@ import AppKit
             return
         }
 
-        if let index = args.firstIndex(where: { ["--measure-s2", "--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6"].contains($0) }) {
+        if let index = args.firstIndex(where: { ["--measure-s2", "--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6", "--measure-s7"].contains($0) }) {
             guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1) else {
                 FileHandle.standardError.write(Data("Measurement needs an isolated suite and a mode.\n".utf8))
                 exit(1)
@@ -109,6 +109,35 @@ import AppKit
             }
             Task {
                 do {
+                    if args[index] == "--measure-s7" {
+                        switch args[index + 1] {
+                        case "m2":
+                            return
+                        case "m3":
+                            var checkedUpdate = false
+                            try await measureS6("record-stress", host: self, afterSettings: {
+                                guard !checkedUpdate else { return }
+                                checkedUpdate = true
+                                try await checkS7MockUpdateForMeasure()
+                            })
+                        case "m3-record":
+                            try await measureS6("record-only-stress", host: self)
+                        case "m4":
+                            try await measureEditing("latency", pins: nil, capture: { self.handle(.capture) }, preferences: { tab in
+                                self.presentSettings(tab)
+                                return self.settings!
+                            })
+                        case "m5":
+                            self.presentSettings(.general)
+                            try await checkS7B(suite: AppConfig.defaultsSuite!)
+                            self.settings?.close()
+                            try await measureS6("cpu", host: self)
+                        default:
+                            throw AnnotationFailure(check: "unknown S7 measurement \(args[index + 1])")
+                        }
+                        NSApp.terminate(nil)
+                        return
+                    }
                     if args[index] == "--measure-s6" {
                         if args[index + 1] == "latency" {
                             try await measureEditing("latency", pins: nil, capture: { self.handle(.capture) }, preferences: { tab in
@@ -563,7 +592,7 @@ import AppKit
 
     private func warn(_ keys: [String]) {
         if disabledBeforeRecording != nil { return }
-        if AppConfig.defaultsSuite != nil && args.contains(where: { ["--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6"].contains($0) }) {
+        if AppConfig.defaultsSuite != nil && args.contains(where: { ["--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6", "--measure-s7"].contains($0) }) {
             FileHandle.standardError.write(Data("Measurement hotkey conflict: \(keys)\n".utf8))
             return
         }

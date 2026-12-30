@@ -227,7 +227,8 @@ final class RecordBarPanel: RecordPanel {
             choice.toolTip = L10n.tr(key)
             choice.setAccessibilityLabel(choice.toolTip)
             controls[action] = choice
-            append(choice, width: choice.fittingSize.width + 8)
+            let longest = values.map { ($0 as NSString).size(withAttributes: [.font: choice.font!]).width }.max()!
+            append(choice, width: max(choice.fittingSize.width + 8, ceil(longest) + 24))
         }
         func control(_ action: RecordAction, _ icon: Int?, _ key: String, _ shortcut: String = "",
                      selected: Bool = false, color: NSColor = .systemBlue) {
@@ -353,7 +354,7 @@ final class RecordToastPanel: RecordPanel {
         let file = NSTextField(labelWithString: result.url.lastPathComponent)
         file.lineBreakMode = .byTruncatingMiddle
         file.toolTip = result.url.path
-        file.frame = CGRect(x: 16, y: 71, width: width - 32, height: 19)
+        file.frame = CGRect(x: 16, y: 71, width: width - 60, height: 19)
         view.addSubview(file)
         let prefix = interrupted ? L10n.tr("MAC_REC_INTERRUPTED") + " · " : ""
         let info = NSTextField(labelWithString: prefix + Self.elapsed(result.duration) + " · " + Self.size(result.bytes))

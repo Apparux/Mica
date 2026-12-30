@@ -423,6 +423,12 @@ class SettingsPage: NSStackView {
     }
 
     private final class SettingsPopup: NSPopUpButton {
+        override var intrinsicContentSize: NSSize {
+            let size = super.intrinsicContentSize
+            let longest = itemTitles.map { ($0 as NSString).size(withAttributes: [.font: font!]).width }.max() ?? 0
+            return NSSize(width: max(size.width, ceil(longest) + 22), height: size.height)
+        }
+
         override var acceptsFirstResponder: Bool { isEnabled }
         override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
         override var focusRingMaskBounds: NSRect { bounds }

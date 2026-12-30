@@ -4,7 +4,7 @@
 
 <h1>Mica</h1>
 
-<p><strong>轻量、极速、零 CRT 依赖的 Windows 原生截图、贴图、录屏与 AI Agent 视觉工具</strong></p>
+<p><strong>轻量、快速的原生截图、贴图与录屏工具，支持 Windows 与 Apple Silicon Mac</strong></p>
 
 <p>
   <strong>简体中文</strong> ·
@@ -15,7 +15,8 @@
 <p>
   <a href="https://github.com/dark-hxx/Mica/releases"><img src="https://img.shields.io/github/v/release/dark-hxx/Mica?style=flat-square&color=15AC70&label=Release" alt="Latest Release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB?style=flat-square" alt="Windows 10 / 11 x64">
-  <img src="https://img.shields.io/badge/Stack-C11%20%2B%20x86--64%20ASM-0F172A?style=flat-square" alt="C11 + x86-64 ASM">
+  <img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-555555?style=flat-square" alt="macOS 14+ Apple Silicon">
+  <img src="https://img.shields.io/badge/Windows%20Stack-C11%20%2B%20x86--64%20ASM-0F172A?style=flat-square" alt="Windows C11 + x86-64 ASM">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-15AC70?style=flat-square" alt="MIT License"></a>
   <a href="https://github.com/dark-hxx/Mica/stargazers"><img src="https://img.shields.io/github/stars/dark-hxx/Mica?style=flat-square&color=334155" alt="GitHub Stars"></a>
 </p>
@@ -44,16 +45,18 @@
 | --- | --- |
 | **📸 截图与精准标注** | 区域 / 窗口 / UI 控件自动吸附（支持深色界面与滚轮逐级切换）；曲线箭头、2× 超采样文字、透明序号说明框、荧光笔、画笔马赛克，完整撤销与重做 |
 | **🎨 截图美化** | 内置 **10 套渐变换色**、**7 种边框**（含 macOS 窗口、浏览器、层叠卡片、MacBook Pro 深空黑 / 银色）与 3 档留白（默认紧凑），透明背景保留真实 32bpp Alpha 通道 |
-| **📌 贴图、长截图与二维码** | 图片或文字置顶悬浮，滚轮围绕光标平滑缩放，支持 **继续标注 / 90° 旋转 / 翻转 / 鼠标穿透**、顶部贴图架、手动或自动滚动拼接长图；内置纯 C 本地二维码与一维条码解码 |
-| **🔤 本地 OCR、隐私与翻译** | 默认开启**原位选字**；支持 Windows OCR 与可选 PP-OCRv6（表格、斜排 / 竖排译图、可折叠「文/A」悬浮面板）；隐私截图自动识别头像、IP 地址与敏感文本；支持在线 / 自定义 HTTP 与离线翻译 |
-| **🎬 录屏与取色测量** | 框选录制 **MP4 (H.264)** 与差分压缩 **GIF**，支持系统音频、麦克风、光标与点击波纹；内置像素放大镜取色器、屏幕标尺与十字线 |
-| **🤖 AI Agent 与 CLI** | `Mica.com` 提供显示器 / 窗口枚举、无交互采集、自动长截图、隐私打码、批量标注、录屏、无头本地 OCR（含坐标框）与剪贴板 / 贴图管理；设置内建 **AI Agent** 页一键配置 `PATH` 与 Skill |
+| **📌 贴图、长截图与二维码** | 截图和剪贴板图片可置顶，Windows 还可贴出文字，支持 **继续标注 / 90° 旋转 / 翻转 / 鼠标穿透**与手动或自动滚动拼接长图；顶部贴图架仅 Windows |
+| **🔤 本地 OCR、隐私与翻译** | Windows 支持 PP-OCRv6、翻译和「文/A」面板；macOS 使用 Vision OCR 并支持隐私遮挡 |
+| **🎬 录屏与取色测量** | 框选录制 **MP4 (H.264)** 与差分压缩 **GIF**，支持光标与点击波纹，MP4 还可录入系统音频和麦克风；内置像素放大镜取色器，屏幕标尺与十字线仅 Windows 提供 |
+| **🤖 AI Agent 与 CLI（仅 Windows）** | `Mica.com` 提供显示器 / 窗口枚举、无交互采集、自动长截图、隐私打码、批量标注、录屏、无头本地 OCR（含坐标框）与剪贴板 / 贴图管理；设置内建 **AI Agent** 页一键配置 `PATH` 与 Skill |
 
-> 使用 **C11 + x86-64 汇编** 与 Windows 原生 API（DXGI / D3D11 / GDI），**`-nostdlib` 零 C 运行库**。OCR、模型与离线翻译全部按需安装，不影响基础截图的极致启动速度；界面支持**八种语言**。
+> Windows 版使用 **C11 + x86-64 汇编** 与原生 API（DXGI / D3D11 / GDI），并以 **`-nostdlib` 零 C 运行库**构建。macOS 版使用 Swift、AppKit 与 Vision。界面支持**八种语言**。
 
 <br>
 
 ## 🖼️ 界面预览
+
+以下图片展示 Windows 版。两个平台的功能差异见[功能清单](FEATURES.md)。
 
 <div align="center">
 
@@ -85,9 +88,9 @@
 <br>
 
 <p>
-  <img src="pics/zh/demo-record.png" width="49.2%" alt="区域录屏 MP4 与 GIF 演示">&nbsp;<img src="pics/zh/demo-settings.png" width="49.2%" alt="首选项与实时预览工具栏定制">
+  <img src="pics/zh/demo-record.png" width="49.2%" alt="区域录屏 MP4 与 GIF 演示">&nbsp;<img src="pics/zh/demo-settings.png" width="49.2%" alt="Windows 首选项与实时预览工具栏定制">
 </p>
-<p><sub><b>左：区域录屏</b>（MP4 / 差分压缩 GIF、系统声音与点击波纹） &nbsp;·&nbsp; <b>右：首选项与工具栏定制</b>（12 页原生界面、青翠主题与实时预览拖拽排序）</sub></p>
+<p><sub><b>左：区域录屏</b>（MP4 / 差分压缩 GIF、系统声音与点击波纹） &nbsp;·&nbsp; <b>右：Windows 首选项与工具栏定制</b>（12 页原生界面、青翠主题与实时预览拖拽排序）</sub></p>
 
 </div>
 
@@ -95,9 +98,26 @@
 
 ## 🚀 快速上手
 
-从 [Releases](https://github.com/dark-hxx/Mica/releases) 下载安装版或便携版压缩包，启动后常驻系统托盘。
+Windows 版可从 [Releases](https://github.com/dark-hxx/Mica/releases) 下载安装版或便携版；macOS 正式发布包会以 `Mica-macOS-arm64.dmg` 提供。Windows 版常驻系统托盘，macOS 版为 Apple Silicon 菜单栏应用。
 
-### 常用默认快捷键
+### macOS 14+（Apple Silicon）
+
+正式发布后，从 Releases 下载 `Mica-macOS-arm64.dmg`，将 Mica 拖入「应用程序」后启动。未公证构建首次打开时，前往「系统设置 → 隐私与安全性」并选择「仍要打开」。Mica 不在 Dock 显示，菜单栏相机图标提供截图、录屏与首选项入口。
+
+首次使用截图或录屏时，按系统提示授予「屏幕录制」权限。自动滚动长截图和窗口控件吸附需要「辅助功能」权限；录制麦克风音频时再授予麦克风权限。Mica 不要求辅助功能权限来进行普通截图。
+
+macOS 版支持截图、标注、美化、桌面贴图、二维码识别、长截图、Vision OCR 与隐私遮挡、MP4 / GIF 录屏、取色、八语言首选项和 GitHub 更新提示。贴图架、翻译、屏幕标尺、工具栏定制与 AI Agent / CLI 目前仅 Windows 提供。
+
+| macOS 快捷键 | 操作 | 选区内快捷键 | 操作 |
+| --- | --- | --- | --- |
+| ⌃⌥A | 截图 | ⌘C / ⌘S | 复制 / 保存 |
+| ⌃⌥P | 贴出剪贴板图片 | ⌘T / ⌘L | 贴图 / 长截图 |
+| ⌃Tab / ⌃⇧Tab | 切换首选项标签页 | ⌘O / ⇧⌘O | 识别文字 / 隐私截图 |
+| ⌃⇧P | 暂停或继续录屏 | ⇧⌘R / ⇧⌘G | 录制 MP4 / GIF |
+
+安装、权限和构建说明见 [macOS 指南](docs/mac-guide.md)。
+
+### Windows 常用默认快捷键
 
 | 快捷键 | 操作 | 快捷键 | 操作 |
 | --- | --- | --- | --- |
@@ -112,6 +132,8 @@
 <br>
 
 ## 🤖 AI Agent 与 CLI
+
+**仅 Windows。**
 
 `Mica.com` 为脚本和 AI 编程助手（Claude Code、Cursor、Antigravity、Codex、Grok 等）提供原生结构化 JSON 接口，无需 Node.js 或 Python 运行时。可在 **首选项 → AI Agent** 中一键添加 `PATH` 并安装内建 Skill，或通过以下命令安装：
 
@@ -128,7 +150,7 @@ Mica.com ocr --image shot.png --json
 完整子命令、退出码与安全开关说明见 [Agent 与命令行指南](docs/agent-cli.md) 及 [skills/mica/SKILL.md](skills/mica/SKILL.md)。
 
 <details>
-<summary><b>🛠️ 从源码构建（MinGW-w64 · 无 CRT）</b></summary>
+<summary><b>🛠️ 从源码构建</b></summary>
 
 <br>
 
@@ -139,6 +161,20 @@ Mica.com ocr --image shot.png --json
 .\build\Mica.com help
 .\build\Mica.com version
 ```
+
+</details>
+
+<details>
+<summary><b>🛠️ 构建 macOS 版本（Apple Silicon）</b></summary>
+
+安装 Apple Command Line Tools 后，在仓库根目录运行：
+
+```sh
+bash mac/scripts/build_app.sh
+bash mac/scripts/package_dmg.sh
+```
+
+应用包和 DMG 位于 `build/mac/`。默认使用 ad-hoc 签名，Developer ID 签名与公证环境变量见 [macOS 指南](docs/mac-guide.md)。
 
 </details>
 

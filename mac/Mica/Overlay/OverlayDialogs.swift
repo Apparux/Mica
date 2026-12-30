@@ -27,7 +27,7 @@ import AppKit
         alert.messageText = L10n.tr("SC_SIZE")
         alert.addButton(withTitle: L10n.tr("OK_BTN"))
         alert.addButton(withTitle: L10n.tr("O_CANCEL_BTN")).keyEquivalent = "\u{1b}"
-        let form = NSView(frame: CGRect(x: 0, y: 0, width: 272, height: 112))
+        let form = NSView(frame: CGRect(x: 0, y: 0, width: 276, height: 112))
         for (index, title) in ["X", "Y", "W", "H"].enumerated() {
             let x = CGFloat(index % 2) * 144
             let y = CGFloat(80 - index / 2 * 36)
@@ -42,7 +42,7 @@ import AppKit
             form.addSubview(label)
             form.addSubview(field)
         }
-        let menu = NSPopUpButton(frame: CGRect(x: -2, y: 3, width: 276, height: 28), pullsDown: false)
+        let menu = NSPopUpButton(frame: CGRect(x: 0, y: 3, width: 276, height: 28), pullsDown: false)
         menu.autoenablesItems = false
         menu.addItem(withTitle: L10n.tr("SZ_PRESET"))
         menu.item(at: 0)?.isEnabled = false

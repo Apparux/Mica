@@ -4,7 +4,7 @@
 
 <h1>Mica</h1>
 
-<p><strong>輕量、極速、零 CRT 相依的 Windows 原生截圖、貼圖、錄影與 AI Agent 視覺工具</strong></p>
+<p><strong>輕量、快速的原生截圖、貼圖與錄影工具，支援 Windows 與 Apple Silicon Mac</strong></p>
 
 <p>
   <a href="../README.md">简体中文</a> ·
@@ -15,7 +15,8 @@
 <p>
   <a href="https://github.com/dark-hxx/Mica/releases"><img src="https://img.shields.io/github/v/release/dark-hxx/Mica?style=flat-square&color=15AC70&label=Release" alt="Latest Release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB?style=flat-square" alt="Windows 10 / 11 x64">
-  <img src="https://img.shields.io/badge/Stack-C11%20%2B%20x86--64%20ASM-0F172A?style=flat-square" alt="C11 + x86-64 ASM">
+  <img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-555555?style=flat-square" alt="macOS 14+ Apple Silicon">
+  <img src="https://img.shields.io/badge/Windows%20Stack-C11%20%2B%20x86--64%20ASM-0F172A?style=flat-square" alt="Windows C11 + x86-64 ASM">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-15AC70?style=flat-square" alt="MIT License"></a>
   <a href="https://github.com/dark-hxx/Mica/stargazers"><img src="https://img.shields.io/github/stars/dark-hxx/Mica?style=flat-square&color=334155" alt="GitHub Stars"></a>
 </p>
@@ -44,16 +45,18 @@
 | --- | --- |
 | **📸 截圖與精準標註** | 區域 / 視窗 / UI 控制項自動吸附（支援深色介面與滾輪逐級切換）；曲線箭頭、2× 超取樣文字、透明序號說明框、螢光筆、畫筆馬賽克，完整復原與重做 |
 | **🎨 截圖美化** | 內建 **10 套漸層背景**、**7 種邊框**（含 macOS 視窗、瀏覽器、層疊卡片、MacBook Pro 太空黑 / 銀色）與 3 檔留白（預設緊湊），透明背景保留真實 32bpp Alpha 通道 |
-| **📌 貼圖、長截圖與 QR 碼** | 圖片或文字置頂懸浮，滾輪圍繞游標平滑縮放，支援 **繼續標註 / 90° 旋轉 / 翻轉 / 滑鼠穿透**、頂部貼圖架、手動或自動捲動拼接長圖；內建純 C 本機 QR 碼與一維條碼解碼 |
-| **🔤 本機 OCR、隱私與翻譯** | 預設開啟**原位選字**；支援 Windows OCR 與選用的 PP-OCRv6（表格、斜排 / 直排譯圖、可摺疊「文/A」懸浮按鈕）；隱私截圖自動辨識頭像、IP 位址與敏感文字；支援線上 / 自訂 HTTP 與離線翻譯 |
-| **🎬 錄影與取色測量** | 框選錄製 **MP4 (H.264)** 與差分壓縮 **GIF**，支援系統音訊、麥克風、游標與點擊波紋；內建像素放大鏡取色器、螢幕尺規與十字線 |
-| **🤖 AI Agent 與 CLI** | `Mica.com` 提供顯示器 / 視窗列舉、無互動採集、自動長截圖、隱私打碼、批次標註、錄影、無頭本機 OCR（含座標框）與剪貼簿 / 貼圖管理；設定內建 **AI Agent** 分頁一鍵設定 `PATH` 與 Skill |
+| **📌 貼圖、長截圖與 QR 碼** | 截圖和剪貼簿圖片可置頂，Windows 還可貼出文字，滾輪圍繞游標平滑縮放，支援 **繼續標註 / 90° 旋轉 / 翻轉 / 滑鼠穿透**、手動或自動捲動拼接長圖；內建純 C 本機 QR 碼與一維條碼解碼。頂部貼圖架僅 Windows 提供 |
+| **🔤 本機 OCR、隱私與翻譯** | Windows 支援 PP-OCRv6、隱私截圖與翻譯；macOS 使用 Vision OCR，並支援隱私遮擋 |
+| **🎬 錄影與取色測量** | 框選錄製 **MP4 (H.264)** 與差分壓縮 **GIF**，支援游標與點擊波紋，MP4 還可錄製系統音訊與麥克風；內建像素放大鏡取色器，螢幕尺規與十字線僅 Windows 提供 |
+| **🤖 AI Agent 與 CLI（僅 Windows）** | `Mica.com` 提供顯示器 / 視窗列舉、無互動採集、自動長截圖、隱私打碼、批次標註、錄影、無頭本機 OCR（含座標框）與剪貼簿 / 貼圖管理；設定內建 **AI Agent** 分頁一鍵設定 `PATH` 與 Skill |
 
-> 使用 **C11 + x86-64 組合語言** 與 Windows 原生 API（DXGI / D3D11 / GDI），**`-nostdlib` 零 C 執行階段**。OCR、模型與離線翻譯皆按需安裝，不影響基本截圖的啟動速度；介面支援**八種語言**。
+> Windows 版使用 **C11 + x86-64 組合語言** 與原生 API（DXGI / D3D11 / GDI），**`-nostdlib` 零 C 執行階段**。macOS 版使用 Swift 與 AppKit。介面支援**八種語言**。
 
 <br>
 
 ## 🖼️ 介面預覽
+
+下圖為 Windows 版。兩個平台的功能差異見[功能清單](../FEATURES.md)。
 
 <div align="center">
 
@@ -85,9 +88,9 @@
 <br>
 
 <p>
-  <img src="../pics/zh/demo-record.png" width="49.2%" alt="區域錄影 MP4 與 GIF 示範">&nbsp;<img src="../pics/zh/demo-settings.png" width="49.2%" alt="偏好設定與即時預覽工具列自訂">
+  <img src="../pics/zh/demo-record.png" width="49.2%" alt="區域錄影 MP4 與 GIF 示範">&nbsp;<img src="../pics/zh/demo-settings.png" width="49.2%" alt="Windows 偏好設定與即時預覽工具列自訂">
 </p>
-<p><sub><b>左：區域錄影</b>（MP4 / 差分壓縮 GIF、系統音訊與點擊波紋） &nbsp;·&nbsp; <b>右：偏好設定與工具列自訂</b>（12 頁原生介面、青翠主題與即時預覽拖曳排序）</sub></p>
+<p><sub><b>左：區域錄影</b>（MP4 / 差分壓縮 GIF、系統音訊與點擊波紋） &nbsp;·&nbsp; <b>右：Windows 偏好設定與工具列自訂</b>（12 頁原生介面、青翠主題與即時預覽拖曳排序）</sub></p>
 
 </div>
 
@@ -95,9 +98,26 @@
 
 ## 🚀 快速上手
 
-從 [Releases](https://github.com/dark-hxx/Mica/releases) 下載安裝版或免安裝版，啟動後常駐系統匣。
+Windows 版可從 [Releases](https://github.com/dark-hxx/Mica/releases) 下載安裝版或免安裝版；macOS 正式發布包將以 `Mica-macOS-arm64.dmg` 提供。Windows 版常駐系統匣，macOS 版為 Apple Silicon 選單列應用程式。
 
-### 常用預設快速鍵
+### macOS 14+（Apple Silicon）
+
+macOS 正式版發布後，從 Releases 下載 `Mica-macOS-arm64.dmg`，將 Mica 拖入「應用程式」後啟動。未公證版本首次開啟時，前往「系統設定 → 隱私權與安全性」並選擇「仍要打開」。Mica 不會顯示在 Dock，選單列相機圖示提供截圖、錄影與偏好設定入口。
+
+首次截圖或錄影時，依系統提示授予「螢幕錄製」權限。自動捲動長截圖與視窗控制項吸附需要「輔助使用」權限；錄製麥克風音訊時再授予麥克風權限。一般截圖不需要輔助使用權限。
+
+macOS 版支援截圖、標註、美化、桌面貼圖、QR 碼辨識、長截圖、Vision OCR 與隱私遮擋、MP4 / GIF 錄影、取色、八種語言的偏好設定及 GitHub 更新提示。貼圖架、翻譯、螢幕尺規、工具列自訂與 AI Agent / CLI 目前僅 Windows 提供。
+
+| macOS 快速鍵 | 操作 | 選取範圍內的快速鍵 | 操作 |
+| --- | --- | --- | --- |
+| ⌃⌥A | 截圖 | ⌘C / ⌘S | 複製 / 儲存 |
+| ⌃⌥P | 貼出剪貼簿圖片 | ⌘T / ⌘L | 貼圖 / 長截圖 |
+| ⌃Tab / ⌃⇧Tab | 切換偏好設定分頁 | ⌘O / ⇧⌘O | 辨識文字 / 隱私截圖 |
+| ⌃⇧P | 暫停或繼續錄影 | ⇧⌘R / ⇧⌘G | 錄製 MP4 / GIF |
+
+安裝、權限與建置方式見 [macOS 指南](mac-guide.md)。
+
+### Windows 常用預設快速鍵
 
 | 快速鍵 | 操作 | 快速鍵 | 操作 |
 | --- | --- | --- | --- |
@@ -107,11 +127,13 @@
 | <kbd>F4</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd> | 截圖辨識 / 選取 OCR | <kbd>Ctrl</kbd>+<kbd>L</kbd> | 捲動長截圖 |
 | <kbd>Alt</kbd>+<kbd>F3</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> | 顯隱貼圖架 / 滑鼠穿透 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> / <kbd>G</kbd> | 錄製 MP4 / GIF |
 
-> 完整功能與快速鍵列表見 [功能清單（簡中）](../FEATURES.md)；翻譯設定見 [使用說明](translation.md)。
+> Windows 功能與完整快速鍵列表見 [功能清單（簡中）](../FEATURES.md)；翻譯設定見 [使用說明](translation.md)。
 
 <br>
 
 ## 🤖 AI Agent 與 CLI
+
+**僅 Windows。**
 
 `Mica.com` 為腳本與 AI 開發助手（Claude Code、Cursor、Antigravity、Codex、Grok 等）提供原生結構化 JSON 介面，不需 Node.js 或 Python 執行階段。可於 **偏好設定 → AI Agent** 一鍵加入 `PATH` 並安裝內建 Skill，或透過以下命令安裝：
 
@@ -139,6 +161,20 @@ Mica.com ocr --image shot.png --json
 .\build\Mica.com help
 .\build\Mica.com version
 ```
+
+</details>
+
+<details>
+<summary><b>🛠️ 建置 macOS 版本（Apple Silicon）</b></summary>
+
+安裝 Apple Command Line Tools 後，在倉庫根目錄執行：
+
+```sh
+bash mac/scripts/build_app.sh
+bash mac/scripts/package_dmg.sh
+```
+
+應用程式與 DMG 位於 `build/mac/`。預設使用 ad-hoc 簽章；Developer ID 簽章與公證環境變數說明見 [macOS 使用與開發指南](mac-guide.md)。
 
 </details>
 

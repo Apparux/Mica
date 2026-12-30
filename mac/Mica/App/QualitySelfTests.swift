@@ -304,6 +304,25 @@ private final class UpdateURLProtocol: URLProtocol {
 
 private final class WeakUpdateSession {
     weak var value: URLSession?
+    init(_ session: URLSession) { value = session }
+}
+
+@MainActor func checkS7MockUpdateForMeasure() async throws {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [UpdateURLProtocol.self]
+    var session: WeakUpdateSession?
+    UpdateURLProtocol.respond = { _ in
+        (200, [:], updateJSON([[
+            "tag_name": "v2.3.6", "html_url": UpdateRelease.tagRoot + "v2.3.6",
+            "draft": false, "prerelease": false, "assets": [["name": "Mica-macOS-arm64.dmg"]]
+        ]]))
+    }
+    let checker = UpdateChecker(configuration: configuration, observeSession: { session = WeakUpdateSession($0) })
+    let result = await checker.check(current: "2.3.5")
+    guard let session, result.release?.tag == "v2.3.6" else { throw AnnotationFailure(check: "S7 mock update") }
+    try await Task.sleep(for: .milliseconds(20))
+    try requireAnnotation(session.value == nil, "S7 measured URLSession released")
+    print("M3_UPDATE_CHECK_OK URLSession_released=YES")
 }
 
 private func updateJSON(_ entries: [[String: Any]]) -> Data {
@@ -320,14 +339,9 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
     }
     let options = URLSessionConfiguration.ephemeral
     options.protocolClasses = [UpdateURLProtocol.self]
-    let sessions = [WeakUpdateSession]()
-    var sessionRefs = sessions
+    var sessionRefs = [WeakUpdateSession]()
     func checker() -> UpdateChecker {
-        UpdateChecker(configuration: options, observeSession: { session in
-            let box = WeakUpdateSession()
-            box.value = session
-            sessionRefs.append(box)
-        })
+        UpdateChecker(configuration: options, observeSession: { sessionRefs.append(WeakUpdateSession($0)) })
     }
     func entry(_ tag: String, draft: Bool = false, pre: Bool = false, url: String? = nil) -> [String: Any] {
         ["tag_name": tag, "html_url": url ?? UpdateRelease.tagRoot + tag,
@@ -335,7 +349,9 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
     }
     let api = URL(string: "https://api.github.com/repos/dark-hxx/Mica/releases?per_page=10")!
     UpdateURLProtocol.respond = { request in
-        try requireAnnotation(request.url == api && request.value(forHTTPHeaderField: "Accept") == "application/vnd.github+json",
+        try requireAnnotation(request.url == api && request.httpMethod == "GET" &&
+                              request.value(forHTTPHeaderField: "User-Agent") == "Mica/\(UpdateChecker.current) (macOS)" &&
+                              request.value(forHTTPHeaderField: "Accept") == "application/vnd.github+json",
                               "M2 API request headers")
         return (200, [:], updateJSON([
             entry("v9.0.0", draft: true), entry("v8.0.0", pre: true),
@@ -353,12 +369,16 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
     }
     try requireAnnotation(hotfix.tag == "mac-2.3.5.1", "M2 Mac hotfix ordering")
 
-    UpdateURLProtocol.respond = { request in
-        request.url == api ? (403, [:], Data()) :
-            (302, ["Location": UpdateRelease.tagRoot + "v2.3.6"], Data())
+    for code in [403, 429] {
+        UpdateURLProtocol.respond = { request in
+            if request.url == api { return (code, [:], Data()) }
+            try requireAnnotation(request.url?.absoluteString == UpdateRelease.project + "/releases/latest",
+                                  "M2 fallback endpoint")
+            return (302, ["Location": UpdateRelease.tagRoot + "v2.3.6"], Data())
+        }
+        try requireAnnotation(await checker().check(current: "2.3.5") == .newer(
+            UpdateRelease(tag: "v2.3.6", link: UpdateRelease.tagRoot + "v2.3.6")!), "M2 rate limit fallback \(code)")
     }
-    try requireAnnotation(await checker().check(current: "2.3.5") == .newer(
-        UpdateRelease(tag: "v2.3.6", link: UpdateRelease.tagRoot + "v2.3.6")!), "M2 rate limit fallback")
 
     UpdateURLProtocol.respond = { _ in (200, [:], updateJSON([entry("v2.3.5")])) }
     try requireAnnotation(await checker().check(current: "2.3.5") == .latest, "M2 latest version")
@@ -385,14 +405,18 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
     ])) }
     try requireAnnotation(await checker().check(current: "2.3.5") == .unpublished, "M2 URL and tag injection")
 
-    UpdateURLProtocol.respond = { _ in throw URLError(.timedOut) }
-    try requireAnnotation(await checker().check(current: "2.3.5") == .failed, "M2 offline silence result")
+    for code in [URLError.Code.timedOut, .notConnectedToInternet] {
+        UpdateURLProtocol.respond = { _ in throw URLError(code) }
+        try requireAnnotation(await checker().check(current: "2.3.5") == .failed, "M2 offline silence result")
+    }
 
     let unsafe = UpdateRelease(tag: "v2.3.7", link: "http://github.com/dark-hxx/Mica/releases/tag/v2.3.7")
     try requireAnnotation(unsafe == nil && UpdateVersion("v2.3.5;touch") == nil &&
                           UpdateVersion("v2.3.5-mac.1")! > UpdateVersion("2.3.5")! &&
                           UpdateVersion("v2.3.5-mac.1")! < UpdateVersion("2.3.6")!, "M2 tag and URL boundaries")
 
+    UpdateConfig.shared.autoUpdate = false
+    try requireAnnotation(!AppDelegate.shouldCheckAtLaunch(["Mica"]), "M2 disabled at launch")
     UpdateConfig.shared.autoUpdate = true
     UpdateConfig.shared.skipUpdate = "v2.3.6;command"
     try requireAnnotation(UpdateConfig.shared.skipUpdate == "v2.3.6command" &&
@@ -402,28 +426,346 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
 
     let delegate = AppDelegate()
     UpdateConfig.shared.skipUpdate = ""
-    delegate.receivedAutomaticUpdate(.newer(UpdateRelease(tag: "v2.3.6",
-        link: UpdateRelease.tagRoot + "v2.3.6")!), fullscreen: true)
+    let newVersion = UpdateState.newer(UpdateRelease(tag: "v2.3.6", link: UpdateRelease.tagRoot + "v2.3.6")!)
+    for state in [UpdateState.failed, .latest, .unpublished] {
+        delegate.receivedAutomaticUpdate(state, fullscreen: false)
+        try requireAnnotation(delegate.updateNotice == nil && delegate.availableUpdate == nil, "M2 automatic silence")
+    }
+    delegate.receivedAutomaticUpdate(newVersion, fullscreen: true)
     try requireAnnotation(delegate.availableUpdate?.tag == "v2.3.6" && delegate.updateNotice == nil,
                           "M2 fullscreen suppresses card while updating menu state")
-    delegate.receivedAutomaticUpdate(.newer(UpdateRelease(tag: "v2.3.6",
-        link: UpdateRelease.tagRoot + "v2.3.6")!), fullscreen: false)
+    _ = delegate.coordinator.countdown.start(seconds: 3, on: NSScreen.screens[0])
+    delegate.receivedAutomaticUpdate(newVersion, fullscreen: false)
+    delegate.coordinator.countdown.cancel()
+    try requireAnnotation(delegate.updateNotice == nil, "M2 countdown suppresses card")
+    delegate.receivedAutomaticUpdate(newVersion, fullscreen: false)
     try requireAnnotation(delegate.updateNotice?.isVisible == true, "M2 idle update card")
-    delegate.updateNotice?.close()
-    UpdateConfig.shared.skipUpdate = "v2.3.6"
-    delegate.receivedAutomaticUpdate(.newer(UpdateRelease(tag: "v2.3.6",
-        link: UpdateRelease.tagRoot + "v2.3.6")!), fullscreen: false)
-    try requireAnnotation(delegate.updateNotice == nil, "M2 skipped release")
+    var item = delegate.updateNotice?.initialFirstResponder as? NSView
+    var visited = Set<ObjectIdentifier>()
+    var buttons = [NSButton]()
+    while let view = item, visited.insert(ObjectIdentifier(view)).inserted {
+        if let button = view as? NSButton, button.canBecomeKeyView { buttons.append(button) }
+        item = view.nextKeyView
+    }
+    guard buttons.count == 4, let skip = buttons.first(where: { $0.title == L10n.tr("UPD_SKIP_BTN") }) else {
+        throw AnnotationFailure(check: "M2 notice key loop \(buttons.map(\.title))")
+    }
+    try press(skip)
+    delegate.receivedAutomaticUpdate(newVersion, fullscreen: false)
+    try requireAnnotation(UpdateConfig.shared.skipUpdate == "v2.3.6" && delegate.updateNotice == nil &&
+                          delegate.availableUpdate == nil, "M2 skipped release")
     UpdateConfig.shared.skipUpdate = ""
 
     let lifecycle = AppDelegate()
-    lifecycle.checkUpdates(automatic: true)
+    lifecycle.checkUpdates(automatic: false, checker: checker())
     let pending = lifecycle.updateCheckTask!
     lifecycle.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
-    try requireAnnotation(pending.isCancelled && lifecycle.updateCheckTask == nil, "M2 termination cancels startup task")
+    try requireAnnotation(pending.isCancelled && lifecycle.updateCheckTask == nil, "M2 termination cancels update task")
 
     try await Task.sleep(for: .milliseconds(30))
     try requireAnnotation(sessionRefs.count >= 8 && sessionRefs.allSatisfy { $0.value == nil },
                           "M2 ephemeral URLSession release")
     print("PASS M2 URLSession eight scenarios, Mac hotfixes, skip/defaults, test suppression, full-screen card, no session residue")
+}
+
+@MainActor private func checkS7LocalizedView(_ root: NSView, path: String, issues: inout [String]) {
+    root.layoutSubtreeIfNeeded()
+    func inspect(_ view: NSView) {
+        func titleWidth(_ title: String, _ font: NSFont) -> CGFloat {
+            if title.first?.isUppercase == true && title.contains("_") && title == title.uppercased() {
+                issues.append("\(path) untranslated \(title)")
+            }
+            return ceil((title as NSString).size(withAttributes: [.font: font]).width)
+        }
+        if let button = view as? NSButton {
+            guard button.imagePosition != .imageOnly, !button.title.isEmpty else { return }
+            let font = button.font ?? .systemFont(ofSize: 13)
+            var needed = max(button.fittingSize.width, titleWidth(button.title, font))
+            if let popup = button as? NSPopUpButton {
+                let longest = popup.itemTitles.map { titleWidth($0, font) }.max() ?? 0
+                needed = max(needed, longest + 18)
+                if longest + 22 > (popup.menu?.size.width ?? 0) + 1 { issues.append("\(path) menu \(popup.title)") }
+            }
+            if needed > button.frame.width + 1 {
+                issues.append("\(path) button \(button.title) needs \(needed), has \(button.frame.width)")
+            }
+            return
+        }
+        if let field = view as? NSTextField {
+            guard field.lineBreakMode != .byTruncatingMiddle, !field.stringValue.isEmpty else { return }
+            let width = titleWidth(field.stringValue, field.font ?? .systemFont(ofSize: 13))
+            let wraps = field.cell?.wraps == true && !field.usesSingleLineMode && field.maximumNumberOfLines != 1
+            let needed = wraps ? field.fittingSize.width : max(field.fittingSize.width, width)
+            if needed > field.frame.width + 1 || (wraps && field.fittingSize.height > field.frame.height + 1) {
+                issues.append("\(path) text \(field.stringValue) needs \(needed) × \(field.fittingSize.height), has \(field.frame.size)")
+            }
+            return
+        }
+        if view is NSSlider { return }
+        if let scroll = view as? NSScrollView {
+            guard let document = scroll.documentView, !(document is NSTextView) else { return }
+            if document.frame.width > scroll.contentSize.width + 1 {
+                issues.append("\(path) document \(document.frame.width) exceeds \(scroll.contentSize.width)")
+            }
+            inspect(document)
+            return
+        }
+        if #available(macOS 26.0, *), let glass = view as? NSGlassEffectView, let content = glass.contentView {
+            if !glass.bounds.contains(content.convert(content.bounds, to: glass)) { issues.append("\(path) glass content") }
+            inspect(content)
+            return
+        }
+        var peers = [CGRect]()
+        for child in view.subviews where !child.isHiddenOrHasHiddenAncestor {
+            if String(describing: type(of: child)).hasPrefix("_") { continue }
+            // AppKit places bezel shadows and text padding outside the alignment rectangle.
+            let rect = child.alignmentRect(forFrame: child.frame)
+            if !view.bounds.insetBy(dx: -1, dy: -1).contains(rect) {
+                issues.append("\(path) \(type(of: child)) \(rect) outside \(type(of: view)) \(view.bounds)")
+            }
+            if child is NSControl || child is NSStackView || child is NSScrollView || child is AnnotationBar || child is SwatchView {
+                if let overlap = peers.first(where: { $0.intersects(rect) }) {
+                    issues.append("\(path) \(type(of: child)) \(rect) overlaps \(overlap)")
+                }
+                peers.append(rect)
+            }
+            inspect(child)
+        }
+    }
+    inspect(root)
+}
+
+@MainActor private func checkS7Menu(_ menu: NSMenu, language: String, path: String) throws {
+    let actual = menu.size.width
+    try requireAnnotation(actual <= NSScreen.screens.map { $0.visibleFrame.width }.min()!, "S7 menu width \(path)")
+    for item in menu.items where !item.isSeparatorItem && !item.isHidden {
+        let width = ceil((item.title as NSString).size(withAttributes: [.font: NSFont.menuFont(ofSize: 0)]).width)
+        try requireAnnotation(width <= actual + 1,
+                              "S7 menu clipping \(language) \(path) \(item.title) needs \(width)")
+        try requireAnnotation(!item.title.contains("_") || item.title != item.title.uppercased(),
+                              "S7 untranslated menu \(language) \(path) \(item.title)")
+        if let submenu = item.submenu { try checkS7Menu(submenu, language: language, path: path) }
+    }
+}
+
+@MainActor func checkS7C(suite: String, desktop: Bool = false) throws {
+    let config = AppConfig.shared
+    let defaults = config.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    let previous = config.lang
+    let board = NSPasteboard.withUniqueName()
+    defaults.removePersistentDomain(forName: suite)
+    defer {
+        board.releaseGlobally()
+        config.lang = previous
+        defaults.removePersistentDomain(forName: suite)
+        if let saved { defaults.setPersistentDomain(saved, forName: suite) }
+    }
+    let settings = SettingsWindowController()
+    defer { settings.close() }
+    settings.present(.general)
+    let window = settings.window!
+    let screen = NSScreen.screens[0]
+    if desktop { try requireAnnotation(NSScreen.screens.count >= 2, "S7 needs two displays") }
+    let release = UpdateRelease(tag: "v2.3.6-mac.1", link: UpdateRelease.tagRoot + "v2.3.6-mac.1")!
+    let temp = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: temp) }
+    let toastURL = temp.appending(path: "recording.mp4")
+    try Data().write(to: toastURL)
+    var issues = [String]()
+    var checked = 0
+    var floating = 0
+    for language in L10n.languages {
+        config.lang = language
+        func inspect(_ view: NSView, _ path: String) {
+            checkS7LocalizedView(view, path: "\(language)/\(path)", issues: &issues)
+        }
+        let initialIssues = issues.count
+        let initialFloating = floating
+        for tab in SettingsWindowController.Tab.allCases {
+            settings.select(tab)
+            window.layoutIfNeeded()
+            let buttons = settings.tabButtons
+            var edge: CGFloat = 60
+            for (button, page) in zip(buttons, SettingsWindowController.Tab.allCases) {
+                let rect = button.convert(button.bounds, to: nil)
+                let width = ceil((button.title as NSString).size(withAttributes: [.font: button.font!]).width)
+                try requireAnnotation(button.title == page.label && button.title != page.rawValue &&
+                                      rect.minX >= edge && rect.maxX <= window.frame.width - 8 &&
+                                      button.bounds.width + 1 >= max(width, button.fittingSize.width),
+                                      "S7 tab clipping \(language) \(button.title)")
+                edge = rect.maxX + 4
+            }
+            guard let page = window.contentView as? SettingsPage else {
+                throw AnnotationFailure(check: "S7 page \(language) \(tab)")
+            }
+            inspect(page, "settings/\(tab)")
+            if let general = page as? GeneralSettingsView {
+                for state in [UpdateState.checking, .failed, .unpublished, .latest, .newer(release)] {
+                    general.display(state)
+                    window.layoutIfNeeded()
+                    inspect(page, "settings/update")
+                }
+            }
+            checked += 1
+        }
+
+        let guide = PermissionGuideWindowController {}
+        inspect(guide.window!.contentView!, "permission")
+        guide.close()
+        floating += 1
+
+        let annotation = AnnotationSession(baseImg: OwnedImg(width: 128, height: 64)!,
+            colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, scale: 1, annotations: [], isPictureMode: false)!
+        defer { annotation.teardown() }
+        let toolbar = annotation.toolbar
+        toolbar.frame = CGRect(origin: .zero, size: screen.visibleFrame.size)
+        toolbar.position(selection: CGRect(x: 20, y: 20, width: 720, height: 120), label: .null, safeTop: 0)
+        for tool in AnnotationToolbarView.tools {
+            annotation.selectTool(tool)
+            guard let properties = toolbar.properties else { throw AnnotationFailure(check: "S7 properties \(tool)") }
+            inspect(toolbar, "toolbar/\(tool)")
+            let keys = tool == T_TEXT ? ["TIP_TEXT_OPT", "ANNO_FONT"] : (tool == T_ARROW ? ["ARROW_STYLE"] : [])
+            for key in keys {
+                guard let control = properties.buttons.first(where: { $0.toolTip == L10n.tr(key) }) else {
+                    throw AnnotationFailure(check: "S7 popup trigger \(key)")
+                }
+                try press(control)
+                try requireAnnotation(toolbar.popup != nil, "S7 popup \(key)")
+                inspect(toolbar, "toolbar/\(key)")
+                toolbar.closePopovers()
+            }
+        }
+        floating += 1
+
+        let palette = AnnotationSettingsView.PaletteEditorView(common: AnnotationConfig.shared.commonPalette,
+            marker: AnnotationConfig.shared.markerPalette, onCommit: { _, _ in })
+        palette.setFrameSize(palette.fittingSize)
+        inspect(palette, "palette")
+        floating += 1
+
+        let request = try recordingRequest(.mp4)
+        let record = RecordBarPanel()
+        for format in RecordFormat.allCases {
+            let source = try recordingRequest(format)
+            for state in [RecordSessionState.ready, .countdown, .recording, .paused, .saving] {
+                record.render(state, request: source, config: RecordConfig(clickFX: true, audio: .both), muted: false)
+                if state.live { record.update(duration: 125, bytes: 123_456_789) }
+                inspect(record.contentView!, "record bar/\(format)/\(state)")
+            }
+        }
+        record.close()
+        floating += 1
+
+        let scroll = ScrollBarPanel(scale: 1, canEdit: true)
+        for key in ["LONG_HINT", "MAC_LONG_AX", "MAC_LONG_TARGET", "LONG_LOST_ACROSS", "LONG_LOST",
+                    "LONG_AUTO_MOUSE", "LONG_AUTO_ON", "LONG_AT_END", "LONG_FULL", "LONG_AUTO_STILL",
+                    "LONG_AUTO_LOST", "LONG_PAUSED"] {
+            scroll.update(ScrollUpdate(preview: nil, ready: true, locked: false, across: false, automatic: false,
+                                       lost: false, message: key, width: 128, height: 64))
+            inspect(scroll.contentView!, "scroll bar/\(key)")
+        }
+        scroll.close()
+        floating += 1
+
+        for file in [nil, toastURL] {
+            let quick = QuickToastPanel(on: screen, saved: file)
+            inspect(quick.contentView!, "quick toast")
+            quick.close()
+        }
+        floating += 1
+
+        let ocr = OcrPanelController()
+        ocr.place(beside: screen.visibleFrame)
+        ocr.display(OcrTextOutput(plain: "Text", tableTSV: "Column\tValue", markdown: "| Column | Value |"))
+        inspect(ocr.contentView!, "OCR panel")
+        ocr.close()
+        floating += 1
+
+        OcrToastPanel.show("OCR_WORKING", near: screen.visibleFrame)
+        let ocrToast = NSApp.windows.compactMap { $0 as? OcrToastPanel }.last!
+        inspect(ocrToast.contentView!, "OCR toast")
+        OcrToastPanel.dismiss()
+        floating += 1
+
+        let item = QrDecodedItem(kind: QR_KIND_URL, isBarcode: false, payload: "https://github.com",
+                                 preview: "github.com", openURL: URL(string: "https://github.com"))
+        let qr = QrCapsuleView(items: [item, item], pasteboard: board, image: NSImage()) { _ in }
+        inspect(qr, "QR capsule")
+        floating += 1
+
+        RecordToastPanel.show(RecordResult(url: toastURL, duration: 125, bytes: 1_234_567),
+                              on: screen, board: board, interrupted: true)
+        inspect(RecordToastPanel.current!.contentView!, "record toast")
+        RecordToastPanel.current?.close()
+        floating += 1
+
+        let scrollRequest = ScrollCaptureRequest(selection: request.selection,
+            screens: [DisplaySnapshot(displayID: request.displayID,
+                                      appKitFrame: DisplayGeometry(screens: NSScreen.screens).toAppKit(request.display),
+                                      quartzFrame: request.display, safeTopInset: 0, scale: request.scale,
+                                      colorSpace: .sRGB, cgImage: MicaSurface.makeCGImage(
+                                        from: OwnedImg(width: request.width, height: request.height)!,
+                                        colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!)],
+            windows: [], geometry: request.geometry, hand: .zero)!
+        let editor = ScrollEditWindowController(request: scrollRequest,
+            picture: MmapImageBuffer(width: request.width, height: request.height)!,
+            callbacks: ScrollSessionCallbacks(pasteboard: board, makeOcrPanel: { ocr },
+                onPin: { _, _, _, _, _, _ in }, onSave: { _, _ in false }, onAutoSave: { _, _ in },
+                onConfirmExit: { false }, showToast: { _, _ in }, onEnd: {}))
+        inspect(editor.window!.contentView!, "scroll editor")
+        editor.canvas.startCrop()
+        inspect(editor.window!.contentView!, "scroll crop")
+        editor.close()
+        floating += 1
+
+        let dialogs = OverlayDialogs()
+        let dialog = dialogs.precisionAlert(values: [0, 0, 1280, 720])
+        inspect(dialog.accessoryView!, "precision dialog")
+        withExtendedLifetime(dialogs) {}
+        floating += 1
+
+        let shortcuts = HotkeysSettingsView.shortcutsAlert()
+        guard let list = shortcuts.accessoryView as? NSScrollView, let grid = list.documentView as? NSGridView else {
+            throw AnnotationFailure(check: "S7 shortcut grid")
+        }
+        try requireAnnotation(grid.numberOfRows == HotkeysSettingsView.builtInShortcuts().count, "S7 shortcuts")
+        inspect(list, "shortcuts")
+        floating += 1
+
+        let menuDelegate = AppDelegate()
+        menuDelegate.menuNeedsUpdate(menuDelegate.statusMenu)
+        try checkS7Menu(menuDelegate.statusMenu, language: language, path: "status menu")
+
+        let pinManager = PinManager { LiveTextSession() }
+        pinManager.pasteboard = board
+        let pin = PinWindowController(id: 1, img: OwnedImg(width: 128, height: 64)!,
+                                      colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, originScale: 1,
+                                      initialFrame: screen.frame.insetBy(dx: 80, dy: 80), manager: pinManager)!
+        let menu = pin.buildContextMenu()
+        try requireAnnotation(menu.items.filter { !$0.isSeparatorItem }.count == 14, "S7 pin actions")
+        try checkS7Menu(menu, language: language, path: "pin menu")
+        pin.closePin()
+        pinManager.closeAll()
+
+        for display in desktop ? NSScreen.screens : [screen] {
+            let update = UpdateNoticePanel(release, on: display)
+            if desktop {
+                update.orderFrontRegardless()
+                update.displayIfNeeded()
+                try requireAnnotation(update.isVisible && display.visibleFrame.contains(update.frame),
+                                      "S7 card placement \(display.displayID) \(update.frame)")
+            }
+            inspect(update.contentView!, "update card")
+            update.close()
+        }
+        floating += 1
+        menuDelegate.receivedAutomaticUpdate(.newer(release), fullscreen: true)
+        try checkS7Menu(menuDelegate.statusMenu, language: language, path: "status menu with update")
+        print("S7 layout \(language): \(SettingsWindowController.Tab.allCases.count) pages, \(floating - initialFloating) floating views, issues=\(issues.count - initialIssues)")
+    }
+    for issue in issues { print("S7 layout failure \(issue)") }
+    try requireAnnotation(issues.isEmpty && checked == 64 && floating == 112, "S7 layout count or clipping")
+    print("S7 layout pages=\(checked) languages=\(L10n.languages.count) floating=\(floating) desktopDisplays=\(desktop ? NSScreen.screens.count : 0)")
 }

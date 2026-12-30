@@ -40,5 +40,22 @@ if [[ $identity != - ]]; then
     codesign --force --sign "$identity" "$dmg"
     codesign --verify --strict "$dmg"
 fi
+if [[ ${MICA_NOTARIZE:-0} == 1 ]]; then
+    if [[ -n ${MICA_NOTARY_PROFILE:-} ]]; then
+        xcrun notarytool submit "$dmg" --keychain-profile "$MICA_NOTARY_PROFILE" --wait
+    elif [[ -n ${APPLE_ID:-} && -n ${APPLE_TEAM_ID:-} && -n ${APPLE_APP_PASSWORD:-} ]]; then
+        xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --wait
+    else
+        echo "MICA_NOTARIZE=1 requires MICA_NOTARY_PROFILE or APPLE_ID, APPLE_TEAM_ID and APPLE_APP_PASSWORD" >&2
+        exit 1
+    fi
+    xcrun stapler staple "$dmg"
+    xcrun stapler validate "$dmg"
+    spctl -a -vv -t open --context context:primary-signature "$dmg"
+else
+    echo "Notarization skipped. Set MICA_NOTARIZE=1 and provide notary credentials to enable it."
+fi
+/usr/bin/hdiutil verify "$dmg"
 echo "Mica-macOS-arm64.dmg: $(stat -f %z "$dmg") bytes"
 shasum -a 256 "$dmg"

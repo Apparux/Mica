@@ -28,8 +28,8 @@ final class QuickToastPanel: NSPanel {
         detail.font = .systemFont(ofSize: 12)
         detail.textColor = .secondaryLabelColor
         detail.lineBreakMode = .byTruncatingMiddle
-        let width = min(300, max(224, ceil(title.intrinsicContentSize.width), ceil(detail.intrinsicContentSize.width) + 8))
-        let titleHeight = ceil(title.intrinsicContentSize.height)
+        let width = min(304, max(224, ceil(title.fittingSize.width), ceil(detail.fittingSize.width) + 8))
+        let titleHeight = ceil(title.fittingSize.height)
         let height = titleHeight + (url == nil ? 0 : 20)
         let area = screen.visibleFrame
         let frame = CGRect(x: area.maxX - width - 48, y: area.minY + 16, width: width + 32, height: height + 24)

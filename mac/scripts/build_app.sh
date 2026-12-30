@@ -43,11 +43,36 @@ report_size() {
 report_size "Before strip"
 strip -x "$xpc/Contents/MacOS/MicaOCRService" "$app/Contents/MacOS/Mica"
 report_size "After strip"
-codesign --force --sign "${MICA_SIGN_IDENTITY:--}" "$xpc"
-codesign --force --sign "${MICA_SIGN_IDENTITY:--}" "$app"
+identity=${MICA_SIGN_IDENTITY:--}
+hardened=${MICA_HARDENED_RUNTIME:-0}
+if [[ $identity == "Developer ID Application:"* ]]; then hardened=1; fi
+if [[ ${MICA_NOTARIZE:-0} == 1 ]]; then
+    [[ $identity == "Developer ID Application:"* ]] || {
+        echo "MICA_NOTARIZE=1 requires MICA_SIGN_IDENTITY to be a Developer ID Application identity" >&2
+        exit 1
+    }
+    hardened=1
+fi
+sign_flags=(--force --sign "$identity")
+if [[ $hardened == 1 ]]; then sign_flags+=(--options runtime --timestamp); fi
+codesign "${sign_flags[@]}" "$xpc"
+if [[ $hardened == 1 ]]; then
+    rights=$(mktemp)
+    trap 'rm -f "$rights"' EXIT
+    plutil -create xml1 "$rights"
+    plutil -insert 'com\.apple\.security\.device\.audio-input' -bool true "$rights"
+    sign_flags+=(--entitlements "$rights")
+fi
+codesign "${sign_flags[@]}" "$app"
 codesign --verify --strict "$xpc"
 codesign --verify --deep --strict "$app"
+for bundle in "$xpc" "$app"; do
+    entitlements=$(codesign -d --entitlements - "$bundle" 2>/dev/null)
+    [[ $entitlements != *com.apple.security.app-sandbox* ]] || { echo "Sandbox in $bundle" >&2; exit 1; }
+done
+[[ -z $(find "$app" -iname '*probe*' -print -quit) ]] || { echo "Probe in $app" >&2; exit 1; }
 links=$(otool -L "$app/Contents/MacOS/Mica")
 [[ $links != *Vision.framework* ]] || { echo "Mica links Vision" >&2; exit 1; }
-echo "Mica + MicaOCRService: arm64, signatures OK, no Vision in Mica"
+echo "Mica + MicaOCRService: arm64, signatures OK, no Sandbox or probes, no Vision in Mica"
+echo "Hardened Runtime: $([[ $hardened == 1 ]] && echo enabled || echo disabled)"
 du -sk "$app"

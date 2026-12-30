@@ -304,7 +304,8 @@ final class BeautifySettingsView: SettingsPage {
                     item.card.layer?.borderColor = selected ? accent : border
                     if selected {
                         let frame = item.card.frame
-                        badge.frame = CGRect(x: frame.maxX - 18, y: frame.minY + 4, width: 14, height: 14)
+                        let width = max(14, ceil(badge.fittingSize.width))
+                        badge.frame = CGRect(x: frame.maxX - width - 4, y: frame.minY + 4, width: width, height: 14)
                     }
                     item.label.textColor = selected ? .controlAccentColor : .secondaryLabelColor
                 }

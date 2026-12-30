@@ -4,7 +4,7 @@
 
 <h1>Mica</h1>
 
-<p><strong>A featherweight, zero-CRT native Windows tool for screenshots, pins, recording &amp; AI Agent vision</strong></p>
+<p><strong>A lightweight native screenshot, pin and recording tool for Windows and Apple Silicon Mac</strong></p>
 
 <p>
   <a href="../README.md">简体中文</a> ·
@@ -15,7 +15,8 @@
 <p>
   <a href="https://github.com/dark-hxx/Mica/releases"><img src="https://img.shields.io/github/v/release/dark-hxx/Mica?style=flat-square&color=15AC70&label=Release" alt="Latest Release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB?style=flat-square" alt="Windows 10 / 11 x64">
-  <img src="https://img.shields.io/badge/Stack-C11%20%2B%20x86--64%20ASM-0F172A?style=flat-square" alt="C11 + x86-64 ASM">
+  <img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-555555?style=flat-square" alt="macOS 14+ Apple Silicon">
+  <img src="https://img.shields.io/badge/Windows%20Stack-C11%20%2B%20x86--64%20ASM-0F172A?style=flat-square" alt="Windows C11 + x86-64 ASM">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-15AC70?style=flat-square" alt="MIT License"></a>
   <a href="https://github.com/dark-hxx/Mica/stargazers"><img src="https://img.shields.io/github/stars/dark-hxx/Mica?style=flat-square&color=334155" alt="GitHub Stars"></a>
 </p>
@@ -44,16 +45,18 @@
 | --- | --- |
 | **📸 Capture &amp; Annotate** | Smart region, window &amp; UI control snapping (including dark-mode panels and wheel nesting); curved arrows, 2× supersampled text, transparent numbered callouts, highlighters, brush mosaic, and full undo / redo |
 | **🎨 Screenshot Beautify** | **10 mesh backdrops**, **7 frame styles** (macOS window, browser, stacked cards, MacBook Pro Space Black / Silver) and 3 padding presets (compact by default), with true 32bpp alpha PNG output |
-| **📌 Pins, Scroll &amp; QR** | Always-on-top image &amp; text pins with smooth cursor-centered zoom, **annotation in place / 90° rotation / flips / click-through**, a top-edge pin shelf, manual or automatic long-scroll stitching, and a built-in pure-C QR &amp; 1D barcode decoder |
-| **🔤 Local OCR, Privacy &amp; Translate** | **Live text selection** enabled by default; Windows OCR or optional PP-OCRv6 (tables, angled / vertical image translation, collapsible A/文 bubble); privacy auto-masking for avatars, IPs &amp; sensitive text; online, custom HTTP &amp; offline translation |
-| **🎬 Recording &amp; Measurement** | Region **MP4 (H.264)** &amp; delta-compressed **GIF** recording with system audio, mic, cursor &amp; click ripples; pixel magnifier color picker, screen ruler &amp; crosshairs |
-| **🤖 AI Agent &amp; CLI** | `Mica.com` exposes monitor/window listing, targeted capture, auto-scroll, privacy redaction, batch annotation, recording, headless local OCR with bounding boxes, and clipboard/pin control — plus one-click `PATH` &amp; Skill setup in **Settings → AI Agent** |
+| **📌 Pins, Scroll &amp; QR** | Always-on-top image pins (also text on Windows) with **in-place annotation / 90° rotation / flips / click-through**, manual or automatic long-scroll stitching and QR decoding; the top-edge pin shelf is Windows-only |
+| **🔤 Local OCR &amp; Privacy** | Windows supports PP-OCRv6 and translation. macOS uses Vision OCR and supports privacy masking. |
+| **🎬 Recording &amp; Measurement** | Region **MP4 (H.264)** &amp; delta-compressed **GIF** recording with cursor and click ripples. MP4 supports system audio and mic input. Both platforms have a color picker. The ruler and crosshairs are Windows-only. |
+| **🤖 AI Agent &amp; CLI (Windows only)** | `Mica.com` exposes monitor/window listing, targeted capture, auto-scroll, privacy redaction, batch annotation, recording, headless local OCR with bounding boxes, and clipboard/pin control — plus one-click `PATH` &amp; Skill setup in **Settings → AI Agent** |
 
-> Built with **C11 + x86-64 assembly** and native Windows APIs (DXGI / D3D11 / GDI), **`-nostdlib` with zero C runtime**. OCR, models and offline translation are completely optional; the UI ships in **8 languages**.
+> The Windows build uses **C11 + x86-64 assembly** and native APIs (DXGI / D3D11 / GDI), with **zero C runtime**. The macOS build uses Swift and AppKit. The UI ships in **8 languages**.
 
 <br>
 
 ## 🖼️ Showcase
+
+These screenshots show the Windows build. See the [feature list](../FEATURES.md) for platform differences.
 
 <div align="center">
 
@@ -85,9 +88,9 @@
 <br>
 
 <p>
-  <img src="../pics/demo-record.png" width="49.2%" alt="Region recording MP4 and GIF showcase">&nbsp;<img src="../pics/demo-settings.png" width="49.2%" alt="Preferences and live-preview toolbar customization">
+  <img src="../pics/demo-record.png" width="49.2%" alt="Region recording MP4 and GIF showcase">&nbsp;<img src="../pics/demo-settings.png" width="49.2%" alt="Windows preferences and live-preview toolbar customization">
 </p>
-<p><sub><b>Left: Region recording</b> (MP4 / delta GIF, system audio &amp; click ripples) &nbsp;·&nbsp; <b>Right: Preferences &amp; toolbar editor</b> (12 native pages, emerald theme &amp; drag-and-drop live preview)</sub></p>
+<p><sub><b>Left: Region recording</b> (MP4 / delta GIF, system audio &amp; click ripples) &nbsp;·&nbsp; <b>Right: Windows preferences &amp; toolbar editor</b> (12 native pages, emerald theme &amp; drag-and-drop live preview)</sub></p>
 
 </div>
 
@@ -95,9 +98,26 @@
 
 ## 🚀 Get started
 
-Download the installer or portable archive from [Releases](https://github.com/dark-hxx/Mica/releases). Mica runs silently in the system tray.
+Download the Windows installer or portable archive from [Releases](https://github.com/dark-hxx/Mica/releases). The macOS release will provide `Mica-macOS-arm64.dmg`. Windows runs in the system tray. The macOS build is a menu bar app for Apple Silicon.
 
-### Default hotkeys
+### macOS 14+ (Apple Silicon)
+
+When the macOS release is published, download `Mica-macOS-arm64.dmg` from Releases, drag Mica to Applications, then open it. For a non-notarized build, use **System Settings → Privacy & Security → Open Anyway** on the first launch. Mica stays out of the Dock and provides capture, recording and preferences from its camera icon in the menu bar.
+
+Grant **Screen Recording** when macOS prompts during the first capture or recording. Automatic scrolling and window-control snapping need **Accessibility** access. Grant microphone access only when recording microphone audio. Ordinary screenshots do not require Accessibility access.
+
+macOS supports capture, annotation, beautification, desktop pins, QR decoding, long capture, Vision OCR and privacy masking, MP4 / GIF recording, color picking, eight-language preferences and GitHub update notifications. The pin shelf, translation, screen ruler, toolbar customization and AI Agent / CLI are currently Windows-only.
+
+| macOS shortcut | Action | With a selection | Action |
+| --- | --- | --- | --- |
+| ⌃⌥A | Capture | ⌘C / ⌘S | Copy / save |
+| ⌃⌥P | Pin a clipboard image | ⌘T / ⌘L | Pin / scrolling capture |
+| ⌃Tab / ⌃⇧Tab | Switch preferences tabs | ⌘O / ⇧⌘O | OCR / privacy masking |
+| ⌃⇧P | Pause or resume recording | ⇧⌘R / ⇧⌘G | Record MP4 / GIF |
+
+See the [macOS guide](mac-guide.md) for installation, permissions and build steps.
+
+### Windows default hotkeys
 
 | Shortcut | Action | Shortcut | Action |
 | --- | --- | --- | --- |
@@ -112,6 +132,8 @@ Download the installer or portable archive from [Releases](https://github.com/da
 <br>
 
 ## 🤖 AI Agent &amp; CLI
+
+**Windows only.**
 
 `Mica.com` gives scripts and AI coding agents (Claude Code, Cursor, Antigravity, Codex, Grok, etc.) a native JSON CLI with zero Node.js or Python runtime dependency. Open **Settings → AI Agent** for one-click `PATH` &amp; Skill setup, or run:
 
@@ -139,6 +161,20 @@ Put MinGW-w64 `gcc` and `windres` on `PATH` and run:
 .\build\Mica.com help
 .\build\Mica.com version
 ```
+
+</details>
+
+<details>
+<summary><b>🛠️ Build the macOS app (Apple Silicon)</b></summary>
+
+With Apple Command Line Tools installed, run from the repository root:
+
+```sh
+bash mac/scripts/build_app.sh
+bash mac/scripts/package_dmg.sh
+```
+
+The app and DMG are written to `build/mac/`. The default is ad-hoc signing. See the [macOS guide](mac-guide.md) for Developer ID signing and notarization environment variables.
 
 </details>
 

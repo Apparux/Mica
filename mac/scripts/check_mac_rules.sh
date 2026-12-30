@@ -55,6 +55,9 @@ for root, dirs, files in os.walk(".."):
     dirs[:] = kept
 
 features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings")
+folders = {p.name for p in Path("Mica").iterdir() if p.is_dir()}
+if folders != set(features) | {"App", "Core", "Resources"}:
+    sys.exit(f"Mac rules: unexpected Mica folders: {sorted(folders)}")
 declaration = re.compile(r"\b(?:class|struct|enum|protocol|actor)\s+(\w+)|[{}]")
 comments = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
 types = {feature: set() for feature in features}
@@ -117,6 +120,46 @@ while IFS= read -r -d '' file; do
         fail "App Sandbox enabled in $file"
     fi
 done < <(find Mica OCRProtocol OCRService -name '*.entitlements' -print0)
+python3 - <<'PY'
+import plistlib
+import re
+import shlex
+from pathlib import Path
+
+source = Path("../src/core/common.h").read_text(encoding="utf-8")
+match = re.search(r'^#define MICA_VERSION L"([^"]+)"', source, re.M)
+if not match:
+    raise SystemExit("Mac rules: MICA_VERSION missing from common.h")
+expected = match.group(1)
+for label, path in (("main", Path("Mica/Resources/Info.plist")),
+                    ("XPC", Path("OCRService/Resources/Info.plist"))):
+    with path.open("rb") as stream:
+        values = plistlib.load(stream)
+    for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+        if values.get(key) != expected:
+            raise SystemExit(f"Mac rules: {label} {key}={values.get(key)!r}, expected {expected}")
+print(f"Mac version OK: main + XPC {expected}")
+flags = {"--apple-id": "APPLE_ID", "--team-id": "APPLE_TEAM_ID", "--password": "APPLE_APP_PASSWORD",
+         "--keychain-profile": "MICA_NOTARY_PROFILE", "--sign": "identity", "-s": "identity"}
+for path in (Path("scripts/build_app.sh"), Path("scripts/package_dmg.sh")):
+    text = path.read_text(encoding="utf-8").replace("\\\n", " ")
+    if re.search(r"\b(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})\b|-----BEGIN .*PRIVATE KEY-----", text):
+        raise SystemExit(f"Mac rules: key or certificate fingerprint in {path}")
+    for line in text.splitlines():
+        tokens = shlex.split(line, comments=True)
+        for index, token in enumerate(tokens):
+            key, equal, value = token.partition("=")
+            if key in flags and (key != "-s" or "codesign" in tokens):
+                value = (value if equal else tokens[index + 1]).rstrip(")")
+                if value in ("$" + flags[key], "${" + flags[key] + "}"):
+                    continue
+            elif key == "identity" and value == "${MICA_SIGN_IDENTITY:--}":
+                continue
+            elif not equal or (key not in flags.values() and key != "MICA_SIGN_IDENTITY"):
+                continue
+            raise SystemExit(f"Mac rules: hard-coded signing or notarization argument {key} in {path}")
+print("Mac signing OK: credentials from environment only")
+PY
 plist=Mica/Resources/Info.plist
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == io.github.dark-hxx.Mica ]] || fail "bundle ID"
 [[ $(plutil -extract LSUIElement raw -expect bool "$plist") == true ]] || fail "LSUIElement"
