@@ -375,8 +375,9 @@ import AppKit
     }
 
     private func showUpdate(_ release: UpdateRelease) {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         updateNotice?.close()
-        let notice = UpdateNoticePanel(release, on: NSScreen.main ?? NSScreen.screens[0])
+        let notice = UpdateNoticePanel(release, on: screen)
         notice.onSkip = { [weak self] in self?.updateState = .idle }
         notice.onClose = { [weak self] in self?.updateNotice = nil }
         updateNotice = notice

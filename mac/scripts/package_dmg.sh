@@ -37,7 +37,11 @@ ditto "$app" "$stage/Mica.app"
 ln -s /Applications "$stage/Applications"
 /usr/bin/hdiutil create -volname Mica -srcfolder "$stage" -ov -format UDZO "$dmg"
 if [[ $identity != - ]]; then
-    codesign --force --sign "$identity" "$dmg"
+    dmg_sign=(--force --sign "$identity")
+    if [[ $identity == "Developer ID Application:"* || ${MICA_NOTARIZE:-0} == 1 ]]; then
+        dmg_sign+=(--timestamp)
+    fi
+    codesign "${dmg_sign[@]}" "$dmg"
     codesign --verify --strict "$dmg"
 fi
 if [[ ${MICA_NOTARIZE:-0} == 1 ]]; then
