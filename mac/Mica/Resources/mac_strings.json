@@ -1,4 +1,11 @@
 {
+    "MAC_ABOUT_UPDATES": [
+        "关于与更新", "關於與更新", "About and updates", "情報とアップデート", "정보 및 업데이트",
+        "À propos et mises à jour", "Info und Updates", "Información y actualizaciones"
+    ],
+    "MAC_DOWNLOAD": [
+        "前往下载", "前往下載", "Download", "ダウンロード", "다운로드", "Télécharger", "Herunterladen", "Descargar"
+    ],
     "MAC_NUM_DOWN": [
         "减小序号", "減小序號", "Decrease number", "番号を減らす", "번호 줄이기", "Diminuer le numéro", "Nummer verringern", "Disminuir número"
     ],

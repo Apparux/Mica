@@ -127,6 +127,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private var tab = Tab.general
     var onClose: (() -> Void)?
+    var onCheck: (() -> Void)?
+    var updateState = UpdateState.idle {
+        didSet { (window?.contentView as? GeneralSettingsView)?.display(updateState) }
+    }
     var onRecording: ((Bool) -> Void)?
     var conflict: ((HotkeyAction) -> Bool)?
 
@@ -253,7 +257,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         panel.makeFirstResponder(nil)
         let page: SettingsPage
         switch tab {
-        case .general: page = GeneralSettingsView()
+        case .general:
+            let general = GeneralSettingsView()
+            general.onCheck = onCheck
+            general.display(updateState)
+            page = general
         case .capture: page = CaptureSettingsView()
         case .annotation: page = AnnotationSettingsView()
         case .beautify: page = BeautifySettingsView()

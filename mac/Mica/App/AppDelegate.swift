@@ -22,7 +22,18 @@ import AppKit
     private lazy var permission = NSMenuItem()
     private lazy var disable = NSMenuItem()
     private lazy var preferences = NSMenuItem()
-    private var settings: SettingsWindowController?
+    private lazy var update = NSMenuItem()
+    private lazy var about = NSMenuItem()
+    private(set) var settings: SettingsWindowController?
+    private(set) var updateCheckTask: Task<Void, Never>?
+    private(set) var updateNotice: UpdateNoticePanel?
+    private var updateState = UpdateState.idle {
+        didSet {
+            settings?.updateState = updateState
+            if !statusMenu.items.isEmpty { refreshUpdateTitle() }
+        }
+    }
+    var availableUpdate: UpdateRelease? { updateState.release }
     private var pins: PinManager?
     private var disabledBeforeRecording: Bool?
     private lazy var quit = NSMenuItem()
@@ -134,6 +145,7 @@ import AppKit
             return
         }
 
+        if Self.shouldCheckAtLaunch(args) { checkUpdates(automatic: true) }
         if CommandLine.arguments.contains("--recheck") || (!config.onboardingShown && !PermissionState.granted) {
             showGuide()
         }
@@ -144,6 +156,9 @@ import AppKit
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        updateCheckTask?.cancel()
+        updateCheckTask = nil
+        updateNotice?.close()
         pins?.closeAll(preservingEdits: false)
     }
 
@@ -174,10 +189,14 @@ import AppKit
         preferences.target = self
         preferences.action = #selector(showSettings)
         preferences.keyEquivalent = ","
+        update.target = self
+        update.action = #selector(menuUpdate)
+        about.target = self
+        about.action = #selector(showAbout)
         quit.action = #selector(NSApplication.terminate(_:))
         quit.keyEquivalent = "q"
         menu.items = [screenshot, recognize, quick, delay, privacy, picker, record, pauseRecord, endRecord,
-                      pin, restorePins, pinsGroup, .separator(), permission, disable, preferences, .separator(), quit]
+                      pin, restorePins, pinsGroup, .separator(), permission, disable, preferences, update, about, .separator(), quit]
     }
 
     private func title(_ key: String, for action: HotkeyAction) -> String {
@@ -255,7 +274,103 @@ import AppKit
         disable.title = L10n.tr("M_DISABLE_HK")
         disable.state = hotkeys.isTemporarilyDisabled ? .on : .off
         preferences.title = L10n.tr("M_SETTINGS").replacingOccurrences(of: "...", with: "…")
+        about.title = L10n.tr("M_ABOUT")
+        about.isHidden = preferences.isHidden
+        refreshUpdateTitle()
         quit.title = L10n.tr("M_EXIT")
+    }
+
+    static func shouldCheckAtLaunch(_ arguments: [String]) -> Bool {
+        !arguments.contains { $0 == "--self-test" || $0.hasPrefix("--measure-") } && UpdateConfig.shared.autoUpdate
+    }
+
+    private func refreshUpdateTitle() {
+        let title = availableUpdate.map { L10n.format("M_UPDATE_AVAIL", $0.tag) } ?? (L10n.tr("M_UPDATE") + "…")
+        update.title = title.replacingOccurrences(of: "...", with: "…")
+        update.isHidden = availableUpdate == nil && preferences.isHidden
+    }
+
+    private func frontIsFullscreen() -> Bool {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                        kCGNullWindowID) as? [NSDictionary] else { return true }
+        return windows.contains { window in
+            guard window[kCGWindowOwnerPID] as? pid_t == pid, window[kCGWindowLayer] as? Int == 0,
+                  let bounds = window[kCGWindowBounds] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+            return NSScreen.screens.contains { screen in
+                var area = CGDisplayBounds(screen.displayID)
+                area.origin.y += screen.safeAreaInsets.top
+                area.size.height -= screen.safeAreaInsets.top
+                return rect.contains(area)
+            }
+        }
+    }
+
+    private var captureBusy: Bool {
+        coordinator.isOverlayActive || coordinator.isQuickCapturing || coordinator.recording != nil ||
+        coordinator.isScrollActive || coordinator.countdown.secondsRemaining > 0 || NSApp.modalWindow != nil ||
+        NSApp.windows.contains { $0.attachedSheet != nil }
+    }
+
+    func checkUpdates(automatic: Bool, checker: UpdateChecker = UpdateChecker()) {
+        updateCheckTask?.cancel()
+        if !automatic {
+            updateNotice?.close()
+            updateState = .checking
+        }
+        updateCheckTask = Task { [weak self] in
+            if automatic { try? await Task.sleep(for: .seconds(15)) }
+            guard !Task.isCancelled else { return }
+            guard !automatic || UpdateConfig.shared.autoUpdate else {
+                self?.updateCheckTask = nil
+                return
+            }
+            let result = await checker.check()
+            guard !Task.isCancelled, let self else { return }
+            updateCheckTask = nil
+            if automatic {
+                receivedAutomaticUpdate(result, fullscreen: frontIsFullscreen())
+                return
+            }
+            updateState = result
+        }
+    }
+
+    func receivedAutomaticUpdate(_ result: UpdateState, fullscreen: @autoclosure () -> Bool) {
+        guard let release = result.release, UpdateConfig.shared.autoUpdate,
+              release.tag != UpdateConfig.shared.skipUpdate else { return }
+        updateState = result
+        guard !captureBusy, !fullscreen() else { return }
+        showUpdate(release)
+    }
+
+    private func showUpdate(_ release: UpdateRelease) {
+        updateNotice?.close()
+        let notice = UpdateNoticePanel(release, on: NSScreen.main ?? NSScreen.screens[0])
+        notice.onSkip = { [weak self] in self?.updateState = .idle }
+        notice.onClose = { [weak self] in self?.updateNotice = nil }
+        updateNotice = notice
+        notice.orderFrontRegardless()
+    }
+
+    @objc private func menuUpdate() {
+        guard !captureBusy else { return }
+        if let availableUpdate {
+            showUpdate(availableUpdate)
+            updateNotice?.makeKey()
+            return
+        }
+        showAbout()
+        checkUpdates(automatic: false)
+    }
+
+    @objc private func showAbout() {
+        guard !captureBusy else { return }
+        presentSettings(.general)
+        if let view = settings?.window?.contentView as? GeneralSettingsView {
+            view.window?.makeFirstResponder(view.checkButton)
+        }
     }
 
     func installMainMenu() {
@@ -299,6 +414,8 @@ import AppKit
         }
         let controller = SettingsWindowController()
         controller.onClose = { [weak self] in self?.settings = nil }
+        controller.updateState = updateState
+        controller.onCheck = { [weak self] in self?.checkUpdates(automatic: false) }
         controller.conflict = { [weak self] action in self?.hotkeys.status[action] == .conflict }
         controller.onRecording = { [weak self] active in
             guard let self else { return }

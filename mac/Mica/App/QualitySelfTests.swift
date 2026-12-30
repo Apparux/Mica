@@ -279,3 +279,151 @@ import MicaOCRProtocol
     try await checkRecognitionCleanup(image, space, board)
     try await checkDisplayOptions(board)
 }
+
+private final class UpdateURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var respond: (URLRequest) throws -> (Int, [String: String], Data) = { _ in
+        throw URLError(.unsupportedURL)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        do {
+            let (status, headers, data) = try Self.respond(request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
+                                           headerFields: headers)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if !data.isEmpty { client?.urlProtocol(self, didLoad: data) }
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+    override func stopLoading() {}
+}
+
+private final class WeakUpdateSession {
+    weak var value: URLSession?
+}
+
+private func updateJSON(_ entries: [[String: Any]]) -> Data {
+    try! JSONSerialization.data(withJSONObject: entries)
+}
+
+@MainActor func checkS7B(suite: String) async throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        if let saved { defaults.setPersistentDomain(saved, forName: suite) }
+        UpdateURLProtocol.respond = { _ in throw URLError(.unsupportedURL) }
+    }
+    let options = URLSessionConfiguration.ephemeral
+    options.protocolClasses = [UpdateURLProtocol.self]
+    let sessions = [WeakUpdateSession]()
+    var sessionRefs = sessions
+    func checker() -> UpdateChecker {
+        UpdateChecker(configuration: options, observeSession: { session in
+            let box = WeakUpdateSession()
+            box.value = session
+            sessionRefs.append(box)
+        })
+    }
+    func entry(_ tag: String, draft: Bool = false, pre: Bool = false, url: String? = nil) -> [String: Any] {
+        ["tag_name": tag, "html_url": url ?? UpdateRelease.tagRoot + tag,
+         "draft": draft, "prerelease": pre, "assets": [["name": "Mica-macOS-arm64.dmg"]]]
+    }
+    let api = URL(string: "https://api.github.com/repos/dark-hxx/Mica/releases?per_page=10")!
+    UpdateURLProtocol.respond = { request in
+        try requireAnnotation(request.url == api && request.value(forHTTPHeaderField: "Accept") == "application/vnd.github+json",
+                              "M2 API request headers")
+        return (200, [:], updateJSON([
+            entry("v9.0.0", draft: true), entry("v8.0.0", pre: true),
+            entry("v2.3.5-mac.1"), entry("v2.4.0")
+        ]))
+    }
+    try requireAnnotation(await checker().check(current: "v2.3.5") == .newer(
+        UpdateRelease(tag: "v2.4.0", link: UpdateRelease.tagRoot + "v2.4.0")!), "M2 standard latest and draft filtering")
+
+    UpdateURLProtocol.respond = { request in
+        request.url == api ? (200, [:], updateJSON([entry("mac-2.3.5.1")])) : (404, [:], Data())
+    }
+    guard case .newer(let hotfix) = await checker().check(current: "2.3.5") else {
+        throw AnnotationFailure(check: "M2 Mac hotfix ordering")
+    }
+    try requireAnnotation(hotfix.tag == "mac-2.3.5.1", "M2 Mac hotfix ordering")
+
+    UpdateURLProtocol.respond = { request in
+        request.url == api ? (403, [:], Data()) :
+            (302, ["Location": UpdateRelease.tagRoot + "v2.3.6"], Data())
+    }
+    try requireAnnotation(await checker().check(current: "2.3.5") == .newer(
+        UpdateRelease(tag: "v2.3.6", link: UpdateRelease.tagRoot + "v2.3.6")!), "M2 rate limit fallback")
+
+    UpdateURLProtocol.respond = { _ in (200, [:], updateJSON([entry("v2.3.5")])) }
+    try requireAnnotation(await checker().check(current: "2.3.5") == .latest, "M2 latest version")
+
+    UpdateURLProtocol.respond = { _ in (404, [:], Data()) }
+    try requireAnnotation(await checker().check(current: "2.3.5") == .unpublished, "M2 no release")
+
+    UpdateURLProtocol.respond = { request in
+        request.url == api ? (200, [:], Data("{".utf8)) :
+            (302, ["Location": UpdateRelease.tagRoot + "v2.3.7"], Data())
+    }
+    try requireAnnotation(await checker().check(current: "2.3.5") == .newer(
+        UpdateRelease(tag: "v2.3.7", link: UpdateRelease.tagRoot + "v2.3.7")!), "M2 malformed API fallback")
+
+    UpdateURLProtocol.respond = { request in
+        request.url == api ? (403, [:], Data()) :
+            (302, ["Location": "https://evil.example/releases/tag/v2.3.8"], Data())
+    }
+    try requireAnnotation(await checker().check(current: "2.3.5") == .failed, "M2 cross-host redirect")
+
+    UpdateURLProtocol.respond = { _ in (200, [:], updateJSON([
+        entry("v9.9.9", url: "https://evil.example/releases/tag/v9.9.9"),
+        entry("../../v9.9.9")
+    ])) }
+    try requireAnnotation(await checker().check(current: "2.3.5") == .unpublished, "M2 URL and tag injection")
+
+    UpdateURLProtocol.respond = { _ in throw URLError(.timedOut) }
+    try requireAnnotation(await checker().check(current: "2.3.5") == .failed, "M2 offline silence result")
+
+    let unsafe = UpdateRelease(tag: "v2.3.7", link: "http://github.com/dark-hxx/Mica/releases/tag/v2.3.7")
+    try requireAnnotation(unsafe == nil && UpdateVersion("v2.3.5;touch") == nil &&
+                          UpdateVersion("v2.3.5-mac.1")! > UpdateVersion("2.3.5")! &&
+                          UpdateVersion("v2.3.5-mac.1")! < UpdateVersion("2.3.6")!, "M2 tag and URL boundaries")
+
+    UpdateConfig.shared.autoUpdate = true
+    UpdateConfig.shared.skipUpdate = "v2.3.6;command"
+    try requireAnnotation(UpdateConfig.shared.skipUpdate == "v2.3.6command" &&
+                          AppDelegate.shouldCheckAtLaunch(["Mica"]) &&
+                          !AppDelegate.shouldCheckAtLaunch(["Mica", "--self-test", "s7b"]) &&
+                          !AppDelegate.shouldCheckAtLaunch(["Mica", "--measure-s7", "cpu"]), "M2 lazy defaults and test isolation")
+
+    let delegate = AppDelegate()
+    UpdateConfig.shared.skipUpdate = ""
+    delegate.receivedAutomaticUpdate(.newer(UpdateRelease(tag: "v2.3.6",
+        link: UpdateRelease.tagRoot + "v2.3.6")!), fullscreen: true)
+    try requireAnnotation(delegate.availableUpdate?.tag == "v2.3.6" && delegate.updateNotice == nil,
+                          "M2 fullscreen suppresses card while updating menu state")
+    delegate.receivedAutomaticUpdate(.newer(UpdateRelease(tag: "v2.3.6",
+        link: UpdateRelease.tagRoot + "v2.3.6")!), fullscreen: false)
+    try requireAnnotation(delegate.updateNotice?.isVisible == true, "M2 idle update card")
+    delegate.updateNotice?.close()
+    UpdateConfig.shared.skipUpdate = "v2.3.6"
+    delegate.receivedAutomaticUpdate(.newer(UpdateRelease(tag: "v2.3.6",
+        link: UpdateRelease.tagRoot + "v2.3.6")!), fullscreen: false)
+    try requireAnnotation(delegate.updateNotice == nil, "M2 skipped release")
+    UpdateConfig.shared.skipUpdate = ""
+
+    let lifecycle = AppDelegate()
+    lifecycle.checkUpdates(automatic: true)
+    let pending = lifecycle.updateCheckTask!
+    lifecycle.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+    try requireAnnotation(pending.isCancelled && lifecycle.updateCheckTask == nil, "M2 termination cancels startup task")
+
+    try await Task.sleep(for: .milliseconds(30))
+    try requireAnnotation(sessionRefs.count >= 8 && sessionRefs.allSatisfy { $0.value == nil },
+                          "M2 ephemeral URLSession release")
+    print("PASS M2 URLSession eight scenarios, Mac hotfixes, skip/defaults, test suppression, full-screen card, no session residue")
+}

@@ -12,8 +12,16 @@ final class GeneralSettingsView: SettingsPage {
     private lazy var themeMenu = popup(["MAC_THEME_AUTO", "G_THEME_LIGHT", "G_THEME_DARK"].map(L10n.tr),
                                        selected: themes.firstIndex(of: config.theme) ?? 0, action: #selector(changeTheme))
 
+    var onCheck: (() -> Void)?
+    private var release: UpdateRelease?
+    private lazy var automatic = option(L10n.tr("U_AUTO"), action: #selector(toggleAuto))
+    private let updateStatus = NSTextField(labelWithString: "")
+    lazy var checkButton = actionButton(L10n.tr("U_CHECK_BTN"), action: #selector(check))
+    private lazy var download = actionButton(L10n.tr("MAC_DOWNLOAD"), action: #selector(openDownload))
+
     override init() {
         super.init()
+        spacing = 10
         let names = ["English", "简体中文", "繁體中文", "日本語", "한국어", "Français", "Deutsch", "Español"]
         let system = Bundle.preferredLocalizations(from: L10n.languages).first!
         let auto = L10n.format("G_LANG_AUTO", names[L10n.languages.firstIndex(of: system)!])
@@ -51,12 +59,58 @@ final class GeneralSettingsView: SettingsPage {
             label.font = .systemFont(ofSize: 12)
             row(status, settings)
         }
+        separator()
+        let heading = NSTextField(labelWithString: L10n.tr("MAC_ABOUT_UPDATES"))
+        heading.font = .boldSystemFont(ofSize: 13)
+        let project = SettingsButton(title: L10n.tr("P_GITHUB"), target: self, action: #selector(openProject))
+        project.isBordered = false
+        project.contentTintColor = .linkColor
+        row(heading, project)
+        let version = L10n.format("U_VERSION", "v" + UpdateChecker.current)
+        let info = NSTextField(labelWithString: version + "  ·  " + L10n.tr("A_LICENSE"))
+        info.setAccessibilityTitleUIElement(heading)
+        addArrangedSubview(info)
+        automatic.state = UpdateConfig.shared.autoUpdate ? .on : .off
+        let note = NSTextField(wrappingLabelWithString: L10n.tr("U_HINT"))
+        note.font = .systemFont(ofSize: 12)
+        note.textColor = .secondaryLabelColor
+        note.preferredMaxLayoutWidth = rowWidth
+        automatic.setAccessibilityHelp(note.stringValue)
+        row(automatic, checkButton)
+        addArrangedSubview(note)
+        updateStatus.setAccessibilityTitleUIElement(heading)
+        row(updateStatus, download)
+        display(.idle)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
         refresh()
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ state: UpdateState) {
+        release = state.release
+        checkButton.isEnabled = state != .checking
+        download.isHidden = release == nil
+        updateStatus.superview?.isHidden = state == .idle
+        switch state {
+        case .idle: updateStatus.stringValue = ""
+        case .checking: updateStatus.stringValue = L10n.tr("U_CHECKING")
+        case .newer(let update): updateStatus.stringValue = L10n.format("U_NEWER", update.tag)
+        case .latest: updateStatus.stringValue = L10n.tr("U_LATEST")
+        case .unpublished: updateStatus.stringValue = L10n.tr("U_NONE")
+        case .failed: updateStatus.stringValue = L10n.tr("U_NET_FAILED")
+        }
+        window?.setContentSize(fittingSize)
+    }
+
+    @objc private func openProject() { NSWorkspace.shared.open(URL(string: UpdateRelease.project)!) }
+    @objc private func openDownload() {
+        if let release { NSWorkspace.shared.open(release.url) }
+    }
+
+    @objc private func toggleAuto() { UpdateConfig.shared.autoUpdate = automatic.state == .on }
+    @objc private func check() { onCheck?() }
 
     @objc private func changeLanguage(_ sender: NSPopUpButton) {
         config.lang = languages[sender.indexOfSelectedItem]
@@ -106,6 +160,9 @@ final class GeneralSettingsView: SettingsPage {
             login.state = .off
             toggleLogin()
         }
+        automatic.state = .on
+        UpdateConfig.shared.autoUpdate = true
+        UpdateConfig.shared.skipUpdate = ""
         themeMenu.selectItem(at: 0)
         config.theme = "auto"
         config.lang = "auto"
