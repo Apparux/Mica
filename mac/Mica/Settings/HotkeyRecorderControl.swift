@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-final class HotkeyRecorderControl: NSButton {
+final class HotkeyRecorderControl: SettingsButton {
     let binding: HotkeyAction
     let warning = NSTextField(labelWithString: "")
     var onRecording: ((Bool) -> Void)?
@@ -16,6 +16,7 @@ final class HotkeyRecorderControl: NSButton {
         target = self
         action = #selector(record)
         widthAnchor.constraint(equalToConstant: 172).isActive = true
+        AccessibilityStyle.redrawOnChange(self)
         warning.textColor = .systemRed
         warning.font = .boldSystemFont(ofSize: 16)
         warning.alignment = .center
@@ -58,7 +59,7 @@ final class HotkeyRecorderControl: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         if monitor != nil {
-            NSColor.controlAccentColor.setStroke()
+            AccessibilityStyle.focusRingColor.setStroke()
             let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 9, yRadius: 9)
             border.lineWidth = 2
             border.stroke()

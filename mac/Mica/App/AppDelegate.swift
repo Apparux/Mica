@@ -6,7 +6,7 @@ import AppKit
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private lazy var screenshot = NSMenuItem()
     private lazy var recognize = NSMenuItem()
     private lazy var privacy = NSMenuItem()
@@ -46,6 +46,8 @@ import AppKit
         let icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Mica")
         icon?.isTemplate = true
         item.button?.image = icon
+        item.button?.setAccessibilityLabel("Mica")
+        item.button?.setAccessibilityHelp(L10n.tr("TAGLINE"))
 
         statusMenu.delegate = self
         coordinator.countdown.onChange = { [weak self] in self?.refreshDelay() }
@@ -230,6 +232,7 @@ import AppKit
     }
 
     @objc private func refreshMenu() {
+        item.button?.setAccessibilityHelp(L10n.tr("TAGLINE"))
         let state = coordinator.recording?.state
         for item in [screenshot, recognize, quick, delay, privacy, picker, pin, preferences, record] {
             item.isHidden = coordinator.isScrollActive || state != nil

@@ -50,20 +50,20 @@ final class AnnotationPropertyBarView: AnnotationBar {
                 modes(["NUM_STYLE_PLAIN", "NUM_STYLE_OUTLINE", "NUM_STYLE_CARD"],
                       ["1.circle", "rectangle", "rectangle.fill"], session.selected?.numberStyle ?? config.numberStyle)
                 separate()
-                button("−", image: symbol("minus"), action: #selector(step), tag: -1, width: 24)
+                button(L10n.tr("MAC_NUM_DOWN"), image: symbol("minus"), action: #selector(step), tag: -1, width: 24)
                 let value = NSTextField(labelWithString: String(session.displayedNumber))
                 value.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
                 value.alignment = .center
                 value.setAccessibilityLabel(L10n.tr("NUM_VALUE_LABEL"))
                 append(value, width: 32, height: 23)
-                button("+", image: symbol("plus"), action: #selector(step), tag: 1, width: 24)
+                button(L10n.tr("MAC_NUM_UP"), image: symbol("plus"), action: #selector(step), tag: 1, width: 24)
                 separate()
             }
             let style = session.selected?.textStyle ?? config.textStyle
             for (key, image, bit) in [("B", "bold", OwnedAnno.bold), ("I", "italic", OwnedAnno.italic),
                                       ("U", "underline", OwnedAnno.underline)] {
                 button("⌘" + key, image: symbol(image), action: #selector(toggleText), tag: Int(bit),
-                       selected: style & bit != 0)
+                       selected: style & bit != 0).setAccessibilityLabel(L10n.tr("MAC_" + image.uppercased()))
             }
             button(L10n.tr("ANNO_FONT"), image: symbol("textformat"), action: #selector(showFonts))
             if tool == T_NUMBER {
@@ -181,6 +181,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
             row.alignment = .left
             row.lineBreakMode = .byTruncatingTail
             row.toolTip = title
+            row.setAccessibilityLabel(title)
             row.wantsLayer = true
             row.layer?.cornerRadius = 6
             mark(row, name == selected)
@@ -265,6 +266,8 @@ final class AnnotationPropertyBarView: AnnotationBar {
         for value in spec.presets {
             let button = bar.button(String(value), image: nil, action: #selector(preset), tag: value)
             button.title = String(value)
+            button.setAccessibilityValue(button.title)
+            button.setAccessibilitySelected(value == size)
             button.target = self
         }
         bar.finish()
@@ -295,7 +298,11 @@ final class AnnotationPropertyBarView: AnnotationBar {
     private func refreshSize() {
         let value = size
         sizeButton?.title = String(value) + (tool == T_LENS ? "×" : "")
+        sizeButton?.setAccessibilityValue(sizeButton?.title)
         slider?.integerValue = value
+        if slider != nil {
+            for preset in toolbar?.popup?.buttons ?? [] { preset.setAccessibilitySelected(preset.tag == value) }
+        }
     }
 
     private func color(_ rgb: UInt32) -> NSColor {
@@ -311,6 +318,7 @@ final class AnnotationPropertyBarView: AnnotationBar {
         for button in swatches {
             let selected = button.tag == rgb
             button.setAccessibilitySelected(selected)
+            button.setAccessibilityValue(button.toolTip)
             let dot = button.layer?.sublayers?.first
             dot?.borderColor = selected ? NSColor.labelColor.cgColor : NSColor.separatorColor.cgColor
             dot?.borderWidth = selected ? 2.5 : 1

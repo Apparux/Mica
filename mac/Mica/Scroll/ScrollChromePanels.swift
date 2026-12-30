@@ -29,7 +29,7 @@ final class ScrollFramePanel: ScrollPanel {
             let blue = NSColor.systemBlue
             blue.setStroke()
             let path = NSBezierPath(rect: area.insetBy(dx: -1, dy: -1))
-            path.lineWidth = 2
+            path.lineWidth = AccessibilityStyle.selectionBorderWidth(scale: 1)
             path.stroke()
             guard let panel = window as? ScrollFramePanel, !panel.locked else { return }
             NSColor.white.setFill()
@@ -55,7 +55,9 @@ final class ScrollFramePanel: ScrollPanel {
         self.request = request
         super.init()
         hasShadow = false
-        contentView = Border()
+        let border = Border()
+        AccessibilityStyle.redrawOnChange(border)
+        contentView = border
         acceptsMouseMovedEvents = true
         setFrame(request.geometry.toAppKit(request.selection).insetBy(dx: -7, dy: -7), display: true)
         if let global = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
@@ -129,7 +131,9 @@ enum ScrollAction: Int, CaseIterable {
 }
 
 final class ScrollBarPanel: ScrollPanel {
-    private let message = NSButton()
+    let message = NSButton()
+    var requestAccess = PermissionState.requestAccessibilityPrompt
+    var openSettings = PermissionState.openAccessibilitySettings
     private let dimensions = NSTextField(labelWithString: "")
     private let scale: CGFloat
     private(set) var buttons = [NSButton]()
@@ -140,6 +144,10 @@ final class ScrollBarPanel: ScrollPanel {
         self.scale = scale
         super.init()
         let row = NSView()
+        row.setAccessibilityElement(true)
+        row.setAccessibilityRole(.toolbar)
+        row.setAccessibilityLabel(L10n.tr("SC_LONG"))
+        AccessibilityStyle.applyChromeContrast(to: row, cornerRadius: 20)
         let icons = [IC_SCROLL_DOWN, IC_OCR, IC_OCRCOPY, IC_PEN, IC_PIN, IC_SAVE, IC_CLOSE, IC_OK]
         let tips = ["LONG_AUTO_TIP", "TIP_OCR", "TIP_OCRCOPY", "LONG_TIP_EDIT", "TIP_PIN", "TIP_SAVE", "TIP_QUIT", "TIP_COPY"]
         var x: CGFloat = 10
@@ -182,6 +190,8 @@ final class ScrollBarPanel: ScrollPanel {
         dimensions.frame = CGRect(x: 14, y: 44, width: 98, height: 16)
         message.frame = CGRect(x: 112, y: 41, width: width - 122, height: 22)
         message.title = L10n.tr("LONG_HINT")
+        message.setAccessibilityLabel(message.title)
+        dimensions.setAccessibilityLabel(L10n.tr("SC_SIZE"))
         message.font = font
         message.isBordered = false
         message.wantsLayer = true
@@ -213,7 +223,9 @@ final class ScrollBarPanel: ScrollPanel {
     }
 
     @objc private func settings() {
-        if message.title == L10n.tr("MAC_LONG_AX") { PermissionState.openAccessibilitySettings() }
+        guard message.title == L10n.tr("MAC_LONG_AX") else { return }
+        requestAccess()
+        openSettings()
     }
 
     func place(near region: CGRect, in visible: CGRect) {
@@ -227,6 +239,9 @@ final class ScrollBarPanel: ScrollPanel {
     func update(_ state: ScrollUpdate) {
         dimensions.stringValue = "\(state.width) × \(state.height)"
         message.title = L10n.tr(state.message)
+        message.setAccessibilityLabel(message.title)
+        buttons[0].setAccessibilitySelected(state.automatic)
+        buttons[0].setAccessibilityLabel(L10n.tr(state.automatic ? "MAC_AUTO_PAUSE" : "LONG_AUTO_TIP"))
         message.contentTintColor = state.lost ? .white : state.message == "MAC_LONG_AX" ? .linkColor : .labelColor
         message.layer?.backgroundColor = state.lost ? NSColor.systemRed.cgColor : nil
         message.toolTip = state.message == "MAC_LONG_AX" ? L10n.tr("MAC_PERM_OPEN_SETTINGS") : nil
@@ -253,8 +268,9 @@ final class ScrollPreviewPanel: ScrollPanel {
             let color = NSColor.windowBackgroundColor
             color.setFill()
             path.fill()
-            (lost ? NSColor.systemRed : NSColor.separatorColor).setStroke()
-            path.lineWidth = lost ? 2 : 1
+            let edge = AccessibilityStyle.increaseContrast ? NSColor.labelColor : .separatorColor
+            (lost ? NSColor.systemRed : edge).setStroke()
+            path.lineWidth = lost || AccessibilityStyle.increaseContrast ? 2 : 1
             path.stroke()
             let target = bounds.insetBy(dx: 6, dy: 6)
             let context = NSGraphicsContext.current!.cgContext
@@ -283,6 +299,10 @@ final class ScrollPreviewPanel: ScrollPanel {
     override init() {
         super.init()
         ignoresMouseEvents = true
+        card.setAccessibilityElement(true)
+        card.setAccessibilityRole(.image)
+        card.setAccessibilityLabel(L10n.tr("P_TOOL_PREVIEW"))
+        AccessibilityStyle.redrawOnChange(card)
         contentView = card
     }
 

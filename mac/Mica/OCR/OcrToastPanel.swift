@@ -28,7 +28,7 @@ final class OcrToastPanel: NSPanel {
         card.material = .hudWindow
         card.state = .active
         card.wantsLayer = true
-        card.layer?.cornerRadius = 19
+        AccessibilityStyle.applyChromeContrast(to: card, cornerRadius: 19)
         card.layer?.masksToBounds = true
         label.setFrameOrigin(CGPoint(x: 16, y: floor((38 - label.frame.height) / 2)))
         card.addSubview(label)

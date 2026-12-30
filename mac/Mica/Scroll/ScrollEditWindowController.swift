@@ -55,6 +55,10 @@ final class ScrollEditWindowController: NSWindowController, ScrollEditControllin
     required init?(coder: NSCoder) { nil }
 
     private func buildToolbar(_ row: NSView) {
+        row.setAccessibilityElement(true)
+        row.setAccessibilityRole(.toolbar)
+        row.setAccessibilityLabel(L10n.tr("LONG_EDIT_TITLE"))
+        AccessibilityStyle.applyChromeContrast(to: row, cornerRadius: 0)
         let width = row.bounds.width
         func button(_ icon: NSImage, _ label: String, _ key: String, x: CGFloat, tag: Int = 0,
                     action: Selector) -> NSButton {
@@ -87,19 +91,24 @@ final class ScrollEditWindowController: NSWindowController, ScrollEditControllin
             (.pin, IC_PIN, "SC_PIN", "⌘T"), (.save, IC_SAVE, "SC_SAVE", "⌘S"),
             (.close, IC_CLOSE, "SC_CANCEL", "Esc"), (.copy, IC_OK, "SC_COPY", "⌘C / ↩")
         ]
-        for (i, entry) in actions.enumerated() {
-            let item = button(icon(entry.1), entry.2, entry.3, x: width - 184 + CGFloat(i * 34),
+        var right = width - 8
+        for entry in actions.reversed() {
+            let item = button(icon(entry.1), entry.2, entry.3, x: 0,
                               tag: entry.0.rawValue, action: #selector(output))
             item.autoresizingMask = .minXMargin
             if entry.0 == .copy {
                 item.title = L10n.tr("SC_COPY")
                 item.imagePosition = .imageLeading
                 item.contentTintColor = .white
-                item.frame.size.width = 74
+                item.frame.size.width = max(74, item.fittingSize.width + 14)
                 item.layer?.cornerRadius = 15
                 item.layer?.backgroundColor = NSColor(srgbRed: 0.08, green: 0.53, blue: 0.31, alpha: 1).cgColor
             }
+            right -= item.frame.width
+            item.frame.origin.x = right
+            right -= 2
         }
+        window?.contentMinSize.width = max(684, redoButton.frame.maxX + 8 + width - right)
         for index in 0..<3 {
             let size = [5, 9, 14][index]
             let dot = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
@@ -108,7 +117,9 @@ final class ScrollEditWindowController: NSWindowController, ScrollEditControllin
                 return true
             }
             dot.isTemplate = true
-            let style = button(dot, "SC_SIZE", "", x: 14 + CGFloat(index * 32), tag: index, action: #selector(chooseSize))
+            let style = button(dot, "MAC_STROKE", "", x: 14 + CGFloat(index * 32), tag: index, action: #selector(chooseSize))
+            style.toolTip = L10n.tr("MAC_STROKE") + " \(index + 1)/3"
+            style.setAccessibilityLabel(style.toolTip)
             style.frame.size = NSSize(width: 28, height: 28)
             style.frame.origin.y = 9
             styles.append(style)
@@ -147,6 +158,7 @@ final class ScrollEditWindowController: NSWindowController, ScrollEditControllin
         dimensions.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         dimensions.textColor = .secondaryLabelColor
         dimensions.autoresizingMask = .minXMargin
+        dimensions.setAccessibilityLabel(L10n.tr("SC_SIZE"))
         row.addSubview(dimensions)
         zoom.frame = CGRect(x: width - 90, y: 10, width: 76, height: 26)
         zoom.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
@@ -155,11 +167,13 @@ final class ScrollEditWindowController: NSWindowController, ScrollEditControllin
         zoom.action = #selector(resetZoom)
         zoom.autoresizingMask = .minXMargin
         zoom.toolTip = "100%  ⌘0"
+        zoom.setAccessibilityLabel(L10n.tr("SC_ZOOM"))
         row.addSubview(zoom)
     }
 
     private func updateToolbar() {
         func highlight(_ button: NSButton, _ selected: Bool) {
+            button.setAccessibilitySelected(selected)
             button.contentTintColor = selected ? .controlAccentColor : .labelColor
             button.layer?.backgroundColor = selected ? NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor : nil
         }
@@ -175,12 +189,14 @@ final class ScrollEditWindowController: NSWindowController, ScrollEditControllin
         }
         for color in colors {
             color.isHidden = cropping || canvas.tool == .mosaic || canvas.tool == .mosaicBrush
+            color.setAccessibilitySelected(palette[color.tag] == canvas.color)
             color.layer?.borderWidth = palette[color.tag] == canvas.color ? 2 : 0
             color.layer?.borderColor = NSColor.controlAccentColor.cgColor
         }
         let region = canvas.draft ?? canvas.crop
         dimensions.stringValue = "\(Int(region.width)) × \(Int(region.height)) px"
         zoom.title = "\(Int((canvas.zoom * 100).rounded()))%"
+        zoom.setAccessibilityValue(zoom.title)
     }
 
     @objc private func chooseTool(_ sender: NSButton) { canvas.select(ScrollEditTool(rawValue: sender.tag)!) }

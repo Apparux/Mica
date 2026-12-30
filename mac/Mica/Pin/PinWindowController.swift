@@ -133,6 +133,7 @@ final class PinPanel: NSPanel {
 
         super.init()
         panel.ownerController = self
+        AccessibilityStyle.observe(self, #selector(displayOptionsChanged))
         contentView.controller = self
         panel.contentView = contentView
         panel.setFrame(initialFrame, display: false)
@@ -495,7 +496,7 @@ final class PinPanel: NSPanel {
         settleWorkItem?.cancel()
         settleWorkItem = nil
 
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = AccessibilityStyle.reduceMotion
         if reduceMotion || !panel.isVisible {
             stopWheelAnimation()
             applyZoomedFrame(frameFromWheelAnchor(for: target), zoom: target, interactive: true)
@@ -510,6 +511,12 @@ final class PinPanel: NSPanel {
             wheelDisplayLink = link
             wheelTick(link)
         }
+    }
+
+    @objc private func displayOptionsChanged() {
+        guard !isClosed else { return }
+        if AccessibilityStyle.reduceMotion && wheelDisplayLink != nil { finishWheelMotion() }
+        syncChrome()
     }
 
     @objc private func wheelTick(_ link: CADisplayLink) {
@@ -914,6 +921,7 @@ final class PinPanel: NSPanel {
         }
         editorController?.teardown()
         editorController = nil
+        if image == nil && !OcrConfig.shared.pinLiveText { liveText.text = nil }
         syncLiveText(delay: image == nil ? 0 : 300)
         panel.alphaValue = CGFloat(alpha) / 100.0
         settleZoomNow()

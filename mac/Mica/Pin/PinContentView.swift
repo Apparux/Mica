@@ -59,6 +59,9 @@ private final class PinHUDContainerView: NSView {
         hudContainer.layer?.borderColor = CGColor(srgbRed: 0x33 / 255.0, green: 0x41 / 255.0,
                                                   blue: 0x55 / 255.0, alpha: 220.0 / 255.0)
         hudContainer.layer?.borderWidth = 1.0
+        AccessibilityStyle.applyChromeContrast(to: hudContainer, cornerRadius: 6, dark: true)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
 
         hudField.textColor = NSColor(srgbRed: 0xF8 / 255.0, green: 0xFA / 255.0, blue: 0xFC / 255.0, alpha: 1.0)
         hudField.alignment = .center
@@ -146,14 +149,22 @@ private final class PinHUDContainerView: NSView {
         controller?.syncChrome()
     }
 
+    override func accessibilityLabel() -> String? {
+        guard let controller else { return nil }
+        let size = "\(controller.img.raw.w) × \(controller.img.raw.h)"
+        let zoom = "\(Int((controller.zoom * 100).rounded()))%"
+        let through = L10n.tr(controller.isClickThrough ? "PIN_THROUGH_ON" : "PIN_THROUGH_OFF")
+        return [L10n.tr("SC_G_PIN"), size, zoom, through].joined(separator: ", ")
+    }
+
     func updateBorder(color: CGColor?, scale: CGFloat, clickThrough: Bool) {
         if clickThrough {
-            borderLayer.borderWidth = 1.5
+            borderLayer.borderWidth = AccessibilityStyle.increaseContrast ? 2.5 : 1.5
             borderLayer.borderColor = CGColor(srgbRed: 245 / 255.0, green: 158 / 255.0,
                                               blue: 11 / 255.0, alpha: 1)
             return
         }
-        borderLayer.borderWidth = color == nil ? 0 : 1 / scale
+        borderLayer.borderWidth = color == nil ? 0 : (AccessibilityStyle.increaseContrast ? 1.5 : 1 / scale)
         borderLayer.borderColor = color
     }
 

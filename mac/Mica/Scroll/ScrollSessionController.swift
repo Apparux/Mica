@@ -11,6 +11,20 @@ extension MmapImageBuffer {
     }
 }
 
+extension ScrollCaptureRequest {
+    init(adjusting original: Self, selection: CGRect, windows: [WindowCandidate]) {
+        displayID = original.displayID
+        display = original.display
+        scale = original.scale
+        colorSpace = original.colorSpace
+        geometry = original.geometry
+        self.selection = selection
+        let center = CGPoint(x: selection.midX, y: selection.midY)
+        hand = center
+        window = windows.first { $0.quartzBounds.contains(center) }
+    }
+}
+
 extension ScrollSessionCallbacks {
     @MainActor func output(_ action: ScrollAction, picture: MmapImageBuffer, request: ScrollCaptureRequest) throws -> Bool {
         let defaults = AppConfig.shared.defaults
@@ -29,7 +43,8 @@ extension ScrollSessionCallbacks {
             let visible = screen?.visibleFrame ?? request.geometry.toAppKit(request.display)
             let fit = min(1, 0.9 * visible.width / size.width, 0.9 * visible.height / size.height)
             let zoom = CGFloat(zoom_limit(Int32(picture.width), Int32(picture.height), Float(fit)))
-            let width = (size.width * zoom).rounded(), height = (size.height * zoom).rounded()
+            let width = max(1, (size.width * zoom).rounded())
+            let height = max(1, (size.height * zoom).rounded())
             let x = max(visible.minX, min(source.midX - width / 2, visible.maxX - width))
             let y = min(visible.maxY - height, max(visible.minY, source.midY - height / 2))
             let frame = CGRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
@@ -44,9 +59,9 @@ extension ScrollSessionCallbacks {
     private var request: ScrollCaptureRequest
     private let callbacks: ScrollSessionCallbacks
     private let windows: (Set<CGWindowID>) -> [WindowCandidate]
-    private let frame: ScrollFramePanel
-    private let bar: ScrollBarPanel
-    private let preview = ScrollPreviewPanel()
+    let frame: ScrollFramePanel
+    let bar: ScrollBarPanel
+    let preview = ScrollPreviewPanel()
     private var engine: ScrollStitchEngine?
     private var stream: SCStream?
     private var launch: Task<Void, Never>?
@@ -88,15 +103,14 @@ extension ScrollSessionCallbacks {
             guard let self else { return }
             self.bar.place(near: self.request.geometry.toAppKit(area), in: self.visible)
             if finish {
-                self.request.selection = area
+                self.request = ScrollCaptureRequest(adjusting: self.request, selection: area, windows: self.windows([]))
                 self.configure()
             }
         }
         bar.onAction = { [weak self] action, sideways in self?.perform(action, sideways: sideways) }
         installKeys()
         bar.place(near: request.geometry.toAppKit(request.selection), in: visible)
-        frame.orderFrontRegardless()
-        bar.orderFrontRegardless()
+        showChrome()
         configure()
     }
 
@@ -117,6 +131,7 @@ extension ScrollSessionCallbacks {
             self.ready = update.ready
             self.lastUpdate = update
             if update.locked && !self.frame.locked { self.frame.lock() }
+            guard !self.modal else { return }
             self.preview.update(update, geometry: geometry)
             self.bar.update(update)
             if self.copyPending && self.ready && !self.changing {
@@ -220,6 +235,9 @@ extension ScrollSessionCallbacks {
         ScrollQueue.shared.sync { engine.suspend(true) }
         disableKeys()
         modal = true
+        if action == .save || action == .close {
+            hideChrome()
+        }
         if action == .close {
             if !AppConfig.shared.defaults.bool(forKey: "exit_ask") || callbacks.onConfirmExit() {
                 close()
@@ -227,9 +245,6 @@ extension ScrollSessionCallbacks {
             }
             resume()
             return
-        }
-        if action == .save {
-            for panel in [frame, bar, preview] { panel.orderOut(nil) }
         }
         do {
             let edit = action == .edit && callbacks.onOpenEditor != nil
@@ -264,12 +279,24 @@ extension ScrollSessionCallbacks {
         resume()
     }
 
+    func hideChrome() {
+        for panel in [frame, bar, preview] { panel.orderOut(nil) }
+    }
+
+    func showChrome() {
+        frame.orderFrontRegardless()
+        bar.orderFrontRegardless()
+        if let lastUpdate {
+            preview.update(lastUpdate, geometry: request.geometry)
+            bar.update(lastUpdate)
+        }
+    }
+
     private func resume() {
         guard !closing, let engine else { return }
         modal = false
         enableKeys()
-        frame.orderFrontRegardless()
-        bar.orderFrontRegardless()
+        showChrome()
         ScrollQueue.shared.sync { engine.suspend(false) }
     }
 

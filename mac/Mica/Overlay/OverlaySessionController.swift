@@ -53,7 +53,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     var scanQr: QrScan?
     var makeQrCapsule: QrCapsuleFactory?
     var detectPrivacy: PrivacyDetection?
-    private var qrTask: Task<Void, Never>?
+    private(set) var qrTask: Task<Void, Never>?
     private var codes: [QrDecodedItem]?
     private var capsule: NSView?
     private weak var controlsCanvas: OverlayCanvasView?
@@ -501,7 +501,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         capsule = nil
     }
 
-    private func syncCodes(_ editor: AnnotationSessionControlling, width: Int, height: Int) {
+    func syncCodes(_ editor: AnnotationSessionControlling, width: Int, height: Int) {
         guard OcrConfig.shared.qrDetect else {
             resetCodes()
             return
@@ -518,7 +518,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         guard codes == nil, qrTask == nil, let scanQr else { return }
         qrTask = Task(priority: .utility) { [weak self, weak editor] in
             try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled, let editor, let source = editor.liveTextSource else { return }
+            guard !Task.isCancelled else { return }
+            guard let editor, let source = editor.liveTextSource else {
+                self?.qrTask = nil
+                return
+            }
             let items = await scanQr(source.0)
             guard !Task.isCancelled, let self else { return }
             self.qrTask = nil

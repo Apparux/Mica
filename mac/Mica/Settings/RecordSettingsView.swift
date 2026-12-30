@@ -10,12 +10,13 @@ final class RecordSettingsView: SettingsPage {
     lazy var cursor = option(title("REC_CURSOR"), action: #selector(update))
     lazy var clickFX = option(title("REC_CLICK_FX"), action: #selector(update))
     lazy var countdown = option(title("REC_COUNTDOWN") + "  " + L10n.format("C_DELAY_SEC", 3), action: #selector(update))
-    lazy var shortcuts = NSButton(title: title("P_RECORD_KEYS"), target: self, action: #selector(showHotkeys))
+    lazy var shortcuts = SettingsButton(title: title("P_RECORD_KEYS"), target: self, action: #selector(showHotkeys))
 
     override init() {
         super.init()
         row(NSTextField(labelWithString: title("C_REC_DIR")), destination)
         path.usesSingleLineMode = true
+        path.setAccessibilityLabel(title("C_REC_DIR"))
         path.lineBreakMode = .byTruncatingMiddle
         path.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let change = actionButton(title("C_CHANGE"), action: #selector(choose))

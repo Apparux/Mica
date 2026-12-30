@@ -22,9 +22,11 @@ final class QrCapsuleView: NSVisualEffectView {
         blendingMode = .withinWindow
         state = .active
         wantsLayer = true
-        layer?.cornerRadius = 16
+        AccessibilityStyle.applyChromeContrast(to: self, cornerRadius: 16)
         layer?.masksToBounds = true
         icon.image = image
+        icon.setAccessibilityElement(false)
+        badge.setAccessibilityLabel(L10n.tr("MAC_QR_NEXT"))
         icon.frame = CGRect(x: 10, y: 8, width: 16, height: 16)
         addSubview(icon)
         preview.font = .systemFont(ofSize: 12, weight: .medium)
@@ -67,6 +69,7 @@ final class QrCapsuleView: NSVisualEffectView {
     private func displayItem() {
         let item = items[index]
         badge.title = "\(index + 1)/\(items.count)"
+        badge.setAccessibilityValue(badge.title)
         badge.setFrameOrigin(CGPoint(x: 32, y: 4))
         preview.stringValue = item.preview
         preview.textColor = .labelColor

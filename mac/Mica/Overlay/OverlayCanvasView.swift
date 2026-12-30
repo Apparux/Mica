@@ -53,13 +53,17 @@ final class OverlayCanvasView: NSView {
         text.alignment = .center
         if #available(macOS 26.0, *), let glass = label as? NSGlassEffectView {
             glass.contentView = text
+            AccessibilityStyle.applyChromeContrast(to: glass, cornerRadius: 12)
         }
         if #unavailable(macOS 26.0) {
             text.textColor = .white
             label.addSubview(text)
+            AccessibilityStyle.applyChromeContrast(to: label, cornerRadius: 6, dark: true)
         }
         label.isHidden = true
+        text.setAccessibilityLabel(L10n.tr("SC_SIZE"))
         addSubview(label)
+        AccessibilityStyle.observe(self, #selector(refreshContrast))
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited,
                                                                .mouseMoved, .enabledDuringMouseDrag],
                                        owner: self))
@@ -181,8 +185,13 @@ final class OverlayCanvasView: NSView {
             shape.frame = bounds
             shape.contentsScale = snapshot.scale
         }
-        border.lineWidth = 2 / snapshot.scale
+        refreshContrast()
         CATransaction.commit()
+    }
+
+    @objc private func refreshContrast() {
+        border.lineWidth = AccessibilityStyle.selectionBorderWidth(scale: border.contentsScale)
+        handles.lineWidth = AccessibilityStyle.increaseContrast ? 2.5 : 1.5
     }
 
     func clear() {

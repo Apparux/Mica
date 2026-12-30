@@ -19,7 +19,7 @@ final class QuickToastPanel: NSPanel {
         }
     }
 
-    private init(on screen: NSScreen, saved url: URL?) {
+    init(on screen: NSScreen, saved url: URL?) {
         self.url = url
         let title = NSTextField(wrappingLabelWithString: L10n.tr(url == nil ? "OV_SAVE_FAILED" : "QUICK_SAVED"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -44,6 +44,7 @@ final class QuickToastPanel: NSPanel {
         let card = NSView(frame: CGRect(origin: .zero, size: frame.size))
         title.frame = CGRect(x: 16, y: frame.height - titleHeight - 12, width: width, height: titleHeight)
         card.addSubview(title)
+        AccessibilityStyle.applyChromeContrast(to: card, cornerRadius: 14)
         if url != nil {
             detail.frame = CGRect(x: 16, y: 12, width: width, height: 16)
             card.addSubview(detail)
@@ -77,7 +78,7 @@ final class QuickToastPanel: NSPanel {
     }
 
     private func fade() {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if AccessibilityStyle.reduceMotion {
             close()
             return
         }

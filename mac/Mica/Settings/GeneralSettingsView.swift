@@ -4,11 +4,11 @@ import ServiceManagement
 final class GeneralSettingsView: SettingsPage {
     private let languages = ["auto"] + L10n.languages
     private let themes = ["auto", "light", "dark"]
-    private let login = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let login = SettingsButton(checkboxWithTitle: "", target: nil, action: nil)
     private let permission = NSTextField(labelWithString: "")
     private let accessibility = NSTextField(labelWithString: "")
-    private let hint = NSTextField(wrappingLabelWithString: L10n.tr("MAC_AUTOSTART_APPROVAL_HINT"))
-    private let loginSettings = NSButton()
+    let hint = NSTextField(wrappingLabelWithString: L10n.tr("MAC_AUTOSTART_APPROVAL_HINT"))
+    private let loginSettings = SettingsButton()
     private lazy var themeMenu = popup(["MAC_THEME_AUTO", "G_THEME_LIGHT", "G_THEME_DARK"].map(L10n.tr),
                                        selected: themes.firstIndex(of: config.theme) ?? 0, action: #selector(changeTheme))
 
@@ -30,7 +30,7 @@ final class GeneralSettingsView: SettingsPage {
         login.setAccessibilityLabel(L10n.tr("MAC_AUTOSTART"))
         row(NSTextField(labelWithString: L10n.tr("MAC_AUTOSTART")), login)
         hint.textColor = .secondaryLabelColor
-        hint.preferredMaxLayoutWidth = 510
+        hint.preferredMaxLayoutWidth = rowWidth
         addArrangedSubview(hint)
         loginSettings.title = L10n.tr("MAC_PERM_OPEN_SETTINGS")
         loginSettings.target = self
@@ -39,13 +39,15 @@ final class GeneralSettingsView: SettingsPage {
         separator()
         for (key, label, action) in [("MAC_PERM_TITLE", permission, #selector(openPrivacy)),
                                        ("MAC_AX_TITLE", accessibility, #selector(openAccessibility))] {
-            let settings = NSButton(title: L10n.tr("MAC_PERM_OPEN_SETTINGS"), target: self, action: action)
+            let settings = SettingsButton(title: L10n.tr("MAC_PERM_OPEN_SETTINGS"), target: self, action: action)
             settings.isBordered = false
             settings.contentTintColor = .linkColor
             let status = NSStackView(views: [NSTextField(labelWithString: L10n.tr(key)), label])
             status.orientation = .vertical
             status.alignment = .leading
             status.spacing = 3
+            label.setAccessibilityTitleUIElement(status.arrangedSubviews[0])
+            settings.setAccessibilityLabel(L10n.tr(key) + " · " + settings.title)
             label.font = .systemFont(ofSize: 12)
             row(status, settings)
         }

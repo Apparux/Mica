@@ -39,6 +39,9 @@ final class BeautifySettingsView: SettingsPage {
         super.init()
         spacing = 12
 
+        previewCard.setAccessibilityElement(true)
+        previewCard.setAccessibilityRole(.image)
+        previewCard.setAccessibilityLabel(L10n.tr("P_TOOL_PREVIEW"))
         previewCard.translatesAutoresizingMaskIntoConstraints = false
         previewCard.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
         previewCard.heightAnchor.constraint(equalToConstant: 168).isActive = true
@@ -118,6 +121,14 @@ final class BeautifySettingsView: SettingsPage {
             layer?.masksToBounds = true
             layer?.borderWidth = 1
             layer?.contentsGravity = .resize
+            AccessibilityStyle.observe(self, #selector(refreshBorder))
+        }
+
+        @objc private func refreshBorder() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                layer?.borderWidth = AccessibilityStyle.increaseContrast ? 2 : 1
+                layer?.borderColor = (AccessibilityStyle.increaseContrast ? NSColor.labelColor : .separatorColor).cgColor
+            }
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -148,9 +159,7 @@ final class BeautifySettingsView: SettingsPage {
 
         func renderIfNeeded(force: Bool) {
             guard window != nil, bounds.width >= 16, bounds.height >= 16 else { return }
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                layer?.borderColor = NSColor.separatorColor.cgColor
-            }
+            refreshBorder()
             let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
             let pw = max(32, Int((bounds.width * scale).rounded()))
             let ph = max(32, Int((bounds.height * scale).rounded()))
@@ -163,9 +172,7 @@ final class BeautifySettingsView: SettingsPage {
         }
     }
 
-    final class SwatchGridView: NSView {
-        override var isFlipped: Bool { true }
-        override var acceptsFirstResponder: Bool { true }
+    final class SwatchGridView: SwatchView {
 
         var selectedPreset = Int(BEAUTIFY_BG_OCEAN) {
             didSet { updateSelectionStates() }
@@ -175,6 +182,7 @@ final class BeautifySettingsView: SettingsPage {
         private struct CellViews {
             let card: NSView
             let label: NSTextField
+            let item: Item
         }
 
         private let badge = NSTextField(labelWithString: "✓")
@@ -199,8 +207,15 @@ final class BeautifySettingsView: SettingsPage {
 
                 addSubview(card)
                 addSubview(caption)
-                cells.append(CellViews(card: card, label: caption))
+                let item = Item(parent: self, label: L10n.tr(BeautifySettingsView.presetFullKeys[index])) { [weak self] in
+                    self?.onSelect?(index)
+                }
+                item.setAccessibilityRole(.radioButton)
+                cells.append(CellViews(card: card, label: caption, item: item))
             }
+            setAccessibilityLabel(L10n.tr("C_BEAUTIFY_PRESET"))
+            setAccessibilityChildren(cells.map(\.item))
+            AccessibilityStyle.observe(self, #selector(updateSelectionStates))
             badge.wantsLayer = true
             badge.layer?.cornerRadius = 7
             badge.alignment = .center
@@ -251,6 +266,7 @@ final class BeautifySettingsView: SettingsPage {
             for (index, item) in cells.enumerated() {
                 let cell = cellRect(for: index)
                 let cardRect = CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: cell.height - 18)
+                item.item.rect = cell
                 item.card.frame = cardRect
                 item.label.frame = CGRect(x: cell.minX - 2, y: cardRect.maxY + 2, width: cell.width + 4, height: 16)
             }
@@ -275,14 +291,16 @@ final class BeautifySettingsView: SettingsPage {
             }
         }
 
-        private func updateSelectionStates() {
+        @objc private func updateSelectionStates() {
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 let accent = NSColor.controlAccentColor.cgColor
-                let border = NSColor.separatorColor.cgColor
+                let border = (AccessibilityStyle.increaseContrast ? NSColor.labelColor : .separatorColor).cgColor
                 badge.layer?.backgroundColor = accent
                 for (index, item) in cells.enumerated() {
                     let selected = index == selectedPreset
-                    item.card.layer?.borderWidth = selected ? 2.5 : 1
+                    item.item.setAccessibilitySelected(selected)
+                    item.item.setAccessibilityValue(selected ? 1 : 0)
+                    item.card.layer?.borderWidth = selected ? 2.5 : (AccessibilityStyle.increaseContrast ? 1.5 : 1)
                     item.card.layer?.borderColor = selected ? accent : border
                     if selected {
                         let frame = item.card.frame
@@ -306,6 +324,9 @@ final class BeautifySettingsView: SettingsPage {
             let count = Int(BEAUTIFY_BG_COUNT)
             let next: Int
             switch Int(event.keyCode) {
+            case kVK_Space, kVK_Return, kVK_ANSI_KeypadEnter:
+                onSelect?(selectedPreset)
+                return
             case kVK_LeftArrow: next = max(0, selectedPreset - 1)
             case kVK_RightArrow: next = min(count - 1, selectedPreset + 1)
             case kVK_UpArrow: next = selectedPreset >= 5 ? selectedPreset - 5 : selectedPreset

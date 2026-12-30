@@ -1,11 +1,16 @@
 import AppKit
 
 final class CaptureSettingsView: SettingsPage {
-    private let path = NSTextField()
+    final class PathField: NSTextField {
+        override var acceptsFirstResponder: Bool { true }
+        override var canBecomeKeyView: Bool { !isHiddenOrHasHiddenAncestor }
+    }
+
+    let path = PathField()
     private let delays = [1, 2, 3, 5, 10, 15, 30]
-    private lazy var alsoSave = NSButton(checkboxWithTitle: title("C_ALSO_SAVE"), target: self, action: #selector(update))
-    private lazy var prefix = NSButton(checkboxWithTitle: title("C_APP_NAME"), target: self, action: #selector(update))
-    private lazy var confirm = NSButton(checkboxWithTitle: title("C_EXIT_ASK"), target: self, action: #selector(update))
+    private lazy var alsoSave = SettingsButton(checkboxWithTitle: title("C_ALSO_SAVE"), target: self, action: #selector(update))
+    private lazy var prefix = SettingsButton(checkboxWithTitle: title("C_APP_NAME"), target: self, action: #selector(update))
+    private lazy var confirm = SettingsButton(checkboxWithTitle: title("C_EXIT_ASK"), target: self, action: #selector(update))
     private lazy var format = popup([], selected: -1, action: #selector(update))
     private lazy var source = popup(["C_APP_PROGRAM", "C_APP_TITLE"].map(L10n.tr), selected: 0, action: #selector(update))
     private lazy var delay = popup(delays.map { L10n.format("C_DELAY_SEC", $0) }, selected: 0, action: #selector(update))
@@ -17,14 +22,15 @@ final class CaptureSettingsView: SettingsPage {
         let heading = NSTextField(labelWithString: title("C_FILES_GROUP"))
         heading.font = .boldSystemFont(ofSize: 13)
         row(heading)
-        let change = NSButton(title: title("C_CHANGE"), target: self, action: #selector(choose))
-        let open = NSButton(title: title("G_OPEN_DIR"), target: self, action: #selector(reveal))
+        let change = SettingsButton(title: title("C_CHANGE"), target: self, action: #selector(choose))
+        let open = SettingsButton(title: title("G_OPEN_DIR"), target: self, action: #selector(reveal))
         row(NSTextField(labelWithString: title("C_SAVE_DIR")), change, open)
         path.isEditable = false
         path.isSelectable = true
         path.lineBreakMode = .byTruncatingMiddle
         path.usesSingleLineMode = true
-        path.widthAnchor.constraint(equalToConstant: 520).isActive = true
+        path.setAccessibilityLabel(title("C_SAVE_DIR"))
+        path.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
         setCustomSpacing(6, after: arrangedSubviews.last!)
         addArrangedSubview(path)
         addArrangedSubview(alsoSave)

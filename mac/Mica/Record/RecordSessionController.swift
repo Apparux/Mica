@@ -166,15 +166,21 @@ import Carbon
         counter?.show(remaining, in: area)
     }
 
-    private func microphoneUnavailable() {
-        guard state != .saving else { return }
-        config.audio = config.audio.systemAudio ? .system : .off
+    static func microphoneAlert() -> NSAlert {
         let alert = NSAlert()
+        alert.window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         alert.messageText = L10n.tr("MAC_MIC_TITLE")
         alert.informativeText = L10n.tr("MAC_MIC_DENIED")
         alert.addButton(withTitle: L10n.tr("OK_BTN"))
         alert.addButton(withTitle: L10n.tr("MAC_PERM_OPEN_SETTINGS"))
-        if alert.runModal() == .alertSecondButtonReturn { PermissionState.openMicrophoneSettings() }
+        return alert
+    }
+
+    private func microphoneUnavailable() {
+        guard state != .saving else { return }
+        config.audio = config.audio.systemAudio ? .system : .off
+        NSApp.activate()
+        if Self.microphoneAlert().runModal() == .alertSecondButtonReturn { PermissionState.openMicrophoneSettings() }
         if state.live { refreshBar() }
     }
 

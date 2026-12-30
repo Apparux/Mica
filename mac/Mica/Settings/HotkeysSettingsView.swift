@@ -4,14 +4,14 @@ final class HotkeysSettingsView: SettingsPage {
     var onRecording: ((Bool) -> Void)?
     var conflict: ((HotkeyAction) -> Bool)?
     private var fields = [HotkeyRecorderControl]()
-    private lazy var fullscreen = NSButton(checkboxWithTitle: title("H_FULLSCREEN"), target: self, action: #selector(toggle))
+    private lazy var fullscreen = SettingsButton(checkboxWithTitle: title("H_FULLSCREEN"), target: self, action: #selector(toggle))
     private let hint = NSTextField(labelWithString: "")
 
     override init() {
         super.init()
         let heading = NSTextField(labelWithString: title("P_GLOBAL"))
         heading.font = .boldSystemFont(ofSize: 13)
-        row(heading, NSButton(title: title("P_BUILTIN"), target: self, action: #selector(showBuiltIn)))
+        row(heading, SettingsButton(title: title("P_BUILTIN"), target: self, action: #selector(showBuiltIn)))
         let names = ["H_CAPTURE", "H_COPY", "H_QUICK", "H_DELAY", "H_PICK", "H_OCR", "H_OCRCOPY",
                      "H_PIN", "H_TOGGLE", "H_PIN_THROUGH", "H_RECORD"]
         for (action, key) in zip(HotkeyAction.allCases, names) {
@@ -72,10 +72,12 @@ final class HotkeysSettingsView: SettingsPage {
         }
         let redo = L10n.tr("TIP_REDO").components(separatedBy: "  ").first!
         return [
+            ("", clean("SC_G_CAPTURE")),
             ("Enter / ⌘C", clean("SC_COPY")),
             ("⌘S", clean("SC_SAVE")),
             ("⌘T", clean("SC_PIN")),
             ("⌘O", clean("SC_OCR")),
+            ("⌘L", clean("SC_LONG")),
             ("⇧⌘C", clean("H_OCRCOPY")),
             ("⇧⌘O", clean("PRIVACY_CAPTURE")),
             ("⌘A", clean("MAC_SC_SELECT_TEXT")),
@@ -94,6 +96,7 @@ final class HotkeysSettingsView: SettingsPage {
             ("Shift", "HEX ↔ RGB"),
             ("← ↑ ↓ → / WASD", clean("SC_NUDGE")),
             ("Esc", clean("SC_CANCEL")),
+            ("", clean("SC_G_PIN")),
             ("Space", clean("PIN_EDIT_TITLE")),
             (clean("MAC_K_WHEEL_PINCH"), clean("SC_ZOOM")),
             (clean("MAC_K_CMD_WHEEL"), clean("SC_OPACITY")),
@@ -105,20 +108,31 @@ final class HotkeysSettingsView: SettingsPage {
         ]
     }
 
-    @objc private func showBuiltIn() {
-        window?.makeFirstResponder(nil)
+    static func shortcutsAlert() -> NSAlert {
         let commands = Self.builtInShortcuts()
         let grid = NSGridView(views: commands.map { keys, description in
-            [NSTextField(labelWithString: description), NSTextField(labelWithString: keys)]
+            let label = NSTextField(labelWithString: description)
+            if keys.isEmpty { label.font = .boldSystemFont(ofSize: 13) }
+            return [label, NSTextField(labelWithString: keys)]
         })
         grid.column(at: 1).xPlacement = .trailing
         grid.columnSpacing = 30
         grid.rowSpacing = 6
         grid.setFrameSize(grid.fittingSize)
         let alert = NSAlert()
-        alert.messageText = title("P_BUILTIN")
-        alert.accessoryView = grid
+        alert.messageText = L10n.tr("P_BUILTIN")
+        let scroll = NSScrollView(frame: CGRect(x: 0, y: 0, width: grid.frame.width + 20, height: min(460, grid.frame.height)))
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.documentView = grid
+        grid.scrollToVisible(grid.row(at: 0).cell(at: 0).contentView!.frame)
+        alert.accessoryView = scroll
         alert.addButton(withTitle: L10n.tr("OK_BTN"))
-        alert.runModal()
+        return alert
+    }
+
+    @objc private func showBuiltIn() {
+        window?.makeFirstResponder(nil)
+        Self.shortcutsAlert().runModal()
     }
 }

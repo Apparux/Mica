@@ -5,6 +5,9 @@ import Carbon
     private var panel: NSPanel?
     private var tip: NSPanel?
     private var link: CADisplayLink?
+    private var timer: Timer?
+    var hasDisplayLink: Bool { link != nil }
+    var hasSecondTimer: Bool { timer != nil }
     private var escape: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var deadline: CFTimeInterval = 0
@@ -13,6 +16,11 @@ import Carbon
     var hasActiveEscapeHotKey: Bool { escape != nil }
     var onChange: (() -> Void)?
     var onCapture: (() -> Void)?
+
+    override init() {
+        super.init()
+        AccessibilityStyle.observe(self, #selector(refreshMotion))
+    }
 
     func start(seconds: Int, on screen: NSScreen) -> NSPanel {
         if panel != nil || tip != nil || link != nil || escape != nil || handler != nil {
@@ -35,7 +43,7 @@ import Carbon
         hint.ignoresMouseEvents = true
         hint.contentView?.wantsLayer = true
         hint.contentView?.layer?.backgroundColor = Badge.base.cgColor
-        hint.contentView?.layer?.cornerRadius = 14
+        AccessibilityStyle.applyChromeContrast(to: hint.contentView!, cornerRadius: 14, dark: true)
         label.setFrameOrigin(CGPoint(x: 12, y: (size.height - label.frame.height) / 2))
         hint.contentView?.addSubview(label)
         tip = hint
@@ -59,11 +67,25 @@ import Carbon
         duration = Double(seconds)
         deadline = CACurrentMediaTime() + duration
         secondsRemaining = seconds
+        refreshMotion()
+        onChange?()
+        return window
+    }
+
+    @objc private func refreshMotion() {
+        guard let badge = panel?.contentView else { return }
+        link?.invalidate()
+        link = nil
+        timer?.invalidate()
+        timer = nil
+        badge.needsDisplay = true
+        if AccessibilityStyle.reduceMotion {
+            tick()
+            return
+        }
         let displayLink = badge.displayLink(target: self, selector: #selector(tick))
         displayLink.add(to: .main, forMode: .common)
         link = displayLink
-        onChange?()
-        return window
     }
 
     private static func makePanel(_ frame: CGRect) -> NSPanel {
@@ -92,6 +114,12 @@ import Carbon
             onChange?()
         }
         panel?.contentView?.needsDisplay = true
+        if AccessibilityStyle.reduceMotion {
+            let interval = remaining - Double(seconds - 1)
+            let next = Timer(timeInterval: interval, target: self, selector: #selector(tick), userInfo: nil, repeats: false)
+            RunLoop.main.add(next, forMode: .common)
+            timer = next
+        }
     }
 
     func captureNow() {
@@ -107,6 +135,8 @@ import Carbon
         handler = nil
         link?.invalidate()
         link = nil
+        timer?.invalidate()
+        timer = nil
         tip?.close()
         tip = nil
         panel?.close()
@@ -123,11 +153,22 @@ import Carbon
 
         override init(frame: CGRect) {
             super.init(frame: frame)
+            setAccessibilityElement(true)
+            setAccessibilityRole(.button)
+            setAccessibilityLabel(L10n.tr("DELAY_TIP"))
+            AccessibilityStyle.applyChromeContrast(to: self, cornerRadius: 36, dark: true)
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited],
                                            owner: self))
         }
 
         required init?(coder: NSCoder) { fatalError() }
+        override func accessibilityValue() -> Any? {
+            L10n.format("C_DELAY_SEC", countdown?.secondsRemaining ?? 0)
+        }
+        override func accessibilityPerformPress() -> Bool {
+            countdown?.captureNow()
+            return true
+        }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) { countdown?.captureNow() }
         override func rightMouseDown(with event: NSEvent) { countdown?.cancel() }
@@ -148,14 +189,14 @@ import Carbon
             track.lineWidth = 3
             NSColor(srgbRed: 30/255, green: 41/255, blue: 59/255, alpha: 1).setStroke()
             track.stroke()
-            let fraction = max(0, countdown.deadline - CACurrentMediaTime()) / countdown.duration
+            let fraction = AccessibilityStyle.reduceMotion ? 1 : max(0, countdown.deadline - CACurrentMediaTime()) / countdown.duration
             let arc = NSBezierPath()
             arc.appendArc(withCenter: CGPoint(x: 36, y: 36), radius: 32, startAngle: 90, endAngle: 90 + fraction * 360)
             arc.lineWidth = 3
             arc.lineCapStyle = .round
             let color = hovered ? NSColor(srgbRed: 59/255, green: 130/255, blue: 246/255, alpha: 1)
                                 : NSColor(srgbRed: 37/255, green: 99/255, blue: 235/255, alpha: 1)
-            color.setStroke()
+            (AccessibilityStyle.increaseContrast ? NSColor.white : color).setStroke()
             arc.stroke()
             let seconds = countdown.secondsRemaining
             let text = NSAttributedString(string: String(seconds), attributes: [

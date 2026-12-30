@@ -7,7 +7,7 @@ final class AnnotationSettingsView: SettingsPage {
     private let cursorModes: [AnnotationConfig.PenCursor] = [.crossDot, .cross, .dot]
 
     private lazy var sameColorCheck = option(title("P_ANNO_SAME_COLOR"), action: #selector(updateSettings))
-    private lazy var editPaletteButton = NSButton(title: title("P_ANNO_EDIT_PALETTE") + "…",
+    private lazy var editPaletteButton = SettingsButton(title: title("P_ANNO_EDIT_PALETTE") + "…",
                                                   target: self, action: #selector(openPaletteSheet))
     private lazy var reeditPopup = popup(
         ["P_ANNO_REEDIT_ON", "P_ANNO_REEDIT_OFF", "P_ANNO_REEDIT_NEVER", "P_ANNO_REEDIT_TEXT"].map(L10n.tr),
@@ -76,9 +76,11 @@ final class AnnotationSettingsView: SettingsPage {
             self?.anno.commonPalette = common
             self?.anno.markerPalette = marker
         }
-        let sheet = NSWindow(contentRect: CGRect(origin: .zero, size: editor.fittingSize),
+        let sheet = SettingsWindow(contentRect: CGRect(origin: .zero, size: editor.fittingSize),
                              styleMask: [.titled], backing: .buffered, defer: false)
         sheet.isReleasedWhenClosed = false
+        sheet.autorecalculatesKeyViewLoop = true
+        sheet.initialFirstResponder = editor.canvas
         sheet.contentView = editor
         sheet.setContentSize(editor.fittingSize)
         hostWindow.beginSheet(sheet)
@@ -126,10 +128,10 @@ final class AnnotationSettingsView: SettingsPage {
             hint.preferredMaxLayoutWidth = 420
             addArrangedSubview(hint)
 
-            let resetButton = NSButton(title: L10n.tr("DEFAULTS"), target: self, action: #selector(handleReset))
-            let cancelButton = NSButton(title: L10n.tr("TR_CANCEL"), target: self, action: #selector(handleCancel))
+            let resetButton = SettingsButton(title: L10n.tr("DEFAULTS"), target: self, action: #selector(handleReset))
+            let cancelButton = SettingsButton(title: L10n.tr("TR_CANCEL"), target: self, action: #selector(handleCancel))
             cancelButton.keyEquivalent = "\u{1b}"
-            let okButton = NSButton(title: L10n.tr("OK_BTN"), target: self, action: #selector(handleOK))
+            let okButton = SettingsButton(title: L10n.tr("OK_BTN"), target: self, action: #selector(handleOK))
             okButton.keyEquivalent = "\r"
             okButton.bezelColor = .controlAccentColor
 
@@ -265,10 +267,8 @@ final class AnnotationSettingsView: SettingsPage {
     }
 
     // Layer-backed palette editor canvas (zero override func draw(_:))
-    final class SwatchCanvasView: NSView {
+    final class SwatchCanvasView: SwatchView {
         weak var owner: PaletteEditorView?
-        override var isFlipped: Bool { true }
-        override var acceptsFirstResponder: Bool { true }
 
         private enum Hit: Equatable {
             case none
@@ -290,6 +290,7 @@ final class AnnotationSettingsView: SettingsPage {
         }
 
         private var groups = [GroupViews]()
+        private var elements = [[Item]]()
         private let ghostRing = CALayer()
         private let ghostDot = CALayer()
 
@@ -313,7 +314,22 @@ final class AnnotationSettingsView: SettingsPage {
             let trashImg = NSImage(systemSymbolName: "trash", accessibilityDescription: L10n.tr("MAC_PAL_REMOVE"))?
                 .withSymbolConfiguration(symCfg)
 
-            for _ in 0...1 {
+            setAccessibilityLabel(L10n.tr("P_ANNO_EDIT_PALETTE"))
+            AccessibilityStyle.observe(self, #selector(syncLayers))
+            for group in 0...1 {
+                var items = (0..<PaletteEditorView.maxColors).map { slot in
+                    Item(parent: self, label: "") { [weak self] in
+                        self?.owner?.pickColorInteractive(group: group, index: slot)
+                    }
+                }
+                let name = L10n.tr(group == 0 ? "P_PAL_COMMON" : "P_PAL_MARKER")
+                items.append(Item(parent: self, label: name + " " + L10n.tr("MAC_PAL_ADD")) { [weak self] in
+                    self?.activate(.add(group: group))
+                })
+                items.append(Item(parent: self, label: name + " " + L10n.tr("MAC_PAL_REMOVE")) { [weak self] in
+                    self?.activate(.trash(group: group))
+                })
+                elements.append(items)
                 let card = NSView()
                 card.wantsLayer = true
                 card.layer?.cornerRadius = 10
@@ -424,15 +440,16 @@ final class AnnotationSettingsView: SettingsPage {
             syncLayers()
         }
 
-        func syncLayers() {
+        @objc func syncLayers() {
             guard let owner else { return }
+            var children = [Item]()
             let titles = [L10n.tr("P_PAL_COMMON"), L10n.tr("P_PAL_MARKER")]
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 let cardBg = NSColor.controlBackgroundColor.cgColor
                 let winBg = NSColor.windowBackgroundColor.cgColor
-                let sep = NSColor.separatorColor.cgColor
+                let sep = (AccessibilityStyle.increaseContrast ? NSColor.labelColor : .separatorColor).cgColor
                 let accent = NSColor.controlAccentColor.cgColor
                 let dangerFill = NSColor.systemRed.withAlphaComponent(0.16).cgColor
                 let dangerStroke = NSColor.systemRed.cgColor
@@ -443,6 +460,7 @@ final class AnnotationSettingsView: SettingsPage {
                     gv.card.frame = card
                     gv.card.layer?.backgroundColor = cardBg
                     gv.card.layer?.borderColor = sep
+                    gv.card.layer?.borderWidth = AccessibilityStyle.increaseContrast ? 1.5 : 1
 
                     let colors = owner.drafts[g]
                     gv.header.stringValue = "\(titles[g])  (\(colors.count)/\(PaletteEditorView.maxColors))"
@@ -455,6 +473,11 @@ final class AnnotationSettingsView: SettingsPage {
                     let trashFrame = trashRect(g)
                     let canAdd = colors.count < PaletteEditorView.maxColors
                     let canDel = colors.count > PaletteEditorView.minColors
+                    let add = elements[g][PaletteEditorView.maxColors], remove = elements[g].last!
+                    add.rect = addFrame
+                    remove.rect = trashFrame
+                    add.setAccessibilityEnabled(canAdd)
+                    remove.setAccessibilityEnabled(canDel)
                     let trashHot: Bool
                     if case .swatch(let dg, _) = downHit, isDragging, dg == g, dragOverTrash, canDel {
                         trashHot = true
@@ -492,6 +515,12 @@ final class AnnotationSettingsView: SettingsPage {
                         }
                         let isSelected = (owner.selectedGroup == g && owner.selectedIndex == slot) || isDest
                         let c = PaletteEditorView.nsColor(colors[slot])
+                        let item = elements[g][slot]
+                        item.rect = rect
+                        item.setAccessibilityLabel("\(titles[g]) \(slot + 1)")
+                        item.setAccessibilityValue(String(format: "#%06X", colors[slot]))
+                        item.setAccessibilitySelected(isSelected)
+                        children.append(item)
 
                         gv.dots[slot].isHidden = false
                         gv.dots[slot].frame = rect
@@ -502,7 +531,9 @@ final class AnnotationSettingsView: SettingsPage {
                         gv.rings[slot].frame = rect.insetBy(dx: -3, dy: -3)
                         gv.rings[slot].borderColor = accent
                     }
+                    children.append(contentsOf: [add, remove])
                 }
+                setAccessibilityChildren(children)
 
                 if case .swatch(let dg, let di) = downHit, isDragging, owner.drafts[dg].indices.contains(di) {
                     let ghostRect = CGRect(x: dragPoint.x - swatchSide / 2, y: dragPoint.y - swatchSide / 2,
@@ -608,7 +639,12 @@ final class AnnotationSettingsView: SettingsPage {
                 syncLayers()
                 return
             }
-            switch upHit {
+            activate(upHit)
+        }
+
+        private func activate(_ hit: Hit) {
+            guard let owner else { return }
+            switch hit {
             case .swatch(let g, let i):
                 owner.pickColorInteractive(group: g, index: i)
             case .add(let g):
@@ -657,7 +693,9 @@ final class AnnotationSettingsView: SettingsPage {
                 }
             case kVK_Delete, kVK_ForwardDelete:
                 _ = owner.removeColor(group: g, index: idx)
-            case kVK_Space:
+            case kVK_ANSI_Equal, kVK_ANSI_KeypadPlus:
+                activate(.add(group: g))
+            case kVK_Space, kVK_Return, kVK_ANSI_KeypadEnter:
                 owner.pickColorInteractive(group: g, index: idx)
             default:
                 super.keyDown(with: event)

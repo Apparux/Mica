@@ -8,6 +8,7 @@ actor OcrXpcClient: OcrServiceProviding {
     static let shared = OcrXpcClient()
     private let idleTimeoutMs: Int
     private var generation = 0
+    private(set) var nextRequestID: UInt64 = 1
     private var connection: NSXPCConnection?
     private var idleTask: Task<Void, Never>?
     private var pending = [UInt64: (Error) -> Void]()
@@ -55,7 +56,8 @@ actor OcrXpcClient: OcrServiceProviding {
     }
 
     func ping() async throws -> Int32 {
-        try await send(deadline: .now + .seconds(10)) { proxy, _, reply in
+        // A launchd restart after an interrupted request can itself take ten seconds.
+        try await send(deadline: .now + .seconds(15)) { proxy, _, reply in
             proxy.ping { reply(.success($0)) }
         }
     }
@@ -80,7 +82,8 @@ actor OcrXpcClient: OcrServiceProviding {
         while true {
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-            let id = UInt64.random(in: 1...UInt64.max)
+            let id = nextRequestID
+            nextRequestID += 1
             let link = connect()
             let attempt = generation
             let timeout = Task {

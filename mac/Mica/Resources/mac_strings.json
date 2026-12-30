@@ -1,4 +1,16 @@
 {
+    "MAC_NUM_DOWN": [
+        "减小序号", "減小序號", "Decrease number", "番号を減らす", "번호 줄이기", "Diminuer le numéro", "Nummer verringern", "Disminuir número"
+    ],
+    "MAC_NUM_UP": [
+        "增大序号", "增大序號", "Increase number", "番号を増やす", "번호 늘리기", "Augmenter le numéro", "Nummer erhöhen", "Aumentar número"
+    ],
+    "MAC_BOLD": ["粗体", "粗體", "Bold", "太字", "굵게", "Gras", "Fett", "Negrita"],
+    "MAC_ITALIC": ["斜体", "斜體", "Italic", "斜体", "기울임꼴", "Italique", "Kursiv", "Cursiva"],
+    "MAC_UNDERLINE": ["下划线", "底線", "Underline", "下線", "밑줄", "Souligné", "Unterstrichen", "Subrayado"],
+    "MAC_STROKE": ["线宽", "線寬", "Line width", "線幅", "선 두께", "Épaisseur du trait", "Linienstärke", "Grosor de línea"],
+    "MAC_QR_NEXT": ["下一个二维码", "下一個 QR 碼", "Next QR code", "次の QR コード", "다음 QR 코드", "Code QR suivant", "Nächster QR-Code", "Siguiente código QR"],
+    "MAC_AUTO_PAUSE": ["暂停自动滚动", "暫停自動捲動", "Pause auto-scroll", "自動スクロールを一時停止", "자동 스크롤 일시 정지", "Suspendre le défilement automatique", "Automatischen Bildlauf anhalten", "Pausar desplazamiento automático"],
     "MAC_PERM_TITLE": [
         "屏幕录制权限", "螢幕錄製權限", "Screen Recording Permission", "画面収録の許可", "화면 기록 권한",
         "Autorisation d’enregistrer l’écran", "Berechtigung zur Bildschirmaufnahme", "Permiso de grabación de pantalla"

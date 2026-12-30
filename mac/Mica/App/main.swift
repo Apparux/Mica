@@ -2517,7 +2517,7 @@ private extension AnnotationSettingsView.SwatchCanvasView {
         }
     }
 
-    let requiredShortcutKeys = ["⌘1–⌘9", "⌘Z / ⇧⌘Z", "⌘E", "⇧⌘B", "⌘B / ⌘I / ⌘U", "+ / -", "⌫",
+    let requiredShortcutKeys = ["⌘L", "⌘1–⌘9", "⌘Z / ⇧⌘Z", "⌘E", "⇧⌘B", "⌘B / ⌘I / ⌘U", "+ / -", "⌫",
                                 "⌘O", "⇧⌘C", "⇧⌘O", "⌘A", "⇧⌘R", "⇧⌘G", "⌃⇧P"]
     for language in L10n.languages {
         AppConfig.shared.lang = language
@@ -3094,7 +3094,7 @@ MainActor.assumeIsolated {
     app.setActivationPolicy(.accessory)
     if let index = args.firstIndex(of: "--self-test") {
         let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c",
-                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6"]
+                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
@@ -3106,10 +3106,11 @@ MainActor.assumeIsolated {
                 print("S4D_SELF_TEST_OK")
                 exit(0)
             }
-            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6"].contains(test) {
+            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a"].contains(test) {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
+                        if test == "s7a" { try await checkS7A(suite: suite) }
                         if test == "s6" { try await checkS6(suite: suite, desktop: desktop) }
                         if test == "s6c" { try await checkS6C(suite: suite, desktop: desktop) }
                         if test == "s6b" { try await checkS6B(suite: suite) }

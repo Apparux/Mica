@@ -77,9 +77,20 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
                 await onMicrophoneUnavailable?()
             }
         }
-        try Task.checkCancellation()
-        stream = capture
-        try await capture.startCapture()
+        try await Self.startCapture(mixer: mp4?.mixer) {
+            stream = capture
+            try await capture.startCapture()
+        }
+    }
+
+    static func startCapture(mixer: RecordAudioMixer?, _ begin: () async throws -> Void) async throws {
+        do {
+            try Task.checkCancellation()
+            try await begin()
+        } catch {
+            mixer?.stopCapture()
+            throw error
+        }
     }
 
     func updateCursor(_ enabled: Bool) async throws {

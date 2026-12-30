@@ -43,8 +43,10 @@ struct RecordClickRipple {
         guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw CocoaError(.fileWriteUnknown) }
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         let width = CVPixelBufferGetWidth(source), height = CVPixelBufferGetHeight(source)
-        let src = CVPixelBufferGetBaseAddress(source)!, dst = CVPixelBufferGetBaseAddress(buffer)!
         let pitch = CVPixelBufferGetBytesPerRow(source), stride = CVPixelBufferGetBytesPerRow(buffer)
+        guard pitch >= width * 4, stride >= width * 4, CVPixelBufferGetHeight(buffer) >= height,
+              let src = CVPixelBufferGetBaseAddress(source), let dst = CVPixelBufferGetBaseAddress(buffer)
+        else { throw CocoaError(.fileWriteUnknown) }
         for y in 0..<height { memcpy(dst + y * stride, src + y * pitch, width * 4) }
         if active {
             DrawQueue.sync {

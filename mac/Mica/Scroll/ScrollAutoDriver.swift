@@ -13,7 +13,10 @@ struct ScrollAutoDriver {
         static func current(_ windows: [WindowCandidate]) -> Self {
             Self(windows: windows, cursor: CGEvent(source: nil)?.location,
                  flags: CGEventSource.flagsState(.combinedSessionState),
-                 buttons: NSEvent.pressedMouseButtons)
+                 buttons: [CGMouseButton.left, .right, .center].reduce(0) { mask, button in
+                     let down = CGEventSource.buttonState(.combinedSessionState, button: button)
+                     return down ? mask | (1 << button.rawValue) : mask
+                 })
         }
     }
 

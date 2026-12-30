@@ -4,10 +4,10 @@ import AppKit
     private let heading = NSTextField(labelWithString: "")
     private let body = NSTextField(wrappingLabelWithString: "")
     private let status = NSTextField(labelWithString: "")
-    private lazy var grant = NSButton(title: "", target: self, action: #selector(authorize))
-    private lazy var settings = NSButton(title: "", target: self, action: #selector(openSettings))
-    private lazy var recheck = NSButton(title: "", target: self, action: #selector(checkAgain))
-    private lazy var later = NSButton(title: "", target: self, action: #selector(close))
+    private lazy var grant = SettingsButton(title: "", target: self, action: #selector(authorize))
+    private lazy var settings = SettingsButton(title: "", target: self, action: #selector(openSettings))
+    private lazy var recheck = SettingsButton(title: "", target: self, action: #selector(checkAgain))
+    private lazy var later = SettingsButton(title: "", target: self, action: #selector(close))
     private let onRestart: () -> Void
 
     init(onRestart: @escaping () -> Void) {
@@ -16,6 +16,8 @@ import AppKit
                              backing: .buffered, defer: true)
         super.init(window: panel)
         panel.title = "Mica"
+        panel.autorecalculatesKeyViewLoop = true
+        panel.initialFirstResponder = grant
         panel.titlebarAppearsTransparent = true
         panel.titleVisibility = .hidden
         panel.isReleasedWhenClosed = false
@@ -36,6 +38,8 @@ import AppKit
         badge.layer?.cornerRadius = 11
         badge.layer?.backgroundColor = NSColor.systemGray.withAlphaComponent(0.13).cgColor
 
+        AccessibilityStyle.applyChromeContrast(to: badge, cornerRadius: 11)
+        status.setAccessibilityTitleUIElement(heading)
         grant.keyEquivalent = "\r"
         later.keyEquivalent = "\u{1b}"
         let actions = NSStackView(views: [later, settings, grant])

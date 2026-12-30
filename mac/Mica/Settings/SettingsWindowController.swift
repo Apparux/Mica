@@ -1,17 +1,95 @@
 import AppKit
+import Carbon
 
-private final class SettingsWindow: NSWindow {
+class SettingsButton: NSButton {
+    override var acceptsFirstResponder: Bool { isEnabled }
+    override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+    }
+}
+
+class SwatchView: NSView {
+    final class Item: NSAccessibilityElement {
+        private let press: () -> Void
+        private weak var host: NSView?
+        var rect = CGRect.zero
+
+        init(parent: NSView, label: String, press: @escaping () -> Void) {
+            self.press = press
+            self.host = parent
+            super.init()
+            setAccessibilityParent(parent)
+            setAccessibilityEnabled(true)
+            setAccessibilityRole(.button)
+            setAccessibilityLabel(label)
+        }
+
+        override func accessibilityFrame() -> NSRect {
+            guard let host else { return .zero }
+            return NSAccessibility.screenRect(fromView: host, rect: rect)
+        }
+
+        override func accessibilityPerformPress() -> Bool {
+            guard isAccessibilityEnabled() else { return false }
+            press()
+            return true
+        }
+    }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { !isHiddenOrHasHiddenAncestor }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        focusRingType = .exterior
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func keyDown(with event: NSEvent) {
+        if Int(event.keyCode) == kVK_Tab {
+            event.modifierFlags.contains(.shift) ? window?.selectPreviousKeyView(self) : window?.selectNextKeyView(self)
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
+final class SettingsWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
     override func performClose(_ sender: Any?) {
-        if attachedSheet == nil { close() }
+        if let sheet = attachedSheet ?? (sheetParent == nil ? nil : self) {
+            (sheet.contentView as? AnnotationSettingsView.PaletteEditorView)?.dismissColorPanel()
+            sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
+            return
+        }
+        close()
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           event.charactersIgnoringModifiers == "w" {
+        let flags = event.modifierFlags.intersection([.control, .shift, .command, .option])
+        if event.keyCode == kVK_Escape || (flags == .command && event.charactersIgnoringModifiers == "w") {
             performClose(nil)
+            return true
+        }
+        if event.keyCode == kVK_Tab && (flags == .control || flags == [.control, .shift]),
+           attachedSheet == nil, let settings = windowController as? SettingsWindowController {
+            settings.cycle(backward: flags.contains(.shift))
+            return true
+        }
+        if event.keyCode == kVK_Return && firstResponder is SwatchView {
+            firstResponder?.keyDown(with: event)
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -58,6 +136,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.tabbingMode = .disallowed
+        panel.autorecalculatesKeyViewLoop = true
         panel.animationBehavior = .none
         panel.delegate = self
         panel.isOpaque = false
@@ -82,6 +161,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         reload()
     }
 
+    func cycle(backward: Bool) {
+        let all = Tab.allCases
+        let index = all.firstIndex(of: tab)!
+        select(all[(index + (backward ? all.count - 1 : 1)) % all.count])
+    }
+
     private func dismissSheet() {
         guard let sheet = window?.attachedSheet else { return }
         (sheet.contentView as? AnnotationSettingsView.PaletteEditorView)?.dismissColorPanel()
@@ -104,7 +189,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private lazy var closeButton: NSButton = {
-        let button = NSButton(title: "×", target: window, action: #selector(NSWindow.performClose(_:)))
+        let button = SettingsButton(title: "×", target: window, action: #selector(NSWindow.performClose(_:)))
         button.isBordered = false
         button.translatesAutoresizingMaskIntoConstraints = false
         button.font = .systemFont(ofSize: 12)
@@ -120,7 +205,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private lazy var tabs: [NSButton] = {
         let font = NSFont.systemFont(ofSize: 13)
         return Tab.allCases.map { page in
-            let button = NSButton(title: page.label, target: self, action: #selector(selectTab))
+            let button = SettingsButton(title: page.label, target: self, action: #selector(selectTab))
+            button.setAccessibilityRole(.radioButton)
+            button.focusRingType = .exterior
             button.isBordered = false
             button.font = font
             let width = button.widthAnchor.constraint(equalToConstant: 72)
@@ -132,8 +219,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             return button
         }
     }()
-    private lazy var tabStack: NSStackView = {
+    private(set) lazy var tabStack: NSStackView = {
         let stack = NSStackView(views: tabs)
+        stack.setAccessibilityElement(true)
+        stack.setAccessibilityRole(.tabGroup)
         stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
         return stack
@@ -144,6 +233,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func updateTabWidths() {
         for (index, page) in Tab.allCases.enumerated() {
             tabs[index].title = page.label
+            tabs[index].setAccessibilityLabel(page.label)
             tabWidths[index].constant = page.width
         }
     }
@@ -201,6 +291,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             button.layer?.backgroundColor = pageTab == tab ? NSColor.controlAccentColor.cgColor : nil
             button.contentTintColor = pageTab == tab ? .white : .labelColor
             button.setAccessibilitySelected(pageTab == tab)
+            button.setAccessibilityValue(pageTab == tab ? 1 : 0)
         }
         closeButton.setAccessibilityLabel(L10n.tr("TR_CLOSE"))
         panel.setAccessibilityCloseButton(closeButton)
@@ -208,6 +299,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         panel.contentView = page
         panel.setContentSize(CGSize(width: page.rowWidth + 48, height: page.fittingSize.height))
         panel.layoutIfNeeded()
+        let order: [NSView] = [closeButton] + tabs + page.focusControls
+        panel.recalculateKeyViewLoop()
+        for (item, next) in zip(order, Array(order.dropFirst()) + [closeButton]) { item.nextKeyView = next }
+        panel.initialFirstResponder = tabs[Tab.allCases.firstIndex(of: tab)!]
+        panel.makeFirstResponder(panel.initialFirstResponder)
     }
 }
 
@@ -239,7 +335,24 @@ class SettingsPage: NSStackView {
         L10n.tr(key).trimmingCharacters(in: CharacterSet(charactersIn: " :："))
     }
 
+    var focusControls: [NSView] {
+        func controls(_ view: NSView) -> [NSView] {
+            if let stack = view as? NSStackView { return stack.arrangedSubviews.flatMap(controls) }
+            if view is NSButton || view is SwatchView || (view as? NSTextField)?.acceptsFirstResponder == true { return [view] }
+            return []
+        }
+        return controls(self)
+    }
+
     func row(_ leading: NSView, _ trailing: NSView...) {
+        for item in trailing {
+            if let label = leading as? NSTextField, item is NSPopUpButton || item is NSTextField {
+                item.setAccessibilityTitleUIElement(label)
+            }
+            if let check = leading as? NSButton, item is NSPopUpButton {
+                item.setAccessibilityLabel(check.title)
+            }
+        }
         let line = NSStackView(views: [leading, NSView()] + trailing)
         line.alignment = .centerY
         line.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
@@ -255,6 +368,8 @@ class SettingsPage: NSStackView {
 
     func popup(_ items: [String], selected: Int, action: Selector) -> NSPopUpButton {
         let button = SettingsPopup()
+        button.focusRingType = .exterior
+        AccessibilityStyle.redrawOnChange(button)
         button.isBordered = false
         button.alignment = .right
         button.addItems(withTitles: items)
@@ -266,12 +381,14 @@ class SettingsPage: NSStackView {
 
     func actionButton(_ title: String, action: Selector) -> NSButton {
         let button = ActionButton(title: title, target: self, action: action)
+        button.focusRingType = .exterior
+        AccessibilityStyle.redrawOnChange(button)
         button.isBordered = false
         return button
     }
 
     // Keep AppKit's tracking, keyboard and accessibility behavior without caching themed bitmaps.
-    private final class ActionButton: NSButton {
+    private final class ActionButton: SettingsButton {
         override var intrinsicContentSize: NSSize {
             let size = (title as NSString).size(withAttributes: [.font: font!])
             return NSSize(width: ceil(size.width) + 24, height: ceil(size.height) + 8)
@@ -284,7 +401,9 @@ class SettingsPage: NSStackView {
                 NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
                 outline.fill()
             }
-            (isHighlighted ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
+            let edge = AccessibilityStyle.increaseContrast ? NSColor.labelColor : .separatorColor
+            outline.lineWidth = AccessibilityStyle.increaseContrast ? 2 : 1
+            (isHighlighted ? NSColor.controlAccentColor : edge).setStroke()
             outline.stroke()
             let color = isEnabled ? NSColor.labelColor : NSColor.disabledControlTextColor
             let attributes: [NSAttributedString.Key: Any] = [.font: font!, .foregroundColor: color]
@@ -296,6 +415,13 @@ class SettingsPage: NSStackView {
     }
 
     private final class SettingsPopup: NSPopUpButton {
+        override var acceptsFirstResponder: Bool { isEnabled }
+        override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
+        override var focusRingMaskBounds: NSRect { bounds }
+        override func drawFocusRingMask() {
+            NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+        }
+
         override func draw(_ dirtyRect: NSRect) {
             let text = title as NSString
             let color = isEnabled ? NSColor.labelColor : NSColor.disabledControlTextColor
@@ -307,7 +433,7 @@ class SettingsPage: NSStackView {
             text.draw(at: origin, withAttributes: attributes)
 
             let arrow = NSBezierPath()
-            arrow.lineWidth = 1.5
+            arrow.lineWidth = AccessibilityStyle.increaseContrast ? 2 : 1.5
             arrow.lineCapStyle = .round
             arrow.lineJoinStyle = .round
             arrow.move(to: CGPoint(x: x, y: y - 2))
@@ -318,9 +444,13 @@ class SettingsPage: NSStackView {
         }
     }
 
-    private final class Checkbox: NSButton {
+    private final class Checkbox: SettingsButton {
+        override var focusRingMaskBounds: NSRect { NSRect(x: 1, y: floor(bounds.midY) - 7, width: 14, height: 14) }
+        override func drawFocusRingMask() {
+            NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 3, yRadius: 3).fill()
+        }
         override func draw(_ dirtyRect: NSRect) {
-            let box = NSRect(x: 1, y: floor(bounds.midY) - 7, width: 14, height: 14)
+            let box = focusRingMaskBounds
             let shape = NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3)
             if state == .on {
                 NSColor.controlAccentColor.setFill()
@@ -336,7 +466,8 @@ class SettingsPage: NSStackView {
                 check.stroke()
             }
             if state == .off {
-                NSColor.secondaryLabelColor.setStroke()
+                shape.lineWidth = AccessibilityStyle.increaseContrast ? 2 : 1
+                (AccessibilityStyle.increaseContrast ? NSColor.labelColor : .secondaryLabelColor).setStroke()
                 shape.stroke()
             }
             if isHighlighted {
@@ -349,12 +480,16 @@ class SettingsPage: NSStackView {
     }
 
     func option(_ title: String, action: Selector) -> NSButton {
-        Checkbox(checkboxWithTitle: title, target: self, action: action)
+        let button = Checkbox(checkboxWithTitle: title, target: self, action: action)
+        button.focusRingType = .exterior
+        button.setAccessibilityLabel(title)
+        AccessibilityStyle.redrawOnChange(button)
+        return button
     }
 
     func finish() {
         separator()
-        let reset = NSButton(title: L10n.tr("DEFAULTS"), target: self, action: #selector(resetPage))
+        let reset = SettingsButton(title: L10n.tr("DEFAULTS"), target: self, action: #selector(resetPage))
         reset.isBordered = false
         reset.contentTintColor = .linkColor
         addArrangedSubview(reset)

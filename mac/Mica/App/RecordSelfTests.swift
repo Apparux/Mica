@@ -17,7 +17,7 @@ private func recordFootprint() throws -> UInt64 {
     return info.phys_footprint
 }
 
-private func recordFrame(width: Int = 192, height: Int = 108, tick: Int = 0, gradient: Bool = false) throws -> CVPixelBuffer {
+func recordFrame(width: Int = 192, height: Int = 108, tick: Int = 0, gradient: Bool = false) throws -> CVPixelBuffer {
     var buffer: CVPixelBuffer?
     let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]] as CFDictionary
     guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, attributes, &buffer) == 0, let buffer,
@@ -67,7 +67,7 @@ private func recordMarkerPixels(_ image: OwnedImg?, request: RecordRequest) thro
     return (panel, bar)
 }
 
-private func recordPCM(rate: Int, channels: Int, frames: Int, level: Int16, malformed: Bool = false) throws -> CMSampleBuffer {
+func recordPCM(rate: Int, channels: Int, frames: Int, level: Int16, malformed: Bool = false) throws -> CMSampleBuffer {
     let format = AVAudioFormat(commonFormat: channels == 1 ? .pcmFormatInt16 : .pcmFormatFloat32,
                                sampleRate: Double(rate), channels: AVAudioChannelCount(channels),
                                interleaved: channels == 1)!
@@ -505,7 +505,7 @@ private func checkRecordBackpressure(in dir: URL) throws {
     print("PASS first video PTS anchor, pre-video audio dropped, empty/NaN/Inf PCM after anchor, immutable ripple source, dual mix and mute")
 }
 
-@MainActor private func recordingRequest(_ format: RecordFormat, width: Int = 192, height: Int = 108) throws -> RecordRequest {
+@MainActor func recordingRequest(_ format: RecordFormat, width: Int = 192, height: Int = 108) throws -> RecordRequest {
     let screen = NSScreen.screens[0]
     let geometry = DisplayGeometry(screens: NSScreen.screens)
     let display = geometry.toQuartz(screen.frame)
@@ -916,10 +916,10 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
     try await checkS6A(suite: suite)
     try await checkS6B(suite: suite)
     try await checkS6C(suite: suite, desktop: desktop)
-    print("S6_SELF_TEST_OK")
 }
 
-@MainActor func measureS6(_ mode: String, host: AppDelegate? = nil) async throws {
+@MainActor func measureS6(_ mode: String, host: AppDelegate? = nil,
+                          afterSettings: (() async throws -> Void)? = nil) async throws {
     func sample(_ phase: String) async throws {
         print("PHASE=\(phase) pid=\(getpid())")
         fflush(stdout)
@@ -945,7 +945,10 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
                 try autoreleasepool { try produceRecordGIF(in: dir, fps: fps) }
             }
             RecordSessionController.releaseRecordingBuffers()
-            if includeSettings { try autoreleasepool { try exerciseRecordSettings() } }
+            if includeSettings {
+                try autoreleasepool { try exerciseRecordSettings() }
+                try await afterSettings?()
+            }
             print("ROUND=\(round) mp4=15/30/60 audio=48k pause=PASS ripple=PASS gif=10/15 settings=\(includeSettings ? "PASS" : "SKIP")")
             fflush(stdout)
             if includeSettings && round == 1 { try await sample("ROUND1") }

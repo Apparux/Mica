@@ -41,10 +41,12 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         card.material = .popover
         card.state = .active
         card.wantsLayer = true
-        card.layer?.cornerRadius = 16
+        AccessibilityStyle.applyChromeContrast(to: card, cornerRadius: 16)
         card.layer?.masksToBounds = true
         contentView = card
         heading.font = .systemFont(ofSize: 14, weight: .semibold)
+        status.setAccessibilityTitleUIElement(heading)
+        editor.setAccessibilityLabel(heading.stringValue)
         status.font = .systemFont(ofSize: 12)
         status.textColor = .secondaryLabelColor
         table.title = L10n.tr("OCR_TABLE")
@@ -56,6 +58,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
             button.action = #selector(toggle(_:))
         }
         let title = L10n.tr("SC_CANCEL")
+        dismiss.setAccessibilityLabel(title)
         dismiss.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: title)
         dismiss.contentTintColor = .secondaryLabelColor
         dismiss.isBordered = false
@@ -67,7 +70,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         copyButton.action = #selector(copyText)
         copyButton.toolTip = copyButton.title + "  ⌘↩"
         for button in [table, markdown, dismiss, copyButton] {
-            button.refusesFirstResponder = true
+            button.refusesFirstResponder = false
             button.target = self
             card.addSubview(button)
         }
@@ -88,6 +91,10 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         editor.isVerticallyResizable = true
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = editor
+        initialFirstResponder = editor
+        autorecalculatesKeyViewLoop = true
+        table.toolTip = table.title + "  ⌘1"
+        markdown.toolTip = markdown.title + "  ⌘2"
     }
 
     override func becomeKey() {
@@ -105,6 +112,19 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
             let code = Int(event.keyCode)
             let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
             let modified = flags == .command || flags == .control
+            if flags == .command && !table.isHidden && (code == kVK_ANSI_1 || code == kVK_ANSI_2) {
+                let button = code == kVK_ANSI_1 ? table : markdown
+                if button.state != .on { toggle(button) }
+                return
+            }
+            if code == kVK_Tab && (flags == .control || flags == [.control, .shift]) {
+                let controls: [NSView] = [editor, table, markdown, copyButton, dismiss]
+                let available = controls.filter { !$0.isHidden && ($0 as? NSButton)?.isEnabled != false }
+                let index = available.firstIndex { $0 === firstResponder } ?? 0
+                let step = flags.contains(.shift) ? available.count - 1 : 1
+                makeFirstResponder(available[(index + step) % available.count])
+                return
+            }
             if code == kVK_Escape || (modified && code == kVK_ANSI_O) {
                 close()
                 return
@@ -117,7 +137,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         super.sendEvent(event)
     }
 
-    private func place() {
+    func place(beside selection: CGRect) {
         let center = CGPoint(x: selection.midX, y: selection.midY)
         guard let screen = DisplayGeometry.screenUnderPoint(center, in: NSScreen.screens) else { return }
         let visible = screen.visibleFrame
@@ -147,7 +167,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         selection = frame
         board = pasteboard
         if !direct {
-            place()
+            place(beside: frame)
             display(nil)
             orderFrontRegardless()
             makeKey()
@@ -189,7 +209,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         display(output)
     }
 
-    private func display(_ output: OcrTextOutput?) {
+    func display(_ output: OcrTextOutput?) {
         drafts = [.plain: output?.plain ?? ""]
         drafts[.table] = output?.tableTSV
         drafts[.markdown] = output?.markdown
@@ -210,6 +230,8 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         mode = selected
         table.state = mode == .table ? .on : .off
         markdown.state = mode == .markdown ? .on : .off
+        table.setAccessibilitySelected(mode == .table)
+        markdown.setAccessibilitySelected(mode == .markdown)
         let code = mode == .markdown
         let wrap = mode == .plain
         let font: NSFont = code ? .monospacedSystemFont(ofSize: 13, weight: .regular) : .systemFont(ofSize: 14)

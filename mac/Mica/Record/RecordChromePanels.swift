@@ -19,6 +19,7 @@ class RecordPanel: NSPanel {
 
     func install(_ view: NSView, radius: CGFloat = 22) {
         setContentSize(view.frame.size)
+        AccessibilityStyle.applyChromeContrast(to: view, cornerRadius: radius)
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: view.bounds)
             glass.cornerRadius = radius
@@ -97,7 +98,7 @@ final class RecordFramePanel: RecordPanel {
             let color: NSColor = state == .recording ? .systemRed : (state == .paused ? .systemOrange : .systemBlue)
             color.setStroke()
             let path = NSBezierPath(rect: area.insetBy(dx: -1, dy: -1))
-            path.lineWidth = 2
+            path.lineWidth = AccessibilityStyle.selectionBorderWidth(scale: 1)
             if state != .recording { path.setLineDash([6, 4], count: 2, phase: 0) }
             path.stroke()
             guard state == .ready else { return }
@@ -122,6 +123,7 @@ final class RecordFramePanel: RecordPanel {
         self.request = request
         super.init()
         hasShadow = false
+        AccessibilityStyle.redrawOnChange(border)
         contentView = border
         setFrame(request.geometry.toAppKit(request.selection).insetBy(dx: -7, dy: -7), display: true)
     }
@@ -167,6 +169,7 @@ final class RecordCountdownPanel: RecordPanel {
 
     func show(_ seconds: Int, in area: CGRect) {
         counter.title = String(seconds)
+        counter.setAccessibilityValue(L10n.format("C_DELAY_SEC", seconds))
         setFrameOrigin(CGPoint(x: area.midX - 48, y: area.midY - 48))
         orderFrontRegardless()
     }
@@ -202,6 +205,11 @@ final class RecordBarPanel: RecordPanel {
         rate = format == .mp4 ? config.fps : config.gifFPS
         controls.removeAll()
         let row = NSView()
+        row.setAccessibilityElement(true)
+        row.setAccessibilityRole(.toolbar)
+        row.setAccessibilityLabel(L10n.tr("P_RECORD"))
+        status.setAccessibilityLabel(L10n.tr(state == .ready ? "SC_SIZE" : "P_RECORD"))
+        details.setAccessibilityLabel(L10n.tr("P_FORMAT"))
         var x: CGFloat = 12
         func append(_ view: NSView, width: CGFloat) {
             view.frame = CGRect(x: x, y: 7, width: width, height: 30)
@@ -225,11 +233,15 @@ final class RecordBarPanel: RecordPanel {
                      selected: Bool = false, color: NSColor = .systemBlue) {
             let button = button(icon: icon, key: key, scale: request.scale, action: #selector(pressControl), shortcut: shortcut)
             button.tag = action.rawValue
+            button.setAccessibilitySelected(action == .pause ? state == .paused : selected && action != .start && action != .stop)
             if selected {
                 button.contentTintColor = .white
                 button.layer?.backgroundColor = color.cgColor
             }
-            if action == .countdown { button.title = "\(config.countdown)s" }
+            if action == .countdown {
+                button.title = "\(config.countdown)s"
+                button.setAccessibilityValue(L10n.format("C_DELAY_SEC", config.countdown))
+            }
             if action == .highlight {
                 button.image = NSImage(systemSymbolName: "cursorarrow.click", accessibilityDescription: button.toolTip)
                 button.isEnabled = config.cursor
@@ -290,7 +302,7 @@ final class RecordBarPanel: RecordPanel {
     }
 
     func update(duration: TimeInterval, bytes: Int) {
-        let dot = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || Int(duration).isMultiple(of: 2) ? "●" : "○"
+        let dot = AccessibilityStyle.reduceMotion || Int(duration).isMultiple(of: 2) ? "●" : "○"
         let text = state == .paused ? L10n.tr("REC_PAUSED") : dot + " REC"
         status.stringValue = text + " " + Self.elapsed(duration)
         details.stringValue = "\(format.rawValue.uppercased()) · \(rate) fps · \(Self.size(bytes))"

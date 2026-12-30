@@ -51,6 +51,10 @@ class AnnotationBar: NSView {
     func finish(height: CGFloat = 40) {
         setFrameSize(CGSize(width: x + 4, height: height))
         row.frame = bounds
+        row.setAccessibilityElement(true)
+        row.setAccessibilityRole(.toolbar)
+        row.setAccessibilityLabel(L10n.tr("P_TOOLBAR"))
+        AccessibilityStyle.applyChromeContrast(to: row, cornerRadius: 20)
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: bounds)
             glass.cornerRadius = 20

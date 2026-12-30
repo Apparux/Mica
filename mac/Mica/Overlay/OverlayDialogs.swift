@@ -22,13 +22,12 @@ import AppKit
         return response == .alertFirstButtonReturn
     }
 
-    func precision(_ rect: CGRect, scale: CGFloat) -> CGRect? {
+    func precisionAlert(values: [Int]) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = L10n.tr("SC_SIZE")
         alert.addButton(withTitle: L10n.tr("OK_BTN"))
         alert.addButton(withTitle: L10n.tr("O_CANCEL_BTN")).keyEquivalent = "\u{1b}"
         let form = NSView(frame: CGRect(x: 0, y: 0, width: 272, height: 112))
-        let values = [rect.minX, rect.minY, rect.width, rect.height].map { Int(($0 * scale).rounded()) }
         for (index, title) in ["X", "Y", "W", "H"].enumerated() {
             let x = CGFloat(index % 2) * 144
             let y = CGFloat(80 - index / 2 * 36)
@@ -39,6 +38,7 @@ import AppKit
             field.stringValue = String(values[index])
             field.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
             field.setAccessibilityLabel(title)
+            field.setAccessibilityTitleUIElement(label)
             form.addSubview(label)
             form.addSubview(field)
         }
@@ -49,9 +49,20 @@ import AppKit
         menu.addItems(withTitles: presets.map { "\($0.0) × \($0.1)" })
         menu.target = self
         menu.action = #selector(selectPreset(_:))
+        menu.setAccessibilityLabel(L10n.tr("SZ_PRESET"))
         form.addSubview(menu)
+        let controls: [NSView] = fields + [menu]
+        for (field, next) in zip(fields, controls.dropFirst()) {
+            field.nextKeyView = next
+        }
         alert.accessoryView = form
         alert.window.initialFirstResponder = fields[0]
+        return alert
+    }
+
+    func precision(_ rect: CGRect, scale: CGFloat) -> CGRect? {
+        let values = [rect.minX, rect.minY, rect.width, rect.height].map { Int(($0 * scale).rounded()) }
+        let alert = precisionAlert(values: values)
         let response = withExtendedLifetime(self) { alert.runModal() }
         guard response == .alertFirstButtonReturn else { return nil }
         let result = fields.enumerated().map { index, field in
