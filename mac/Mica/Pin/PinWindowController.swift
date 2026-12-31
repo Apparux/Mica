@@ -824,6 +824,8 @@ final class PinPanel: NSPanel {
         }
     }
 
+    func runOCR() { copyRecognizedText() }
+
     @objc func copyPin() {
         guard !isClosed else { return }
         let pointSize = CGSize(width: CGFloat(img.raw.w) / originScale,
@@ -831,6 +833,7 @@ final class PinPanel: NSPanel {
         let board = manager?.pasteboard ?? .general
         do {
             try MicaSurface.copyToPasteboard(baseCGImage, pointSize: pointSize, to: board)
+            manager?.onCopy?(baseCGImage)
             contentView.flashHUD(L10n.tr("PIN_COPIED"))
         } catch {
             NSSound.beep()
@@ -934,9 +937,10 @@ final class PinPanel: NSPanel {
         closePin()
     }
 
-    func closePin(preservingEdits: Bool = true) {
+    func closePin(preservingEdits: Bool = true, autoShelf: Bool = true) {
         guard !isClosed else { return }
         isClosed = true
+        if preservingEdits && autoShelf { manager?.onManualClose?(baseCGImage) }
         qrTask?.cancel()
         codes.removeAll()
         resetLiveText()

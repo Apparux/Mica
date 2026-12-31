@@ -13,6 +13,8 @@ enum HotkeyAction: String, CaseIterable {
     case togglePins = "toggle_hotkey"
     case pinThrough = "through_hotkey"
     case record = "record_hotkey"
+    case shelfToggle = "shelf_toggle_hotkey"
+    case shelfAdd = "shelf_add_hotkey"
 }
 
 struct HotkeyBinding: Hashable {

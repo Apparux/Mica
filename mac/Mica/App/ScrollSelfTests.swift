@@ -320,6 +320,7 @@ private func longPicture(across: Bool) throws -> (ScrollCaptureRequest, MmapImag
                            onPin: { _, _, _, _, _, _ in preconditionFailure("unexpected pin") },
                            onSave: { _, _ in throw AnnotationFailure(check: "unexpected save") },
                            onAutoSave: { _, _ in preconditionFailure("unexpected save") },
+                           onShelfOutput: { _ in },
                            onConfirmExit: { false }, showToast: { print("Scroll error \($0) at \($1)") }, onEnd: end)
 }
 

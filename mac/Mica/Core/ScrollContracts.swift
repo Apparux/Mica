@@ -56,6 +56,7 @@ struct ScrollSessionCallbacks {
     let onPin: CapturePinHandler
     let onSave: (CGImage, FileNaming) throws -> Bool
     let onAutoSave: (CGImage, FileNaming) -> Void
+    let onShelfOutput: (CGImage) -> Void
     let onConfirmExit: () -> Bool
     let showToast: (String, CGRect) -> Void
     let onEnd: () -> Void

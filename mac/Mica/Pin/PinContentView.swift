@@ -372,6 +372,7 @@ private final class PinHUDContainerView: NSView {
         if wasResizing {
             controller.settleZoomNow()
         }
+        if !wasResizing { controller.manager?.didDragPin(controller, to: NSEvent.mouseLocation) }
         if let window {
             let local = convert(event.locationInWindow, from: nil)
             isHovered = bounds.contains(local)

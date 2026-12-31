@@ -16,6 +16,9 @@ import AppKit
     private lazy var screenRuler = NSMenuItem()
     private lazy var edgeRuler = NSMenuItem()
     private lazy var crosshair = NSMenuItem()
+    private lazy var shelfToggle = NSMenuItem()
+    private lazy var shelfAdd = NSMenuItem()
+    private lazy var shelfConfig = ShelfConfig.shared
     private lazy var rulerConfig = RulerConfig(defaults: AppConfig.shared.defaults)
     private(set) var edges: EdgeRulerController?
     private(set) var cross: CrosshairOverlayController?
@@ -42,6 +45,7 @@ import AppKit
     }
     var availableUpdate: UpdateRelease? { updateState.release }
     private var pins: PinManager?
+    private var shelf: ShelfControlling?
     private var disabledBeforeRecording: Bool?
     private lazy var quit = NSMenuItem()
     let hotkeys = GlobalHotkeyManager()
@@ -53,6 +57,7 @@ import AppKit
             if self.coordinator.recording?.state == .ready { self.settings?.close() }
             if !self.statusMenu.items.isEmpty { self.refreshMenu() }
         }
+        capture.onActivityChange = { [weak self] in self?.shelf?.updateTrigger() }
         return capture
     }()
     private lazy var guide = PermissionGuideWindowController { [weak self] in self?.restart() }
@@ -68,7 +73,10 @@ import AppKit
         item.button?.setAccessibilityHelp(L10n.tr("TAGLINE"))
 
         statusMenu.delegate = self
-        coordinator.countdown.onChange = { [weak self] in self?.refreshDelay() }
+        coordinator.countdown.onChange = { [weak self] in
+            self?.refreshDelay()
+            self?.shelf?.updateTrigger()
+        }
         coordinator.visiblePinWindowIDs = { [weak self] in self?.pins?.visibleWindowIDs ?? [] }
         coordinator.onPin = { [weak self] img, space, scale, frame, text, codes in
             guard let self else { return }
@@ -76,14 +84,18 @@ import AppKit
             self.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame,
                                                  initialZoom: zoom, text: text, codes: codes)
         }
+        coordinator.onShelfOutput = { [weak self] image in self?.autoShelf(image) }
         item.menu = statusMenu
         NotificationCenter.default.addObserver(self, selector: #selector(refreshMenu),
                                                name: .micaLanguageDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(shelfConfigChanged),
+                                               name: .micaConfigDidChange, object: nil)
         hotkeys.onTrigger = { [weak self] action in self?.handle(action) }
         hotkeys.hasClickThroughPins = { [weak self] in self?.pins?.hasClickThroughPins == true }
         hotkeys.onConflict = { [weak self] keys in self?.warn(keys) }
         hotkeys.registerHotkeys()
         applyRulers()
+        applyShelf()
 
         #if MICA_SELF_TEST
         if let index = args.firstIndex(of: "--measure-s1") {
@@ -201,6 +213,7 @@ import AppKit
         pendingRuler?.cancel()
         edges?.close()
         cross?.close()
+        shelf?.close()
         pins?.closeAll(preservingEdits: false)
     }
 
@@ -223,6 +236,10 @@ import AppKit
         edgeRuler.action = #selector(toggleEdges)
         crosshair.target = self
         crosshair.action = #selector(toggleCrosshair)
+        shelfToggle.target = self
+        shelfToggle.action = #selector(menuToggleShelf)
+        shelfAdd.target = self
+        shelfAdd.action = #selector(menuAddClipboardToShelf)
         privacy.target = self
         privacy.action = #selector(menuPrivacy)
         pin.target = self
@@ -245,7 +262,8 @@ import AppKit
         quit.keyEquivalent = "q"
         menu.items = [screenshot, recognize, quick, delay, privacy, picker, record, pauseRecord, endRecord,
                       pin, restorePins, pinsGroup, .separator(), screenRuler, edgeRuler, crosshair,
-                      .separator(), permission, disable, preferences, update, about, .separator(), quit]
+                      .separator(), shelfToggle, shelfAdd, .separator(), permission, disable, preferences,
+                      update, about, .separator(), quit]
     }
 
     private func title(_ key: String, for action: HotkeyAction) -> String {
@@ -302,7 +320,8 @@ import AppKit
     @objc private func refreshMenu() {
         item.button?.setAccessibilityHelp(L10n.tr("TAGLINE"))
         let state = coordinator.recording?.state
-        for item in [screenshot, recognize, quick, delay, privacy, picker, pin, preferences, record, screenRuler, edgeRuler, crosshair] {
+        for item in [screenshot, recognize, quick, delay, privacy, picker, pin, preferences, record, screenRuler,
+                     edgeRuler, crosshair, shelfToggle, shelfAdd] {
             item.isHidden = coordinator.isScrollActive || state != nil
         }
         record.title = title("P_RECORD", for: .record)
@@ -320,6 +339,10 @@ import AppKit
         edgeRuler.state = edges == nil ? .off : .on
         crosshair.title = L10n.tr("SC_EDGE_CROSS")
         crosshair.state = cross == nil ? .off : .on
+        shelfToggle.title = title("M_SHELF_TOGGLE", for: .shelfToggle)
+        shelfAdd.title = title("M_SHELF_ADD", for: .shelfAdd)
+        shelfToggle.isEnabled = shelfConfig.enabled
+        shelfAdd.isEnabled = shelfConfig.enabled
         pin.title = title("M_PIN", for: .pin)
         refreshDelay()
         refreshPinsSubmenu()
@@ -528,6 +551,12 @@ import AppKit
             return editor
         }
         manager.onConfirmDiscard = OverlayDialogs.confirmExit
+        manager.onManualClose = { [weak self] image in self?.autoShelf(image) }
+        manager.onCopy = { [weak self] image in self?.autoShelf(image) }
+        manager.onDragEnded = { [weak self] pin, point in
+            guard self?.shelf?.dropPin(pin.baseCGImage, at: point) == true else { return }
+            pin.closePin(autoShelf: false)
+        }
         manager.onStateChanged = { [weak self] in
             guard let self else { return }
             self.hotkeys.pinsChanged()
@@ -539,12 +568,51 @@ import AppKit
             return HotkeyBinding(AppConfig.shared[.pinThrough])?.displayString
         }
         manager.onSave = { [weak self] image, quartzCenter in
-            try self?.coordinator.presentSaveDialog(image, quartzCenter: quartzCenter) == true
+            guard let self else { return false }
+            let saved = try self.coordinator.presentSaveDialog(image, quartzCenter: quartzCenter)
+            if saved { self.autoShelf(image) }
+            return saved
         }
         manager.onOpenPreferences = { [weak self] in self?.presentSettings(.pin) }
         pins = manager
         return manager
     }
+
+    private func ensureShelf() -> ShelfControlling {
+        if let shelf { return shelf }
+        let config = shelfConfig
+        let controller = ShelfPanelController(config: config,
+            store: ShelfStore(defaults: AppConfig.shared.defaults, maximum: { config.maximum }),
+            isBusy: { [weak self] in self?.captureBusy ?? true },
+            onPinImage: { [weak self] in _ = self?.ensurePinManager().addImage($0) },
+            onOCRImage: { [weak self] image in
+                guard let pin = self?.ensurePinManager().addImage(image) else { return }
+                pin.runOCR()
+            })
+        shelf = controller
+        return controller
+    }
+
+    private func autoShelf(_ image: CGImage) {
+        guard shelfConfig.enabled, shelfConfig.autoCapture else { return }
+        _ = ensureShelf().add(image)
+    }
+
+    private func applyShelf() {
+        if shelfConfig.enabled { ensureShelf().updateTrigger() }
+        else { shelf?.updateTrigger() }
+    }
+
+    @objc private func shelfConfigChanged(_ notification: Notification) {
+        guard let key = notification.userInfo?["key"] as? String,
+              key.hasPrefix("shelf_") || key == "shelf_defaults" else { return }
+        if key == "shelf_max_items" { shelf?.updateMaximum() }
+        else { applyShelf() }
+        if !statusMenu.items.isEmpty { refreshMenu() }
+    }
+
+    @objc private func menuToggleShelf() { ensureShelf().toggle() }
+    @objc private func menuAddClipboardToShelf() { _ = ensureShelf().addClipboardImage() }
 
     @objc private func menuPinFromPasteboard() {
         ensurePinManager().pinFromPasteboard()
@@ -627,6 +695,14 @@ import AppKit
             return
         }
         switch action {
+        case .shelfToggle:
+            guard shelfConfig.enabled else { return }
+            ensureShelf().toggle()
+            return
+        case .shelfAdd:
+            guard shelfConfig.enabled else { return }
+            _ = ensureShelf().addClipboardImage()
+            return
         case .pin:
             if coordinator.pinActiveOverlayIfNeeded() { return }
             ensurePinManager().pinFromPasteboard()
@@ -656,7 +732,7 @@ import AppKit
         case .ocr: coordinator.performOnSelection(.ocrPanel)
         case .ocrCopy: coordinator.performOnSelection(.ocrCopy)
         case .record: coordinator.toggleRecording()
-        case .pin, .togglePins, .pinThrough: break
+        case .pin, .togglePins, .pinThrough, .shelfToggle, .shelfAdd: break
         }
     }
 

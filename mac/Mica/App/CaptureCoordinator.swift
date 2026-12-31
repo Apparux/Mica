@@ -15,6 +15,11 @@ import os
         RecordSessionController(request: $0, callbacks: $1)
     }
     var onRecordChange: (() -> Void)?
+    var onActivityChange: (() -> Void)?
+    var onShelfOutput: ((CGImage) -> Void)? {
+        get { session.onShelfOutput }
+        set { session.onShelfOutput = newValue }
+    }
     private var afterRecording: (() -> Void)?
     private var scroll: ScrollSessionControlling?
     private var scrollEditor: ScrollEditWindowController?
@@ -55,6 +60,7 @@ import os
             self?.prepareTask = nil
             self?.capture?.cancel()
             self?.capture = nil
+            self?.onActivityChange?()
         }
         session.onSave = { [weak self] image, name in try self?.save(image, name: name) == true }
         session.onAutoSave = { [weak self] image, name in
@@ -86,11 +92,15 @@ import os
         guard recording == nil, !isScrollActive, !isQuickCapturing else { return }
         let callbacks = RecordSessionCallbacks(
             pasteboard: session.pasteboard ?? .general,
-            onState: { [weak self] _ in self?.onRecordChange?() },
+            onState: { [weak self] _ in
+                self?.onRecordChange?()
+                self?.onActivityChange?()
+            },
             onEnd: { [weak self] _ in
                 guard let self else { return }
                 recording = nil
                 onRecordChange?()
+                onActivityChange?()
                 afterRecording?()
                 afterRecording = nil
             },
@@ -98,6 +108,7 @@ import os
         let controller = makeRecording(request, callbacks)
         recording = controller
         controller.start()
+        onActivityChange?()
     }
 
     func toggleRecording() {
@@ -114,10 +125,12 @@ import os
         let callbacks = ScrollSessionCallbacks(
             pasteboard: session.pasteboard ?? .general, makeOcrPanel: { OcrPanelController() },
             onPin: session.onPin!, onSave: session.onSave!, onAutoSave: session.onAutoSave!,
+            onShelfOutput: { [weak self] in self?.onShelfOutput?($0) },
             onConfirmExit: OverlayDialogs.confirmExit, showToast: session.showToast!,
             onEnd: { [weak self] in
                 self?.scroll = nil
                 self?.scrollEditor = nil
+                self?.onActivityChange?()
                 self?.afterScroll?()
                 self?.afterScroll = nil
             }, onOpenEditor: { [weak self] request, picture, callbacks in
@@ -135,6 +148,7 @@ import os
             ScreenCapturer.windowCandidates(includingSelfWindowIDs: chrome.union(pins))
         }
         scroll = controller
+        onActivityChange?()
         controller.start()
     }
 
@@ -210,6 +224,7 @@ import os
                         prepareTask?.cancel()
                         prepareTask = nil
                         capture = nil
+                        onActivityChange?()
                     }
                     return
                 }
@@ -217,6 +232,7 @@ import os
                 NSApp.presentError(error)
             }
         }
+        onActivityChange?()
     }
 
     func performOnSelection(_ action: AnnotationAction) {
@@ -238,13 +254,18 @@ import os
         let date = Date()
         let pinIDs = visiblePinWindowIDs?() ?? []
         isQuickCapturing = true
+        onActivityChange?()
         Task(priority: .high) {
-            defer { isQuickCapturing = false }
+            defer {
+                isQuickCapturing = false
+                onActivityChange?()
+            }
             do {
                 let (snapshot, window) = try await capturer.captureCursorScreen(screen, at: point, geometry: geometry,
                                                                                 visiblePinWindowIDs: pinIDs)
                 let name = FileNaming(defaults: AppConfig.shared.defaults, window: window, date: date)
                 savePNG(snapshot.cgImage, name: name, notifyOn: screen)
+                onShelfOutput?(snapshot.cgImage)
             } catch {
                 QuickToastPanel.show(on: screen, saved: nil)
                 refreshCaptureFilter()

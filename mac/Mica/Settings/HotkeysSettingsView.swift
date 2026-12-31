@@ -15,7 +15,7 @@ final class HotkeysSettingsView: SettingsPage {
         heading.font = .boldSystemFont(ofSize: 13)
         row(heading, SettingsButton(title: title("P_BUILTIN"), target: self, action: #selector(showBuiltIn)))
         let names = ["H_CAPTURE", "H_COPY", "H_QUICK", "H_DELAY", "H_PICK", "H_OCR", "H_OCRCOPY",
-                     "H_PIN", "H_TOGGLE", "H_PIN_THROUGH", "H_RECORD"]
+                     "H_PIN", "H_TOGGLE", "H_PIN_THROUGH", "H_RECORD", "H_SHELF_TOGGLE", "H_SHELF_ADD"]
         for (action, key) in zip(HotkeyAction.allCases, names) {
             let field = HotkeyRecorderControl(label: title(key)) { [config] binding in
                 config[action] = binding?.iniString ?? "none"

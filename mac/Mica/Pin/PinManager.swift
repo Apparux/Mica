@@ -14,6 +14,9 @@ import MicaCore
     var onConfirmDiscard: (() -> Bool)?
     var onOpenPreferences: (() -> Void)?
     var onStateChanged: (() -> Void)?
+    var onManualClose: ((CGImage) -> Void)?
+    var onCopy: ((CGImage) -> Void)?
+    var onDragEnded: ((PinWindowController, CGPoint) -> Void)?
     var throughHotkey: (() -> String?)?
     private(set) var throughHint: NSPanel?
     private var hintTimeout: DispatchWorkItem?
@@ -80,6 +83,23 @@ import MicaCore
         controller.show(makeKey: makeKey)
         onStateChanged?()
         return controller
+    }
+
+    @discardableResult
+    func addImage(_ image: CGImage, at point: CGPoint = NSEvent.mouseLocation) -> PinWindowController? {
+        guard let screen = DisplayGeometry.screenUnderPoint(point, in: NSScreen.screens) ?? NSScreen.screens.first,
+              let converted = MicaSurface.copyToOwnedImg(image) else { return nil }
+        let visible = screen.visibleFrame
+        let fit = min(0.9 * visible.width / CGFloat(image.width), 0.9 * visible.height / CGFloat(image.height))
+        let zoom: Float = fit < 1
+            ? DrawQueue.sync { zoom_limit(Int32(image.width), Int32(image.height), Float(fit)) }
+            : 1
+        let width = max(8, (CGFloat(image.width) * CGFloat(zoom)).rounded())
+        let height = max(8, (CGFloat(image.height) * CGFloat(zoom)).rounded())
+        let x = min(max((point.x - width / 2).rounded(), visible.minX), max(visible.minX, visible.maxX - width))
+        let y = min(max((point.y - height / 2).rounded(), visible.minY), max(visible.minY, visible.maxY - height))
+        return addCapturePin(img: converted.img, colorSpace: converted.colorSpace, originScale: 1,
+                             frame: CGRect(x: x, y: y, width: width, height: height), initialZoom: zoom)
     }
 
     @discardableResult
@@ -240,5 +260,9 @@ import MicaCore
             DrawQueue.sync { DrawQueue.releaseScratch() }
         }
         onStateChanged?()
+    }
+
+    func didDragPin(_ pin: PinWindowController, to point: CGPoint) {
+        onDragEnded?(pin, point)
     }
 }

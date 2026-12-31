@@ -77,7 +77,7 @@ if build.count("-DMICA_SELF_TEST") != 1:
     sys.exit("Mac rules: unexpected self-test define")
 print(f"Self-test isolation OK: {len(tests)} files, release + selftest.noindex")
 
-features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings", "Ruler")
+features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings", "Ruler", "Shelf")
 folders = {p.name for p in Path("Mica").iterdir() if p.is_dir()}
 if folders != set(features) | {"App", "Core", "Resources"}:
     sys.exit(f"Mac rules: unexpected Mica folders: {sorted(folders)}")

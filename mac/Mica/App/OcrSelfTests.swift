@@ -131,8 +131,8 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
                           defaults.object(forKey: "privacy_whole_line") == nil, "OCR settings loaded at startup")
     try requireAnnotation(HotkeyAction.allCases.map(\.rawValue) ==
                           ["hotkey", "copy_hotkey", "quick_hotkey", "delay_hotkey", "pick_hotkey",
-                           "ocr_hotkey", "ocr_copy_hotkey", "pin_hotkey", "toggle_hotkey", "through_hotkey", "record_hotkey"],
-                          "eleven hotkey actions")
+                           "ocr_hotkey", "ocr_copy_hotkey", "pin_hotkey", "toggle_hotkey", "through_hotkey", "record_hotkey",
+                           "shelf_toggle_hotkey", "shelf_add_hotkey"], "thirteen hotkey actions")
 
     let settings = SettingsWindowController()
     defer { settings.close() }
@@ -204,8 +204,8 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     for action in HotkeyAction.allCases { config[action] = "Cmd+R" }
     hotkeys.resetPage()
     try requireAnnotation(HotkeyAction.allCases.map { config[$0] } ==
-                          ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none", "none"],
-                          "eleven hotkey reset defaults")
+                          ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none", "none", "none", "none"],
+                          "thirteen hotkey reset defaults")
 
     let builtIn = HotkeysSettingsView.builtInShortcuts()
     for key in ["⌘O", "⇧⌘C", "⇧⌘O", "⌘A"] {

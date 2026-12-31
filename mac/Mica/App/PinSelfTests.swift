@@ -1414,8 +1414,8 @@ private func selfCPUTimeSeconds() -> Double {
     settings.select(.pin)
     let page = win.contentView as! PinSettingsView
     let buttons = page.arrangedSubviews.compactMap { $0 as? NSButton }
-    try requirePin(buttons.map(\.title) == ["G_PIN_TOP", "G_PIN_FRAME", "DEFAULTS"].map { L10n.tr($0) },
-                   "only top, frame and reset")
+    try requirePin(buttons.map(\.title) == ["G_PIN_TOP", "G_PIN_FRAME", "G_SHELF_ENABLED", "G_SHELF_AUTO", "DEFAULTS"]
+                   .map { L10n.tr($0) }, "pin and shelf settings")
     for x in [180, 370] {
         manager.addCapturePin(img: makePatternOwnedImg(width: 160, height: 100),
                               colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!, originScale: 1,
@@ -1437,11 +1437,11 @@ private func selfCPUTimeSeconds() -> Double {
     try requirePin(buttons.prefix(2).allSatisfy { $0.state == .on }, "menu to settings")
     pin.toggleFrame()
     pin.toggleTopAll()
-    try press(buttons[2])
+    try press(buttons[buttons.count - 1])
     try requirePin(manager.pins.allSatisfy { $0.panel.level == .floating && $0.panel.hasShadow &&
                                             $0.currentBorderWidth > 0 } && buttons.prefix(2).allSatisfy { $0.state == .on },
                    "reset all pins")
-    print("PASS 9 pages × 8 languages \(widths.joined(separator: " ")) pt, pin settings ↔ menus, reset, no text/shelf controls")
+    print("PASS 9 pages × 8 languages \(widths.joined(separator: " ")) pt, pin/shelf settings, menus and reset")
 }
 
 @MainActor private func checkPinBars(_ manager: PinManager, desktop: Bool) async throws {

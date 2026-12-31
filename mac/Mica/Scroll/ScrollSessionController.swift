@@ -33,10 +33,15 @@ extension ScrollSessionCallbacks {
         guard let image = picture.image(space: space) else { throw CocoaError(.fileReadUnknown) }
         if action == .save {
             NSApp.activate()
-            return try onSave(image, name)
+            let saved = try onSave(image, name)
+            if saved { onShelfOutput(image) }
+            return saved
         }
         let size = CGSize(width: CGFloat(picture.width) / request.scale, height: CGFloat(picture.height) / request.scale)
-        if action == .copy { try MicaSurface.copyToPasteboard(image, pointSize: size, to: pasteboard) }
+        if action == .copy {
+            try MicaSurface.copyToPasteboard(image, pointSize: size, to: pasteboard)
+            onShelfOutput(image)
+        }
         if action == .pin {
             let source = request.geometry.toAppKit(request.selection)
             let screen = NSScreen.screens.first { $0.displayID == request.displayID }
@@ -50,7 +55,10 @@ extension ScrollSessionCallbacks {
             let frame = CGRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
             onPin(try picture.owned(), space, request.scale, frame, nil, nil)
         }
-        if defaults.bool(forKey: "also_save") { onAutoSave(image, name) }
+        if defaults.bool(forKey: "also_save") {
+            onAutoSave(image, name)
+            if action != .copy { onShelfOutput(image) }
+        }
         return true
     }
 }

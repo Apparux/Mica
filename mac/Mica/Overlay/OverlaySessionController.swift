@@ -48,6 +48,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     var pasteboard: NSPasteboard?
     var onSave: ((CGImage, FileNaming) throws -> Bool)?
     var onAutoSave: ((CGImage, FileNaming) -> Void)?
+    var onShelfOutput: ((CGImage) -> Void)?
     var onPin: CapturePinHandler?
     var onRecord: ((RecordRequest) -> Void)?
     var onLongCapture: ((ScrollCaptureRequest) -> Void)?
@@ -1155,6 +1156,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         do {
             let crop = try output(selection)
             let saved = try onSave(crop.image, naming(for: selection))
+            if saved { onShelfOutput?(crop.image) }
             endDialog(finish: saved)
         } catch {
             NSApp.presentError(error)
@@ -1167,6 +1169,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         do {
             let crop = try output(selection)
             try MicaSurface.copyToPasteboard(crop.image, pointSize: crop.pointSize, to: pasteboard ?? .general)
+            onShelfOutput?(crop.image)
             if AppConfig.shared.defaults.bool(forKey: "also_save") { onAutoSave?(crop.image, naming(for: selection)) }
             teardown()
         } catch {

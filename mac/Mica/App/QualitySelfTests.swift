@@ -179,6 +179,7 @@ import MicaOCRProtocol
     var frame = CGRect.zero
     let callbacks = ScrollSessionCallbacks(pasteboard: board, makeOcrPanel: { OcrPanelController() },
         onPin: { _, _, _, rect, _, _ in frame = rect }, onSave: { _, _ in false }, onAutoSave: { _, _ in },
+        onShelfOutput: { _ in },
         onConfirmExit: { false }, showToast: { _, _ in }, onEnd: {})
     let pasted = try callbacks.output(.pin, picture: MmapImageBuffer(width: 1, height: 32_000)!, request: adjusted)
     try requireAnnotation(pasted && frame.width >= 1 && frame.height >= 1, "L08 skinny pin")
@@ -712,6 +713,7 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
             picture: MmapImageBuffer(width: request.width, height: request.height)!,
             callbacks: ScrollSessionCallbacks(pasteboard: board, makeOcrPanel: { ocr },
                 onPin: { _, _, _, _, _, _ in }, onSave: { _, _ in false }, onAutoSave: { _, _ in },
+                onShelfOutput: { _ in },
                 onConfirmExit: { false }, showToast: { _, _ in }, onEnd: {}))
         inspect(editor.window!.contentView!, "scroll editor")
         editor.canvas.startCrop()

@@ -8,7 +8,7 @@
 
 - `src/shared/` 的算法由 Windows 与 macOS 共用，Release 和 Debug 的 57 项基准已在 Apple Silicon Mac 上核对。
 - macOS 版使用 Swift 5、AppKit 与 Vision，部署目标为 macOS 14+、Apple Silicon。命令行构建使用 Apple Command Line Tools，`mac/Mica.xcodeproj` 与 scheme 仍待安装 `Xcode.app` 后补齐。
-- S1–S7 的自动化回归和 DMG 打包脚本已在 macOS 27.3.1 实测。跨 macOS 版本、固定签名、公证和真实应用的人工复核见[开发路线](mac-roadmap.md)的 S7 记录。
+- S1–S8-A 的自动化回归和 DMG 打包脚本已在 macOS 27.3.1 实测。跨 macOS 版本、固定签名、公证和真实应用的人工复核见[开发路线](mac-roadmap.md)的 S7 与 S8-A 记录。
 
 ## 安装与权限
 
@@ -214,7 +214,7 @@ scroll_auto_start(&a, 1, 是否指定横向)
 
 ## 平台相关实现与 Windows 参照
 
-右列是 Windows 版的对应代码，用来查交互细节和边界情况。截图记录、贴图架、标尺、翻译和命令行目前仅限 Windows。
+右列是 Windows 版的对应代码，用来查交互细节和边界情况。macOS 已实现贴图架、标尺、边缘刻度和十字线。截图记录、翻译和命令行仍仅限 Windows。
 
 | 功能 | 参照 |
 | --- | --- |

@@ -331,6 +331,153 @@ import MicaCore
     print("PASS shared ruler geometry, screen pixels, isolated displays, click-through panels, one-shot HUD fallback and teardown")
 }
 
+@MainActor func checkS8A3(suite: String, desktop: Bool = false) async throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer {
+        if let saved { defaults.setPersistentDomain(saved, forName: suite) }
+        else { defaults.removePersistentDomain(forName: suite) }
+    }
+
+    let config = ShelfConfig(defaults: defaults)
+    let keys = defaults.persistentDomain(forName: suite)?.keys ?? Dictionary<String, Any>().keys
+    try requireAnnotation(config.enabled && !config.autoCapture && config.maximum == 24 &&
+                          !keys.contains("shelf_enabled") && !keys.contains("shelf_auto_capture") &&
+                          !keys.contains("shelf_max_items"), "lazy shelf defaults")
+    try requireAnnotation(AppConfig.shared[.shelfToggle] == "none" && AppConfig.shared[.shelfAdd] == "none",
+                          "shelf hotkeys default to none")
+    config.maximum = 4
+    try requireAnnotation(config.maximum == 5, "shelf minimum clamp")
+    config.maximum = 101
+    try requireAnnotation(config.maximum == 100, "shelf maximum clamp")
+    config.maximum = 5
+
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Mica-S8A-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let pixels = OwnedImg(width: 96, height: 48)!
+    DrawQueue.sync {
+        for y in 0..<48 {
+            for x in 0..<96 { pixels.raw.px[y * 96 + x] = 0xff3270d5 }
+        }
+    }
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    let image = MicaSurface.makeCGImage(from: pixels, colorSpace: colorSpace)!
+    let firstSaveDirectory = directory.appendingPathComponent("save-one", isDirectory: true)
+    let nextSaveDirectory = directory.appendingPathComponent("save-two", isDirectory: true)
+    defaults.set(firstSaveDirectory.path, forKey: "save_dir")
+    let changingStore = ShelfStore(defaults: defaults, maximum: { config.maximum })
+    guard let firstSaved = changingStore.add(image) else { throw AnnotationFailure(check: "initial save directory") }
+    defaults.set(nextSaveDirectory.path, forKey: "save_dir")
+    guard let nextSaved = changingStore.add(image) else { throw AnnotationFailure(check: "updated save directory") }
+    try requireAnnotation(firstSaved.url.deletingLastPathComponent() == firstSaveDirectory.appendingPathComponent("Shelf") &&
+                          nextSaved.url.deletingLastPathComponent() == nextSaveDirectory.appendingPathComponent("Shelf") &&
+                          FileManager.default.fileExists(atPath: firstSaved.url.path),
+                          "new shelf writes follow save directory changes")
+
+    let store = ShelfStore(directory: directory, defaults: defaults, maximum: { config.maximum })
+    for _ in 0..<6 {
+        try requireAnnotation(store.add(image) != nil, "write real PNG shelf item")
+    }
+    try requireAnnotation(store.count == 5 && store.items.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) },
+                          "LRU maximum and on-disk PNGs")
+    guard let thumbnail = store.thumbnail(for: store.items[0]),
+          let cachedThumbnail = store.thumbnail(for: store.items[0]) else {
+        throw AnnotationFailure(check: "real PNG thumbnail")
+    }
+    try requireAnnotation(thumbnail === cachedThumbnail, "thumbnail cache reuse")
+    store.releaseThumbnails()
+    let clearDirectory = directory.appendingPathComponent("clear", isDirectory: true)
+    let clearStore = ShelfStore(directory: clearDirectory, defaults: defaults, maximum: { config.maximum })
+    guard let clearedItem = clearStore.add(image) else { throw AnnotationFailure(check: "clear all item") }
+    clearStore.clear()
+    try requireAnnotation(clearStore.count == 0 && !FileManager.default.fileExists(atPath: clearedItem.url.path),
+                          "clear all deletes files immediately")
+    let restoredStore = ShelfStore(directory: directory, defaults: defaults, maximum: { config.maximum })
+    try requireAnnotation(restoredStore.count == 5 && restoredStore.image(for: restoredStore.items[0])?.size == NSSize(width: 96, height: 48),
+                          "disk reload and PNG decoding")
+    let removed = restoredStore.items.last!
+    restoredStore.remove(removed, after: 30)
+    try requireAnnotation(restoredStore.count == 4 && FileManager.default.fileExists(atPath: removed.url.path),
+                          "drag grace period preserves file")
+    restoredStore.remove(removed)
+    try await Task.sleep(for: .milliseconds(40))
+    try requireAnnotation(!FileManager.default.fileExists(atPath: removed.url.path), "cancelable delayed deletion")
+
+    guard !NSScreen.screens.isEmpty else { throw AnnotationFailure(check: "shelf test requires a display") }
+    var busy = false
+    var fullscreen = false
+    let trigger = ShelfEdgeTrigger(enabled: { config.enabled }, itemCount: { restoredStore.count }, busy: { busy },
+                                   fullscreen: { fullscreen }, onEnter: { _ in })
+    defer { trigger.close() }
+    try requireAnnotation(trigger.isActive && trigger.regions.count == NSScreen.screens.count,
+                          "one tracking area per available screen")
+    config.enabled = false
+    trigger.update()
+    try requireAnnotation(!trigger.isActive, "trigger removed when shelf is disabled")
+    config.enabled = true
+    trigger.update()
+    try requireAnnotation(trigger.isActive, "trigger restored when shelf is enabled")
+    for screen in NSScreen.screens {
+        guard let region = trigger.regions.first(where: { $0.intersects(screen.frame) }) else {
+            throw AnnotationFailure(check: "missing shelf trigger region for \(screen.localizedName) frame=\(screen.frame) regions=\(trigger.regions)")
+        }
+        let menuBar = CGRect(x: screen.frame.minX, y: screen.visibleFrame.maxY, width: screen.frame.width,
+                             height: screen.frame.maxY - screen.visibleFrame.maxY)
+        let auxiliary = [screen.auxiliaryTopLeftArea, screen.auxiliaryTopRightArea].compactMap { $0 }
+        try requireAnnotation(screen.visibleFrame.contains(region) && !region.intersects(menuBar) &&
+                              !auxiliary.contains(where: { $0.intersects(region) }),
+                              "trigger avoids menu bar and notch regions on \(screen.localizedName)")
+    }
+    busy = true
+    trigger.update()
+    try requireAnnotation(!trigger.isActive, "trigger removed during active capture")
+    busy = false
+    fullscreen = true
+    trigger.update()
+    try requireAnnotation(!trigger.isActive, "trigger removed for fullscreen frontmost app")
+    fullscreen = false
+    trigger.update()
+
+    config.maximum = 6
+    var restored = 0
+    var recognized = 0
+    let board = NSPasteboard.withUniqueName()
+    try MicaSurface.copyToPasteboard(image, pointSize: CGSize(width: 96, height: 48), to: board)
+    let shelf = ShelfPanelController(config: config, store: restoredStore, isBusy: { busy },
+                                     onPinImage: { restored += $0.width == 96 ? 1 : 0 },
+                                     onOCRImage: { recognized += $0.height == 48 ? 1 : 0 })
+    defer { shelf.close() }
+    try requireAnnotation(shelf.addClipboardImage(from: board) && shelf.itemCount == 5 && shelf.isVisible,
+                          "decode clipboard image and reveal shelf panel")
+    shelf.restoreItem(restoredStore.items[0])
+    shelf.recognizeItem(restoredStore.items[0])
+    try requireAnnotation(restored == 1 && recognized == 1, "restore and OCR handoff")
+    guard let region = shelf.triggerRegions.first else { throw AnnotationFailure(check: "active shelf trigger region") }
+    try requireAnnotation(shelf.dropPin(image, at: CGPoint(x: region.midX, y: region.midY)) && shelf.itemCount == 6,
+                          "drop pin onto top-edge shelf")
+    config.maximum = 5
+    shelf.updateMaximum()
+    try requireAnnotation(shelf.itemCount == 5, "maximum change immediately prunes the shelf")
+    shelf.toggle()
+    try requireAnnotation(!shelf.isVisible, "hide shelf panel")
+    if desktop {
+        try requireAnnotation(shelf.triggerRegions.count == NSScreen.screens.count,
+                              "desktop trigger spans all connected displays")
+    }
+    print("PASS lazy shelf config, real PNG LRU/reload, cancellable 30 s drag grace, safe event triggers, clipboard, restore, OCR handoff and drag-in")
+}
+
+@MainActor func checkS8A(suite: String, desktop: Bool = false) async throws {
+    try checkS8A1(suite: suite)
+    try await checkS8A2(suite: suite, desktop: desktop)
+    try await checkS8A3(suite: suite, desktop: desktop)
+    let settings = SettingsWindowController()
+    defer { settings.close() }
+    _ = try checkSettingsLayout(settings)
+    print("PASS 9 preference pages across all eight languages without clipping")
+}
+
 @MainActor private func checkRulerDesktop(_ delegate: AppDelegate) async throws {
     try requireAnnotation(PermissionState.granted, "desktop ruler verification needs screen recording permission")
     let coordinator = delegate.coordinator
