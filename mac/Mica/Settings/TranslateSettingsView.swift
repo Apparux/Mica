@@ -24,6 +24,16 @@ import AppKit
     private var saveButton = NSButton()
     private var defaultButton = NSButton()
     private var testButton = NSButton()
+    private var testTask: Task<Void, Never>?
+    private var testGeneration = 0
+
+#if MICA_SELF_TEST
+    var s8bDeleteEnabled: Bool { deleteButton.isEnabled }
+    var s8bTestRunning: Bool { testTask != nil }
+    var s8bTestEnabled: Bool { testButton.isEnabled }
+    var s8bStatusText: String { status.stringValue }
+    var s8bTestButton: NSButton { testButton }
+#endif
 
     init(store: TranslateSettingsProviding?, onHotkeys: @escaping () -> Void) {
         self.store = store
@@ -153,6 +163,16 @@ import AppKit
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit {
+        testTask?.cancel()
+        testGeneration += 1
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { cancelServiceTest() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     func selectService(_ id: Int) {
         guard let store, store.service(id) != nil else { return }
         if let item = servicePopup.itemArray.first(where: { ($0.representedObject as? Int) == id }) {
@@ -280,9 +300,26 @@ import AppKit
     }
     @objc private func setDefaultFromButton() { do { try setDefaultCurrent() } catch { status.stringValue = L10n.tr("TR_CONFIG_ERROR") } }
     @objc private func testServiceFromButton() {
-        Task {
-            do { _ = try await testCurrent() }
-            catch { status.stringValue = L10n.tr("TR_CONFIG_ERROR") }
+        cancelServiceTest()
+        guard let store, selectedServiceID != nil else { return }
+        do {
+            let service = try editedService()
+            let key = clearKey.state == .on ? "" : keyField.stringValue.isEmpty ? nil : keyField.stringValue
+            let generation = testGeneration
+            status.stringValue = L10n.tr("TR_WORKING")
+            testButton.isEnabled = false
+            testTask = Task { [weak self, store] in
+                let result = await store.test(service, key: key)
+                guard !Task.isCancelled, let self, self.testGeneration == generation else { return }
+                self.testTask = nil
+                self.testButton.isEnabled = self.selectedServiceID != nil
+                guard self.selectedServiceID == service.id else { return }
+                let message = result.code == .ok ? result.text : L10n.tr(result.code.messageKey)
+                self.status.stringValue = message + String(format: " · %.0f ms", result.elapsedMilliseconds)
+                self.status.toolTip = self.status.stringValue
+            }
+        } catch {
+            status.stringValue = L10n.tr((error as? TranslateErrorCode)?.messageKey ?? "TR_CONFIG_ERROR")
         }
     }
     @objc private func openHotkeys() { onHotkeys() }
@@ -322,6 +359,7 @@ import AppKit
     }
 
     private func loadSelectedService() {
+        cancelServiceTest()
         status.toolTip = nil
         authPopup.removeAllItems()
         guard let store, let id = selectedServiceID, let service = store.service(id) else {
@@ -361,6 +399,7 @@ import AppKit
 
     private func updateFieldAvailability(_ service: TranslateService) {
         duplicateButton.isEnabled = service.kind != .google
+        deleteButton.isEnabled = TranslateServiceID.custom.contains(service.id)
         keyField.isEnabled = service.usesCredential
         clearKey.isEnabled = service.isCustomEndpoint || service.usesCredential
         endpointField.isEnabled = service.isCustomEndpoint
@@ -370,6 +409,12 @@ import AppKit
         authPopup.isEnabled = service.isCustomEndpoint
         headerField.isEnabled = service.isCustomEndpoint && authPopup.indexOfSelectedItem == 2
         optionsText.isEditable = service.isCustomEndpoint
+    }
+
+    private func cancelServiceTest() {
+        testTask?.cancel()
+        testTask = nil
+        testGeneration += 1
     }
 
     private func setControlsEnabled(_ enabled: Bool) {

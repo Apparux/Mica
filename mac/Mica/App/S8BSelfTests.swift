@@ -250,10 +250,6 @@ private final class TranslateRequestCounter {
                           FileManager.default.temporaryDirectory.standardizedFileURL.path, "isolated translation store")
     let storedText = String(data: try Data(contentsOf: storePath), encoding: .utf8) ?? ""
     try requireAnnotation(!storedText.contains("s8b1-") && !storedText.contains("secret"), "no secret in translation JSON")
-    try store.delete(18)
-    try requireAnnotation(store.preferences.defaultServiceID == -1 &&
-                          store.service(0)?.kind == .google,
-                          "deleting default does not select Google")
 
     let youdao = TranslateService(id: 19, kind: .youdao, name: "Youdao", endpoint: "https://openapi.youdao.com/api",
                                   model: "", account: "app-key", authHeader: "", optionsJSON: "{}", timeout: 3)
@@ -272,6 +268,26 @@ private final class TranslateRequestCounter {
         TranslateService(id: 0, kind: .google, name: "Google", endpoint: "https://translate.googleapis.com/translate_a/single", model: "", account: "", authHeader: "", optionsJSON: "{}", timeout: 3),
         youdao, baidu, azure, customChat, customHTTP
     ]
+    let builtInIDs = [18, 0, 19, 20, 21]
+    for id in builtInIDs {
+        do {
+            try store.delete(id)
+            throw AnnotationFailure(check: "store deleted built-in service \(id)")
+        } catch let error as TranslateErrorCode {
+            try requireAnnotation(error == .config && store.service(id) != nil,
+                                  "store preserves built-in service \(id)")
+        }
+    }
+    var customDeleteService = customHTTP
+    customDeleteService.id = 3
+    customDeleteService.name = "Custom delete"
+    try store.save(customDeleteService, key: "", clear: true)
+    try store.setDefault(serviceID: customDeleteService.id, source: "auto", target: "zh-CN")
+    try store.delete(customDeleteService.id)
+    try requireAnnotation(store.preferences.defaultServiceID == -1 &&
+                          builtInIDs.allSatisfy { store.service($0) != nil } &&
+                          store.service(0)?.kind == .google && store.service(18)?.kind == .index,
+                          "deleting default custom service preserves built-ins and selects no fallback")
     let translatedJSON = Data("{\"choices\":[{\"message\":{\"content\":\"translated\"}}]}".utf8)
     for service in services {
         TranslateURLProtocol.configure { request in
@@ -488,7 +504,11 @@ private final class TranslateRequestCounter {
 
 @MainActor func checkS8B2(suite: String) async throws {
     let oldProtocol = TranslateClient.testProtocolClass
+    let oldObserveSession = TranslateClient.observeSession
+    var settingsSessions = [WeakUpdateSession]()
+    TranslateClient.observeSession = { settingsSessions.append(WeakUpdateSession($0)) }
     defer { TranslateClient.testProtocolClass = oldProtocol }
+    defer { TranslateClient.observeSession = oldObserveSession }
     TranslateClient.testProtocolClass = TranslateURLProtocol.self
     let config = AppConfig.shared
     let previousLanguage = config.lang
@@ -506,6 +526,19 @@ private final class TranslateRequestCounter {
     try settings.createService(kind: .httpJSON)
     let customID = store.preferences.services.first { $0.kind == .httpJSON }?.id
     try requireAnnotation(customID != nil && store.service(customID!)?.name == "HTTP JSON", "HTTP service creation")
+    for id in [18, 0, 19, 20, 21] {
+        settings.selectService(id)
+        try requireAnnotation(!settings.s8bDeleteEnabled, "UI disables deletion of built-in service \(id)")
+        do {
+            try store.delete(id)
+            throw AnnotationFailure(check: "store deleted built-in service \(id)")
+        } catch let error as TranslateErrorCode {
+            try requireAnnotation(error == .config && store.service(id) != nil,
+                                  "store preserves built-in service \(id)")
+        }
+    }
+    settings.selectService(customID!)
+    try requireAnnotation(settings.s8bDeleteEnabled, "UI enables deletion of custom service")
     guard let auth = settings.focusControls.compactMap({ $0 as? NSPopUpButton }).first(where: { $0.itemTitles.contains("Bearer") }) else {
         throw AnnotationFailure(check: "custom service authentication picker")
     }
@@ -531,8 +564,12 @@ private final class TranslateRequestCounter {
     try requireAnnotation(copiedID != nil && !store.hasSavedKey(serviceID: copiedID!), "duplicate omits saved key")
     try store.save(store.service(copiedID!)!, key: "s8b2-delete-secret")
     settings.selectService(copiedID!)
+    try settings.setDefaultCurrent()
     try settings.deleteCurrent()
-    try requireAnnotation(store.service(copiedID!) == nil && !store.hasSavedKey(serviceID: copiedID!), "delete removes service and key")
+    try requireAnnotation(store.service(copiedID!) == nil && !store.hasSavedKey(serviceID: copiedID!) &&
+                          store.preferences.defaultServiceID == -1 &&
+                          [18, 0, 19, 20, 21].allSatisfy { store.service($0) != nil },
+                          "delete default custom service removes its key and does not select a built-in")
     settings.selectService(18)
     try settings.setDefaultCurrent()
     try requireAnnotation(store.preferences.defaultServiceID == 18, "default service selection")
@@ -637,11 +674,33 @@ private final class TranslateRequestCounter {
         }
         try requireAnnotation(item.target === delegate && item.action != nil, "translation menu action \(key)")
     }
+    guard let menuCaptureIndex = delegate.statusMenu.items.firstIndex(where: {
+        $0.title == L10n.tr("TR_CAPTURE")
+    }) else { throw AnnotationFailure(check: "capture translation menu item") }
+    let menuCapture = delegate.statusMenu.items[menuCaptureIndex]
+    try requireAnnotation(menuCapture.action == AppDelegate.s8bMenuCaptureSelector &&
+                          (menuCapture.representedObject as? HotkeyAction) == .translateCapture,
+                          "screenshot translation menu uses delayed capture dispatch")
+    var dispatchedAction: HotkeyAction?
+    var dispatchedAfter: Duration?
+    let menuStarted = ContinuousClock.now
+    delegate.s8bMenuCaptureObserver = { action, _ in
+        dispatchedAction = action
+        dispatchedAfter = menuStarted.duration(to: .now)
+    }
+    delegate.statusMenu.performActionForItem(at: menuCaptureIndex)
+    try await Task.sleep(for: .milliseconds(100))
+    try requireAnnotation(dispatchedAction == nil, "screenshot translation menu waits for menu dismissal")
+    try await Task.sleep(for: .milliseconds(140))
+    try requireAnnotation(dispatchedAction == .translateCapture &&
+                          dispatchedAfter.map { $0 >= .milliseconds(180) } == true,
+                          "screenshot translation menu dispatches after 180 ms")
 
     let board = NSPasteboard.withUniqueName()
     defer {
         board.releaseGlobally()
         delegate.translateWindow?.close()
+        delegate.s8bMenuCaptureObserver = nil
         NSStatusBar.system.removeStatusItem(delegate.item)
     }
     board.setString("snapshot only", forType: .string)
@@ -712,7 +771,61 @@ private final class TranslateRequestCounter {
     }
     for issue in issues { print("LAYOUT ISSUE \(issue)") }
     try requireAnnotation(issues.isEmpty, "settings localization issues=\(issues.count)")
-    try store.delete(18)
+    settingsWindow.select(.translate)
+    guard let cancellationView = window.contentView as? TranslateSettingsView else {
+        throw AnnotationFailure(check: "settings test-service page")
+    }
+    let testButton = cancellationView.s8bTestButton
+    cancellationView.selectService(customID!)
+    TranslateURLProtocol.configure { _ in
+        .init(status: 200, body: Data("{\"choices\":[{\"message\":{\"content\":\"too late\"}}]}".utf8),
+              redirect: nil, delay: 5)
+    }
+    var sessionStart = settingsSessions.count
+    testButton.performClick(nil)
+    try await waitForText("settings service test request") {
+        settingsSessions.count > sessionStart && !TranslateURLProtocol.bodies.isEmpty
+    }
+    guard let switchedSession = settingsSessions.last else {
+        throw AnnotationFailure(check: "missing settings test URLSession")
+    }
+    cancellationView.selectService(0)
+    let switchedStatus = cancellationView.s8bStatusText
+    try requireAnnotation(!cancellationView.s8bTestRunning && cancellationView.s8bTestEnabled &&
+                          switchedStatus == L10n.tr("TR_READY"),
+                          "service switch cancels old test and enables new service")
+    try await waitForText("switched settings test session release") { switchedSession.value == nil }
+    try await Task.sleep(for: .milliseconds(200))
+    try requireAnnotation(cancellationView.s8bStatusText == switchedStatus &&
+                          TranslateURLProtocol.bodies.count == 1,
+                          "cancelled service test cannot overwrite new service status")
+
+    cancellationView.selectService(customID!)
+    TranslateURLProtocol.configure { _ in
+        .init(status: 200, body: Data("{\"choices\":[{\"message\":{\"content\":\"too late\"}}]}".utf8),
+              redirect: nil, delay: 5)
+    }
+    sessionStart = settingsSessions.count
+    testButton.performClick(nil)
+    try await waitForText("closing settings test request") {
+        settingsSessions.count > sessionStart && !TranslateURLProtocol.bodies.isEmpty
+    }
+    guard let closedSession = settingsSessions.last else {
+        throw AnnotationFailure(check: "missing closing settings URLSession")
+    }
+    settingsWindow.close()
+    let closedStatus = cancellationView.s8bStatusText
+    try requireAnnotation(!cancellationView.s8bTestRunning, "closing settings window cancels test task")
+    try await waitForText("closed settings test session release") { closedSession.value == nil }
+    try await Task.sleep(for: .milliseconds(200))
+    try requireAnnotation(cancellationView.s8bStatusText == closedStatus &&
+                          TranslateURLProtocol.bodies.count == 1,
+                          "closed settings test cannot update stale status")
+    print("PASS settings test cancels on service switch and close, URLSession releases, stale callbacks ignored")
+
+    settings.selectService(customID!)
+    try settings.setDefaultCurrent()
+    try settings.deleteCurrent()
     let reopened = TranslateStore(root: root)
     let noDefault = TranslateWindowController(store: reopened)
     defer { noDefault.close() }
@@ -720,6 +833,7 @@ private final class TranslateRequestCounter {
     noDefault.translateNow()
     try requireAnnotation(reopened.preferences.defaultServiceID == -1 && noDefault.selectedServiceID == nil &&
                           !noDefault.isTranslating && noDefault.serviceIDs.contains(0) &&
+                          noDefault.serviceIDs.contains(18) &&
                           TranslateURLProtocol.bodies.count == 1, "deletion persists and no Google fallback")
     print("PASS service CRUD, blank/clear/deleted credentials, copy omits key, config reload default=\(reopened.preferences.defaultServiceID)")
     print("PASS S8B2 window cancellation, explicit retry, CRUD, Keychain isolation, 10 pages x 8 languages")
@@ -1025,6 +1139,51 @@ private func checkPicturePixels() throws {
                           card.failure == nil && card.isShowingResult && card.canExport, "explicit picture retry wins cancellation race")
 }
 
+@MainActor private func checkIndependentOcrTranslation() async throws {
+    let oldProtocol = TranslateClient.testProtocolClass
+    defer { TranslateClient.testProtocolClass = oldProtocol }
+    TranslateClient.testProtocolClass = TranslateURLProtocol.self
+    TranslateURLProtocol.configure { _ in
+        .init(status: 200, body: Data("{\"choices\":[{\"message\":{\"content\":\"independent translation\"}}]}".utf8),
+              redirect: nil, delay: 0)
+    }
+    let sample = try makeS8BVisionSample(language: "en", scenario: "horizontal")
+    guard let owned = MicaSurface.copyToOwnedImg(sample.image) else {
+        throw AnnotationFailure(check: "standalone OCR panel fixture image")
+    }
+    let delegate = AppDelegate()
+    let manager = delegate.ensurePinManager()
+    guard let hostedEditor = manager.makeEditor?(owned.img, owned.colorSpace, 1) as? AnnotationSession,
+          let hostedPanel = hostedEditor.makeOcrPanel?() as? OcrPanelController else {
+        throw AnnotationFailure(check: "hosted standalone OCR panel")
+    }
+    let board = NSPasteboard.withUniqueName()
+    defer {
+        hostedPanel.close()
+        delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+        board.releaseGlobally()
+        NSStatusBar.system.removeStatusItem(delegate.item)
+    }
+    hostedPanel.show(owned.img, space: owned.colorSpace,
+                     beside: CGRect(x: 100, y: 100, width: 320, height: 220),
+                     pasteboard: board, direct: false)
+    try await waitForText("standalone OCR panel translation button") { hostedPanel.translateButton.isEnabled }
+    try requireAnnotation(hostedPanel.isVisible && !hostedPanel.translateButton.isHidden,
+                          "standalone OCR panel is visible before handoff")
+    hostedPanel.translateButton.performClick(nil)
+    guard let card = delegate.translatePictureCard else {
+        throw AnnotationFailure(check: "standalone OCR panel did not present picture card")
+    }
+    try await waitForPictureTranslation(card)
+    try requireAnnotation(!hostedPanel.isVisible && card.window.isVisible && card.isCollapsed &&
+                          card.resultText.contains("independent translation"),
+                          "standalone OCR handoff closes source before folded card panel=\(hostedPanel.isVisible) card=\(card.window.isVisible) collapsed=\(card.isCollapsed) result=\(card.resultText) failure=\(String(describing: card.failure))")
+    card.expand()
+    try requireAnnotation(card.window.isVisible && !card.isCollapsed,
+                          "standalone OCR translation card expands after handoff")
+    print("PASS standalone OCR panel closes before visible, expandable picture card")
+}
+
 @MainActor func checkS8B3() async throws {
     let languages = ["en", "zh", "ja"]
     let scenarios = ["horizontal", "vertical", "slanted", "table", "double-column", "chat-privacy"]
@@ -1139,6 +1298,7 @@ private func checkPicturePixels() throws {
         throw AnnotationFailure(check: "overflow must reject partial picture")
     } catch TranslateErrorCode.layout {}
     try await checkPictureCard()
+    try await checkIndependentOcrTranslation()
     print("PASS S8B3 real Vision fixtures, geometry grouping, color-space renderer, strict overflow, card state")
 }
 

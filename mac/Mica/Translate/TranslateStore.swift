@@ -38,6 +38,7 @@ import Foundation
     }
 
     func delete(_ id: Int) throws {
+        guard TranslateServiceID.custom.contains(id) else { throw TranslateErrorCode.config }
         var updated = preferences
         updated.deleteService(id)
         try persist(updated, id: id, key: "", clear: true)

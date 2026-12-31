@@ -128,7 +128,8 @@ import os
         let callbacks = ScrollSessionCallbacks(
             pasteboard: session.pasteboard ?? .general, makeOcrPanel: { [weak self] in
                 let panel = OcrPanelController()
-                panel.onTranslate = { [weak self] image, space, lines, frame in
+                panel.onTranslate = { [weak self, weak panel] image, space, lines, frame in
+                    panel?.close()
                     self?.onTranslateOCR?(image, space, lines, frame)
                 }
                 return panel

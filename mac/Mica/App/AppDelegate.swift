@@ -40,6 +40,10 @@ import AppKit
     private(set) var settings: SettingsWindowController?
     private(set) var translateWindow: TranslateWindowController?
     private(set) var translatePictureCard: TranslatePictureCardController?
+#if MICA_SELF_TEST
+    var s8bMenuCaptureObserver: ((HotkeyAction, Int?) -> Void)?
+    static var s8bMenuCaptureSelector: Selector { #selector(menuCapture(_:)) }
+#endif
     private(set) var updateCheckTask: Task<Void, Never>?
     private(set) var updateNotice: UpdateNoticePanel?
     private var updateState = UpdateState.idle {
@@ -241,7 +245,8 @@ import AppKit
         defer { refreshMenu() }
         guard menu.items.isEmpty else { return }
         for (entry, action) in [(screenshot, HotkeyAction.capture), (recognize, .ocr),
-                                (quick, .quickCapture), (picker, .colorPicker), (record, .record)] {
+                                (quick, .quickCapture), (picker, .colorPicker), (record, .record),
+                                (translateCapture, .translateCapture)] {
             entry.target = self
             entry.action = #selector(menuCapture(_:))
             entry.representedObject = action
@@ -250,8 +255,6 @@ import AppKit
         translate.action = #selector(menuTranslate)
         translateClipboard.target = self
         translateClipboard.action = #selector(menuTranslateClipboard)
-        translateCapture.target = self
-        translateCapture.action = #selector(menuTranslateCapture)
         pauseRecord.target = self
         pauseRecord.action = #selector(togglePause)
         endRecord.target = self
@@ -581,7 +584,8 @@ import AppKit
             let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: true)
             editor?.makeOcrPanel = { [weak self] in
                 let panel = OcrPanelController()
-                panel.onTranslate = { [weak self] image, space, lines, frame in
+                panel.onTranslate = { [weak self, weak panel] image, space, lines, frame in
+                    panel?.close()
                     self?.presentPictureTranslation(image, colorSpace: space, lines: lines, beside: frame)
                 }
                 return panel
@@ -627,7 +631,8 @@ import AppKit
                 guard let self, let owned = MicaSurface.copyToOwnedImg(image) else { return }
                 self.shelfOcrPanel?.close()
                 let panel = OcrPanelController()
-                panel.onTranslate = { [weak self] source, space, lines, frame in
+                panel.onTranslate = { [weak self, weak panel] source, space, lines, frame in
+                    panel?.close()
                     self?.presentPictureTranslation(source, colorSpace: space, lines: lines, beside: frame)
                 }
                 panel.onClose = { [weak self, weak panel] _ in
@@ -741,11 +746,6 @@ import AppKit
         if !empty { translateWindow?.translateNow() }
     }
 
-    @objc private func menuTranslateCapture() {
-        guard PermissionState.granted else { return showGuide() }
-        coordinator.performOnSelection(.translatePicture)
-    }
-
     private func presentPictureTranslation(_ image: OwnedImg, colorSpace: CGColorSpace,
                                            lines: [TranslateOcrLine], beside frame: CGRect) {
         guard let cgImage = MicaSurface.makeCGImage(from: image, colorSpace: colorSpace) else { return }
@@ -773,7 +773,15 @@ import AppKit
     @objc private func menuCapture(_ sender: NSMenuItem) {
         let action = sender.representedObject as! HotkeyAction
         let seconds = sender.tag
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(180)) { self.handle(action, seconds: seconds) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(180)) {
+            #if MICA_SELF_TEST
+            if let observer = self.s8bMenuCaptureObserver {
+                observer(action, seconds)
+                return
+            }
+            #endif
+            self.handle(action, seconds: seconds)
+        }
     }
 
     private func handle(_ action: HotkeyAction, seconds: Int? = nil) {
@@ -788,9 +796,6 @@ import AppKit
             return
         case .translateClipboard:
             menuTranslateClipboard()
-            return
-        case .translateCapture:
-            menuTranslateCapture()
             return
         case .shelfToggle:
             guard shelfConfig.enabled else { return }
@@ -812,7 +817,8 @@ import AppKit
                 pins?.handleThroughHotkey()
             }
             return
-        case .capture, .captureAndCopy, .quickCapture, .delayedCapture, .colorPicker, .ocr, .ocrCopy, .record:
+        case .capture, .captureAndCopy, .quickCapture, .delayedCapture, .colorPicker, .ocr, .ocrCopy, .record,
+             .translateCapture:
             break
         }
         guard PermissionState.granted else {
@@ -828,9 +834,10 @@ import AppKit
         case .colorPicker: coordinator.startCapture(mode: .colorPicker)
         case .ocr: coordinator.performOnSelection(.ocrPanel)
         case .ocrCopy: coordinator.performOnSelection(.ocrCopy)
+        case .translateCapture: coordinator.performOnSelection(.translatePicture)
         case .record: coordinator.toggleRecording()
         case .pin, .togglePins, .pinThrough, .shelfToggle, .shelfAdd,
-             .translate, .translateClipboard, .translateCapture: break
+             .translate, .translateClipboard: break
         }
     }
 

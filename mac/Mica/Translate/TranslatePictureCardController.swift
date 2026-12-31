@@ -262,6 +262,7 @@ private final class TranslateCapsuleButton: NSButton {
     @objc func saveShownImage() {
         guard canExport, let image = shownImage else { return }
         if let onSave { return onSave() }
+        NSApp.activate()
         let save = NSSavePanel()
         save.allowedContentTypes = [.png]
         save.nameFieldStringValue = "Mica-Translation.png"
