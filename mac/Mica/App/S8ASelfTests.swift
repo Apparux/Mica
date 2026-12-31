@@ -18,7 +18,7 @@ import MicaCore
     let window = settings.window!
     window.layoutIfNeeded()
     let table = settings.sidebar
-    try requireAnnotation(table.numberOfRows == 10 && (720...760).contains(window.frame.width) &&
+    try requireAnnotation(table.numberOfRows == 11 && (720...760).contains(window.frame.width) &&
                           (160...180).contains(table.frame.width), "sidebar geometry \(window.frame) \(table.frame)")
     var bottom: CGFloat = 0
     for (index, page) in SettingsWindowController.Tab.allCases.enumerated() {
@@ -734,7 +734,7 @@ import MicaCore
     let settings = SettingsWindowController()
     defer { settings.close() }
     _ = try checkSettingsLayout(settings)
-    print("PASS 10 preference pages across all eight languages without clipping")
+    print("PASS 11 preference pages across all eight languages without clipping")
 }
 
 @MainActor private func checkRulerDesktop(_ delegate: AppDelegate) async throws {

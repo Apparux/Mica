@@ -54,6 +54,10 @@ import AppKit
     }
     var availableUpdate: UpdateRelease? { updateState.release }
     private var pins: PinManager?
+    var cliServer: CliIpcTransport.Server?
+    var cliRecording: CliRecording?
+    var cliCapturing = false
+    lazy var cliBoard = NSPasteboard.general
     private var shelf: ShelfControlling?
     private(set) var shelfOcrPanel: OcrPanelController?
     private var disabledBeforeRecording: Bool?
@@ -218,6 +222,9 @@ import AppKit
         }
         #endif
 
+        do { try startCliServer() }
+        catch { NSLog("Mica IPC: %@", error.localizedDescription) }
+        if args.contains("-mica-once") { return }
         if Self.shouldCheckAtLaunch(args) { checkUpdates(automatic: true) }
         if CommandLine.arguments.contains("--recheck") || (!config.onboardingShown && !PermissionState.granted) {
             showGuide()
@@ -229,6 +236,7 @@ import AppKit
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        cliServer = nil
         updateCheckTask?.cancel()
         updateCheckTask = nil
         updateNotice?.close()
@@ -421,8 +429,8 @@ import AppKit
         }
     }
 
-    private var captureBusy: Bool {
-        coordinator.isOverlayActive || coordinator.isQuickCapturing || coordinator.recording != nil ||
+    var captureBusy: Bool {
+        cliCapturing || cliRecording != nil || coordinator.isOverlayActive || coordinator.isQuickCapturing || coordinator.recording != nil ||
         coordinator.isScrollActive || coordinator.countdown.secondsRemaining > 0 || NSApp.modalWindow != nil ||
         NSApp.windows.contains { $0.attachedSheet != nil }
     }
@@ -521,7 +529,7 @@ import AppKit
         presentSettings()
     }
 
-    private func presentSettings(_ tab: SettingsWindowController.Tab? = nil) {
+    func presentSettings(_ tab: SettingsWindowController.Tab? = nil) {
         guard coordinator.recording == nil, !coordinator.isScrollActive else { return }
         if let settings {
             settings.present(tab)
@@ -712,6 +720,12 @@ import AppKit
         refreshMenu()
     }
 
+    func setRuler(crosshair: Bool, show: Bool) {
+        if crosshair { rulerConfig.crosshair = show }
+        if !crosshair { rulerConfig.edges = show }
+        applyRulers()
+    }
+
     private func applyRulers() {
         if rulerConfig.edges && edges == nil { edges = EdgeRulerController() }
         if !rulerConfig.edges {
@@ -784,7 +798,8 @@ import AppKit
         }
     }
 
-    private func handle(_ action: HotkeyAction, seconds: Int? = nil) {
+    func handle(_ action: HotkeyAction, seconds: Int? = nil) {
+        guard !cliCapturing, cliRecording == nil else { return }
         guard !coordinator.isScrollActive || action == .pinThrough else { return }
         if coordinator.recording != nil && action != .pinThrough {
             if action == .record { coordinator.toggleRecording() }

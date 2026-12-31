@@ -18,7 +18,7 @@ import MicaOCRProtocol
     defer { settings.close() }
     settings.select(.general)
     let sidebar = settings.sidebar
-    try requireAnnotation(sidebar.numberOfRows == 10 && sidebar.style == .sourceList &&
+    try requireAnnotation(sidebar.numberOfRows == 11 && sidebar.style == .sourceList &&
                           window.autorecalculatesKeyViewLoop, "settings sidebar")
     var total = 0
     for (index, tab) in SettingsWindowController.Tab.allCases.enumerated() {
@@ -82,7 +82,7 @@ import MicaOCRProtocol
         try requireAnnotation(window.performKeyEquivalent(with: qualityKey(window, kVK_Tab, .control)), "Ctrl Tab")
     }
     try requireAnnotation(window.performKeyEquivalent(with: qualityKey(window, kVK_Tab, [.control, .shift])) &&
-                          window.title == SettingsWindowController.Tab.translate.label, "Ctrl Shift Tab")
+                          window.title == SettingsWindowController.Tab.agent.label, "Ctrl Shift Tab")
     let editor = AnnotationSettingsView.PaletteEditorView(common: [0, 1], marker: [2], onCommit: { _, _ in })
     let items = editor.canvas.accessibilityChildren() as! [SwatchView.Item]
     try requireAnnotation(items.count == 7 && items[0].isAccessibilitySelected() &&
@@ -784,7 +784,7 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
         print("S7 layout \(language): \(SettingsWindowController.Tab.allCases.count) pages, \(floating - initialFloating) floating views, issues=\(issues.count - initialIssues)")
     }
     for issue in issues { print("S7 layout failure \(issue)") }
-    try requireAnnotation(issues.isEmpty && checked == 80 && floating == 112, "S7 layout count or clipping")
+    try requireAnnotation(issues.isEmpty && checked == 88 && floating == 112, "S7 layout count or clipping")
     print("S7 layout pages=\(checked) languages=\(L10n.languages.count) floating=\(floating) desktopDisplays=\(desktop ? NSScreen.screens.count : 0)")
 }
 #endif

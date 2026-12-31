@@ -45,6 +45,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     private var editorOrigin = CGPoint.zero
     private var rightTracking = false
     var onEnd: (() -> Void)?
+    var onSelectionOutput: ((CGImage?, String?, CGPoint) -> Void)?
     var pasteboard: NSPasteboard?
     var onSave: ((CGImage, FileNaming) throws -> Bool)?
     var onAutoSave: ((CGImage, FileNaming) -> Void)?
@@ -779,6 +780,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
 
     private func copyColor() {
         guard let sampledColor else { return }
+        if let onSelectionOutput {
+            onSelectionOutput(nil, sampledColor, pointer)
+            return teardown()
+        }
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(sampledColor, forType: .string)
@@ -1234,6 +1239,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         guard let selection else { return }
         do {
             let crop = try output(selection)
+            if let onSelectionOutput {
+                onSelectionOutput(crop.image, nil, selection.origin)
+                return teardown()
+            }
             try MicaSurface.copyToPasteboard(crop.image, pointSize: crop.pointSize, to: pasteboard ?? .general)
             onShelfOutput?(crop.image)
             if AppConfig.shared.defaults.bool(forKey: "also_save") { onAutoSave?(crop.image, naming(for: selection)) }

@@ -60,11 +60,12 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     func start() async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         try Task.checkCancellation()
-        guard let display = content.displays.first(where: { $0.displayID == request.displayID }),
-              let selfApp = content.applications.first(where: { $0.processID == getpid() }) else {
+        guard let display = content.displays.first(where: { $0.displayID == request.displayID }) else {
             throw CocoaError(.fileReadUnknown)
         }
-        let filter = SCContentFilter(display: display, excludingApplications: [selfApp], exceptingWindows: [])
+        // A headless recording can start with no Mica windows in the shareable application list.
+        let ownApps = content.applications.filter { $0.processID == getpid() }
+        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
         if #available(macOS 14.2, *) { filter.includeMenuBar = true }
         let settings = configuration(cursor: config.cursor)
         let capture = SCStream(filter: filter, configuration: settings, delegate: self)

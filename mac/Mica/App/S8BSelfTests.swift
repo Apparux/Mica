@@ -836,7 +836,7 @@ private final class TranslateRequestCounter {
                           noDefault.serviceIDs.contains(18) &&
                           TranslateURLProtocol.bodies.count == 1, "deletion persists and no Google fallback")
     print("PASS service CRUD, blank/clear/deleted credentials, copy omits key, config reload default=\(reopened.preferences.defaultServiceID)")
-    print("PASS S8B2 window cancellation, explicit retry, CRUD, Keychain isolation, 10 pages x 8 languages")
+    print("PASS S8B2 window cancellation, explicit retry, CRUD, Keychain isolation, 11 pages x 8 languages")
 }
 
 private struct S8BVisionSample {

@@ -2,7 +2,23 @@
 
 Mica 提供轻量、原生、支持结构化 JSON 输出的命令行接口（`Mica.com`）以及标准化的 Agent Skill（`skills/mica/SKILL.md`），无需 Node.js、Python 或额外运行时即可让各类 AI Coding Agent（Claude Code、Cursor、Codex CLI、Antigravity、OpenCode、Windsurf、Cline 等）安全调用截图、窗口发现、自动滚动长截图、隐私自动打码、批量图像标注文字、屏幕录制（MP4/GIF）、本地 OCR、剪贴板读取、屏幕贴图与取色能力。
 
-## 安装与配置
+## macOS
+
+在「首选项 → AI Agent」安装命令行软链，或运行 `/Applications/Mica.app/Contents/MacOS/Mica settings agent`。软链优先使用 `~/.local/bin/mica`，也可使用 PATH 中可写的 `/usr/local/bin/mica`。若终端找不到命令，在 shell 配置中加入 `export PATH="$HOME/.local/bin:$PATH"`。勾选客户端可安装、更新或移除对应的 `skills/mica/SKILL.md`，全局目录为 `~/.agents`、`~/.claude`、`~/.cursor`、`~/.gemini/config`、`~/.codex`、`~/.grok`。
+
+下文 Windows 示例中的 `Mica.com` 在 macOS 上换成 `mica`。屏幕坐标以主屏左上角为原点，单位为点，输出图像尺寸为像素。使用 `mica monitors --json` 查看缩放比例，`mica windows --json` 查看十六进制窗口 ID。
+
+```sh
+mica status --json
+mica capture --full --monitor 1 --max-width 1280 --temp --once --json
+mica ocr --image "$HOME/Desktop/example.png" --json
+mica scroll --rect 120,100,800,600 --steps 8 --temp --json
+mica update --json
+```
+
+退出码 3 表示未运行。采集需授予屏幕录制权限，关闭无交互采集后可改用 `--wait`。自动滚动还需「系统设置 → 隐私与安全性 → 辅助功能」授权，权限不足返回 1 和 `scroll_input_failed`。发生目标变化、拼接丢失或无进展时不保存残图。离线图片处理不受采集开关影响。macOS 的 OCR 使用内嵌 Vision 服务。运行 `mica help` 查看当前平台可用参数。
+
+## Windows 安装与配置
 
 ### 1. 在 Mica 设置里一键安装（推荐，无需 Node.js）
 

@@ -101,4 +101,112 @@ import MicaCore
     defer { close(pair[0]); close(pair[1]) }
     try requireAnnotation(CliIpcTransport.acceptsCurrentUser(pair[0]), "Unix peer UID matches current user")
 }
+
+@MainActor func checkS8C2(suite: String) async throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at:home) }
+    let install = AgentInstallation(home:home,localBin:home,path:"")
+    try install.toggleLink()
+    try requireAnnotation(install.linked(install.link), "CLI symlink")
+    try install.toggleLink()
+    try requireAnnotation(!fm.fileExists(atPath:install.link.path),"CLI uninstall")
+    let all = Array(AgentInstallation.clients.indices)
+    let skill = try Data(contentsOf:Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/SKILL.md"))
+    try install.sync(all,install:true)
+    try Data().write(to:install.skill(1))
+    try install.sync([1],install:true)
+    for index in all {
+        let bytes = try Data(contentsOf:install.skill(index))
+        try requireAnnotation(bytes == skill,"Skill install \(index)")
+    }
+    try install.sync(all,install:false)
+    try requireAnnotation(all.allSatisfy { !fm.fileExists(atPath:install.skill($0).path) },"Skill uninstall")
+
+    let delegate = AppDelegate()
+    let board = NSPasteboard.withUniqueName()
+    delegate.cliBoard = board
+    defer {
+        board.releaseGlobally()
+        delegate.cliServer = nil
+        delegate.settings?.close()
+        delegate.translateWindow?.close()
+        delegate.ensurePinManager().closeAll(preservingEdits:false)
+        AppConfig.shared.defaults.removeObject(forKey:"cli_capture")
+    }
+    delegate.cliServer = try CliIpcTransport.Server(suite:suite) { [weak delegate] cmd in
+        guard let delegate else { throw CliReply.cancelled }
+        return try await delegate.dispatchCli(cmd)
+    }
+    @discardableResult func send(_ input:[String], _ expected:CliExitCode = .success) async throws -> NSDictionary {
+        let command = try CliCommand(input + ["--json"])
+        guard let reply = try await Task.detached(operation:{ try CliIpcTransport.request(command,suite:suite) }).value else {
+            throw AnnotationFailure(check:"IPC server unavailable")
+        }
+        try requireAnnotation(reply.code == expected,"IPC \(input) \(reply.json)")
+        return try JSONSerialization.jsonObject(with:Data(reply.json.utf8)) as! NSDictionary
+    }
+    try await send(["start"])
+    let status = try await send(["status"])
+    try requireAnnotation(status["running"] as? Bool == true,"IPC status")
+    try await send(["settings","agent"])
+    try requireAnnotation(delegate.settings?.window?.contentView is AgentSettingsView,"agent page")
+    delegate.settings?.close()
+    try await send(["translate","--window"])
+    delegate.translateWindow?.close()
+    try await send(["ruler","--hide"])
+    try await send(["ruler","--cross-hide"])
+    try await send(["clipboard","--text"],.nothing)
+    board.setString("hello",forType:.string)
+    let text = try await send(["clipboard","--text"])
+    try requireAnnotation(text["text"] as? String == "hello","clipboard IPC")
+    let image = OwnedImg(width:72,height:64)!
+    let picture = MicaSurface.makeCGImage(from:image,colorSpace:CGColorSpaceCreateDeviceRGB())!
+    try MicaSurface.copyToPasteboard(picture,pointSize:CGSize(width:72,height:64),to:board)
+    let url = home.appendingPathComponent("image.png")
+    try await send(["clipboard","--save",url.path])
+    var manual = false
+    delegate.ensurePinManager().onManualClose = { _ in manual = true }
+    let pin = try await send(["pin",url.path,"--pos","12,45"])
+    let list = try await send(["pin","--list"])
+    try requireAnnotation((list["pins"] as? [NSDictionary])?.first?["click_through"] != nil,"pin schema")
+    try await send(["pin","--close",String(pin["id"] as! Int)])
+    try await send(["pin"])
+    try await send(["pin","--close","all"])
+    try requireAnnotation(!manual && delegate.ensurePinManager().count == 0,"CLI close must bypass shelf")
+    try await send(["record","--status"],.nothing)
+    try await send(["record","--stop"],.nothing)
+    CliConfig.cliCapture = false
+    for name in ["capture","ocr","privacy","scroll","record"] {
+        try await send([name,"--full"] + (name == "record" ? ["--start"] : []),.forbidden)
+    }
+    CliConfig.cliCapture = true
+    if !PermissionState.accessibilityGranted {
+        let error = try await send(["scroll","--rect","0,0,120,120"],.failure)
+        try requireAnnotation(error["error"] as? String == "scroll_input_failed","AX boundary")
+    }
+    if PermissionState.granted {
+        let area = ["--rect","0,0,128,96"]
+        let shot = try await send(["capture"] + area + ["--out",url.path,"--max-width","64"])
+        try requireAnnotation(shot["width"] as? Int == 64 && shot["saved"] as? Bool == true,"CLI capture output")
+        try await send(["privacy"] + area + ["--out",url.path])
+        try await send(["pick","--wait","--timeout","1"],.timeout)
+        let cancel = Task { @MainActor in
+            while delegate.coordinator.session.onSelectionOutput == nil { await Task.yield() }
+            delegate.coordinator.session.teardown()
+        }
+        try await send(["capture","--wait","--timeout","5"],.cancelled)
+        await cancel.value
+        try await send(["record","--duration","1","--format","gif","--out",home.appendingPathComponent("short.gif").path] + area)
+        try await send(["record","--start","--out",home.appendingPathComponent("short.mp4").path] + area)
+        try await send(["record","--status"])
+        try await Task.sleep(for:.seconds(1))
+        try await send(["record","--stop"])
+        print("PASS live capture, privacy, pick timeout, cancellation, synchronous GIF and async MP4")
+    }
+    if !PermissionState.granted { print("Screen recording permission unavailable, desktop paths require manual review") }
+    try await send(["quit"])
+    try await send(["exit"])
+    print("PASS isolated Unix IPC, named pasteboard, pin close without shelf, 6 Skill installs and CLI link")
+}
 #endif

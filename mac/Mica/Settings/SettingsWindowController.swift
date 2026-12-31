@@ -130,6 +130,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case record = "P_RECORD"
         case hotkeys = "TAB_HOTKEYS"
         case translate = "TR_TRANSLATE"
+        case agent = "TAB_AGENT"
 
         @MainActor var label: String {
             let text = L10n.tr(rawValue)
@@ -149,6 +150,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             case .record: return "record.circle"
             case .hotkeys: return "keyboard"
             case .translate: return "character.book.closed"
+            case .agent: return "terminal"
             }
         }
     }
@@ -340,6 +342,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             keys.conflict = conflict
             keys.refresh()
             page = keys
+        case .agent: page = AgentSettingsView()
         case .translate:
             page = TranslateSettingsView(store: translateStore) { [weak self] in self?.select(.hotkeys) }
         }

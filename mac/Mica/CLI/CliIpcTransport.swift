@@ -139,7 +139,8 @@ enum CliIpcTransport {
         let source: DispatchSourceRead
         let path: String
 
-        init(suite: String?, handle: @escaping @MainActor (CliCommand) async throws -> CliReply) throws {
+        init(suite: String?, afterReply: @escaping @MainActor (String) -> Void = { _ in },
+             handle: @escaping @MainActor (CliCommand) async throws -> CliReply) throws {
             let fd = try listen(suite: suite)
             path = socketPath(suite: suite)
             source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global())
@@ -153,13 +154,17 @@ enum CliIpcTransport {
                 Task.detached {
                     defer { close(client) }
                     configure(client, timeout: 5)
+                    var commandName = ""
                     let result: CliReply
                     do {
                         let packet = try receive(Request.self, on: client, limit: 256 << 10)
-                        result = try await handle(CliCommand(packet.arguments, cwd: packet.cwd))
+                        let command = try CliCommand(packet.arguments, cwd: packet.cwd)
+                        commandName = command.name
+                        result = try await handle(command)
                     } catch let reply as CliReply { result = reply }
                     catch { result = .error(.failure, "failed", error.localizedDescription) }
                     try? send(result, to: client)
+                    await afterReply(commandName)
                 }
             }
             source.resume()

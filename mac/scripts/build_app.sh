@@ -54,6 +54,7 @@ mkdir -p "$app/Contents/MacOS"
 cp "$bin/Mica" "$app/Contents/MacOS/Mica"
 cp mac/Mica/Resources/Info.plist "$app/Contents/Info.plist"
 python3 tools/gen/gen_mac_strings.py --out "$app/Contents/Resources"
+cp skills/mica/SKILL.md "$app/Contents/Resources/SKILL.md"
 
 iconset=build/mac/AppIcon.iconset
 mkdir -p "$iconset"

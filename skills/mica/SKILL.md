@@ -1,9 +1,22 @@
 ---
 name: mica
-description: Capture Windows screenshots, auto-scroll long captures, mask sensitive PII, annotate/draw/add text on screenshots, record MP4/GIF video, inspect or save clipboard images/text, run offline local OCR with bounding boxes, pin reference images, and pick colors via Mica CLI. Use when the user asks to inspect their screen or an app window, capture scrolling content, redact sensitive text/avatars, mark up a screenshot with arrows/boxes/labels, record a bug repro GIF/MP4, read text from a screen area or image, save/inspect clipboard content, pin a diagram, or pick a color on Windows or WSL2.
+description: Capture macOS and Windows screenshots, auto-scroll long captures, mask sensitive PII, annotate/draw/add text on screenshots, record MP4/GIF video, inspect or save clipboard images/text, run offline local OCR with bounding boxes, pin reference images, and pick colors via Mica CLI. Use when the user asks to inspect their screen or an app window, capture scrolling content, redact sensitive text/avatars, mark up a screenshot with arrows/boxes/labels, record a bug repro GIF/MP4, read text from a screen area or image, save/inspect clipboard content, pin a diagram, or pick a color on macOS, Windows or WSL2.
 ---
 
 # Mica
+
+## macOS
+
+In Mica → Settings → AI Agent, install the `mica` link. If the terminal cannot find it, use
+`~/.local/bin/mica` or `/Applications/Mica.app/Contents/MacOS/Mica`. Replace `Mica.com` below with `mica`.
+Run `mica status --json` first. Exit 3 means the app is installed and stopped.
+Use `mica monitors --json` and `mica windows --json` for Quartz coordinates in points, with the main display's top left at (0,0).
+Use `mica capture --wait --temp --json` for user selection. If headless capture is disabled (8), respect that preference.
+Screen capture needs Screen Recording permission. Automated scrolling also needs Accessibility permission.
+On `scroll_input_failed` ask the user to grant access in System Settings or use a single screenshot.
+File OCR uses the bundled Vision service. `mica update --json` checks the macOS release.
+
+## Windows
 
 Use `Mica.com` (Windows console front end; always invoke `.com` rather than `.exe` so stdout, JSON, and exit codes return synchronously). Always pass `--json` when parsing output programmatically.
 

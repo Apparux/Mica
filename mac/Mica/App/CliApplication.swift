@@ -60,8 +60,8 @@ import MicaCore
         func layout(_ value: String) -> AnnotationTextRenderer {
             AnnotationTextRenderer(text: value, pixelSize: CGFloat(size), name: op.font ?? "", style: style, color: color)
         }
-        let label: AnnotationTextRenderer
-        if let width = op.maxWidth, width > 0 {
+        func wrapped() -> AnnotationTextRenderer {
+            guard let width = op.maxWidth, width > 0 else { return layout(text) }
             let attributed = NSAttributedString(string: text, attributes: [.font: layout("").font])
             let typesetter = CTTypesetterCreateWithAttributedString(attributed)
             var start = 0
@@ -71,10 +71,9 @@ import MicaCore
                 lines.append((text as NSString).substring(with: NSRange(location: start, length: length)).trimmingCharacters(in: .newlines))
                 start += length
             }
-            label = layout(lines.joined(separator: "\n"))
-        } else {
-            label = layout(text)
+            return layout(lines.joined(separator: "\n"))
         }
+        let label = wrapped()
         let background = op.bg ?? op.background
         let fill = try CliOp.rgb(background, default: 0)
         let alpha = min(255, max(0, op.bgAlpha ?? (number == nil ? 200 : 255)))
@@ -93,7 +92,8 @@ import MicaCore
             let x = op.tx ?? op.textX, y = op.ty ?? op.textY
             if x != nil || y != nil {
                 guard item.appendPoint(try op.point(x,y)) else { throw CliOp.bad }
-            } else {
+            }
+            if x == nil && y == nil {
                 guard AnnotationNumberController.place(item, drag: nil, in: surf.clip, scale: 1, label: label) else { throw CliOp.bad }
             }
         }
@@ -125,8 +125,18 @@ import MicaCore
             return CliReply(["ok": true, "text": text, "blocks": blocks, "width": image.raw.w, "height": image.raw.h,
                              "find_ms": ocr.raw.ms_find, "read_ms": elapsed], text: text, code: blocks.isEmpty ? .nothing : .success)
         }
-        let whole = command.has("whole-line") || command.has("privacy-line")
+        let whole = command.has("whole-line")
         let masks = try PrivacyRedactor.detect(image, ocr: ocr, wholeLine: whole)
+        let result = try redact(command, image: image, masks: masks)
+        let url = command.destination()
+        let final = try CliCommand.render(result, space: space, prefs: command.beautify())
+        try CliCommand.save(final, at: url)
+        let boxes = masks.map { CliEntry.bounds(DisplayPx(clip: $0.rect).rect) }
+        return CliReply(["path": url.path, "file": url.path, "masks": boxes.count, "blur": command.has("blur"),
+                         "whole_line": whole, "width": final.width, "height": final.height, "boxes": boxes], text: url.path)
+    }
+
+    static func redact(_ command: CliCommand, image: OwnedImg, masks: [PrivacyMask]) throws -> OwnedImg {
         guard let result = image.copy() else { throw CocoaError(.fileReadTooLarge) }
         DrawQueue.sync {
             image.withSurf { source in
@@ -141,12 +151,7 @@ import MicaCore
                 }
             }
         }
-        let url = command.destination()
-        let final = try CliCommand.render(result, space: space, prefs: command.beautify())
-        try CliCommand.save(final, at: url)
-        let boxes = masks.map { CliEntry.bounds(DisplayPx(clip: $0.rect).rect) }
-        return CliReply(["path": url.path, "file": url.path, "masks": boxes.count, "blur": command.has("blur"),
-                         "whole_line": whole, "width": final.width, "height": final.height, "boxes": boxes], text: url.path)
+        return result
     }
 
     static func translate(_ command: CliCommand) async throws -> CliReply {

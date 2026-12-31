@@ -1,4 +1,11 @@
 {
+    "MAC_AGENT_INSTALL": [
+        "安装或更新", "安裝或更新", "Install or update", "インストール・更新", "설치 또는 업데이트",
+        "Installer ou actualiser", "Installieren/aktualisieren", "Instalar o actualizar"
+    ],
+    "MAC_AGENT_REMOVE": [
+        "卸载", "解除安裝", "Uninstall", "削除", "삭제", "Désinstaller", "Entfernen", "Desinstalar"
+    ],
     "MAC_ABOUT_UPDATES": [
         "关于与更新", "關於與更新", "About and updates", "情報とアップデート", "정보 및 업데이트",
         "À propos et mises à jour", "Info und Updates", "Información y actualizaciones"
