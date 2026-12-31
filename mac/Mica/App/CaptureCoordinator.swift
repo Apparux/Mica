@@ -43,8 +43,8 @@ import os
         }
         session.makeLiveText = { LiveTextSession() }
         session.showToast = { OcrToastPanel.show($0, near: $1) }
-        session.makeEditor = { image, space, scale in
-            let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
+        session.makeEditor = { image, space, scale, snapshot in
+            let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false, toolbarSnapshot: snapshot)
             editor?.makeOcrPanel = { OcrPanelController() }
             return editor
         }

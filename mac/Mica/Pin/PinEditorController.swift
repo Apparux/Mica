@@ -365,23 +365,9 @@ final class PinToolbarPanel: NSPanel {
             return true
         }
 
-        if flags == .command || flags == .control {
-            let toolKeys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
-                            kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
-            if let index = toolKeys.firstIndex(of: code) {
-                if !event.isARepeat { editor.chooseTool(at: index) }
-                return true
-            }
-            switch code {
-            case kVK_ANSI_C:
-                copyAndWriteBack()
-                return true
-            case kVK_ANSI_S:
-                saveAndWriteBack()
-                return true
-            default:
-                break
-            }
+        if (flags == .command || flags == .control) && code == kVK_ANSI_C {
+            copyAndWriteBack()
+            return true
         }
         return false
     }

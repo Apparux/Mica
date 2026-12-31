@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-bash mac/scripts/build_app.sh
+MICA_SELFTEST_BUNDLE=0 bash mac/scripts/build_app.sh
 
 app=build/mac/Mica.app
 xpc="$app/Contents/XPCServices/io.github.dark-hxx.Mica.OCRService.xpc"
@@ -29,6 +29,23 @@ echo "Mica.app logical files: $logical bytes"
 ((logical <= 5242880)) || { echo "Mica.app files exceed 5 MiB" >&2; exit 1; }
 codesign --verify --strict "$xpc"
 codesign --verify --deep --strict "$app"
+
+binary="$app/Contents/MacOS/Mica"
+symbols=$(nm "$binary")
+literals=$(strings -a "$binary")
+markers='SelfTests|AnnotationRegressionChecks|SELF_TEST_OK|DESKTOP_OK|--self-test|--measure-s[0-9]|measureEditing|checkS[1-8][A-Z]'
+if [[ $symbols =~ $markers || $literals =~ $markers ]]; then
+    echo "Self-test marker in production executable: ${BASH_REMATCH[0]}" >&2
+    exit 1
+fi
+unset symbols literals
+result=0
+message=$("$binary" --self-test s1a 2>&1) || result=$?
+[[ $result == 64 && $message == "Unsupported option" ]] || {
+    echo "Expected rejection of --self-test s1a, got $result $message" >&2
+    exit 1
+}
+echo "Release: nm + strings clean, --self-test s1a rejected (exit $result)"
 
 rm -rf "$stage"
 mkdir "$stage"

@@ -1,5 +1,4 @@
 import AppKit
-import Carbon
 import MicaCore
 
 struct AnnotationEdges: OptionSet {
@@ -35,18 +34,6 @@ enum AnnotationAction {
     static let longCapture = Self.selection(.longCapture)
 }
 
-extension RecordFormat {
-    static func shortcut(_ event: NSEvent) -> Self? {
-        let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
-        guard flags == [.shift, .command] || flags == [.shift, .control] else { return nil }
-        switch Int(event.keyCode) {
-        case kVK_ANSI_R: return .mp4
-        case kVK_ANSI_G: return .gif
-        default: return nil
-        }
-    }
-}
-
 struct AnnotationDesktop {
     let initial: CGRect
     let bounds: CGRect
@@ -79,8 +66,6 @@ struct AnnotationDesktop {
     func addPrivacyMasks(_ masks: [PrivacyMask]) -> Bool
     func updateFrozenImage()
     func keyDown(_ event: NSEvent) -> Bool
-    func chooseTool(at index: Int)
-    func toggleBeautify()
     func cursor(at point: CGPoint, flags: NSEvent.ModifierFlags, edges: AnnotationEdges) -> NSCursor
     @discardableResult
     func handle(_ event: NSEvent, at point: CGPoint, edges: AnnotationEdges) -> Bool

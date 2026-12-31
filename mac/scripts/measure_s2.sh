@@ -7,10 +7,7 @@ if [[ ${1:-} == --single-screen ]]; then
     shift
 fi
 [[ $# == 0 ]] || { echo "Usage: $0 [--single-screen]" >&2; exit 1; }
-lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-blank_dir="$dir/app.noindex"
-blank="$blank_dir/BlankMenuApp.app/Contents"
-trap '"$lsregister" -u "$blank_dir/BlankMenuApp.app" >/dev/null 2>&1 || true; rm -rf "$blank_dir"' EXIT
+source mac/scripts/measure_bundles.sh
 mkdir -p "$blank/MacOS"
 cat > "$blank_dir/BlankMenuApp.swift" <<'SWIFT'
 import AppKit
@@ -74,10 +71,11 @@ def check(name, value, ok):
 
 @contextmanager
 def launch(executable, *args, **pipes):
+    runner = Path("build/mac/selftest.noindex/Mica.app/Contents/MacOS/Mica") if args else executable
     suite = "io.github.dark-hxx.Mica.s2d." + uuid4().hex
     if single and "--measure-s2" in args:
         args = (*args, "--single-screen")
-    process = sp.Popen([executable, "--defaults-suite", suite, *args], **pipes)
+    process = sp.Popen([runner, "--defaults-suite", suite, *args], **pipes)
     try:
         yield process
     finally:

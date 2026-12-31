@@ -1,3 +1,4 @@
+#if MICA_SELF_TEST
 import AppKit
 import Carbon
 import AVFoundation
@@ -562,7 +563,7 @@ private func checkRecordBackpressure(in dir: URL) throws {
     }
     let overlay = OverlaySessionController()
     let area = CGRect(x: 0, y: 0, width: 192, height: 108)
-    overlay.makeEditor = { AnnotationSession(baseImg: $0, colorSpace: $1, scale: $2, annotations: [], isPictureMode: false) }
+    overlay.makeEditor = { AnnotationSession(baseImg: $0, colorSpace: $1, scale: $2, annotations: [], isPictureMode: false, toolbarSnapshot: $3) }
     var format: RecordFormat?
     overlay.onRecord = { format = $0.format }
     overlay.begin(geometry: DisplayGeometry(primaryHeight: 108), desktop: area, mode: .selection,
@@ -603,7 +604,7 @@ private func checkRecordBackpressure(in dir: URL) throws {
     try press(page.shortcuts)
     try requireAnnotation(window.contentView is HotkeysSettingsView && HotkeyAction.allCases.count == 11 &&
                           AppConfig.shared[.record] == "none", "record shortcut page")
-    print("PASS S6B tabs=8x8 hotkeys=11 record settings persistence, reset and shortcut link")
+    print("PASS S6B pages=9x8 hotkeys=11 record settings persistence, reset and shortcut link")
 }
 
 @MainActor private func checkRecordToast(_ board: NSPasteboard) throws -> URL {
@@ -663,6 +664,12 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
     }
     let entry = menu.items.first { $0.representedObject as? HotkeyAction == .record }!
     try requireAnnotation(!entry.isHidden && delegate.hotkeys.status[.record] == .registered, "idle recording hotkey")
+    let settingsItem = menu.items.first { $0.action == #selector(AppDelegate.showSettings) }!
+    let updateItem = menu.item(withTitle: L10n.tr("M_UPDATE") + "…")!
+    let release = UpdateRelease(tag: "v2.3.6-mac.1", link: UpdateRelease.tagRoot + "v2.3.6-mac.1")!
+    delegate.receivedAutomaticUpdate(.newer(release), fullscreen: true)
+    try requireAnnotation(!settingsItem.isHidden && !updateItem.isHidden && updateItem.title.contains(release.tag),
+                          "idle settings and available update menu")
     let request = try recordingRequest(.mp4)
     let frame = try recordFrame()
     coordinator.makeRecording = { request, callbacks in
@@ -682,7 +689,8 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
         }
         let controls = controller.bar.controls
         try requireAnnotation(controller.state == .ready && controls[.audio] != nil && controller.keys[kVK_Return] != nil &&
-                              controller.keys[kVK_Escape] != nil && entry.isHidden, "ready keys and menu")
+                              controller.keys[kVK_Escape] != nil && entry.isHidden && settingsItem.isHidden && updateItem.isHidden,
+                              "ready keys and menu")
         controller.perform(.format, index: 1)
         try requireAnnotation(controller.request.format == .gif && controller.bar.controls[.audio] == nil, "silent GIF")
         controller.perform(.format, index: 0)
@@ -975,3 +983,4 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
         throw AnnotationFailure(check: "unknown S6 measurement \(mode)")
     }
 }
+#endif

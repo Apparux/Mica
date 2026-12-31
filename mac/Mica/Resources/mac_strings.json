@@ -92,6 +92,25 @@
         "跟随系统", "跟隨系統", "Use system appearance", "システム設定に従う", "시스템 설정 따르기",
         "Suivre le système", "Systemeinstellung verwenden", "Usar el aspecto del sistema"
     ],
+    "MAC_APPS_ADD": [
+        "从运行中的应用添加…", "從執行中的 App 加入…", "Add Running App…", "起動中のアプリを追加…", "실행 중인 앱 추가…",
+        "Ajouter une app ouverte…", "Laufende App hinzufügen…", "Añadir aplicación abierta…"
+    ],
+    "MAC_SIDEBAR_TOOLBAR": [
+        "工具栏", "工具列", "Toolbar", "ツールバー", "도구 모음", "Barre d’outils", "Werkzeugleiste", "Herramientas"
+    ],
+    "MAC_SIDEBAR_BEAUTIFY": [
+        "截图美化", "截圖美化", "Beautify", "装飾", "캡처 꾸미기", "Embellissement", "Verschönerung", "Embellecer"
+    ],
+    "MAC_TOOL_HINT": [
+        "拖动或按 ⌥↑ / ⌥↓ 排序。更改从下次截图或标注生效。", "拖曳或按 ⌥↑ / ⌥↓ 排序。變更從下次截圖或標註生效。",
+        "Drag or press ⌥↑ / ⌥↓ to reorder. Changes apply to the next capture or edit.",
+        "ドラッグか ⌥↑ / ⌥↓ で並べ替えます。変更は次の撮影や編集から有効です。",
+        "드래그하거나 ⌥↑ / ⌥↓로 순서를 바꿉니다. 다음 캡처 또는 편집부터 적용됩니다.",
+        "Glissez ou utilisez ⌥↑ / ⌥↓. Les changements s’appliquent à la prochaine capture ou modification.",
+        "Mit Ziehen oder ⌥↑ / ⌥↓ sortieren. Änderungen gelten ab der nächsten Aufnahme oder Bearbeitung.",
+        "Arrastra o usa ⌥↑ / ⌥↓ para ordenar. Los cambios se aplican en la próxima captura o edición."
+    ],
     "MAC_HK_HINT": [
         "按下组合键，按 ⌫ 清除，按 Esc 取消。", "按下組合鍵，按 ⌫ 清除，按 Esc 取消。",
         "Press a shortcut, ⌫ to clear, or Esc to cancel.", "キーの組み合わせを押します。⌫ で消去、Esc でキャンセルします。",

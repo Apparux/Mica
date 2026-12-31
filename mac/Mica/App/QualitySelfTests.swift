@@ -1,32 +1,33 @@
+#if MICA_SELF_TEST
 import AppKit
 import AVFoundation
 import Carbon
 import MicaCore
 import MicaOCRProtocol
 
-@MainActor private func qualityKey(_ window: NSWindow, _ code: Int, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+@MainActor func qualityKey(_ window: NSWindow, _ code: Int, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
     NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                      windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
                      isARepeat: false, keyCode: UInt16(code))!
 }
 
-@MainActor private func checkSettingsAccess() throws {
+@MainActor func checkSettingsAccess() throws {
     let settings = SettingsWindowController()
     let window = settings.window!
     defer { settings.close() }
     settings.select(.general)
-    let tabs = settings.tabButtons
-    try requireAnnotation(tabs.count == 8 && settings.tabStack.accessibilityRole() == .tabGroup &&
-                          window.autorecalculatesKeyViewLoop, "settings tabs")
+    let sidebar = settings.sidebar
+    try requireAnnotation(sidebar.numberOfRows == 9 && sidebar.style == .sourceList &&
+                          window.autorecalculatesKeyViewLoop, "settings sidebar")
     var total = 0
     for (index, tab) in SettingsWindowController.Tab.allCases.enumerated() {
-        try requireAnnotation(window.title == tab.label && tabs[index].isAccessibilitySelected() &&
-                              tabs.filter { $0.isAccessibilitySelected() }.count == 1, "selected tab \(tab)")
+        try requireAnnotation(window.title == tab.label && sidebar.selectedRowIndexes == IndexSet(integer: index),
+                              "selected page \(tab)")
         let page = window.contentView as! SettingsPage
         let controls = page.focusControls.filter { !$0.isHiddenOrHasHiddenAncestor && ($0 as? NSControl)?.isEnabled != false }
-        let expected = tabs + controls
+        let expected = [sidebar] + controls
         var visited = Set<ObjectIdentifier>()
-        var item: NSView? = tabs[0]
+        var item: NSView? = sidebar
         while let current = item, visited.insert(ObjectIdentifier(current)).inserted {
             item = current.nextKeyView
         }
@@ -45,7 +46,7 @@ import MicaOCRProtocol
             }
             total += 1
         }
-        try requireAnnotation(tabs[index].accessibilityRole() == .radioButton &&
+        try requireAnnotation(sidebar.accessibilitySelectedRows()?.count == 1 &&
                               (controls.last as? NSButton)?.title == L10n.tr("DEFAULTS"), "tab and reset \(tab)")
         if let general = page as? GeneralSettingsView {
             try requireAnnotation(general.hint.preferredMaxLayoutWidth == page.rowWidth, "L11 hint")
@@ -83,7 +84,7 @@ import MicaOCRProtocol
     let menu = form.accessoryView!.subviews.last as! NSPopUpButton
     try requireAnnotation(menu.target === dialogs && fields.count == 4 && zip(fields, fields.dropFirst()).allSatisfy { $0.nextKeyView === $1 } &&
                           fields.last?.nextKeyView === menu && menu.accessibilityLabel() == L10n.tr("SZ_PRESET"), "XYWH focus")
-    print("PASS keyboard + AX tabs=\(tabs.count) controls=\(total) palette, guide, XYWH, L11–12")
+    print("PASS keyboard + AX pages=\(sidebar.numberOfRows) controls=\(total) palette, guide, XYWH, L11–12")
 }
 
 @MainActor private func checkCaptureFailures() async throws {
@@ -586,21 +587,19 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
         for tab in SettingsWindowController.Tab.allCases {
             settings.select(tab)
             window.layoutIfNeeded()
-            let buttons = settings.tabButtons
-            var edge: CGFloat = 60
-            for (button, page) in zip(buttons, SettingsWindowController.Tab.allCases) {
-                let rect = button.convert(button.bounds, to: nil)
-                let width = ceil((button.title as NSString).size(withAttributes: [.font: button.font!]).width)
-                try requireAnnotation(button.title == page.label && button.title != page.rawValue &&
-                                      rect.minX >= edge && rect.maxX <= window.frame.width - 8 &&
-                                      button.bounds.width + 1 >= max(width, button.fittingSize.width),
-                                      "S7 tab clipping \(language) \(button.title)")
-                edge = rect.maxX + 4
-            }
+            try checkSidebar(settings)
             guard let page = window.contentView as? SettingsPage else {
                 throw AnnotationFailure(check: "S7 page \(language) \(tab)")
             }
             inspect(page, "settings/\(tab)")
+            if let toolbar = page as? ToolbarSettingsView {
+                for row in 0..<toolbar.table.numberOfRows {
+                    guard let line = toolbar.table.view(atColumn: 0, row: row, makeIfNecessary: true) else {
+                        throw AnnotationFailure(check: "missing toolbar row \(row)")
+                    }
+                    inspect(line, "settings/toolbar/\(row)")
+                }
+            }
             if let general = page as? GeneralSettingsView {
                 for state in [UpdateState.checking, .failed, .unpublished, .latest, .newer(release)] {
                     general.display(state)
@@ -622,7 +621,7 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
         let toolbar = annotation.toolbar
         toolbar.frame = CGRect(origin: .zero, size: screen.visibleFrame.size)
         toolbar.position(selection: CGRect(x: 20, y: 20, width: 720, height: 120), label: .null, safeTop: 0)
-        for tool in AnnotationToolbarView.tools {
+        for tool in ToolbarItem.tools.map({ Int32($0.tag) }) {
             annotation.selectTool(tool)
             guard let properties = toolbar.properties else { throw AnnotationFailure(check: "S7 properties \(tool)") }
             inspect(toolbar, "toolbar/\(tool)")
@@ -766,6 +765,7 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
         print("S7 layout \(language): \(SettingsWindowController.Tab.allCases.count) pages, \(floating - initialFloating) floating views, issues=\(issues.count - initialIssues)")
     }
     for issue in issues { print("S7 layout failure \(issue)") }
-    try requireAnnotation(issues.isEmpty && checked == 64 && floating == 112, "S7 layout count or clipping")
+    try requireAnnotation(issues.isEmpty && checked == 72 && floating == 112, "S7 layout count or clipping")
     print("S7 layout pages=\(checked) languages=\(L10n.languages.count) floating=\(floating) desktopDisplays=\(desktop ? NSScreen.screens.count : 0)")
 }
+#endif

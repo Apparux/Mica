@@ -1,3 +1,4 @@
+#if MICA_SELF_TEST
 import AppKit
 import MicaCore
 
@@ -98,14 +99,7 @@ private func panelFixture() -> CGImage {
         for tab in SettingsWindowController.Tab.allCases {
             settings.select(tab)
             windowView.layoutIfNeeded()
-            var edge: CGFloat = 60
-            for button in settings.tabButtons {
-                let rect = button.convert(button.bounds, to: nil)
-                let width = (button.title as NSString).size(withAttributes: [.font: button.font!]).width
-                try requireAnnotation(rect.minX >= edge && rect.maxX <= windowView.frame.width - 8 && rect.width >= width,
-                                      "tab clipping \(language) \(button.title)")
-                edge = rect.maxX
-            }
+            try checkSidebar(settings)
             guard let page = windowView.contentView as? CaptureSettingsView else { continue }
             let menu = page.detect
             let text = (menu.title as NSString).size(withAttributes: [.font: menu.font!]).width
@@ -118,7 +112,7 @@ private func panelFixture() -> CGImage {
             try requireAnnotation(CaptureDetectMode.current == .elements && menu.indexOfSelectedItem == 0, "detect reset")
         }
     }
-    print(String(format: "S5A panels=%d cuts=PASS lock=PASS noAX=PASS queries=200 P95=%.6fms tabs=8x8", list.boxes.count, p95))
+    print(String(format: "S5A panels=%d cuts=PASS lock=PASS noAX=PASS queries=200 P95=%.6fms pages=9x8", list.boxes.count, p95))
 }
 
 private struct ScrollFixture {
@@ -613,3 +607,4 @@ private func longPicture(across: Bool) throws -> (ScrollCaptureRequest, MmapImag
     try await Task.sleep(until: end + .seconds(30), clock: .continuous)
     try await sample("IDLE_30S")
 }
+#endif

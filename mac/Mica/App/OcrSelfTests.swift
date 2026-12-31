@@ -1,3 +1,4 @@
+#if MICA_SELF_TEST
 import AppKit
 import Carbon
 import MicaCore
@@ -141,17 +142,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
         config.lang = language
         settings.select(.ocr)
         window.layoutIfNeeded()
-        let buttons = settings.tabButtons
-        try requireAnnotation(buttons.count == 8, "eight tabs \(language)")
-        var previousMaxX: CGFloat = 0
-        for button in buttons {
-            let needed = ceil((button.title as NSString).size(withAttributes: [.font: button.font!]).width)
-            let inWindow = button.convert(button.bounds, to: nil)
-            try requireAnnotation(inWindow.minX >= 60 && inWindow.maxX <= window.frame.width - 8 &&
-                                  inWindow.minX >= previousMaxX && button.bounds.width >= needed,
-                                  "tab clipping or overlap \(language) \(button.title) \(inWindow)")
-            previousMaxX = inWindow.maxX
-        }
+        try checkSidebar(settings)
         guard let page = window.contentView as? OcrSettingsView else {
             throw AnnotationFailure(check: "OcrSettingsView \(language)")
         }
@@ -180,7 +171,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
         try requireAnnotation(page.captureOption.state == .on && page.pinOption.state == .on &&
                               page.qrOption.state == .on && page.privacyRange.indexOfSelectedItem == 0,
                               "OCR defaults \(language)")
-        print("PASS eight preference tabs, OCR page bounds and localized labels \(language)")
+        print("PASS nine preference pages, OCR page bounds and localized labels \(language)")
     }
 
     config.lang = "zh-Hans"
@@ -926,7 +917,7 @@ private let lineEnd = CGPoint(x: 420, y: 330)
     try requireAnnotation(board.string(forType: .string) == liveSample, "cross-line drag \(String(describing: live.copySelection()))")
     print("PASS \(label) 中 / Welcome / こ, iBeam, exact CRLF pin_text_copy_sel, Cmd/Ctrl C keeps overlay, Cmd A, Esc, right-click")
     let seed = live.text!
-    try press(driver.editor.toolbar.main.buttons.first { $0.tag == AnnotationToolbarView.pinTag }!)
+    try press(driver.editor.toolbar.main.buttons.first { $0.tag == ToolbarItem.pin.tag }!)
     guard let pin = manager.pins.first else { throw AnnotationFailure(check: "handoff") }
     defer { pin.closePin() }
     try requireAnnotation(!driver.panel.isVisible && live.text == nil && pin.liveText.text === seed && !pin.liveText.hasSelection,
@@ -1092,8 +1083,8 @@ private let lineEnd = CGPoint(x: 420, y: 330)
         }
         defer { manager.closeAll() }
         let synthetic = OverlaySessionController()
-        synthetic.makeEditor = { image, space, scale in
-            AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
+        synthetic.makeEditor = { image, space, scale, snapshot in
+            AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false, toolbarSnapshot: snapshot)
         }
         var rect = area
         if desktop {
@@ -1402,7 +1393,7 @@ private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
     try driver.key(kVK_RightArrow)
     try await waitForText("new selection scan") { capsule() != nil }
     let prior = scans.count
-    try press(driver.editor.toolbar.main.buttons.first { $0.tag == AnnotationToolbarView.pinTag }!)
+    try press(driver.editor.toolbar.main.buttons.first { $0.tag == ToolbarItem.pin.tag }!)
     guard let pin = manager.pins.first else { throw AnnotationFailure(check: "QR handoff") }
     try requireAnnotation(pin.codes.count == 2 && !panel.isVisible && prior == 2, "pin seed")
     let menu = pin.buildContextMenu()
@@ -1613,7 +1604,7 @@ private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
     try await checkPinPrivacyCancellation(pin, manager: manager)
     let controller = pin.editorController!
     let picture = controller.editor as! AnnotationSession
-    let button = picture.toolbar.main.buttons.first { $0.tag == AnnotationToolbarView.privacyTag }!
+    let button = picture.toolbar.main.buttons.first { $0.tag == ToolbarItem.privacy.tag }!
     try requireAnnotation(button.toolTip?.hasSuffix("⇧⌘O") == true, "privacy tooltip")
     try press(button)
     try await waitForText("picture privacy masks") { picture.history.annotations.count == lines.count }
@@ -1687,3 +1678,4 @@ private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
     try checkServiceAbsent()
     print("PASS idle 6s, pgrep -x MicaOCRService empty")
 }
+#endif

@@ -1,3 +1,4 @@
+#if MICA_SELF_TEST
 import AppKit
 import Carbon
 import ImageIO
@@ -83,8 +84,8 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
 
         let overlay = OverlaySessionController()
         overlay.pasteboard = testPasteboard
-        overlay.makeEditor = { image, space, scale in
-            AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false)
+        overlay.makeEditor = { image, space, scale, snapshot in
+            AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: false, toolbarSnapshot: snapshot)
         }
         var pinnedFromOverlay = [PinWindowController]()
         overlay.onPin = { img, space, scale, frame, text, codes in
@@ -150,7 +151,7 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
         guard let editor = overlay.editor as? AnnotationSession else {
             throw PinTestFailure(check: "overlay editor created")
         }
-        let pinBtn = editor.toolbar.main.buttons.first { $0.tag == AnnotationToolbarView.pinTag }
+        let pinBtn = editor.toolbar.main.buttons.first { $0.tag == ToolbarItem.pin.tag }
         try requirePin(pinBtn != nil && pinBtn!.toolTip == L10n.tr("SC_PIN") + "  ⌘T",
                        "capture toolbar pin button present with SC_PIN  ⌘T tooltip")
         editor.toggleBeautify()
@@ -560,8 +561,8 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
         // Verify picture-mode AnnotationToolbarView has neither beautify (-6) nor pin (-7)
         let picSession = AnnotationSession(baseImg: makePatternOwnedImg(width: 80, height: 60),
                                            colorSpace: srgb, scale: 1.0, annotations: [], isPictureMode: true)!
-        try requirePin(!picSession.toolbar.main.buttons.contains { $0.tag == AnnotationToolbarView.pinTag ||
-                                                                   $0.tag == AnnotationToolbarView.beautifyTag },
+        try requirePin(!picSession.toolbar.main.buttons.contains { $0.tag == ToolbarItem.pin.tag ||
+                                                                   $0.tag == ToolbarItem.beautify.tag },
                        "picture mode hides both beautify and pin buttons")
         picSession.teardown()
 
@@ -755,7 +756,7 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
                                              eventNumber: 0, clickCount: 1, pressure: 1)!)
     }
     guard let editor = ovSession.editor as? AnnotationSession,
-          let pinButton = editor.toolbar.main.buttons.first(where: { $0.tag == AnnotationToolbarView.pinTag }) else {
+          let pinButton = editor.toolbar.main.buttons.first(where: { $0.tag == ToolbarItem.pin.tag }) else {
         throw PinTestFailure(check: "live overlay toolbar pin button")
     }
     _ = pinButton.sendAction(pinButton.action!, to: pinButton.target)
@@ -1145,10 +1146,10 @@ private func selfCPUTimeSeconds() -> Double {
     try requirePin(editor.isPictureMode && editor.scale == pin.originScale && pin.panel.alphaValue == 1 &&
                    pin.currentCornerRadius == 0 && controller.toolbarPanel.parent === pin.panel, "editing chrome")
     let buttons = editor.toolbar.main.buttons
-    try requirePin(buttons.map(\.tag).suffix(5) == [AnnotationToolbarView.ocrTag, AnnotationToolbarView.privacyTag, -3, -4, -5] &&
-                   !buttons.contains { $0.tag == AnnotationToolbarView.ocrCopyTag } &&
+    try requirePin(buttons.map(\.tag).suffix(6) == [ToolbarItem.ocr.tag, ToolbarItem.privacy.tag, -3, ToolbarItem.more.tag, -4, -5] &&
+                   !buttons.contains { $0.tag == ToolbarItem.ocrcopy.tag } &&
                    buttons.last?.toolTip == L10n.tr("PIN_EDIT_DONE") &&
-                   !buttons.contains { $0.tag == AnnotationToolbarView.pinTag || $0.tag == AnnotationToolbarView.beautifyTag },
+                   !buttons.contains { $0.tag == ToolbarItem.pin.tag || $0.tag == ToolbarItem.beautify.tag },
                    "picture toolbar actions")
     let config = AnnotationConfig.shared
     config.numberStyle = NUM_STYLE_CARD
@@ -1161,7 +1162,7 @@ private func selfCPUTimeSeconds() -> Double {
     ]
     for (index, stroke) in strokes.enumerated() {
         let (x, y, endX, endY) = stroke
-        try press(buttons[index])
+        try pressToolbar(editor.toolbar, ToolbarItem.tools[index])
         pinMouse(pin, .leftMouseDown, x, y)
         if endX != x {
             pinMouse(pin, .leftMouseDragged, (x + endX) / 2, (y + endY) / 2)
@@ -1183,7 +1184,7 @@ private func selfCPUTimeSeconds() -> Double {
         try requirePin(editor.history.annotations.count == index + 1, "tool \(index + 1) at \(pin.zoom)")
     }
     let marks = editor.history.annotations
-    try requirePin(marks.map { $0.raw.tool } == AnnotationToolbarView.tools && marks[7].text == "Mica\n标注" &&
+    try requirePin(marks.map { $0.raw.tool } == ToolbarItem.tools.map { Int32($0.tag) } && marks[7].text == "Mica\n标注" &&
                    marks[8].text == "步骤" && marks[6].raw.fill == MOSAIC_BLUR, "all eleven tools")
     if history {
         for _ in 0..<5 { try pinShortcut(pin, kVK_ANSI_Z, .command) }
@@ -1405,12 +1406,7 @@ private func selfCPUTimeSeconds() -> Double {
         for tab in SettingsWindowController.Tab.allCases {
             settings.select(tab)
             win.layoutIfNeeded()
-            try requirePin(settings.tabButtons.count == 8 && settings.tabButtons.allSatisfy {
-                let rect = $0.convert($0.bounds, to: nil)
-                return rect.minX >= 60 && rect.maxX <= win.frame.width - 8
-            }, "tabs in \(language)/\(tab)")
-            let expectedWidth = max(568, ceil(SettingsWindowController.Tab.neededTabBarWidth) + 92)
-            if language == "zh-Hans" { try requirePin(win.frame.width == expectedWidth, "zh-Hans \(tab) width \(win.frame)") }
+            try checkSidebar(settings)
         }
         widths.append("\(language)=\(Int(win.frame.width))")
     }
@@ -1445,7 +1441,7 @@ private func selfCPUTimeSeconds() -> Double {
     try requirePin(manager.pins.allSatisfy { $0.panel.level == .floating && $0.panel.hasShadow &&
                                             $0.currentBorderWidth > 0 } && buttons.prefix(2).allSatisfy { $0.state == .on },
                    "reset all pins")
-    print("PASS 8 tabs × 8 languages \(widths.joined(separator: " ")) pt, pin settings ↔ menus, reset, no text/shelf controls")
+    print("PASS 9 pages × 8 languages \(widths.joined(separator: " ")) pt, pin settings ↔ menus, reset, no text/shelf controls")
 }
 
 @MainActor private func checkPinBars(_ manager: PinManager, desktop: Bool) async throws {
@@ -1679,3 +1675,4 @@ private func selfCPUTimeSeconds() -> Double {
     try await Task.sleep(until: end + .seconds(30), clock: .continuous)
     try await sample("IDLE_30S")
 }
+#endif

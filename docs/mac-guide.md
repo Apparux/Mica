@@ -57,6 +57,24 @@ bash mac/scripts/package_dmg.sh
 
 应用标识为 `io.github.dark-hxx.Mica`，`LSUIElement` 为 `YES`。主程序只通过内嵌的 `MicaOCRService` 调用 Vision。构建输出位于 `build/mac/`，不包含 `MicaProbes`。在具备屏幕录制权限的双屏 Mac 上，可继续运行 `bash mac/scripts/measure_s7.sh`，结果写入 `build/s7-metrics/summary.txt`。
 
+默认构建和 DMG 均使用不含自检的正式版。打包时检查二进制符号与字符串，并确认正式版拒绝自检参数。自检用独立 SwiftPM 构建目录和 `MICA_SELF_TEST` 编译条件。以下命令在隔离偏好下运行自检，退出时注销并删除临时应用。
+
+```sh
+(
+    set -eu
+    suite="io.github.dark-hxx.Mica.s8a1.$$"
+    app=build/mac/selftest.noindex/Mica.app
+    cleanup() {
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
+        rm -rf build/mac/selftest.noindex
+        defaults delete "$suite" >/dev/null 2>&1 || true
+    }
+    trap cleanup EXIT
+    bash mac/scripts/build_app.sh --selftest
+    "$app/Contents/MacOS/Mica" --defaults-suite "$suite" --self-test s8a1
+)
+```
+
 现有 Swift 包按 `Capture`、`Overlay`、`Annotate`、`Pin`、`OCR`、`Scroll`、`Record`、`Hotkeys`、`Settings` 九个平级目录组织。每个功能只依赖 `MicaCore` 和公共层，功能目录之间不互相引用。
 
 项目使用 Swift 5 语言模式。共用代码有一个全局的 `scroll_state`，Swift 6 模式可能把直接访问它判为并发错误。
@@ -231,6 +249,8 @@ scroll_auto_start(&a, 1, 是否指定横向)
 记录的内容、无损压缩前的像素处理、完整性校验、命名与先后次序都在 `src/shared/history/`，直接使用；Mac 端只需实现换画面、按键、目录和后台写入。`history_unpack` 会拒绝损坏、版本不同或显示器布局不同的文件，返回 `false` 时跳到下一条即可。标注里的字体用名称保存，写入前要清掉 `style` 中的字体编号，读出后再换成本次运行的编号。压缩用各自系统自带的算法（Windows 为 ntdll，macOS 为 Compression 库的 LZFSE），所以记录文件两端不能互相打开。
 
 工具栏右侧功能按钮包含「退出」（`close`）与「复制」（`copy`）：默认排在右侧动作末尾且在主栏显示，开启折叠时「…」按钮紧邻末尾连续的退出/复制按钮之前；两者的快捷键（`Esc` 与 `Enter / Ctrl+C`）保持只读不可改绑。在贴图继续标注模式下，即使平时停用或折叠了这两项，也始终在主栏保留「退出」与「写回贴图」。
+
+Mac 在开始截图或编辑贴图时读取一次 `ToolbarConfig`，保留本次会话的布局和按键。工具栏默认折叠，⌘1–⌘9 跳过自定义按键所用的数字。⌘C 复制、回车确认、Esc 退出。首选项左栏用方向键选择，⌃Tab 和 ⌃⇧Tab 切页。“快捷键”页的 `block_apps` 用 `|` 分隔应用名、可执行名或 Bundle ID。前台应用变化时重新判断是否让出 Carbon 热键，有穿透贴图时保留恢复键。
 
 八种语言的共用文案集中在 `src/core/lang_text.h`。构建时 `tools/gen/gen_mac_strings.py` 将其与 `mac/Mica/Resources/mac_strings.json` 中的 Mac 专属文案合并。可用 `python3 tools/gen/gen_mac_strings.py --check` 核对。
 

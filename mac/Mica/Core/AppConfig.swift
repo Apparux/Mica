@@ -55,6 +55,11 @@ extension Notification.Name {
         set { set(newValue, for: "hotkeys_warned") }
     }
 
+    var blockApps: String {
+        get { defaults.string(forKey: "block_apps") ?? "" }
+        set { set(newValue, for: "block_apps") }
+    }
+
     var blockFullscreen: Bool {
         get { defaults.bool(forKey: "block_fullscreen") }
         set { set(newValue, for: "block_fullscreen") }

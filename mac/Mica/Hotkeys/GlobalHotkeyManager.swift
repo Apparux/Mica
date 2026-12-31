@@ -4,6 +4,8 @@ import Carbon
 @MainActor final class GlobalHotkeyManager: NSObject {
     enum Status { case unset, registered, conflict }
 
+    private var excluded = false
+    private var allowRestore = false
     private var handler: EventHandlerRef?
     private var registrations = [HotkeyAction: EventHotKeyRef]()
     private(set) var status = [HotkeyAction: Status]()
@@ -31,6 +33,8 @@ import Carbon
             return noErr
         }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
         if result != noErr { NSLog("InstallEventHandler failed (%d)", result) }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activated),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(configChanged),
                                                name: .micaConfigDidChange, object: nil)
     }
@@ -41,15 +45,48 @@ import Carbon
     }
 
     @objc private func configChanged(_ note: Notification) {
-        guard let key = note.userInfo?["key"] as? String, HotkeyAction(rawValue: key) != nil else { return }
+        guard let key = note.userInfo?["key"] as? String,
+              key == "block_apps" || HotkeyAction(rawValue: key) != nil else { return }
         registerHotkeys()
     }
 
+    static func matches(_ list: String, name: String?, executable: String?, bundle: String?) -> Bool {
+        func normalized(_ value: String) -> String {
+            let text = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return text.hasSuffix(".app") || text.hasSuffix(".exe") ? String(text.dropLast(4)) : text
+        }
+        let names = [name, executable, bundle].compactMap { $0.map(normalized) }
+        return list.split(separator: "|").contains { names.contains(normalized(String($0))) }
+    }
+
+    private func shouldYield(to application: NSRunningApplication?) -> Bool {
+        let list = AppConfig.shared.blockApps
+        guard !list.isEmpty, let application else { return false }
+        return Self.matches(list, name: application.localizedName, executable: application.executableURL?.lastPathComponent,
+                            bundle: application.bundleIdentifier)
+    }
+
+    @objc private func activated(_ notification: Notification) {
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        let next = shouldYield(to: app)
+        if next != excluded { applyRegistrations(excluding: next) }
+    }
+
+    func pinsChanged() {
+        if excluded && allowRestore != hasClickThroughPins() { applyRegistrations(excluding: true) }
+    }
+
     func registerHotkeys() {
+        applyRegistrations(excluding: shouldYield(to: NSWorkspace.shared.frontmostApplication))
+    }
+
+    private func applyRegistrations(excluding blocked: Bool) {
+        excluded = blocked
+        allowRestore = blocked && hasClickThroughPins()
         for ref in registrations.values { UnregisterEventHotKey(ref) }
         registrations.removeAll()
         status = Dictionary(uniqueKeysWithValues: HotkeyAction.allCases.map { ($0, .unset) })
-        if isTemporarilyDisabled { return }
+        if isTemporarilyDisabled || (blocked && !allowRestore) { return }
 
         var systemKeys: Unmanaged<CFArray>?
         let result = CopySymbolicHotKeys(&systemKeys)
@@ -63,6 +100,7 @@ import Carbon
         var conflicts = [String]()
         var activeWarnings = [String]()
         for (index, action) in HotkeyAction.allCases.enumerated() {
+            if blocked && action != .pinThrough { continue }
             let raw = config[action]
             let binding = HotkeyBinding(raw)
             if binding?.isUnset == true { continue }
@@ -83,7 +121,7 @@ import Carbon
             }
             if warned.contains(name) && !activeWarnings.contains(name) { activeWarnings.append(name) }
         }
-        config.hotkeysWarned = activeWarnings.joined(separator: ",")
+        if !blocked { config.hotkeysWarned = activeWarnings.joined(separator: ",") }
         if !conflicts.isEmpty { onConflict?(conflicts) }
     }
 

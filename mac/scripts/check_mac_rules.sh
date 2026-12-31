@@ -54,6 +54,29 @@ for root, dirs, files in os.walk(".."):
             )
     dirs[:] = kept
 
+tests = ("LegacySelfTests", "AnnotationRegressionChecks", "PinSelfTests", "OcrSelfTests",
+         "ScrollSelfTests", "RecordSelfTests", "QualitySelfTests", "S8ASelfTests")
+for name in tests:
+    path = Path("Mica/App", name + ".swift")
+    lines = path.read_text().strip().splitlines()
+    if lines[0] != "#if MICA_SELF_TEST" or lines[-1] != "#endif":
+        sys.exit(f"Mac rules: unguarded test source: {path}")
+for path in (Path("Mica/App/AppDelegate.swift"), Path("Mica/App/main.swift")):
+    guarded = False
+    for line in path.read_text().splitlines():
+        if line.strip() == "#if MICA_SELF_TEST":
+            guarded = True
+        if line.strip() in {"#else", "#endif"}:
+            guarded = False
+        if not guarded and re.search(r"--measure-s|--self-test|runSelfTests\(", line):
+            sys.exit(f"Mac rules: test dispatch outside MICA_SELF_TEST: {path}: {line}")
+build = Path("scripts/build_app.sh").read_text()
+if not re.search(r'if \[\[ \$selftest == 1 \]\]; then\s+app=build/mac/selftest\.noindex/Mica\.app\s+[^\n]*\s+compile\+=\(-Xswiftc -DMICA_SELF_TEST\)', build):
+    sys.exit("Mac rules: self-test build must be isolated under selftest.noindex")
+if build.count("-DMICA_SELF_TEST") != 1:
+    sys.exit("Mac rules: unexpected self-test define")
+print(f"Self-test isolation OK: {len(tests)} files, release + selftest.noindex")
+
 features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings")
 folders = {p.name for p in Path("Mica").iterdir() if p.is_dir()}
 if folders != set(features) | {"App", "Core", "Resources"}:

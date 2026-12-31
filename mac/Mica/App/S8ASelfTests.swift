@@ -1,0 +1,214 @@
+#if MICA_SELF_TEST
+import AppKit
+import Carbon
+import MicaCore
+
+@MainActor func pressToolbar(_ toolbar: AnnotationToolbarView, _ item: ToolbarItem) throws {
+    if let button = toolbar.main.buttons.first(where: { $0.tag == item.tag }) {
+        try press(button)
+        return
+    }
+    let menu = toolbar.moreMenu
+    let index = menu.indexOfItem(withTag: item.tag)
+    try requireAnnotation(index >= 0 && menu.items[index].isEnabled, "missing toolbar item \(item)")
+    menu.performActionForItem(at: index)
+}
+
+@MainActor func checkSidebar(_ settings: SettingsWindowController) throws {
+    let window = settings.window!
+    window.layoutIfNeeded()
+    let table = settings.sidebar
+    try requireAnnotation(table.numberOfRows == 9 && (720...760).contains(window.frame.width) &&
+                          (160...180).contains(table.frame.width), "sidebar geometry \(window.frame) \(table.frame)")
+    var bottom: CGFloat = 0
+    for (index, page) in SettingsWindowController.Tab.allCases.enumerated() {
+        guard let cell = table.view(atColumn: 0, row: index, makeIfNecessary: true) as? NSTableCellView,
+              let label = cell.textField, cell.imageView?.image != nil else {
+            throw AnnotationFailure(check: "sidebar row \(index) \(page)")
+        }
+        cell.layoutSubtreeIfNeeded()
+        let frame = table.rect(ofRow: index)
+        let width = max(label.fittingSize.width, ceil((page.label as NSString).size(withAttributes: [.font: label.font!]).width))
+        try requireAnnotation(label.stringValue == page.label && page.label != page.rawValue &&
+                              label.frame.width + 1 >= width && cell.bounds.contains(label.frame) &&
+                              frame.minY >= bottom && table.visibleRect.insetBy(dx: -1, dy: -1).contains(frame),
+                              "sidebar \(page.label) needs \(width) \(label.frame) cell=\(cell.bounds) row=\(frame) visible=\(table.visibleRect)")
+        bottom = frame.maxY
+    }
+}
+
+@MainActor private func checkToolbarSnapshot(_ defaults: UserDefaults) throws {
+    let standard = ToolbarConfig(defaults: defaults).snapshot()
+    try requireAnnotation(standard.main.suffix(4) == [.save, .more, .close, .copy] &&
+                          standard.more == [.number, .spotlight, .magnifier, .redo, .ocrcopy, .beautify] &&
+                          standard.shortcut(.number) == "⌘9", "default folded layout")
+    defaults.set("pen,-rect,ellipse,pen,unknown", forKey: "toolbar_tools")
+    defaults.set("pin,save,-copy,-close", forKey: "toolbar_actions")
+    defaults.set("pen,spotlight", forKey: "toolbar_tools_more")
+    defaults.set("pin,close,copy", forKey: "toolbar_actions_more")
+    defaults.set("ellipse=Cmd+1,arrow=none,number=Cmd+J", forKey: "toolbar_tool_keys")
+    defaults.set("save=Cmd+2,pin=Cmd+Alt+P,close=Cmd+H,copy=Cmd+K", forKey: "toolbar_action_keys")
+    let config = ToolbarConfig(defaults: defaults)
+    let snapshot = config.snapshot()
+    try requireAnnotation(config.tools.count == 11 && config.tools.prefix(3) == [.pen, .rect, .ellipse] &&
+                          !snapshot.main.contains(.rect) && !snapshot.more.contains(.rect) &&
+                          snapshot.shortcut(.pen) == "⌘3" && snapshot.shortcut(.line) == "⌘4" &&
+                          snapshot.keys[.arrow] == nil && snapshot.shortcut(.save) == "⌘2" &&
+                          config.custom[.close] == nil && config.custom[.copy] == nil, "toolbar parse and assignment")
+    let picture = config.snapshot(picture: true)
+    try requireAnnotation(picture.main.contains(.close) && picture.main.contains(.copy) &&
+                          ToolbarItem.pictureOff.isDisjoint(with: picture.main + picture.more) &&
+                          picture.tip(.copy) == L10n.tr("PIN_EDIT_DONE"), "picture recovery")
+    config.save(to: defaults)
+    let reloaded = ToolbarConfig(defaults: defaults)
+    try requireAnnotation(defaults.integer(forKey: "toolbar_ver") == 3 && reloaded.tools == config.tools &&
+                          reloaded.actions == config.actions && reloaded.disabled == config.disabled &&
+                          reloaded.folded == config.folded && reloaded.custom == config.custom, "toolbar round trip")
+    let area = CGRect(x: 0, y: 0, width: 960, height: 600)
+    let geometry = DisplayGeometry(primaryHeight: area.height)
+    let session = OverlaySessionController()
+    session.makeEditor = { AnnotationSession(baseImg: $0, colorSpace: $1, scale: $2, annotations: [],
+                                              isPictureMode: false, toolbarSnapshot: $3) }
+    session.begin(geometry: geometry, desktop: area, mode: .selection)
+    defer { session.teardown() }
+    ToolbarConfig().save(to: defaults)
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let frame = OwnedImg(width: Int(area.width), height: Int(area.height))!
+    session.present(DisplaySnapshot(displayID: 1, appKitFrame: area.offsetBy(dx: -12000, dy: -12000),
+                                    quartzFrame: area, safeTopInset: 0, scale: 1, colorSpace: .sRGB,
+                                    cgImage: MicaSurface.makeCGImage(from: frame, colorSpace: space)!))
+    let window = NSWindow()
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    try requireAnnotation(session.keyDown(qualityKey(window, kVK_ANSI_A, .command)), "enter editor")
+    guard let editor = session.editor as? AnnotationSession else { throw AnnotationFailure(check: "snapshot editor") }
+    let toolbar = editor.toolbar
+    try requireAnnotation(toolbar.snapshot.main == snapshot.main && toolbar.snapshot.keys == snapshot.keys &&
+                          session.keyDown(qualityKey(window, kVK_ANSI_3, .command)) && toolbar.tool == T_PEN,
+                          "capture freezes toolbar before selection")
+    try requireAnnotation(session.keyDown(qualityKey(window, kVK_ANSI_J, .command)) && toolbar.tool == T_NUMBER &&
+                          !session.keyDown(qualityKey(window, kVK_ANSI_S, .command)), "custom tools and previous save key")
+    var actions = [String]()
+    editor.onAction = { action in
+        if case .save = action { actions.append("save") }
+        if case .pin = action { actions.append("pin") }
+    }
+    try pressToolbar(toolbar, .spotlight)
+    try requireAnnotation(toolbar.tool == T_SPOT &&
+                          toolbar.moreMenu.item(withTag: ToolbarItem.spotlight.tag)?.state == .on, "folded tool")
+    try pressToolbar(toolbar, .pin)
+    try requireAnnotation(editor.keyDown(qualityKey(window, kVK_ANSI_2, .command)) &&
+                          editor.keyDown(qualityKey(window, kVK_ANSI_P, [.option, .command])) &&
+                          actions == ["pin", "save", "pin"], "custom actions")
+    print("PASS toolbar v3 parse, round trip, frozen capture, menu dispatch, dynamic digits, custom actions and picture mode")
+}
+
+@MainActor private func checkAppExclusions() throws {
+    let config = AppConfig.shared
+    let list = " Xcode.app | Editor.EXE | com.example.test "
+    try requireAnnotation(GlobalHotkeyManager.matches(list, name: "XCODE", executable: nil, bundle: nil) &&
+                          GlobalHotkeyManager.matches(list, name: nil, executable: "Editor", bundle: nil) &&
+                          GlobalHotkeyManager.matches(list, name: nil, executable: nil, bundle: "COM.EXAMPLE.Test") &&
+                          !GlobalHotkeyManager.matches(list, name: "EditorTool", executable: nil, bundle: nil),
+                          "exclusion identity")
+    config[.capture] = "Cmd+Ctrl+Alt+Shift+7"
+    config[.pin] = "none"
+    config[.pinThrough] = "Cmd+Ctrl+Alt+Shift+8"
+    let manager = GlobalHotkeyManager()
+    let pins = PinManager { LiveTextSession() }
+    defer { manager.isTemporarilyDisabled = true; pins.closeAll() }
+    manager.hasClickThroughPins = { pins.hasClickThroughPins }
+    pins.onStateChanged = { [weak manager] in manager?.pinsChanged() }
+    manager.registerHotkeys()
+    try requireAnnotation(manager.status[.capture] == .registered && manager.status[.pinThrough] == .registered,
+                          "registered before exclusion")
+    let app = NSRunningApplication.current
+    config.blockApps = app.bundleIdentifier!
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification,
+        object: NSWorkspace.shared, userInfo: [NSWorkspace.applicationUserInfoKey: app])
+    try requireAnnotation(manager.status.values.allSatisfy { $0 == .unset }, "Carbon hotkeys yielded")
+    guard let pin = pins.addCapturePin(img: OwnedImg(width: 80, height: 40)!,
+        colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, originScale: 1,
+        frame: CGRect(x: 110, y: 110, width: 80, height: 40), makeKey: false) else {
+        throw AnnotationFailure(check: "click-through pin")
+    }
+    pin.enableClickThrough()
+    try requireAnnotation(manager.status[.pinThrough] == .registered && manager.status[.capture] == .unset,
+                          "exempt click-through recovery")
+    manager.onTrigger = { action in if action == .pinThrough { pins.handleThroughHotkey() } }
+    manager.trigger(.pinThrough, fullscreen: true)
+    try requireAnnotation(!pins.hasClickThroughPins && manager.status[.pinThrough] == .unset, "through recovery disarms")
+    config.blockApps = ""
+    try requireAnnotation(manager.status[.capture] == .registered, "Carbon hotkeys restored")
+    print("PASS application activation, Carbon unregister / restore, pin click-through exemption")
+}
+
+@MainActor func checkS8A1(suite: String) throws {
+    let config = AppConfig.shared
+    let defaults = config.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        if let saved { defaults.setPersistentDomain(saved, forName: suite) }
+        L10n.reload()
+    }
+    let settings = SettingsWindowController()
+    defer { settings.close() }
+    settings.present(.general)
+    let window = settings.window!
+    let sidebar = settings.sidebar
+    try checkSidebar(settings)
+    sidebar.keyDown(with: qualityKey(window, kVK_DownArrow))
+    try requireAnnotation(window.title == SettingsWindowController.Tab.capture.label, "sidebar down")
+    sidebar.keyDown(with: qualityKey(window, kVK_UpArrow))
+    try requireAnnotation(window.title == SettingsWindowController.Tab.general.label, "sidebar up")
+    settings.select(.beautify)
+    let grid = (window.contentView as! BeautifySettingsView).swatchGrid
+    window.makeFirstResponder(grid)
+    grid.keyDown(with: qualityKey(window, kVK_RightArrow))
+    var selectedPreset: Int?
+    let select = grid.onSelect
+    grid.onSelect = { selectedPreset = $0; select?($0) }
+    try requireAnnotation(window.performKeyEquivalent(with: qualityKey(window, kVK_ANSI_KeypadEnter)) &&
+                          selectedPreset == grid.selectedPreset,
+                          "keypad enter reaches swatch")
+    settings.select(.hotkeys)
+    settings.select(.toolbar)
+    guard let page = window.contentView as? ToolbarSettingsView else { throw AnnotationFailure(check: "toolbar page") }
+    let keys = defaults.persistentDomain(forName: suite)?.keys.filter { $0.hasPrefix("toolbar_") || $0 == "block_apps" } ?? []
+    try requireAnnotation(keys.isEmpty && config.blockApps.isEmpty && page.table.numberOfRows == 22,
+                          "lazy toolbar and exclusion settings")
+    page.table.keyDown(with: qualityKey(window, kVK_DownArrow, .option))
+    let layout = ToolbarConfig(defaults: defaults)
+    try requireAnnotation(layout.tools.first == .ellipse && page.preview.arrangedSubviews.first?.tag == Int(T_ELLIPSE),
+                          "Option-down previews and saves")
+    guard let recorder = page.focusControls.compactMap({ $0 as? HotkeyRecorderControl }).first,
+          let placement = page.focusControls.compactMap({ $0 as? NSPopUpButton }).first else {
+        throw AnnotationFailure(check: "toolbar placement and shortcut controls")
+    }
+    try press(recorder)
+    NSApp.sendEvent(qualityKey(window, kVK_ANSI_J, [.option, .command]))
+    try requireAnnotation(ToolbarConfig(defaults: defaults).custom[.rect] == HotkeyBinding("Cmd+Alt+J"),
+                          "shortcut recorder writes binding")
+    for (index, location) in ["main", "more", "off"].enumerated() {
+        placement.selectItem(at: index)
+        try press(placement)
+        let snapshot = ToolbarConfig(defaults: defaults).snapshot()
+        try requireAnnotation(snapshot.main.contains(.rect) == (index == 0) &&
+                              snapshot.more.contains(.rect) == (index == 1), "toolbar placement \(location)")
+    }
+    for row in [20, 21] {
+        page.table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        try requireAnnotation(!recorder.isEnabled, "read-only button \(row)")
+    }
+    page.resetPage()
+    try requireAnnotation(ToolbarConfig(defaults: defaults).tools == ToolbarItem.tools &&
+                          ToolbarConfig(defaults: defaults).custom.isEmpty, "toolbar reset")
+    print("PASS native sidebar, keypad Enter, lazy keys, Option-arrow reorder, recorder, placements and reset")
+    settings.close()
+    try checkToolbarSnapshot(defaults)
+    try checkAppExclusions()
+    try checkSettingsAccess()
+}
+#endif

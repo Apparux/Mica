@@ -8,10 +8,7 @@ if [[ ${1:-} == --single-screen ]]; then
 fi
 [[ $# == 0 ]] || { echo "Usage: $0 [--single-screen]" >&2; exit 1; }
 mkdir -p "$dir"
-lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-blank_dir="$dir/app.noindex"
-blank="$blank_dir/BlankMenuApp.app/Contents"
-trap '"$lsregister" -u "$blank_dir/BlankMenuApp.app" >/dev/null 2>&1 || true; rm -rf "$blank_dir"' EXIT
+source mac/scripts/measure_bundles.sh
 mkdir -p "$blank/MacOS"
 cat > "$blank_dir/BlankMenuApp.swift" <<'SWIFT'
 import AppKit
@@ -101,11 +98,12 @@ def cpu(pid, tag):
 
 @contextmanager
 def launch(*args, executable=mica, stdin=None, stdout=None):
+    runner = Path("build/mac/selftest.noindex/Mica.app/Contents/MacOS/Mica") if args else executable
     suite = "io.github.dark-hxx.Mica.s4." + uuid4().hex
     extra = ("--single-screen",) if single and "--measure-s4" in args else ()
     if executable == mica and "--self-test" not in args:
         extra += bindings
-    process = sp.Popen([str(executable), "--defaults-suite", suite, *args, *extra],
+    process = sp.Popen([str(runner), "--defaults-suite", suite, *args, *extra],
                        stdin=stdin, stdout=stdout, stderr=sp.STDOUT if "--self-test" in args else None,
                        text=stdout == sp.PIPE)
     try:
@@ -273,7 +271,7 @@ for test in ("s4b", "s4c", "s4d"):
         print("M7 supplemental Mac WeChat/QQ samples unavailable in build/s4c, running built-in privacy tests only")
         extra = ()
     run_self_test(test, extra)
-check("M7 OCR feature matrix", "s4b MARKER_TEXT pixel/word tests + s4c QR/barcode/privacy/batch undo + s4d 7 tabs x 8 languages",
+check("M7 OCR feature matrix", "s4b MARKER_TEXT pixel/word tests + s4c QR/barcode/privacy/batch undo + s4d 9 pages x 8 languages",
       not service_pids())
 
 if failed:

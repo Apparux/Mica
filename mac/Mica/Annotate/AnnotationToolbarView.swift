@@ -75,20 +75,10 @@ class AnnotationBar: NSView {
 }
 
 final class AnnotationToolbarView: NSView {
-    static let tools = [T_RECT, T_ELLIPSE, T_LINE, T_ARROW, T_PEN, T_MARKER, T_MOSAIC, T_TEXT, T_NUMBER, T_SPOT, T_LENS]
-    static let beautifyTag = -6
-    static let pinTag = -7
-    static let ocrTag = -8
-    static let ocrCopyTag = -9
-    static let privacyTag = -10
-    static let longTag = -11
-    static let recordTag = -12
-    static let gifTag = -13
-    private static let actions = [-1: "SC_UNDO", -2: "TIP_REDO", -3: "SC_SAVE", -4: "SC_CANCEL", -5: "SC_COPY",
-                                  -6: "SC_BEAUTIFY", -7: "SC_PIN", ocrTag: "TIP_OCR", ocrCopyTag: "TIP_OCRCOPY",
-                                  privacyTag: "TIP_PRIVACY", longTag: "TIP_LONG", recordTag: "TIP_REC", gifTag: "TIP_GIF"]
+    let snapshot: ToolbarSnapshot
+    let moreMenu = NSMenu()
     let main = AnnotationBar()
-    let isPictureMode: Bool
+    var isPictureMode: Bool { snapshot.picture }
     private(set) var beautifyButton: NSButton?
     private var propertyBar: AnnotationPropertyBarView?
     var properties: AnnotationPropertyBarView? {
@@ -109,48 +99,28 @@ final class AnnotationToolbarView: NSView {
     private var safeTop: CGFloat = 0
     override var isFlipped: Bool { true }
 
-    init(renderer: AnnotationRenderer, isPictureMode: Bool = false, beautifyEnabled: Bool = false) {
-        self.isPictureMode = isPictureMode
+    init(snapshot: ToolbarSnapshot, scale: CGFloat, beautifyEnabled: Bool) {
+        self.snapshot = snapshot
         super.init(frame: .zero)
-        for id in Self.tools {
-            let button = main.button("", image: renderer.icon(Int(id - 1)), action: #selector(choose),
-                                     tag: Int(id))
+        for (index, item) in snapshot.main.enumerated() {
+            if index > 0 {
+                let previous = snapshot.main[index - 1]
+                if item == .undo || (item != .redo && (previous == .undo || previous == .redo)) { main.separate() }
+            }
+            let selected = item == .copy || (item == .beautify && beautifyEnabled)
+            let button = main.button("", image: item.image(scale: scale, picture: isPictureMode),
+                                     action: #selector(pressButton), tag: item.tag, selected: selected)
             button.target = self
+            if item == .beautify { beautifyButton = button }
         }
-        main.separate()
-        for (tag, icon) in [(-1, IC_UNDO), (-2, IC_REDO)] {
-            let button = main.button("", image: renderer.icon(icon), action: #selector(performAction), tag: tag)
-            button.target = self
+        moreMenu.autoenablesItems = false
+        for item in snapshot.more {
+            let entry = moreMenu.addItem(withTitle: "", action: #selector(pressMenu), keyEquivalent: "")
+            entry.tag = item.tag
+            entry.target = self
+            entry.image = item.image(scale: scale)
         }
-        main.separate()
-        if !isPictureMode {
-            let button = main.button("", image: renderer.icon(IC_BEAUTIFY), action: #selector(performAction),
-                                     tag: Self.beautifyTag, selected: beautifyEnabled)
-            button.target = self
-            beautifyButton = button
-            let pin = main.button("", image: renderer.icon(IC_PIN), action: #selector(performAction),
-                                  tag: Self.pinTag)
-            pin.target = self
-            main.button("", image: renderer.icon(IC_LONG), action: #selector(performAction),
-                        tag: Self.longTag).target = self
-            main.button("", image: renderer.icon(IC_REC), action: #selector(performAction),
-                        tag: Self.recordTag).target = self
-            main.button("", image: renderer.icon(IC_GIF), action: #selector(performAction),
-                        tag: Self.gifTag).target = self
-        }
-        main.button("", image: renderer.icon(IC_OCR), action: #selector(performAction), tag: Self.ocrTag).target = self
-        if !isPictureMode {
-            main.button("", image: renderer.icon(IC_OCRCOPY), action: #selector(performAction),
-                        tag: Self.ocrCopyTag).target = self
-        }
-        main.button("", image: renderer.icon(IC_PRIVACY), action: #selector(performAction),
-                    tag: Self.privacyTag).target = self
-        let confirmIcon = isPictureMode ? IC_OK : IC_COPY
-        for (tag, icon) in [(-3, IC_SAVE), (-4, IC_CLOSE), (-5, confirmIcon)] {
-            let button = main.button("", image: renderer.icon(icon), action: #selector(performAction),
-                                     tag: tag, selected: tag == -5)
-            button.target = self
-        }
+        setBeautifySelected(beautifyEnabled)
         main.finish()
         addSubview(main)
         localize()
@@ -161,64 +131,68 @@ final class AnnotationToolbarView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func localize() {
-        let shortcuts = [-1: "  ⌘Z", -2: "  ⇧⌘Z", -3: "  ⌘S", -4: "  Esc", -5: "  ↩", -6: "  ⇧⌘B", -7: "  ⌘T",
-                         Self.ocrTag: "  ⌘O", Self.ocrCopyTag: "  ⇧⌘C", Self.privacyTag: "  ⇧⌘O",
-                         Self.longTag: "  ⌘L", Self.recordTag: "  ⇧⌘R", Self.gifTag: "  ⇧⌘G"]
-        for (index, button) in main.buttons.enumerated() {
-            if isPictureMode && button.tag == -5 {
-                let done = L10n.tr("PIN_EDIT_DONE")
-                button.toolTip = done
-                button.setAccessibilityLabel(done)
-                continue
-            }
-            let key = button.tag > 0 ? "TIP_TOOL\(button.tag)" : Self.actions[button.tag]!
-            let title = L10n.tr(key).components(separatedBy: "  ").first!
-            let shortcut = index < 9 ? "  ⌘\(index + 1)" : shortcuts[button.tag] ?? ""
-            button.toolTip = title + shortcut
-            button.setAccessibilityLabel(title)
+        for (item, button) in zip(snapshot.main, main.buttons) {
+            button.toolTip = snapshot.tip(item)
+            button.setAccessibilityLabel(isPictureMode && item == .copy ? L10n.tr("PIN_EDIT_DONE") : item.title)
         }
+        for (item, entry) in zip(snapshot.more, moreMenu.items) { entry.title = snapshot.tip(item) }
         reloadProperties()
     }
 
     func setBeautifySelected(_ selected: Bool) {
         if let beautifyButton { main.mark(beautifyButton, selected) }
+        moreMenu.item(withTag: ToolbarItem.beautify.tag)?.state = selected ? .on : .off
     }
 
     func refreshHistory(_ history: AnnotationHistory) {
-        let buttons = main.buttons
-        buttons[Self.tools.count].isEnabled = history.canUndo
-        buttons[Self.tools.count + 1].isEnabled = history.canRedo
-    }
-
-    @objc private func performAction(_ button: NSButton) {
-        guard session?.commitTextEdit() == true else { return }
-        showPopup(nil)
-        switch button.tag {
-        case -1: session?.undo()
-        case -2: session?.redo()
-        case -3: session?.onAction?(.save)
-        case -4: session?.onAction?(.exit)
-        case -5: session?.onAction?(.copy)
-        case Self.beautifyTag: session?.toggleBeautify()
-        case Self.ocrTag: session?.onAction?(.ocrPanel)
-        case Self.ocrCopyTag: session?.onAction?(.ocrCopy)
-        case Self.privacyTag: session?.onAction?(.privacy)
-        case Self.pinTag: session?.onAction?(.pin)
-        case Self.longTag: session?.onAction?(.longCapture)
-        case Self.recordTag, Self.gifTag:
-            guard !isPictureMode else { return }
-            session?.onAction?(.selection(.record(button.tag == Self.recordTag ? .mp4 : .gif)))
-        default: break
+        for button in main.buttons {
+            if button.tag == ToolbarItem.undo.tag { button.isEnabled = history.canUndo }
+            if button.tag == ToolbarItem.redo.tag { button.isEnabled = history.canRedo }
         }
+        moreMenu.item(withTag: ToolbarItem.redo.tag)?.isEnabled = history.canRedo
     }
 
-    @objc private func choose(_ button: NSButton) {
-        session?.selectTool(tool == button.tag ? T_NONE : Int32(button.tag))
+    @objc private func pressButton(_ button: NSButton) {
+        if button.tag == ToolbarItem.more.tag {
+            closePopovers()
+            moreMenu.popUp(positioning: nil, at: CGPoint(x: 0, y: -4), in: button)
+            return
+        }
+        perform(snapshot.main.first { $0.tag == button.tag }!)
+    }
+
+    @objc private func pressMenu(_ item: NSMenuItem) {
+        perform(snapshot.more.first { $0.tag == item.tag }!)
+    }
+
+    func perform(_ item: ToolbarItem) {
+        guard let session, session.commitTextEdit() else { return }
+        showPopup(nil)
+        switch item {
+        case .undo: session.undo()
+        case .redo: session.redo()
+        case .save: session.onAction?(.save)
+        case .close: session.onAction?(.exit)
+        case .copy: session.onAction?(.copy)
+        case .beautify: session.toggleBeautify()
+        case .ocr: session.onAction?(.ocrPanel)
+        case .ocrcopy: session.onAction?(.ocrCopy)
+        case .privacy: session.onAction?(.privacy)
+        case .pin: session.onAction?(.pin)
+        case .long: session.onAction?(.longCapture)
+        case .rec, .gif: session.onAction?(.selection(.record(item == .rec ? .mp4 : .gif)))
+        case .more: break
+        default: session.selectTool(tool == item.tag ? T_NONE : Int32(item.tag))
+        }
     }
 
     func activate(_ id: Int32) {
         let previous = tool
         tool = id
+        for item in moreMenu.items where item.tag > 0 { item.state = item.tag == id ? .on : .off }
+        if let more = main.buttons.first(where: { $0.tag == ToolbarItem.more.tag }) {
+            main.mark(more, moreMenu.items.contains { $0.tag == id })
+        }
         for item in main.buttons where item.tag == previous || item.tag == id {
             main.mark(item, item.tag == id)
         }
@@ -226,8 +200,7 @@ final class AnnotationToolbarView: NSView {
     }
 
     func reloadForRemoval() {
-        tool = T_NONE
-        reloadProperties()
+        activate(T_NONE)
     }
 
     func closePopovers() {

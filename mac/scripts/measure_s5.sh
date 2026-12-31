@@ -8,10 +8,7 @@ if [[ ${1:-} == --single-screen ]]; then
 fi
 [[ $# == 0 ]] || { echo "Usage: $0 [--single-screen]" >&2; exit 1; }
 mkdir -p "$dir"
-lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-blank_dir="$dir/app.noindex"
-blank="$blank_dir/BlankMenuApp.app/Contents"
-trap '"$lsregister" -u "$blank_dir/BlankMenuApp.app" >/dev/null 2>&1 || true; rm -rf "$blank_dir"' EXIT
+source mac/scripts/measure_bundles.sh
 mkdir -p "$blank/MacOS"
 cat > "$blank_dir/BlankMenuApp.swift" <<'SWIFT'
 import AppKit
@@ -102,12 +99,13 @@ def cpu(pid, tag):
 
 @contextmanager
 def launch(*args, executable=mica, stdin=None, stdout=None):
+    runner = Path("build/mac/selftest.noindex/Mica.app/Contents/MacOS/Mica") if args else executable
     suite = "io.github.dark-hxx.Mica.s5." + uuid4().hex
     extra = ("--single-screen",) if single and "--measure-s5" in args else ()
     if executable == mica and "--self-test" not in args:
         extra += bindings
         sp.run(["defaults", "write", suite, "mac_onboarding_shown", "-bool", "true"], check=True)
-    process = sp.Popen([str(executable), "--defaults-suite", suite, *args, *extra],
+    process = sp.Popen([str(runner), "--defaults-suite", suite, *args, *extra],
                        stdin=stdin, stdout=stdout, stderr=sp.STDOUT if stdout == sp.PIPE else None,
                        text=stdout == sp.PIPE)
     try:
@@ -275,7 +273,7 @@ shared = sp.check_output(["swift", "run", "-c", "release", "check_shared"])
 golden = Path("tools/checks/shared/shared_golden.txt").read_bytes()
 check("M7 shared", f"check_shared={len(shared.splitlines())}/{len(golden.splitlines())}",
       shared == golden and len(shared.splitlines()) == len(golden.splitlines()))
-snap = re.search(r"S5A panels=(\d+) cuts=PASS lock=PASS noAX=PASS queries=200 P95=([0-9.]+)ms tabs=8x8", output)
+snap = re.search(r"S5A panels=(\d+) cuts=PASS lock=PASS noAX=PASS queries=200 P95=([0-9.]+)ms pages=9x8", output)
 check("M7 controls", snap[0] if snap else "missing S5A summary", snap is not None and float(snap[2]) < 1)
 history = ("s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c", "s4a", "s4b", "s4c", "s4d")
 for test in history:

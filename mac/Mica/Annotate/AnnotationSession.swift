@@ -72,7 +72,8 @@ import MicaCore
         return a.tool == T_LENS ? Int(a.size) : Int((CGFloat(a.size) / scale).rounded())
     }
 
-    init?(baseImg: OwnedImg, colorSpace: CGColorSpace, scale: CGFloat, annotations: [OwnedAnno], isPictureMode: Bool) {
+    init?(baseImg: OwnedImg, colorSpace: CGColorSpace, scale: CGFloat, annotations: [OwnedAnno],
+          isPictureMode: Bool, toolbarSnapshot: ToolbarSnapshot? = nil) {
         guard let committed = baseImg.copy(),
               let surface = MicaSurface.makeDisplayIOSurface(width: Int(baseImg.raw.w), height: Int(baseImg.raw.h),
                                                              colorSpace: colorSpace) else { return nil }
@@ -91,10 +92,14 @@ import MicaCore
         let initial = CGRect(x: 0, y: 0, width: CGFloat(baseImg.raw.w) / scale, height: CGFloat(baseImg.raw.h) / scale)
         guard let history = AnnotationHistory(annotations, selection: initial) else { return nil }
         self.history = history
-        toolbar = AnnotationToolbarView(renderer: renderer, isPictureMode: isPictureMode, beautifyEnabled: beautifyOn)
+        let snapshot = toolbarSnapshot ?? ToolbarConfig(defaults: AppConfig.shared.defaults).snapshot(picture: isPictureMode)
+        toolbar = AnnotationToolbarView(snapshot: snapshot, scale: scale, beautifyEnabled: beautifyOn)
         super.init()
         toolbar.session = self
-        if !isPictureMode && config.rememberTool { toolbar.activate(config.lastTool) }
+        if !isPictureMode && config.rememberTool,
+           (snapshot.main + snapshot.more).contains(where: { $0.tag == config.lastTool }) {
+            toolbar.activate(config.lastTool)
+        }
         if hasMarks { rebuild(canvasRect) }
         toolbar.refreshHistory(history)
         guard refresh(canvasRect) else { return nil }
@@ -189,10 +194,6 @@ import MicaCore
         if toolbar.isHidden { return .null }
         if toolbar.superview != nil && toolbar.needsLayout { toolbar.layoutSubtreeIfNeeded() }
         return toolbar.subviews.reduce(CGRect.null) { $0.union($1.frame) }
-    }
-
-    func chooseTool(at index: Int) {
-        selectTool(AnnotationToolbarView.tools[index])
     }
 
     func toggleBeautify() {
@@ -882,27 +883,14 @@ import MicaCore
             default: break
             }
         }
+        if let item = toolbar.snapshot.match(event) {
+            if !event.isARepeat {
+                if item.tag > 0 { selectTool(Int32(item.tag)) }
+                if item.tag < 0 { toolbar.perform(item) }
+            }
+            return true
+        }
         if modified {
-            if !isPictureMode, let format = RecordFormat.shortcut(event) {
-                if !event.isARepeat { onAction?(.selection(.record(format))) }
-                return true
-            }
-            if code == kVK_ANSI_L && !flags.contains(.shift) && !isPictureMode {
-                if !event.isARepeat { onAction?(.longCapture) }
-                return true
-            }
-            if code == kVK_ANSI_O {
-                if !event.isARepeat { onAction?(flags.contains(.shift) ? .privacy : .ocrPanel) }
-                return true
-            }
-            if code == kVK_ANSI_C && flags.contains(.shift) && !isPictureMode {
-                if !event.isARepeat { onAction?(.ocrCopy) }
-                return true
-            }
-            if code == kVK_ANSI_B && flags.contains(.shift) && !isPictureMode {
-                if !event.isARepeat { toggleBeautify() }
-                return true
-            }
             if code == kVK_ANSI_Z {
                 flags.contains(.shift) ? redo() : undo()
                 return true

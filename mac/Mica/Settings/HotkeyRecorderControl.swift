@@ -2,13 +2,13 @@ import AppKit
 import Carbon
 
 final class HotkeyRecorderControl: SettingsButton {
-    let binding: HotkeyAction
+    let onCommit: (HotkeyBinding?) -> Bool
     let warning = NSTextField(labelWithString: "")
     var onRecording: ((Bool) -> Void)?
     private var monitor: Any?
 
-    init(_ binding: HotkeyAction, label: String) {
-        self.binding = binding
+    init(label: String, onCommit: @escaping (HotkeyBinding?) -> Bool) {
+        self.onCommit = onCommit
         super.init(frame: .zero)
         bezelStyle = .rounded
         setAccessibilityLabel(label)
@@ -27,9 +27,7 @@ final class HotkeyRecorderControl: SettingsButton {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func refresh(conflict: Bool) {
-        let value = AppConfig.shared[binding]
-        let key = HotkeyBinding(value)?.displayString ?? value
+    func refresh(_ key: String, conflict: Bool = false) {
         title = key.isEmpty ? L10n.tr("SC_UNSET") : key
         warning.stringValue = conflict ? "!" : ""
         warning.toolTip = conflict ? L10n.tr("ST_HK_FAILED") : nil
@@ -83,25 +81,23 @@ final class HotkeyRecorderControl: SettingsButton {
     }
 
     private func readKey(_ event: NSEvent) {
-        let modifiers: [(NSEvent.ModifierFlags, Int, String)] = [
-            (.control, controlKey, "⌃"), (.option, optionKey, "⌥"), (.shift, shiftKey, "⇧"), (.command, cmdKey, "⌘")
-        ]
-        let held = modifiers.filter { event.modifierFlags.contains($0.0) }
         if event.type == .flagsChanged {
-            title = held.isEmpty ? L10n.tr("HKF_PRESS") : held.map { $0.2 }.joined()
+            let modifiers: [(NSEvent.ModifierFlags, String)] = [
+                (.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")
+            ]
+            let held = modifiers.filter { event.modifierFlags.contains($0.0) }
+            title = held.isEmpty ? L10n.tr("HKF_PRESS") : held.map { $0.1 }.joined()
             return
         }
-        let config = AppConfig.shared
         switch Int(event.keyCode) {
         case kVK_Escape: break
-        case kVK_Delete, kVK_ForwardDelete: config[binding] = "none"
+        case kVK_Delete: _ = onCommit(HotkeyBinding("none"))
+        case kVK_ForwardDelete: _ = onCommit(nil)
         default:
-            let flags = held.reduce(UInt32(0)) { $0 | UInt32($1.1) }
-            guard let key = HotkeyBinding(keyCode: UInt32(event.keyCode), carbonModifiers: flags) else {
+            guard let key = HotkeyBinding(event: event), onCommit(key) else {
                 NSSound.beep()
                 return
             }
-            config[binding] = key.iniString
         }
         window?.makeFirstResponder(nil)
     }

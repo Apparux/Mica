@@ -11,10 +11,7 @@ fi
 [[ $# == 0 ]] || { echo "Usage: $0 [--single-screen]" >&2; exit 1; }
 rm -rf "$dir"
 mkdir -p "$dir/app.noindex"
-lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-blank_dir="$dir/app.noindex"
-blank="$blank_dir/BlankMenuApp.app/Contents"
-trap '"$lsregister" -u "$blank_dir/BlankMenuApp.app" >/dev/null 2>&1 || true; rm -rf "$blank_dir"' EXIT
+source mac/scripts/measure_bundles.sh
 mkdir -p "$blank/MacOS"
 cat > "$blank_dir/BlankMenuApp.swift" <<'SWIFT'
 import AppKit
@@ -94,8 +91,9 @@ if pids("Mica"):
 
 @contextmanager
 def launch(executable=mica, *args, stdin=None):
+    runner = Path("build/mac/selftest.noindex/Mica.app/Contents/MacOS/Mica") if args else executable
     suite = f"io.github.dark-hxx.Mica.s6.{uuid4().hex}"
-    command = [str(executable), "--defaults-suite", suite, *args]
+    command = [str(runner), "--defaults-suite", suite, *args]
     if single and "--measure-s6" in args:
         command.append("--single-screen")
     if executable == mica and "--self-test" not in args:

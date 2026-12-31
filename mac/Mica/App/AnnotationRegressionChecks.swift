@@ -1,3 +1,4 @@
+#if MICA_SELF_TEST
 import AppKit
 import Carbon
 import IOSurface
@@ -206,10 +207,10 @@ extension EditCheck {
                 var saved = [CGImage]()
                 overlay.onAutoSave = { image, _ in saved.append(image) }
                 var created = 0
-                overlay.makeEditor = { image, colorSpace, scale in
+                overlay.makeEditor = { image, colorSpace, scale, snapshot in
                     created += 1
                     return AnnotationSession(baseImg: image, colorSpace: colorSpace, scale: scale,
-                                             annotations: [], isPictureMode: false)
+                                             annotations: [], isPictureMode: false, toolbarSnapshot: snapshot)
                 }
                 overlay.begin(geometry: geometry, desktop: snapshot.quartzFrame, mode: mode)
                 overlay.present(snapshot)
@@ -287,3 +288,4 @@ func checkPreviewPixels(_ surface: IOSurface, width: Int, height: Int, saved: Ow
                           "preview lock=\(locked) compared=\(compared) diff=\(diff)")
     return (compared, diff)
 }
+#endif

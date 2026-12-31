@@ -1,6 +1,6 @@
 import AppKit
 
-@objc private protocol EditActions {
+@objc protocol EditActions {
     func undo(_ sender: Any?)
     func redo(_ sender: Any?)
 }
@@ -77,6 +77,7 @@ import AppKit
         hotkeys.onConflict = { [weak self] keys in self?.warn(keys) }
         hotkeys.registerHotkeys()
 
+        #if MICA_SELF_TEST
         if let index = args.firstIndex(of: "--measure-s1") {
             guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1), PermissionState.granted else {
                 FileHandle.standardError.write(Data("Measurement needs an isolated suite and screen recording access.\n".utf8))
@@ -173,6 +174,7 @@ import AppKit
             }
             return
         }
+        #endif
 
         if Self.shouldCheckAtLaunch(args) { checkUpdates(automatic: true) }
         if CommandLine.arguments.contains("--recheck") || (!config.onboardingShown && !PermissionState.granted) {
@@ -310,13 +312,16 @@ import AppKit
     }
 
     static func shouldCheckAtLaunch(_ arguments: [String]) -> Bool {
-        !arguments.contains { $0 == "--self-test" || $0.hasPrefix("--measure-") } && UpdateConfig.shared.autoUpdate
+        #if MICA_SELF_TEST
+        if arguments.contains(where: { $0 == "--self-test" || $0.hasPrefix("--measure-") }) { return false }
+        #endif
+        return UpdateConfig.shared.autoUpdate
     }
 
     private func refreshUpdateTitle() {
         let title = availableUpdate.map { L10n.format("M_UPDATE_AVAIL", $0.tag) } ?? (L10n.tr("M_UPDATE") + "…")
         update.title = title.replacingOccurrences(of: "...", with: "…")
-        update.isHidden = availableUpdate == nil && preferences.isHidden
+        update.isHidden = preferences.isHidden
     }
 
     private func frontIsFullscreen() -> Bool {
@@ -501,7 +506,9 @@ import AppKit
         }
         manager.onConfirmDiscard = OverlayDialogs.confirmExit
         manager.onStateChanged = { [weak self] in
-            guard let self, !self.statusMenu.items.isEmpty else { return }
+            guard let self else { return }
+            self.hotkeys.pinsChanged()
+            if self.statusMenu.items.isEmpty { return }
             self.refreshPinsSubmenu()
         }
         manager.throughHotkey = { [weak self] in
@@ -593,10 +600,12 @@ import AppKit
 
     private func warn(_ keys: [String]) {
         if disabledBeforeRecording != nil { return }
+        #if MICA_SELF_TEST
         if AppConfig.defaultsSuite != nil && args.contains(where: { ["--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6", "--measure-s7"].contains($0) }) {
             FileHandle.standardError.write(Data("Measurement hotkey conflict: \(keys)\n".utf8))
             return
         }
+        #endif
         let alert = NSAlert()
         alert.messageText = L10n.tr("HK_WARN_TITLE")
         alert.informativeText = L10n.tr("HK_WARN_HINT") + "\n\n" + keys.joined(separator: "\n")

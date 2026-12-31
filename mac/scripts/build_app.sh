@@ -2,6 +2,33 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+release=build/mac/Mica.app
+app=$release
+selftest=${MICA_SELFTEST_BUNDLE:-0}
+case "$*" in
+    --selftest) selftest=1 ;;
+    "") ;;
+    *) echo "Usage: $0 [--selftest]" >&2; exit 64 ;;
+esac
+package=(--package-path mac -c release)
+compile=(-Xswiftc -warnings-as-errors -Xlinker -dead_strip)
+if [[ $selftest == 1 ]]; then
+    app=build/mac/selftest.noindex/Mica.app
+    package+=(--scratch-path "$PWD/build/mac/selftest-swift")
+    compile+=(-Xswiftc -DMICA_SELF_TEST)
+fi
+rights=""
+cleanup() {
+    local result=$?
+    if [[ -n $rights ]]; then rm -f "$rights"; fi
+    # On success the invoking test runner owns the bundle until its EXIT trap.
+    if [[ $selftest == 1 && $result != 0 ]]; then
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
+        rm -rf build/mac/selftest.noindex
+    fi
+}
+trap cleanup EXIT
+
 extra_apps=""
 while IFS= read -r -d '' found; do
     [[ $found == ./build/mac/Mica.app ]] || extra_apps+=$'\n  '"$found"
@@ -12,14 +39,14 @@ if [[ -n $extra_apps ]]; then
     exit 1
 fi
 
-swift build --package-path mac -c release --product Mica -Xswiftc -warnings-as-errors -Xlinker -dead_strip
-swift build --package-path mac -c release --product MicaOCRService -Xswiftc -warnings-as-errors -Xlinker -dead_strip
-bin=$(swift build --package-path mac -c release --show-bin-path)
-app=build/mac/Mica.app
+swift build "${package[@]}" --product Mica "${compile[@]}"
+swift build "${package[@]}" --product MicaOCRService "${compile[@]}"
+bin=$(swift build "${package[@]}" --show-bin-path)
 xpc="$app/Contents/XPCServices/io.github.dark-hxx.Mica.OCRService.xpc"
 for product in Mica MicaOCRService; do
     [[ $(lipo -archs "$bin/$product") == arm64 ]] || { echo "Expected arm64: $product" >&2; exit 1; }
 done
+rm -rf "$app/Contents/_CodeSignature" "$xpc/Contents/_CodeSignature"
 mkdir -p "$xpc/Contents/MacOS"
 cp "$bin/MicaOCRService" "$xpc/Contents/MacOS/"
 cp mac/OCRService/Resources/Info.plist "$xpc/Contents/"
@@ -37,8 +64,9 @@ done
 /usr/bin/iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 
 report_size() {
-    echo "$1: $(du -sk "$app" | cut -f1) KiB, $(find "$app" -type f -exec stat -f %z {} + | awk '{n+=$1} END{print n}') bytes"
-    stat -f '%N: %z bytes' "$app/Contents/MacOS/Mica" "$xpc/Contents/MacOS/MicaOCRService"
+    local bundle=${2:-$app}
+    echo "$1: $(du -sk "$bundle" | cut -f1) KiB, $(find "$bundle" -type f -exec stat -f %z {} + | awk '{n+=$1} END{print n}') bytes"
+    stat -f '%N: %z bytes' "$bundle/Contents/MacOS/Mica" "$bundle"/Contents/XPCServices/*.xpc/Contents/MacOS/MicaOCRService
 }
 report_size "Before strip"
 strip -x "$xpc/Contents/MacOS/MicaOCRService" "$app/Contents/MacOS/Mica"
@@ -58,7 +86,6 @@ if [[ $hardened == 1 ]]; then sign_flags+=(--options runtime --timestamp); fi
 codesign "${sign_flags[@]}" "$xpc"
 if [[ $hardened == 1 ]]; then
     rights=$(mktemp)
-    trap 'rm -f "$rights"' EXIT
     plutil -create xml1 "$rights"
     plutil -insert 'com\.apple\.security\.device\.audio-input' -bool true "$rights"
     sign_flags+=(--entitlements "$rights")
@@ -75,4 +102,5 @@ links=$(otool -L "$app/Contents/MacOS/Mica")
 [[ $links != *Vision.framework* ]] || { echo "Mica links Vision" >&2; exit 1; }
 echo "Mica + MicaOCRService: arm64, signatures OK, no Sandbox or probes, no Vision in Mica"
 echo "Hardened Runtime: $([[ $hardened == 1 ]] && echo enabled || echo disabled)"
-du -sk "$app"
+if [[ -x $release/Contents/MacOS/Mica ]]; then report_size "Release signed" "$release"; fi
+if [[ $selftest == 1 ]]; then report_size "Self-test signed"; fi

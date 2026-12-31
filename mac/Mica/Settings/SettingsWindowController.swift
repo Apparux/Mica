@@ -88,7 +88,7 @@ final class SettingsWindow: NSWindow {
             settings.cycle(backward: flags.contains(.shift))
             return true
         }
-        if event.keyCode == kVK_Return && firstResponder is SwatchView {
+        if (event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter) && firstResponder is SwatchView {
             firstResponder?.keyDown(with: event)
             return true
         }
@@ -98,12 +98,33 @@ final class SettingsWindow: NSWindow {
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
 }
 
-final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    static let sidebarWidth: CGFloat = 180
+
+    private final class Sidebar: NSTableView {
+        override var canBecomeKeyView: Bool { !isHiddenOrHasHiddenAncestor }
+        override func keyDown(with event: NSEvent) {
+            if event.keyCode == kVK_UpArrow || event.keyCode == kVK_DownArrow {
+                let row = selectedRow + (event.keyCode == kVK_UpArrow ? -1 : 1)
+                if (0..<numberOfRows).contains(row) {
+                    selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                }
+                return
+            }
+            if event.keyCode == kVK_Tab {
+                event.modifierFlags.contains(.shift) ? window?.selectPreviousKeyView(self) : window?.selectNextKeyView(self)
+                return
+            }
+            super.keyDown(with: event)
+        }
+    }
+
     enum Tab: String, CaseIterable {
         case general = "TAB_GENERAL"
         case capture = "TAB_CAPTURE"
         case annotation = "TAB_ANNOTATION"
-        case beautify = "C_BEAUTIFY_HEAD"
+        case toolbar = "MAC_SIDEBAR_TOOLBAR"
+        case beautify = "MAC_SIDEBAR_BEAUTIFY"
         case pin = "SC_G_PIN"
         case ocr = "TAB_OCR"
         case record = "P_RECORD"
@@ -115,13 +136,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             return text == "控制" ? L10n.tr("SHORTCUTS_TITLE").replacingOccurrences(of: "Mica ", with: "") : text
         }
 
-        @MainActor var width: CGFloat {
-            let font = NSFont.systemFont(ofSize: 13)
-            return max(60, ceil((label as NSString).size(withAttributes: [.font: font]).width) + 20)
-        }
-
-        @MainActor static var neededTabBarWidth: CGFloat {
-            allCases.reduce(CGFloat(0)) { $0 + $1.width } + CGFloat(allCases.count - 1) * 4
+        var icon: String {
+            switch self {
+            case .general: return "gearshape"
+            case .capture: return "viewfinder"
+            case .annotation: return "pencil.tip"
+            case .toolbar: return "rectangle.topthird.inset.filled"
+            case .beautify: return "wand.and.stars"
+            case .pin: return "pin"
+            case .ocr: return "text.viewfinder"
+            case .record: return "record.circle"
+            case .hotkeys: return "keyboard"
+            }
         }
     }
 
@@ -182,7 +208,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         dismissSheet()
         window?.makeFirstResponder(nil)
         window?.setAccessibilityCloseButton(nil)
-        tabStack.removeFromSuperview()
+        sidebarBackground.removeFromSuperview()
         closeButton.removeFromSuperview()
         window?.contentView = nil
         DrawQueue.sync { DrawQueue.releaseScratch() }
@@ -205,49 +231,79 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         button.setAccessibilitySubrole(.closeButton)
         return button
     }()
-    private var tabWidths = [NSLayoutConstraint]()
-    private lazy var tabs: [NSButton] = {
-        let font = NSFont.systemFont(ofSize: 13)
-        return Tab.allCases.map { page in
-            let button = SettingsButton(title: page.label, target: self, action: #selector(selectTab))
-            button.setAccessibilityRole(.radioButton)
-            button.focusRingType = .exterior
-            button.isBordered = false
-            button.font = font
-            let width = button.widthAnchor.constraint(equalToConstant: 72)
-            width.isActive = true
-            tabWidths.append(width)
-            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 14
-            return button
-        }
-    }()
-    private(set) lazy var tabStack: NSStackView = {
-        let stack = NSStackView(views: tabs)
-        stack.setAccessibilityElement(true)
-        stack.setAccessibilityRole(.tabGroup)
-        stack.spacing = 4
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        return stack
+    private(set) lazy var sidebar: NSTableView = {
+        let table = Sidebar()
+        table.headerView = nil
+        table.style = .sourceList
+        table.backgroundColor = .clear
+        table.rowHeight = 32
+        table.intercellSpacing = .zero
+        table.allowsEmptySelection = false
+        table.allowsColumnReordering = false
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("settings"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.dataSource = self
+        table.delegate = self
+        return table
     }()
 
-    var tabButtons: [NSButton] { tabs }
+    private lazy var sidebarBackground: NSVisualEffectView = {
+        let background = NSVisualEffectView()
+        background.material = .sidebar
+        background.state = .active
+        background.blendingMode = .withinWindow
+        background.translatesAutoresizingMaskIntoConstraints = false
+        AccessibilityStyle.applyChromeContrast(to: background, cornerRadius: 10)
+        let scroll = NSScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.drawsBackground = false
+        scroll.documentView = sidebar
+        background.addSubview(scroll)
+        NSLayoutConstraint.activate([
+            background.widthAnchor.constraint(equalToConstant: Self.sidebarWidth),
+            scroll.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: background.topAnchor, constant: 42),
+            scroll.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -10),
+            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(Tab.allCases.count) * sidebar.rowHeight + 16)
+        ])
+        return background
+    }()
 
-    private func updateTabWidths() {
-        for (index, page) in Tab.allCases.enumerated() {
-            tabs[index].title = page.label
-            tabs[index].setAccessibilityLabel(page.label)
-            tabWidths[index].constant = page.width
-        }
+    func numberOfRows(in tableView: NSTableView) -> Int { Tab.allCases.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let destination = Tab.allCases[row]
+        let cell = NSTableCellView()
+        let icon = NSImageView(image: NSImage(systemSymbolName: destination.icon, accessibilityDescription: nil)!)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        let label = NSTextField(labelWithString: destination.label)
+        label.font = .systemFont(ofSize: 12)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(icon)
+        cell.addSubview(label)
+        cell.imageView = icon
+        cell.textField = label
+        cell.setAccessibilityLabel(destination.label)
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 16),
+            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4),
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2)
+        ])
+        return cell
     }
 
-    @objc private func selectTab(_ button: NSButton) {
-        select(Tab.allCases[tabs.firstIndex(of: button)!])
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        let row = (notification.object as! NSTableView).selectedRow
+        if row >= 0 && tab != Tab.allCases[row] { select(Tab.allCases[row]) }
     }
 
     @objc private func localize() {
-        updateTabWidths()
+        sidebar.reloadData()
         reload()
     }
 
@@ -264,6 +320,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             page = general
         case .capture: page = CaptureSettingsView()
         case .annotation: page = AnnotationSettingsView()
+        case .toolbar:
+            let toolbar = ToolbarSettingsView()
+            toolbar.onRecording = onRecording
+            page = toolbar
         case .beautify: page = BeautifySettingsView()
         case .pin: page = PinSettingsView()
         case .ocr: page = OcrSettingsView()
@@ -279,52 +339,48 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             page = keys
         }
         page.finish()
-        if tabStack.superview == nil {
-            updateTabWidths()
+        if sidebarBackground.superview == nil {
             NotificationCenter.default.addObserver(self, selector: #selector(localize),
                                                    name: .micaLanguageDidChange, object: nil)
+            sidebar.reloadData()
         }
-        tabStack.removeFromSuperview()
+        sidebarBackground.removeFromSuperview()
         closeButton.removeFromSuperview()
-        page.addSubview(tabStack)
+        page.addSubview(sidebarBackground)
         page.addSubview(closeButton)
         NSLayoutConstraint.activate([
-            tabStack.centerXAnchor.constraint(equalTo: page.centerXAnchor, constant: 22),
-            tabStack.topAnchor.constraint(equalTo: page.topAnchor, constant: 12),
-            tabStack.leadingAnchor.constraint(greaterThanOrEqualTo: page.leadingAnchor, constant: 68),
-            closeButton.centerYAnchor.constraint(equalTo: tabStack.centerYAnchor),
+            sidebarBackground.topAnchor.constraint(equalTo: page.topAnchor),
+            sidebarBackground.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+            sidebarBackground.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+            closeButton.topAnchor.constraint(equalTo: page.topAnchor, constant: 15),
             closeButton.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 18)
         ])
-        for (pageTab, button) in zip(Tab.allCases, tabs) {
-            button.layer?.backgroundColor = pageTab == tab ? NSColor.controlAccentColor.cgColor : nil
-            button.contentTintColor = pageTab == tab ? .white : .labelColor
-            button.setAccessibilitySelected(pageTab == tab)
-            button.setAccessibilityValue(pageTab == tab ? 1 : 0)
-        }
+        sidebar.setAccessibilityLabel(L10n.tr("M_SETTINGS"))
+        sidebar.selectRowIndexes(IndexSet(integer: Tab.allCases.firstIndex(of: tab)!), byExtendingSelection: false)
         closeButton.setAccessibilityLabel(L10n.tr("TR_CLOSE"))
         panel.setAccessibilityCloseButton(closeButton)
         panel.title = tab.label
         panel.contentView = page
-        panel.setContentSize(CGSize(width: page.rowWidth + 48, height: page.fittingSize.height))
+        panel.setContentSize(page.fittingSize)
         panel.layoutIfNeeded()
-        let order: [NSView] = [closeButton] + tabs + page.focusControls
+        let order: [NSView] = [closeButton, sidebar] + page.focusControls
         panel.recalculateKeyViewLoop()
         for (item, next) in zip(order, Array(order.dropFirst()) + [closeButton]) { item.nextKeyView = next }
-        panel.initialFirstResponder = tabs[Tab.allCases.firstIndex(of: tab)!]
+        panel.initialFirstResponder = sidebar
         panel.makeFirstResponder(panel.initialFirstResponder)
     }
 }
 
 class SettingsPage: NSStackView {
     let config = AppConfig.shared
-    let rowWidth = max(520, ceil(SettingsWindowController.Tab.neededTabBarWidth) + 44)
+    let rowWidth: CGFloat = 536
 
     init() {
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
         spacing = 14
-        edgeInsets = NSEdgeInsets(top: 56, left: 24, bottom: 20, right: 24)
+        edgeInsets = NSEdgeInsets(top: 22, left: SettingsWindowController.sidebarWidth + 22, bottom: 20, right: 22)
         wantsLayer = true
         layer?.cornerRadius = 15
         layer?.masksToBounds = true
@@ -346,6 +402,8 @@ class SettingsPage: NSStackView {
     var focusControls: [NSView] {
         func controls(_ view: NSView) -> [NSView] {
             if let stack = view as? NSStackView { return stack.arrangedSubviews.flatMap(controls) }
+            if let scroll = view as? NSScrollView, let table = scroll.documentView as? NSTableView { return [table] }
+            if let button = view as? NSButton, button.refusesFirstResponder { return [] }
             if view is NSButton || view is SwatchView || (view as? NSTextField)?.acceptsFirstResponder == true { return [view] }
             return []
         }

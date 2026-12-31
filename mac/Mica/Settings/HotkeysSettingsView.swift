@@ -5,17 +5,22 @@ final class HotkeysSettingsView: SettingsPage {
     var conflict: ((HotkeyAction) -> Bool)?
     private var fields = [HotkeyRecorderControl]()
     private lazy var fullscreen = SettingsButton(checkboxWithTitle: title("H_FULLSCREEN"), target: self, action: #selector(toggle))
+    private let apps = NSTextField()
     private let hint = NSTextField(labelWithString: "")
 
     override init() {
         super.init()
+        spacing = 8
         let heading = NSTextField(labelWithString: title("P_GLOBAL"))
         heading.font = .boldSystemFont(ofSize: 13)
         row(heading, SettingsButton(title: title("P_BUILTIN"), target: self, action: #selector(showBuiltIn)))
         let names = ["H_CAPTURE", "H_COPY", "H_QUICK", "H_DELAY", "H_PICK", "H_OCR", "H_OCRCOPY",
                      "H_PIN", "H_TOGGLE", "H_PIN_THROUGH", "H_RECORD"]
         for (action, key) in zip(HotkeyAction.allCases, names) {
-            let field = HotkeyRecorderControl(action, label: title(key))
+            let field = HotkeyRecorderControl(label: title(key)) { [config] binding in
+                config[action] = binding?.iniString ?? "none"
+                return true
+            }
             field.onRecording = { [weak self] active in
                 self?.onRecording?(active)
                 if !active { self?.refresh() }
@@ -27,22 +32,65 @@ final class HotkeysSettingsView: SettingsPage {
         addArrangedSubview(hint)
         separator()
         addArrangedSubview(fullscreen)
+        let label = NSTextField(labelWithString: title("H_APPS"))
+        row(label, actionButton(title("MAC_APPS_ADD"), action: #selector(addRunningApp)))
+        apps.setAccessibilityTitleUIElement(label)
+        apps.placeholderString = title("P_APPS_HINT")
+        apps.stringValue = config.blockApps
+        apps.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
+        apps.target = self
+        apps.action = #selector(updateApps)
+        apps.cell?.sendsActionOnEndEditing = true
+        addArrangedSubview(apps)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     func refresh() {
         fullscreen.state = config.blockFullscreen ? .on : .off
-        let bindings = fields.map { HotkeyBinding(config[$0.binding]) }
+        let bindings = HotkeyAction.allCases.map { HotkeyBinding(config[$0]) }
         var failed = false
-        for (field, binding) in zip(fields, bindings) {
+        for (index, action) in HotkeyAction.allCases.enumerated() {
+            let binding = bindings[index]
             let duplicate = binding?.isUnset == false && bindings.filter { $0 == binding }.count > 1
-            let issue = duplicate || conflict?(field.binding) == true
-            field.refresh(conflict: issue)
+            let issue = duplicate || conflict?(action) == true
+            fields[index].refresh(binding?.displayString ?? config[action], conflict: issue)
             if issue { failed = true }
         }
         hint.textColor = failed ? .systemRed : .secondaryLabelColor
         hint.stringValue = title(failed ? "ST_HK_FAILED" : "MAC_HK_HINT")
+    }
+
+    @objc private func updateApps() {
+        let names = apps.stringValue.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        config.blockApps = names.filter { !$0.isEmpty }.joined(separator: "|")
+        apps.stringValue = config.blockApps
+    }
+
+    @objc private func addRunningApp(_ sender: NSButton) {
+        window?.makeFirstResponder(nil)
+        let menu = NSMenu()
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        for app in running.sorted(by: { ($0.localizedName ?? "") < ($1.localizedName ?? "") }) {
+            guard let name = app.localizedName, let id = app.bundleIdentifier ?? app.executableURL?.lastPathComponent else { continue }
+            let item = menu.addItem(withTitle: name, action: #selector(addApp), keyEquivalent: "")
+            item.representedObject = id
+            item.target = self
+            item.toolTip = id
+            item.state = config.blockApps.split(separator: "|").contains { $0.lowercased() == id.lowercased() } ? .on : .off
+        }
+        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: -3), in: sender)
+    }
+
+    @objc private func addApp(_ sender: NSMenuItem) {
+        let id = sender.representedObject as! String
+        var entries = config.blockApps.split(separator: "|").map(String.init)
+        if sender.state == .on {
+            entries.removeAll { $0.caseInsensitiveCompare(id) == .orderedSame }
+        }
+        if sender.state == .off { entries.append(id) }
+        apps.stringValue = entries.joined(separator: "|")
+        updateApps()
     }
 
     @objc private func toggle() {
@@ -61,6 +109,8 @@ final class HotkeysSettingsView: SettingsPage {
             }
         }
         config.blockFullscreen = false
+        config.blockApps = ""
+        apps.stringValue = ""
         config.hotkeysWarned = ""
         onRecording?(false)
         refresh()

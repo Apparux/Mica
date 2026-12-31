@@ -34,7 +34,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private var monitor: Any?
     var hasActiveEscapeHotKey: Bool { escapeHotKeyRef != nil }
     var isDraggingSelection: Bool { drag != nil }
-    var makeEditor: ((OwnedImg, CGColorSpace, CGFloat) -> AnnotationSessionControlling?)?
+    private var toolbar: ToolbarSnapshot!
+    var makeEditor: ((OwnedImg, CGColorSpace, CGFloat, ToolbarSnapshot) -> AnnotationSessionControlling?)?
     private(set) var editor: AnnotationSessionControlling?
     private(set) var isSampling = false
     private var editorOrigin = CGPoint.zero
@@ -79,6 +80,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         self.geometry = geometry
         self.desktop = desktop
         self.mode = mode
+        toolbar = ToolbarConfig(defaults: AppConfig.shared.defaults).snapshot()
         pendingSelectionAction = action
         shiftDown = NSEvent.modifierFlags.contains(.shift)
         pointer = geometry.toQuartz(AppKitPt(point: NSEvent.mouseLocation)).point
@@ -277,7 +279,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private func edit(_ rect: CGRect, scale: CGFloat) {
         guard let crop = MicaSurface.cropSelection(rect, from: snapshots),
               let base = MicaSurface.copyToOwnedImg(crop.image),
-              let editor = makeEditor?(base.img, base.colorSpace, scale) else {
+              let editor = makeEditor?(base.img, base.colorSpace, scale, toolbar) else {
             teardown()
             NSApp.presentError(CocoaError(.fileReadUnknown))
             return
@@ -944,19 +946,22 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return true
         }
         guard drag == nil else { return false }
-        if mode == .selection, let format = RecordFormat.shortcut(event) {
-            if !event.isARepeat { record(format) }
-            return true
-        }
-        if selection == nil, mode == .selection, code == kVK_ANSI_L, control || event.modifierFlags.contains(.command),
-           !shift, !event.modifierFlags.contains(.option) {
-            if !event.isARepeat { longCapture() }
-            return true
-        }
-        if selection == nil, mode != .colorPicker, control || event.modifierFlags.contains(.command),
-           !event.modifierFlags.contains(.option), code == kVK_ANSI_O || (code == kVK_ANSI_C && shift) {
-            selection = highlight
-            render()
+        if selection == nil, mode != .colorPicker, let item = toolbar.match(event) {
+            if event.isARepeat { return true }
+            switch item {
+            case .rec, .gif:
+                record(item == .rec ? .mp4 : .gif)
+                return true
+            case .long:
+                longCapture()
+                return true
+            case .pin:
+                pinImage()
+                return true
+            default:
+                selection = highlight
+                render()
+            }
         }
         if !shift, !event.modifierFlags.contains(.option), control || event.modifierFlags.contains(.command),
            let liveText, liveText.hasSelection, let selection {
@@ -975,45 +980,22 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if editor?.keyDown(event) == true { return true }
         if control || event.modifierFlags.contains(.command) {
             if mode == .colorPicker { return true }
-            let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
-                        kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
-            if !shift, !event.modifierFlags.contains(.option), let index = keys.firstIndex(of: code) {
-                if selection == nil {
-                    selection = highlight
+            if !shift && !event.modifierFlags.contains(.option) {
+                switch code {
+                case kVK_ANSI_A:
+                    selection = display(at: pointer).quartzFrame
                     render()
-                }
-                if !event.isARepeat { editor?.chooseTool(at: index) }
-                return true
-            }
-            if shift, !event.modifierFlags.contains(.option), code == kVK_ANSI_B {
-                if selection == nil {
-                    selection = highlight
-                    render()
-                }
-                if !event.isARepeat { editor?.toggleBeautify() }
-                return true
-            }
-            switch code {
-            case kVK_ANSI_A:
-                selection = display(at: pointer).quartzFrame
-                render()
-                return true
-            case kVK_ANSI_R:
-                preciseSize()
-                return true
-            case kVK_ANSI_C:
-                copyImage()
-                return true
-            case kVK_ANSI_S:
-                save()
-                return true
-            case kVK_ANSI_T:
-                if !shift && !event.modifierFlags.contains(.option) {
-                    pinImage()
                     return true
+                case kVK_ANSI_R:
+                    preciseSize()
+                    return true
+                case kVK_ANSI_C:
+                    copyImage()
+                    return true
+                default: break
                 }
-            default: break
             }
+            if event.modifierFlags.contains(.command) { return false }
         }
         if enter {
             copyImage()

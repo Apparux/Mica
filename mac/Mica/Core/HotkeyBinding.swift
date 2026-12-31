@@ -1,3 +1,4 @@
+import AppKit
 import Carbon
 
 enum HotkeyAction: String, CaseIterable {
@@ -14,7 +15,7 @@ enum HotkeyAction: String, CaseIterable {
     case record = "record_hotkey"
 }
 
-struct HotkeyBinding: Equatable {
+struct HotkeyBinding: Hashable {
     private static let codes: [String: UInt32] = {
         let keys = [
             kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F,
@@ -57,6 +58,16 @@ struct HotkeyBinding: Equatable {
         }
         let name = tokens.last!
         self.init(key: name == "NONE" ? "none" : name, flags: flags)
+    }
+
+    init?(event: NSEvent) {
+        let flags = event.modifierFlags
+        var mask: UInt32 = 0
+        if flags.contains(.control) { mask |= UInt32(controlKey) }
+        if flags.contains(.option) { mask |= UInt32(optionKey) }
+        if flags.contains(.shift) { mask |= UInt32(shiftKey) }
+        if flags.contains(.command) { mask |= UInt32(cmdKey) }
+        self.init(keyCode: UInt32(event.keyCode), carbonModifiers: mask)
     }
 
     init?(keyCode: UInt32, carbonModifiers: UInt32) {

@@ -4,14 +4,7 @@ cd "$(dirname "$0")/../.."
 dir=build/s7-metrics
 [[ $# == 0 ]] || { echo "Usage: $0" >&2; exit 1; }
 rm -rf "$dir"
-lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-blank_dir="$dir/app.noindex"
-blank="$blank_dir/BlankMenuApp.app/Contents"
-cleanup_blank() {
-    "$lsregister" -u "$blank_dir/BlankMenuApp.app" >/dev/null 2>&1 || true
-    rm -rf "$blank_dir"
-}
-trap cleanup_blank EXIT
+source mac/scripts/measure_bundles.sh
 mkdir -p "$blank/MacOS"
 cat > "$blank_dir/BlankMenuApp.swift" <<'SWIFT'
 import AppKit
@@ -83,8 +76,9 @@ if pids("Mica"):
     print("Mica already running, isolated capture/pin bindings:", *bindings)
 @contextmanager
 def launch(executable=mica, *args, stdin=None):
+    runner = Path("build/mac/selftest.noindex/Mica.app/Contents/MacOS/Mica") if args else executable
     suite = f"io.github.dark-hxx.Mica.s7.{uuid4().hex}"
-    command = [str(executable), "--defaults-suite", suite, *args]
+    command = [str(runner), "--defaults-suite", suite, *args]
     if executable == mica and "--self-test" not in args:
         command.extend(bindings)
         sp.run(["defaults", "write", suite, "mac_onboarding_shown", "-bool", "true"], check=True)
@@ -154,7 +148,7 @@ check("M1 DMG", f"bytes={dmg.stat().st_size} sha256={dmg_sha} verify_exit={dmg_v
 mica_idle, blank_idle, deltas = [], [], []
 config_key_count = 0
 for run in range(1, 4):
-    with launch(mica, "--measure-s7", "m2") as (suite, process):
+    with launch(mica) as (suite, process):
         time.sleep(10)
         mica_bytes = footprint(process.pid, f"m2_mica_{run}")
         defaults_text = sp.check_output(["defaults", "read", suite], text=True)
