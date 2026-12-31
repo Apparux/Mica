@@ -31,6 +31,7 @@ final class OverlayCanvasView: NSView {
     private var qrSafeTop: CGFloat = 0
     private(set) var textHighlight: CAShapeLayer?
     private(set) var annotationLayer: CALayer?
+    private(set) var translationLayer: CALayer?
     private weak var editor: AnnotationSessionControlling?
     private var showsControls = false
     private var controlsFrame: CGRect { showsControls ? editor?.controlsFrame ?? .null : .null }
@@ -70,6 +71,8 @@ final class OverlayCanvasView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
 
     func prepareDimensions(_ screen: NSScreen) {
         let pixels = screen.frame.size.applying(CGAffineTransform(scaleX: screen.backingScaleFactor,
@@ -161,7 +164,27 @@ final class OverlayCanvasView: NSView {
         textHighlight = highlight
     }
 
+    func showTranslation(_ image: CGImage?, in rect: CGRect) {
+        guard let image, rect.intersects(bounds) else {
+            translationLayer?.contents = nil
+            translationLayer?.removeFromSuperlayer()
+            translationLayer = nil
+            return
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let preview = translationLayer ?? CALayer()
+        if translationLayer == nil {
+            layer?.insertSublayer(preview, below: shade)
+            translationLayer = preview
+        }
+        preview.frame = rect
+        preview.contents = image
+        CATransaction.commit()
+    }
+
     func unmount() {
+        showTranslation(nil, in: .zero)
         capsule?.removeFromSuperview()
         capsule = nil
         showText(nil, in: .zero)

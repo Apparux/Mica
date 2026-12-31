@@ -130,6 +130,8 @@ final class AnnotationToolbarView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit { NotificationCenter.default.removeObserver(self) }
+
     @objc private func localize() {
         for (item, button) in zip(snapshot.main, main.buttons) {
             button.toolTip = snapshot.tip(item)
@@ -177,6 +179,7 @@ final class AnnotationToolbarView: NSView {
         case .beautify: session.toggleBeautify()
         case .ocr: session.onAction?(.ocrPanel)
         case .ocrcopy: session.onAction?(.ocrCopy)
+        case .translatePicture: session.onAction?(.translatePicture)
         case .privacy: session.onAction?(.privacy)
         case .pin: session.onAction?(.pin)
         case .long: session.onAction?(.longCapture)

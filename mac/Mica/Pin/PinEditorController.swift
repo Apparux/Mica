@@ -141,7 +141,7 @@ final class PinToolbarPanel: NSPanel {
                 self.redact()
             case .ocrPanel:
                 self.toggleOcr()
-            case .ocrCopy, .pin, .sample, .canvasFailed, .selection:
+            case .ocrCopy, .pin, .sample, .canvasFailed, .selection, .translatePicture:
                 break
             }
         }

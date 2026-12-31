@@ -19,11 +19,13 @@ python3 ../tools/gen/gen_mac_strings.py --check
 python3 - <<'PY'
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 for root, dirs, files in os.walk(".."):
     dirs[:] = [d for d in dirs if d not in {".git", ".build", "build", ".workflow"}]
@@ -141,17 +143,78 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["swiftc", "-typecheck", *flags, "-I", tmp, "-I", "../src/shared",
                         *core, *feature_sources], check=True)
         print(f"Typecheck OK: Core + {feature}")
-translate_sources = "\n".join(path.read_text(encoding="utf-8") for path in Path("Mica/Translate").rglob("*.swift"))
-if re.search(r"(?:UserDefaults|defaults)\.(?:set|setValue)\([^\n]*(?:secret|apiKey|api_key|password)", translate_sources, re.I):
-    sys.exit("Mac rules: translation secret written to UserDefaults")
-if re.search(r"(?:JSONEncoder|JSONSerialization)[^\n]*(?:secret|apiKey|api_key|password)", translate_sources, re.I):
-    sys.exit("Mac rules: translation secret written to JSON")
-client = Path("Mica/Translate/TranslateClient.swift").read_text(encoding="utf-8")
-if "NoRedirect" not in client or "completionHandler(nil)" not in client:
-    sys.exit("Mac rules: translation client must reject automatic redirects")
-if "httpShouldSetCookies = false" not in client or "urlCredentialStorage = nil" not in client:
-    sys.exit("Mac rules: translation session must disable cookies and credential storage")
-print("Translation security OK: no plaintext secret persistence, ephemeral credentials, redirects rejected")
+print(f"Feature isolation OK: {len(features)} independent directories, no peer references")
+
+translation = {p.name: comments.sub(" ", p.read_text()) for p in Path("Mica/Translate").rglob("*.swift")}
+contracts = comments.sub(" ", Path("Mica/Core/TranslateContracts.swift").read_text())
+settings = comments.sub(" ", Path("Mica/Settings/TranslateSettingsView.swift").read_text())
+store = translation["TranslateStore.swift"]
+client = translation["TranslateClient.swift"]
+code = "\n".join([*translation.values(), contracts, settings])
+if re.search(r"\bUserDefaults\b|\bdefaults\s*\.|\b(?:print|NSLog|os_log|Logger)\s*\(", code):
+    sys.exit("Mac rules: no UserDefaults or logging in translation code")
+for name, allowed in {
+    "TranslateService": {"id", "kind", "name", "endpoint", "model", "account", "authHeader", "optionsJSON", "timeout"},
+    "TranslatePreferences": {"defaultServiceID", "sourceLanguage", "targetLanguage", "services"},
+}.items():
+    body = re.search(rf"struct {name}: Codable[^{{]*\{{(.*?)^\}}", contracts, re.M | re.S)
+    if not body or set(re.findall(r"\b(?:var|let)\s+(\w+)[^{}\n]*$", body[1], re.M)) != allowed:
+        sys.exit(f"Mac rules: unexpected persisted fields in {name}")
+if (len(re.findall(r"\bJSONEncoder\b", code)) != 2 or len(re.findall(r"\bJSONSerialization\b", code)) != 2
+        or not re.search(r"let data\s*=\s*try JSONEncoder\(\)\.encode\(updated\)", store)
+        or not re.search(r"try data\.write\(to: fileURL, options: \.atomic\)", store)
+        or len(re.findall(r"\.write\s*\(", code)) != 1
+        or re.search(r"\b(?:secret|password|apiKey|testKey)\b[^{}\n]*:.*\bCodable\b|func encode\s*\(", code)
+        or not re.search(r"JSONEncoder\(\)\.encode\(raw\)", client)
+        or "JSONSerialization.data(withJSONObject: payload)" not in client
+        or "JSONSerialization.data(withJSONObject: texts.map" not in client
+        or re.search(r"(?:payload|httpBody|optionsJSON)[^\n]*=\s*(?:key|secret|testKey)\b", code)):
+    sys.exit("Mac rules: translation JSON or file write outside the approved non-secret schema")
+print("Translation storage OK: Keychain only, no defaults/logging, allowlisted JSON fields and atomic write")
+
+compact = re.sub(r"\s+", "", client)
+required = (
+    "letconfiguration=URLSessionConfiguration.ephemeral", "configuration.urlCache=nil",
+    "configuration.requestCachePolicy=.reloadIgnoringLocalCacheData", "configuration.httpCookieStorage=nil",
+    "configuration.httpShouldSetCookies=false", "configuration.urlCredentialStorage=nil",
+    "letredirect=TranslateNoRedirect()", "classTranslateNoRedirect:NSObject,URLSessionDataDelegate",
+    "willPerformHTTPRedirection", "completionHandler(nil)",
+    "letsession=URLSession(configuration:configuration,delegate:redirect,delegateQueue:nil)",
+    "defer{session.finishTasksAndInvalidate()}", "session.dataTask(with:request)",
+    "(200..<300).contains(response.statusCode)", "response.expectedContentLength<=Self.responseLimit",
+    "data.count<=Self.responseLimit-body.count", "dataTask.cancel()", "responseLimit=2*1024*1024",
+)
+if (any(part not in compact for part in required)
+        or len(re.findall(r"\bURLSession\s*(?:\(|\.(?!ResponseDisposition\b))", code)) != 1
+        or len(re.findall(r"\b(?:dataTask|downloadTask|uploadTask|webSocketTask)\s*\(", code)) != 1
+        or not re.search(r"willPerformHTTPRedirection[^{]+\{[^}]*completionHandler\(nil\)\s*\}", client)):
+    sys.exit("Mac rules: translation requests require one ephemeral session, NoRedirect and a bounded response")
+print("Translation transport OK: ephemeral, no cache/cookie/credentials, NoRedirect, bounded bytes, invalidation")
+
+info = plistlib.loads(Path("Mica/Resources/Info.plist").read_bytes())
+ats = info.get("NSAppTransportSecurity", {})
+if (info.get("NSLocalNetworkUsageDescription") !=
+        "Mica connects to the translation service you configured on your local network."
+        or ats.get("NSAllowsArbitraryLoads") is not True):
+    sys.exit("Mac rules: custom HTTP and local translation need a privacy message and ATS configuration")
+domains = info["NSAppTransportSecurity"]["NSExceptionDomains"]
+if any(domains.get(host, {"unexpected": True}) != {} for host in (
+    "index-translate.bilibili.com", "translate.googleapis.com", "openapi.youdao.com",
+    "fanyi-api.baidu.com", "api.cognitive.microsofttranslator.com", "api.openai.com", "example.com"
+)) or domains.get("github.com") != {"NSIncludesSubdomains": True}:
+    sys.exit("Mac rules: exception domains must keep default ATS for all fixed HTTPS hosts")
+for path in Path("Mica").rglob("*.swift"):
+    if path.stem in tests:
+        continue
+    for url in re.findall(r'"(https?://[^"]+)"', path.read_text()):
+        host = urlsplit(url).hostname
+        if not url.startswith("https://") or not any(
+            (name == host and not policy) or
+            (policy == {"NSIncludesSubdomains": True} and (host == name or host.endswith("." + name)))
+            for name, policy in domains.items()
+        ):
+            sys.exit(f"Mac rules: fixed URL missing default ATS protection: {path} {host}")
+print("Translation hosts OK: privacy usage string present, fixed service/update hosts retain default ATS")
 PY
 while IFS= read -r -d '' file; do
     if [[ $(plutil -extract 'com\.apple\.security\.app-sandbox' raw "$file" 2>/dev/null) == true ]]; then

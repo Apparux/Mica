@@ -52,6 +52,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     var onPin: CapturePinHandler?
     var onRecord: ((RecordRequest) -> Void)?
     var onLongCapture: ((ScrollCaptureRequest) -> Void)?
+    var makeTranslationCard: (() -> TranslatePictureControlling)?
+    private(set) var translationCard: TranslatePictureControlling?
+    private var pictureArea: CGRect?
+    private var translatedImage: CGImage?
     var makeLiveText: (() -> LiveTextControlling)?
     var showToast: ((String, CGRect) -> Void)?
     private(set) var liveText: LiveTextControlling?
@@ -186,6 +190,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             editor?.updateFrozenImage()
             liveArea = nil
             ocrArea = nil
+            pictureArea = nil
         }
         let panel = panel(for: snapshot.displayID)
         panel.mount(snapshot, session: self)
@@ -281,6 +286,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     }
 
     private func discardEditor() {
+        translationCard?.close()
         NotificationCenter.default.removeObserver(self, name: .micaConfigDidChange, object: nil)
         resetCodes()
         controlsCanvas = nil
@@ -332,11 +338,20 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             case .pin: pinImage()
             case .ocrPanel: openOcr(direct: false)
             case .ocrCopy: openOcr(direct: true)
-            case .privacy: requestPrivacy()
+            case .translatePicture:
+                if let translationCard {
+                    translationCard.close()
+                    return
+                }
+                self.translatePicture()
+            case .privacy:
+                translationCard?.close()
+                requestPrivacy()
             case .sample:
                 isSampling = true
                 render()
             case .toolChanged:
+                if self.editor?.hasTool == true { translationCard?.close() }
                 updateCursor(NSEvent.modifierFlags)
                 render()
             case .cursorChanged: updateCursor(NSEvent.modifierFlags)
@@ -396,7 +411,12 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             if toggle { return }
         }
         guard let panel = editor.makeOcrPanel?() else { return }
+        translationCard?.close()
         editor.ocrPanel = panel
+        panel.onTranslate = { [weak self] _, _, lines, _ in
+            guard let self, let editor = self.editor else { return }
+            self.translatePicture(lines: editor.hasMarks || editor.isBeautifyEnabled ? nil : lines)
+        }
         syncRecognition()
         refreshPointer()
         directOcr = direct
@@ -419,6 +439,43 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             self.refreshPointer()
         }
         followOcr(selection)
+    }
+
+    private func translatePicture(lines: [TranslateOcrLine]? = nil) {
+        guard let selection, let card = makeTranslationCard?() else { return }
+        editor?.ocrPanel?.close()
+        translationCard = card
+        card.onDisplay = { [weak self] image in
+            guard let self else { return }
+            self.translatedImage = image
+            for screen in self.snapshots {
+                let local = (self.pictureArea ?? .zero).offsetBy(dx: -screen.quartzFrame.minX,
+                                                                dy: -screen.quartzFrame.minY)
+                self.panels[screen.displayID]?.canvas.showTranslation(image, in: local)
+            }
+        }
+        card.onClose = { [weak self] in
+            self?.pictureArea = nil
+            self?.translationCard = nil
+        }
+        syncRecognition()
+        followPicture(selection, lines: lines)
+    }
+
+    private func followPicture(_ rect: CGRect, lines: [TranslateOcrLine]? = nil) {
+        guard let translationCard, pictureArea != rect else { return }
+        if drag != nil {
+            if pictureArea != nil { translationCard.selectionWillChange() }
+            pictureArea = nil
+            return
+        }
+        guard let image = editor?.exportImage() else {
+            translationCard.close()
+            showToast?("OCR_FAILED", geometry.toAppKit(rect))
+            return
+        }
+        pictureArea = rect
+        translationCard.present(image, lines: lines, beside: geometry.toAppKit(rect))
     }
 
     private func followOcr(_ rect: CGRect) {
@@ -478,7 +535,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     private var canSelectText: Bool {
         guard let editor else { return false }
         return !editor.hasTool && !editor.hasSelection && !editor.isDrawing && !isSampling &&
-            !modal && drag == nil && editor.ocrPanel == nil && OcrConfig.shared.captureLiveText
+            !modal && drag == nil && editor.ocrPanel == nil && translationCard == nil && OcrConfig.shared.captureLiveText
     }
 
     private func stopPrivacy() {
@@ -533,7 +590,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             return
         }
         guard !editor.hasTool, !editor.hasSelection, !editor.isDrawing, !isSampling, !modal,
-              drag == nil, !selectingText, editor.ocrPanel == nil, !privacyPending,
+              drag == nil, !selectingText, editor.ocrPanel == nil, translationCard == nil, !privacyPending,
               width >= 24, height >= 24, width * height <= 36_000_000 else {
             qrTask?.cancel()
             qrTask = nil
@@ -582,7 +639,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         }
         let selectable = canSelectText
         if !selectable { cancelTextSelection() }
-        let smart = editor.usesSmartMarker && !isSampling && !modal && editor.ocrPanel == nil
+        let smart = editor.usesSmartMarker && !isSampling && !modal && editor.ocrPanel == nil && translationCard == nil
         let width = Int((selection.width * editor.scale).rounded())
         let height = Int((selection.height * editor.scale).rounded())
         syncPrivacy(editor, area: selection)
@@ -680,6 +737,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         }
         if editing {
             followOcr(rect)
+            followPicture(rect)
         }
         for screen in snapshots {
             let local = rect.offsetBy(dx: -screen.quartzFrame.minX, dy: -screen.quartzFrame.minY)
@@ -796,6 +854,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         }
         let sides = edges(at: pointer, of: rect)
         if annotate(event, edges: sides) {
+            translationCard?.close()
             syncRecognition()
             updateMagnifier()
             return
@@ -945,7 +1004,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             ruler.handle(event, at: pointer)
             return event.type == .keyDown
         }
-        if editor?.ocrPanel?.hasFocus == true { return false }
+        if editor?.ocrPanel?.hasFocus == true || translationCard?.hasFocus == true { return false }
         if let editor, editor.isEditingText && !isSampling {
             if event.type == .flagsChanged { shiftDown = event.modifierFlags.contains(.shift) }
             return event.type == .keyDown && editor.keyDown(event)
@@ -1071,6 +1130,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
 
     private func beginDialog(hide: Bool = false) {
         modal = true
+        translationCard?.setDialogHidden(true)
         syncRecognition()
         editor?.ocrPanel?.close()
         suspendEscapeHotKey()
@@ -1093,6 +1153,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             return
         }
         resumeEscapeHotKey()
+        translationCard?.setDialogHidden(false)
         render()
         focus()
     }
@@ -1111,6 +1172,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         }
         if let panel = editor?.ocrPanel {
             panel.close()
+            return
+        }
+        if let translationCard {
+            translationCard.close()
+            syncRecognition()
             return
         }
         guard selection != nil && !selecting && AppConfig.shared.defaults.bool(forKey: "exit_ask")
@@ -1141,7 +1207,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             guard let image else { throw CocoaError(.fileReadUnknown) }
             return (image, CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
         }
-        if let editor { return try scaled(editor.exportImage(), at: editor.scale) }
+        if let editor { return try scaled(translatedImage ?? editor.exportImage(), at: editor.scale) }
         guard let crop = MicaSurface.cropSelection(selection, from: snapshots) else { throw CocoaError(.fileReadUnknown) }
         guard AnnotationConfig.shared.beautifyEnabled else { return crop }
         guard let base = MicaSurface.copyToOwnedImg(crop.image) else { throw CocoaError(.fileReadUnknown) }
@@ -1228,7 +1294,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                 targetFrame = CGRect(x: x.rounded(), y: y.rounded(), width: ptW, height: ptH)
             }
             let callback = onPin
-            let canTransfer = editor?.hasMarks == false && editor?.isBeautifyEnabled == false && rect == liveArea
+            let canTransfer = translatedImage == nil && editor?.hasMarks == false && editor?.isBeautifyEnabled == false && rect == liveArea
             liveText?.clearSelection()
             let text = canTransfer ? liveText?.text : nil
             let transferredCodes = canTransfer ? codes : nil

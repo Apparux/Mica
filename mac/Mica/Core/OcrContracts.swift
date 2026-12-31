@@ -57,6 +57,7 @@ protocol OcrServiceProviding {
     func makeKey()
     var onFocusChange: ((Bool) -> Void)? { get set }
     var onClose: ((Bool) -> Void)? { get set }
+    var onTranslate: ((OwnedImg, CGColorSpace, [TranslateOcrLine], CGRect) -> Void)? { get set }
     func show(_ image: OwnedImg?, space: CGColorSpace, beside frame: CGRect, pasteboard: NSPasteboard, direct: Bool)
     func suspend()
     func close()

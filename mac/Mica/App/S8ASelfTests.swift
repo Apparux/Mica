@@ -40,7 +40,7 @@ import MicaCore
 @MainActor private func checkToolbarSnapshot(_ defaults: UserDefaults) throws {
     let standard = ToolbarConfig(defaults: defaults).snapshot()
     try requireAnnotation(standard.main.suffix(4) == [.save, .more, .close, .copy] &&
-                          standard.more == [.number, .spotlight, .magnifier, .redo, .ocrcopy, .beautify] &&
+                          standard.more == [.number, .spotlight, .magnifier, .redo, .ocrcopy, .translatePicture, .beautify] &&
                           standard.shortcut(.number) == "⌘9", "default folded layout")
     defaults.set("pen,-rect,ellipse,pen,unknown", forKey: "toolbar_tools")
     defaults.set("pin,save,-copy,-close", forKey: "toolbar_actions")
@@ -188,7 +188,7 @@ import MicaCore
     settings.select(.toolbar)
     guard let page = window.contentView as? ToolbarSettingsView else { throw AnnotationFailure(check: "toolbar page") }
     let keys = defaults.persistentDomain(forName: suite)?.keys.filter { $0.hasPrefix("toolbar_") || $0 == "block_apps" } ?? []
-    try requireAnnotation(keys.isEmpty && config.blockApps.isEmpty && page.table.numberOfRows == 22,
+    try requireAnnotation(keys.isEmpty && config.blockApps.isEmpty && page.table.numberOfRows == ToolbarItem.tools.count + ToolbarItem.actions.count,
                           "lazy toolbar and exclusion settings")
     page.table.keyDown(with: qualityKey(window, kVK_DownArrow, .option))
     let layout = ToolbarConfig(defaults: defaults)
@@ -209,7 +209,7 @@ import MicaCore
         try requireAnnotation(snapshot.main.contains(.rect) == (index == 0) &&
                               snapshot.more.contains(.rect) == (index == 1), "toolbar placement \(location)")
     }
-    for row in [20, 21] {
+    for row in (page.table.numberOfRows - 2)..<page.table.numberOfRows {
         page.table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         try requireAnnotation(!recorder.isEnabled, "read-only button \(row)")
     }

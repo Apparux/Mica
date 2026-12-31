@@ -39,6 +39,7 @@ import AppKit
     private lazy var about = NSMenuItem()
     private(set) var settings: SettingsWindowController?
     private(set) var translateWindow: TranslateWindowController?
+    private(set) var translatePictureCard: TranslatePictureCardController?
     private(set) var updateCheckTask: Task<Void, Never>?
     private(set) var updateNotice: UpdateNoticePanel?
     private var updateState = UpdateState.idle {
@@ -64,6 +65,18 @@ import AppKit
         }
         capture.onActivityChange = { [weak self] in self?.shelf?.updateTrigger() }
         capture.onShelfOutput = { [weak self] image in self?.autoShelf(image) }
+        capture.onTranslateOCR = { [weak self] image, space, lines, frame in
+            self?.presentPictureTranslation(image, colorSpace: space, lines: lines, beside: frame)
+        }
+        capture.session.makeTranslationCard = { [weak session = capture.session] in
+            let card = TranslatePictureCardController(store: .shared, ocr: OcrXpcClient.shared) { [weak session] _ in
+                session?.pinImage()
+            }
+            card.onCopy = { [weak session] in session?.copyImage() }
+            card.onSave = { [weak session] in session?.save() }
+            card.pasteboard = session?.pasteboard ?? .general
+            return card
+        }
         return capture
     }()
     private lazy var guide = PermissionGuideWindowController { [weak self] in self?.restart() }
@@ -216,6 +229,7 @@ import AppKit
         updateCheckTask = nil
         updateNotice?.close()
         translateWindow?.close()
+        translatePictureCard?.close()
         pendingRuler?.cancel()
         edges?.close()
         cross?.close()
@@ -563,9 +577,15 @@ import AppKit
         manager.scanQr = QrScanner.scan
         manager.detectPrivacy = PrivacyRedactor.detect
         manager.showToast = { OcrToastPanel.show($0, near: $1) }
-        manager.makeEditor = { image, space, scale in
+        manager.makeEditor = { [weak self] image, space, scale in
             let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [], isPictureMode: true)
-            editor?.makeOcrPanel = { OcrPanelController() }
+            editor?.makeOcrPanel = { [weak self] in
+                let panel = OcrPanelController()
+                panel.onTranslate = { [weak self] image, space, lines, frame in
+                    self?.presentPictureTranslation(image, colorSpace: space, lines: lines, beside: frame)
+                }
+                return panel
+            }
             return editor
         }
         manager.onConfirmDiscard = OverlayDialogs.confirmExit
@@ -607,6 +627,9 @@ import AppKit
                 guard let self, let owned = MicaSurface.copyToOwnedImg(image) else { return }
                 self.shelfOcrPanel?.close()
                 let panel = OcrPanelController()
+                panel.onTranslate = { [weak self] source, space, lines, frame in
+                    self?.presentPictureTranslation(source, colorSpace: space, lines: lines, beside: frame)
+                }
                 panel.onClose = { [weak self, weak panel] _ in
                     if self?.shelfOcrPanel === panel { self?.shelfOcrPanel = nil }
                 }
@@ -709,14 +732,30 @@ import AppKit
 
     @objc private func menuTranslate() { presentTranslationWindow() }
 
-    @objc private func menuTranslateClipboard() {
-        let text = NSPasteboard.general.string(forType: .string)
-        presentTranslationWindow(prefill: text ?? "", clipboardUnavailable: text?.isEmpty != false)
+    @objc private func menuTranslateClipboard() { translateClipboardText(from: .general) }
+
+    func translateClipboardText(from board: NSPasteboard) {
+        let text = board.string(forType: .string) ?? ""
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        presentTranslationWindow(prefill: text, clipboardUnavailable: empty)
+        if !empty { translateWindow?.translateNow() }
     }
 
     @objc private func menuTranslateCapture() {
         guard PermissionState.granted else { return showGuide() }
-        coordinator.startCapture()
+        coordinator.performOnSelection(.translatePicture)
+    }
+
+    private func presentPictureTranslation(_ image: OwnedImg, colorSpace: CGColorSpace,
+                                           lines: [TranslateOcrLine], beside frame: CGRect) {
+        guard let cgImage = MicaSurface.makeCGImage(from: image, colorSpace: colorSpace) else { return }
+        translatePictureCard?.close()
+        let card = TranslatePictureCardController(store: .shared, ocr: OcrXpcClient.shared) { [weak self] image in
+            _ = self?.ensurePinManager().addImage(image)
+        }
+        card.onClose = { [weak self] in self?.translatePictureCard = nil }
+        translatePictureCard = card
+        card.present(cgImage, lines: lines, beside: frame)
     }
 
     private func presentTranslationWindow(prefill: String? = nil, clipboardUnavailable: Bool = false) {

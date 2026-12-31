@@ -3,13 +3,13 @@ import MicaCore
 
 enum ToolbarItem: String {
     case rect, ellipse, line, arrow, pen, marker, mosaic, text, number, spotlight, magnifier
-    case ocr, ocrcopy, long, rec, gif, privacy, beautify, pin, save, close, copy
+    case ocr, ocrcopy, translatePicture = "translate", long, rec, gif, privacy, beautify, pin, save, close, copy
     case undo, redo, more
 
     static let tools: [Self] = [.rect, .ellipse, .line, .arrow, .pen, .marker, .mosaic, .text,
                                 .number, .spotlight, .magnifier]
-    static let actions: [Self] = [.ocr, .ocrcopy, .long, .rec, .gif, .privacy, .beautify, .pin, .save, .close, .copy]
-    static let pictureOff: Set<Self> = [.pin, .ocrcopy, .long, .rec, .gif, .beautify]
+    static let actions: [Self] = [.ocr, .ocrcopy, .translatePicture, .long, .rec, .gif, .privacy, .beautify, .pin, .save, .close, .copy]
+    static let pictureOff: Set<Self> = [.pin, .ocrcopy, .long, .rec, .gif, .beautify, .translatePicture]
 
     var fixedKey: Bool { self == .close || self == .copy }
 
@@ -29,6 +29,7 @@ enum ToolbarItem: String {
         case .rec: return (-12, "TIP_REC", IC_REC, "Cmd+Shift+R")
         case .gif: return (-13, "TIP_GIF", IC_GIF, "Cmd+Shift+G")
         case .more: return (-14, "TIP_MORE", 0, nil)
+        case .translatePicture: return (-15, "TR_TRANSLATE", IC_TRANSLATE, nil)
         default:
             let index = Self.tools.firstIndex(of: self)!
             return (index + 1, "TIP_TOOL\(index + 1)", index, nil)
@@ -49,7 +50,7 @@ struct ToolbarConfig {
     var tools = ToolbarItem.tools
     var actions = ToolbarItem.actions
     var disabled = Set<ToolbarItem>()
-    var folded: Set<ToolbarItem> = [.number, .spotlight, .magnifier, .ocrcopy, .beautify]
+    var folded: Set<ToolbarItem> = [.number, .spotlight, .magnifier, .ocrcopy, .beautify, .translatePicture]
     var fold = true
     var custom = [ToolbarItem: HotkeyBinding]()
 
@@ -68,11 +69,13 @@ struct ToolbarConfig {
                 order.append(item)
                 if off { disabled.insert(item) }
             }
+            let addedTranslation = group == "action" && !order.contains(.translatePicture)
             order += items.filter { !order.contains($0) }
             if group == "tool" { tools = order }
             if group == "action" { actions = order }
             if let more = defaults.string(forKey: name + "_more") {
                 folded.subtract(items)
+                if addedTranslation { folded.insert(.translatePicture) }
                 for entry in more.split(separator: ",") {
                     let id = entry.trimmingCharacters(in: .whitespaces).lowercased()
                     if let item = ToolbarItem(rawValue: id), items.contains(item) { folded.insert(item) }

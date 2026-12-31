@@ -13,7 +13,7 @@ private func checkServiceAbsent() throws {
     try requireAnnotation(process.terminationStatus == 1, "MicaOCRService still running")
 }
 
-private func ocrImage(width: Int, height: Int, space: CGColorSpace, grid: Bool = false,
+func ocrImage(width: Int, height: Int, space: CGColorSpace, grid: Bool = false,
                       font: NSFont = .systemFont(ofSize: 40), lines: [(String, Int, Int)]) throws -> OwnedImg {
     guard let image = OwnedImg(width: width, height: height),
           let context = CGContext(data: image.raw.px, width: width, height: height,
@@ -230,7 +230,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     let coordinator = CaptureCoordinator()
     let overlay = coordinator.session
     let image = codePage([0, 12])
-    let actions: [AnnotationAction] = [.ocrPanel, .ocrCopy, .privacy]
+    let actions: [AnnotationAction] = [.ocrPanel, .ocrCopy, .privacy, .translatePicture]
     for mode in [OverlayMode.colorPicker, .copyOnSelect] {
         _ = try showSelection(image, coordinator: coordinator, mode: mode, scale: 1)
         for action in actions { overlay.performOnSelection(action) }
@@ -248,7 +248,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     var dispatched = 0
     editor.onAction = { action in
         switch action {
-        case .ocrPanel, .ocrCopy, .privacy: dispatched += 1
+        case .ocrPanel, .ocrCopy, .privacy, .translatePicture: dispatched += 1
         default: forward?(action)
         }
     }
@@ -298,6 +298,20 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     print("PASS selection OCR/copy/privacy blocked in picker, copy-on-select, save, drag, stroke, sampling, IME and accepted after commit")
 }
 
+// Exercise the installed Carbon handler without posting keyboard input to other applications.
+@MainActor func sendTestHotkey(_ action: HotkeyAction, to delegate: AppDelegate) throws {
+    try requireAnnotation(delegate.hotkeys.status[action] == .registered, "Carbon registration \(action)")
+    var event: EventRef?
+    let result = CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed),
+                             GetCurrentEventTime(), 0, &event)
+    guard result == noErr, let event else { throw AnnotationFailure(check: "create hotkey event") }
+    defer { ReleaseEvent(event) }
+    var key = EventHotKeyID(signature: 0x4D494341, id: UInt32(HotkeyAction.allCases.firstIndex(of: action)!))
+    try requireAnnotation(SetEventParameter(event, EventParamName(kEventParamDirectObject),
+                          EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &key) == noErr &&
+                          SendEventToEventTarget(event, GetApplicationEventTarget()) == noErr, "Carbon delivery \(action)")
+}
+
 @MainActor func checkS4DDesktop(suite: String) async throws {
     try requireAnnotation(PermissionState.granted && NSScreen.screens.count == 2, "requires screen recording and two displays")
     let config = AppConfig.shared
@@ -318,20 +332,6 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     guard let recognize = menu.items.firstIndex(where: { $0.representedObject as? HotkeyAction == .ocr }),
           let privacy = menu.items.firstIndex(where: { $0.title == L10n.tr("PRIVACY_CAPTURE") }) else {
         throw AnnotationFailure(check: "S4 desktop status menu")
-    }
-
-    // Exercise the installed Carbon handler without posting keyboard input to other applications.
-    func hotkey(_ action: HotkeyAction) throws {
-        try requireAnnotation(delegate.hotkeys.status[action] == .registered, "Carbon registration \(action)")
-        var event: EventRef?
-        let result = CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed),
-                                 GetCurrentEventTime(), 0, &event)
-        guard result == noErr, let event else { throw AnnotationFailure(check: "create hotkey event") }
-        defer { ReleaseEvent(event) }
-        var key = EventHotKeyID(signature: 0x4D494341, id: UInt32(HotkeyAction.allCases.firstIndex(of: action)!))
-        try requireAnnotation(SetEventParameter(event, EventParamName(kEventParamDirectObject),
-                              EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &key) == noErr &&
-                              SendEventToEventTarget(event, GetApplicationEventTarget()) == noErr, "Carbon delivery \(action)")
     }
 
     let board = NSPasteboard.withUniqueName()
@@ -383,7 +383,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
         for fromMenu in [true, false] {
             board.clearContents()
             if fromMenu { menu.performActionForItem(at: recognize) }
-            if !fromMenu { try hotkey(.ocr) }
+            if !fromMenu { try sendTestHotkey(.ocr, to: delegate) }
             let driver = try await selectPin()
             try await waitForText("automatic OCR") { driver.editor.ocrPanel != nil }
             let panel = try await readyPanel(driver.editor)
@@ -411,7 +411,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
                 visible.sendEvent(ocrKey(visible, kVK_ANSI_O, .command))
                 try requireAnnotation(driver.editor.ocrPanel == nil && driver.panel.isKeyWindow &&
                                       overlay.hasActiveEscapeHotKey, "Cmd O closes visible panel")
-                try hotkey(.ocrCopy)
+                try sendTestHotkey(.ocrCopy, to: delegate)
                 try await waitForText("copy current selection") { !driver.panel.isVisible }
                 try requireAnnotation(board.string(forType: .string)?.contains("Welcome") == true, "copied OCR")
                 continue
@@ -419,8 +419,8 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
             driver.editor.selectTool(T_PEN)
             let point = CGPoint(x: 140, y: 85)
             driver.mouse(.leftMouseDown, point)
-            try hotkey(.ocr)
-            try hotkey(.ocrCopy)
+            try sendTestHotkey(.ocr, to: delegate)
+            try sendTestHotkey(.ocrCopy, to: delegate)
             try requireAnnotation(driver.editor.isDrawing && driver.editor.ocrPanel == nil &&
                                   overlay.pendingSelectionAction == nil, "Carbon during stroke")
             overlay.escape()
@@ -430,7 +430,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
             driver.panel.canvas.session!.teardown()
         }
         board.clearContents()
-        try hotkey(.ocrCopy)
+        try sendTestHotkey(.ocrCopy, to: delegate)
         let copy = try await selectPin()
         try await waitForText("direct copy") { !copy.panel.isVisible }
         try requireAnnotation(board.string(forType: .string)?.contains("Welcome") == true, "direct OCR text")
@@ -440,7 +440,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
         try requireAnnotation(masked.panel.canvas.session!.pendingSelectionAction == nil, "menu privacy consumed")
         try masked.key(kVK_ANSI_Z, .command)
         try requireAnnotation(!masked.editor.hasMarks, "undo privacy batch")
-        try hotkey(.ocr)
+        try sendTestHotkey(.ocr, to: delegate)
         let current = try await readyPanel(masked.editor)
         try requireAnnotation(current.editor.string.contains("Welcome"), "recognize current selection")
         current.close()
@@ -695,7 +695,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
                      keyCode: UInt16(code))!
 }
 
-@MainActor private func readyPanel(_ editor: AnnotationSessionControlling) async throws -> OcrPanelController {
+@MainActor func readyPanel(_ editor: AnnotationSessionControlling) async throws -> OcrPanelController {
     guard let panel = editor.ocrPanel as? OcrPanelController else { throw AnnotationFailure(check: "no OCR panel") }
     let deadline = ContinuousClock.now + .seconds(16)
     while !panel.copyButton.isEnabled {
@@ -724,7 +724,9 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     try requireAnnotation(pin.handleKeyDown(ocrKey(pin.panel, kVK_ANSI_O, .command)), "pin Cmd O")
     let panel = try await readyPanel(editor)
     let buttons = panel.contentView!.subviews.compactMap { $0 as? NSButton }
-    try requireAnnotation(panel.frame.minX > frame.maxX && buttons == [panel.table, panel.markdown, panel.dismiss, panel.copyButton] &&
+    try requireAnnotation(panel.frame.minX > frame.maxX &&
+                          buttons == [panel.table, panel.markdown, panel.dismiss, panel.translateButton, panel.copyButton] &&
+                          panel.translateButton.isHidden && !panel.translateButton.isEnabled &&
                           !panel.table.isHidden && !panel.markdown.isHidden && panel.editor.string == expected.tableTSV &&
                           panel.editor.defaultParagraphStyle?.tabStops.count == 3 &&
                           panel.editor.enclosingScrollView?.hasHorizontalScroller == true, "pin table layout / actions")
@@ -753,7 +755,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     try press(second.dismiss)
     try requireAnnotation(editor.ocrPanel == nil && pin.panel.isKeyWindow && pin.panel.firstResponder === controller.canvasView,
                           "dismiss / focus")
-    print("PASS pin Cmd/Ctrl O, right/left/inside, TSV stops + scroll, Markdown code, wrap, four buttons (no translation), edited Ctrl Return + dismiss restore focus")
+    print("PASS pin Cmd/Ctrl O, right/left/inside, TSV stops + scroll, Markdown code, wrap, four visible actions without a translation handler, edited Ctrl Return + dismiss restore focus")
 }
 
 @MainActor private func checkOcrDesktop(_ board: NSPasteboard, tsv: String) async throws {
@@ -835,7 +837,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     print("PASS default idle 4000 ms, 6 s later pid=\(pid) gone, pgrep -x MicaOCRService empty")
 }
 
-private actor LiveTextRequests: OcrServiceProviding {
+actor LiveTextRequests: OcrServiceProviding {
     let client = OcrXpcClient.shared
     private(set) var starts = [TimeInterval]()
     private(set) var cancelled = 0
@@ -847,7 +849,7 @@ private actor LiveTextRequests: OcrServiceProviding {
     }
 }
 
-@MainActor private func waitForText(_ check: String, until ready: () async -> Bool) async throws {
+@MainActor func waitForText(_ check: String, until ready: () async -> Bool) async throws {
     let deadline = ContinuousClock.now + .seconds(16)
     while !(await ready()) {
         if .now > deadline { throw AnnotationFailure(check: check) }
@@ -862,11 +864,11 @@ private let kana = CGPoint(x: 100, y: 330)
 private let lineStart = CGPoint(x: 86, y: 90)
 private let lineEnd = CGPoint(x: 420, y: 330)
 
-@MainActor private func selectLiveArea(_ window: OverlayPanel, area: CGRect, requests: LiveTextRequests,
+@MainActor func selectLiveArea(_ window: OverlayPanel, area: CGRect, requests: LiveTextRequests? = nil,
                                        board: NSPasteboard) throws -> EditCheck {
     guard let overlay = window.canvas.session else { throw AnnotationFailure(check: "no active overlay") }
     overlay.pasteboard = board
-    overlay.makeLiveText = { LiveTextSession(service: requests) }
+    if let requests { overlay.makeLiveText = { LiveTextSession(service: requests) } }
     window.makeKey()
     for (type, x, y) in [(NSEvent.EventType.leftMouseDown, area.minX, area.minY),
                          (.leftMouseDragged, area.maxX, area.maxY), (.leftMouseUp, area.maxX, area.maxY)] {

@@ -4,7 +4,7 @@ import IOSurface
 import MicaCore
 import MicaOCRProtocol
 
-actor OcrXpcClient: OcrServiceProviding {
+actor OcrXpcClient: OcrServiceProviding, OcrEngineProvider {
     static let shared = OcrXpcClient()
     private let idleTimeoutMs: Int
     private var generation = 0
@@ -147,6 +147,35 @@ actor OcrXpcClient: OcrServiceProviding {
         } while index >= 0
         guard ocr_arrange(&combined.raw) else { throw CocoaError(.fileReadTooLarge) }
         return (combined, Self.output(combined, image: image))
+    }
+
+    nonisolated func recognize(_ image: CGImage) async throws -> [TranslateOcrLine] {
+        guard let owned = MicaSurface.copyToOwnedImg(image) else { throw CocoaError(.fileReadUnknown) }
+        let (output, _) = try await recognize(owned.img, space: owned.colorSpace)
+        return Self.translationLines(output.raw)
+    }
+
+    nonisolated static func translationLines(_ output: OcrOut) -> [TranslateOcrLine] {
+        (0..<Int(exactly: output.n)!).map { index in
+            let line = output.line[index]
+            let characters = UnsafeBufferPointer(start: output.chars.p + Int(line.text), count: Int(line.len))
+            let (topLeft, topRight, bottomRight, bottomLeft) = line.quad
+            let angle = atan2(CGFloat(topRight.y - topLeft.y), CGFloat(topRight.x - topLeft.x))
+            func distance(_ a: POINT, _ b: POINT) -> CGFloat {
+                hypot(CGFloat(b.x - a.x), CGFloat(b.y - a.y))
+            }
+            let size = CGSize(width: (distance(topLeft, topRight) + distance(bottomLeft, bottomRight)) / 2,
+                              height: (distance(topLeft, bottomLeft) + distance(topRight, bottomRight)) / 2)
+            let left = CGFloat(line.rc.left)
+            let top = CGFloat(line.rc.top)
+            return TranslateOcrLine(
+                text: String(decoding: characters, as: UTF16.self),
+                bounds: CGRect(x: left, y: top,
+                               width: CGFloat(line.rc.right) - left, height: CGFloat(line.rc.bottom) - top),
+                angle: angle,
+                confidence: line.score, orientedSize: size
+            )
+        }
     }
 
     private static func output(_ out: OwnedOcrOut, image: OwnedImg) -> OcrTextOutput {

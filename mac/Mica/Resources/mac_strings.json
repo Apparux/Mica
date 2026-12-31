@@ -276,5 +276,13 @@
     "MAC_SC_PIN_CLOSE": [
         "关闭贴图", "關閉貼圖", "Close pin", "ピンを閉じる", "핀 닫기",
         "Fermer l’épingle", "Pin schließen", "Cerrar imagen fijada"
+    ],
+    "MAC_TR_LINE_LIMIT": [
+        "识别文字超过 256 行，请缩小选区。", "辨識文字超過 256 行，請縮小選區。",
+        "More than 256 lines detected. Select a smaller area.", "256 行を超えています。選択範囲を小さくしてください。",
+        "인식된 텍스트가 256줄을 초과합니다. 더 작은 영역을 선택하세요.",
+        "Plus de 256 lignes détectées. Réduisez la sélection.",
+        "Mehr als 256 Zeilen erkannt. Verkleinere die Auswahl.",
+        "Se detectaron más de 256 líneas. Reduce la selección."
     ]
 }

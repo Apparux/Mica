@@ -13,12 +13,12 @@ enum DrawQueue {
         dispatchPrecondition(condition: .onQueue(queue))
     }
 
-    static func sync<T>(_ work: () -> T) -> T {
+    static func sync<T>(_ work: () throws -> T) rethrows -> T {
         if DispatchQueue.getSpecific(key: key) != nil {
             assertIsolated()
-            return work()
+            return try work()
         }
-        return queue.sync(execute: work)
+        return try queue.sync(execute: work)
     }
 
     static func releaseScratch() {

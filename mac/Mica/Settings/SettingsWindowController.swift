@@ -410,9 +410,11 @@ class SettingsPage: NSStackView {
             if let scroll = view as? NSScrollView, let table = scroll.documentView as? NSTableView { return [table] }
             if let scroll = view as? NSScrollView, let text = scroll.documentView as? NSTextView { return [text] }
             if let button = view as? NSButton, button.refusesFirstResponder { return [] }
+            if let field = view as? NSTextField {
+                return field.isEditable || field.acceptsFirstResponder ? [field] : []
+            }
             if view is NSButton || view is NSSlider || view is SwatchView ||
-               (view as? NSTextField)?.acceptsFirstResponder == true ||
-               (view as? NSTextView)?.acceptsFirstResponder == true { return [view] }
+               (view is NSControl && view.acceptsFirstResponder) || view is NSTextView { return [view] }
             return []
         }
         return controls(self)

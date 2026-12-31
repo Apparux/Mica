@@ -26,5 +26,23 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Mica uses the microphone to include your voice in screen recordings when you choose microphone audio.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Mica connects to the translation service you configured on your local network.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <!-- Custom translation URLs may use HTTP. Keep default ATS on all built-in hosts. -->
+        <key>NSAllowsArbitraryLoads</key><true/>
+        <key>NSExceptionDomains</key>
+        <dict>
+            <key>github.com</key><dict><key>NSIncludesSubdomains</key><true/></dict>
+            <key>index-translate.bilibili.com</key><dict/>
+            <key>translate.googleapis.com</key><dict/>
+            <key>openapi.youdao.com</key><dict/>
+            <key>fanyi-api.baidu.com</key><dict/>
+            <key>api.cognitive.microsofttranslator.com</key><dict/>
+            <key>api.openai.com</key><dict/>
+            <key>example.com</key><dict/>
+        </dict>
+    </dict>
 </dict>
 </plist>

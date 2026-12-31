@@ -8,7 +8,7 @@
 
 - `src/shared/` 的算法由 Windows 与 macOS 共用，Release 和 Debug 的 57 项基准已在 Apple Silicon Mac 上核对。
 - macOS 版使用 Swift 5、AppKit 与 Vision，部署目标为 macOS 14+、Apple Silicon。命令行构建使用 Apple Command Line Tools，`mac/Mica.xcodeproj` 与 scheme 仍待安装 `Xcode.app` 后补齐。
-- S1–S8-A 的自动化回归和 DMG 打包脚本已在 macOS 27.3.1 实测。跨 macOS 版本、固定签名、公证和真实应用的人工复核见[开发路线](mac-roadmap.md)的 S7 与 S8-A 记录。
+- S1–S8-B 的自动化回归和 DMG 打包脚本已在 macOS 27.3.1 实测。跨 macOS 版本、固定签名、公证和真实应用的人工复核见[开发路线](mac-roadmap.md)。
 
 ## 安装与权限
 
@@ -62,7 +62,7 @@ bash mac/scripts/package_dmg.sh
 ```sh
 (
     set -eu
-    suite="io.github.dark-hxx.Mica.s8a.$$"
+    suite="io.github.dark-hxx.Mica.s8b.$$"
     app=build/mac/selftest.noindex/Mica.app
     cleanup() {
         /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
@@ -72,11 +72,13 @@ bash mac/scripts/package_dmg.sh
     }
     trap cleanup EXIT
     bash mac/scripts/build_app.sh --selftest
-    "$app/Contents/MacOS/Mica" --defaults-suite "$suite" --self-test s8a
+    "$app/Contents/MacOS/Mica" --defaults-suite "$suite" --self-test s8b
 )
 ```
 
-现有 Swift 包按 `Capture`、`Overlay`、`Annotate`、`Pin`、`OCR`、`Scroll`、`Record`、`Hotkeys`、`Settings`、`Ruler`、`Shelf` 十一个平级功能目录组织。各目录通过 `Core/` 约定接口，由 `App/` 组装，功能目录之间不互相引用。
+现有 Swift 包按 `Capture`、`Overlay`、`Annotate`、`Pin`、`OCR`、`Scroll`、`Record`、`Hotkeys`、`Settings`、`Ruler`、`Shelf`、`Translate` 十二个平级功能目录组织。各目录通过 `Core/` 约定接口，由 `App/` 组装，功能目录之间不互相引用。
+
+在上面的隔离命令末尾追加 `--desktop` 可测截图翻译的菜单、快捷键、工具栏和识别面板，需要屏幕录制权限。自检使用隔离剪贴板和离线翻译响应，文字识别仍经 XPC 调用系统 Vision。
 
 项目使用 Swift 5 语言模式。共用代码有一个全局的 `scroll_state`，Swift 6 模式可能把直接访问它判为并发错误。
 
@@ -213,9 +215,17 @@ scroll_auto_start(&a, 1, 是否指定横向)
 
 下列几种不在 `ov_*` 函数里，直接用栅格化函数：画笔 `d_polyline`，马赛克 `d_mosaic`、`d_mosaic_brush`、`d_gaussian_blur`，聚光灯 `d_spot`，放大镜 `d_lens`。文字由 Core Text 绘制，编号的圆和文本框尺寸来自 `ov_num_*`。
 
+### 翻译
+
+`TranslateClient` 通过 MicaCore 调用 `lang_detect`、`lang_resolve` 和 `json_*`，用 CryptoKit 签名。每次请求使用独立的临时 URLSession，禁用缓存、Cookie、凭据存储和重定向。响应体上限为 2 MiB，单次原文上限为 16,000 个 UTF-16 单元。Google 限 4,000 个单元，百度限 6,000 个 UTF-8 字节。图片翻译时 Index 同时发送至多两段，Azure 每批最多 25 段、5,000 个 UTF-16 单元。
+
+首选项“翻译”页将非密钥配置原子写入 `~/Library/Application Support/io.github.dark-hxx.Mica/translate.json`。密钥仅存入钥匙串的 `io.github.dark-hxx.Mica.translate` 服务，账户名为 `service-<id>`。密钥留空会保留旧值，勾选清除后保存才会移除。自定义服务的认证头留空表示免认证，填 `Authorization` 使用 Bearer，其他头名直接发送密钥。测试服务只发 `Hello, world!`，从英语译到简体中文。`--defaults-suite` 将配置目录切到进程独享的临时路径，密钥只在内存中保存。
+
+图片翻译经 `OcrEngineProvider` 取得识别行，由 `ParagraphGrouper` 按列和行距合并。超过 256 行提示缩小选区。排版在 `DrawQueue` 上按原色彩空间和像素尺寸绘制，字号缩至 7 像素仍放不下时返回 `TR_LAYOUT`，保留文本并禁止导出残缺译图。
+
 ## 平台相关实现与 Windows 参照
 
-右列是 Windows 版的对应代码，用来查交互细节和边界情况。macOS 已实现贴图架、标尺、边缘刻度、十字线，以及带 Keychain 凭据存储的文本与剪贴板翻译。图片翻译和命令行仍待实现。
+右列是 Windows 版的对应代码，用来查交互细节和边界情况。macOS 已实现贴图架、标尺、边缘刻度、十字线、文本与图片翻译。命令行仍待实现。
 
 | 功能 | 参照 |
 | --- | --- |

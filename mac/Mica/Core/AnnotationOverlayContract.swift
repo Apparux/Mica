@@ -24,7 +24,7 @@ struct AnnotationEdges: OptionSet {
 
 enum AnnotationAction {
     case save, exit, copy, pin, sample, toolChanged, canvasFailed, cursorChanged
-    case ocrPanel, ocrCopy, privacy
+    case ocrPanel, ocrCopy, privacy, translatePicture
     enum Selection {
         case set(CGRect), longCapture, record(RecordFormat)
     }

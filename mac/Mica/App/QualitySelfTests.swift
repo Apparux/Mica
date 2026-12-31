@@ -13,6 +13,7 @@ import MicaOCRProtocol
 
 @MainActor func checkSettingsAccess() throws {
     let settings = SettingsWindowController()
+    settings.translateStore = TranslateStore()
     let window = settings.window!
     defer { settings.close() }
     settings.select(.general)
@@ -319,7 +320,7 @@ private final class UpdateURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
-private final class WeakUpdateSession {
+final class WeakUpdateSession {
     weak var value: URLSession?
     init(_ session: URLSession) { value = session }
 }
@@ -485,7 +486,7 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
     print("PASS M2 URLSession eight scenarios, Mac hotfixes, skip/defaults, test suppression, full-screen card, no session residue")
 }
 
-@MainActor private func checkS7LocalizedView(_ root: NSView, path: String, issues: inout [String]) {
+@MainActor func checkS7LocalizedView(_ root: NSView, path: String, issues: inout [String]) {
     root.layoutSubtreeIfNeeded()
     func inspect(_ view: NSView) {
         func titleWidth(_ title: String, _ font: NSFont) -> CGFloat {
@@ -579,6 +580,7 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
         if let saved { defaults.setPersistentDomain(saved, forName: suite) }
     }
     let settings = SettingsWindowController()
+    settings.translateStore = TranslateStore()
     defer { settings.close() }
     settings.present(.general)
     let window = settings.window!

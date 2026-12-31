@@ -19,8 +19,15 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
     let markdown = NSButton()
     let dismiss = NSButton()
     let copyButton = NSButton()
+    let translateButton = NSButton()
+    private var sourceImage: OwnedImg?
+    private var sourceSpace: CGColorSpace?
+    private var translatedLines = [TranslateOcrLine]()
+    private var manualTextEdited = false
+    private var updatingEditor = false
     var onFocusChange: ((Bool) -> Void)?
     var onClose: ((Bool) -> Void)?
+    var onTranslate: ((OwnedImg, CGColorSpace, [TranslateOcrLine], CGRect) -> Void)?
     var hasFocus: Bool { isKeyWindow }
     override var canBecomeKey: Bool { true }
 
@@ -69,7 +76,11 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         copyButton.bezelColor = .controlAccentColor
         copyButton.action = #selector(copyText)
         copyButton.toolTip = copyButton.title + "  ⌘↩"
-        for button in [table, markdown, dismiss, copyButton] {
+        translateButton.title = L10n.tr("TR_TRANSLATE")
+        translateButton.bezelStyle = .rounded
+        translateButton.action = #selector(translatePicture)
+        translateButton.setAccessibilityLabel(translateButton.title)
+        for button in [table, markdown, dismiss, translateButton, copyButton] {
             button.refusesFirstResponder = false
             button.target = self
             card.addSubview(button)
@@ -118,7 +129,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
                 return
             }
             if code == kVK_Tab && (flags == .control || flags == [.control, .shift]) {
-                let controls: [NSView] = [editor, table, markdown, copyButton, dismiss]
+                let controls: [NSView] = [editor, table, markdown, translateButton, copyButton, dismiss]
                 let available = controls.filter { !$0.isHidden && ($0 as? NSButton)?.isEnabled != false }
                 let index = available.firstIndex { $0 === firstResponder } ?? 0
                 let step = flags.contains(.shift) ? available.count - 1 : 1
@@ -157,8 +168,9 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         table.frame = CGRect(x: width - 212, y: height - 36, width: 78, height: 28)
         heading.frame = CGRect(x: 16, y: height - 32, width: width - 230, height: 20)
         scroll.frame = CGRect(x: 12, y: 50, width: width - 24, height: height - 94)
-        status.frame = CGRect(x: 16, y: 16, width: width - 140, height: 18)
+        status.frame = CGRect(x: 16, y: 16, width: width - 248, height: 18)
         copyButton.frame = CGRect(x: width - 116, y: 8, width: 104, height: 34)
+        translateButton.frame = CGRect(x: width - 228, y: 8, width: 104, height: 34)
     }
 
     func show(_ image: OwnedImg?, space: CGColorSpace, beside frame: CGRect, pasteboard: NSPasteboard, direct: Bool) {
@@ -166,6 +178,11 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         self.direct = direct
         selection = frame
         board = pasteboard
+        sourceImage = image
+        sourceSpace = image == nil ? nil : space
+        translatedLines.removeAll(keepingCapacity: true)
+        manualTextEdited = false
+        updateTranslateButton()
         if !direct {
             place(beside: frame)
             display(nil)
@@ -182,15 +199,16 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         recognition = Task { [weak self, service] in
             do {
                 guard let image else { throw CocoaError(.fileReadUnknown) }
-                let (_, text) = try await service.recognize(image, space: space, background: false)
-                if !Task.isCancelled { self?.finish(text) }
+                let (recognized, text) = try await service.recognize(image, space: space, background: false)
+                let lines = OcrXpcClient.translationLines(recognized.raw)
+                if !Task.isCancelled { self?.finish(text, lines: lines) }
             } catch {
                 if !Task.isCancelled { self?.finish(nil) }
             }
         }
     }
 
-    private func finish(_ output: OcrTextOutput?) {
+    private func finish(_ output: OcrTextOutput?, lines: [TranslateOcrLine] = []) {
         working?.cancel()
         recognition = nil
         let message = output == nil ? "OCR_FAILED" : "OCR_NONE"
@@ -206,6 +224,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
             write(output.tableTSV ?? output.plain)
             return
         }
+        translatedLines = lines
         display(output)
     }
 
@@ -218,6 +237,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         markdown.isHidden = table.isHidden
         editor.isEditable = output != nil
         apply(table.isHidden ? .plain : .table)
+        updateTranslateButton()
     }
 
     @objc private func toggle(_ sender: NSButton) {
@@ -242,7 +262,9 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         editor.setFrameSize(scroll.contentSize)
         editor.textContainer?.widthTracksTextView = wrap
         if !wrap { editor.textContainer?.containerSize = editor.maxSize }
+        updatingEditor = true
         editor.string = drafts[mode]!
+        updatingEditor = false
         editor.font = font
         editor.textColor = code ? .white : .textColor
         editor.insertionPointColor = code ? .white : .textColor
@@ -276,8 +298,20 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
     }
 
     func textDidChange(_ notification: Notification) {
+        if !updatingEditor { manualTextEdited = true }
         copyButton.isEnabled = !editor.string.isEmpty
         if mode == .table && !editor.hasMarkedText() { formatColumns() }
+        updateTranslateButton()
+    }
+
+    private func updateTranslateButton() {
+        translateButton.isHidden = direct || onTranslate == nil
+        translateButton.isEnabled = onTranslate != nil && sourceImage != nil && !translatedLines.isEmpty && !manualTextEdited
+    }
+
+    @objc private func translatePicture() {
+        guard !manualTextEdited, let sourceImage, let sourceSpace, !translatedLines.isEmpty else { return }
+        onTranslate?(sourceImage, sourceSpace, translatedLines, selection)
     }
 
     @objc private func copyText() {
@@ -302,6 +336,10 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         working?.cancel()
         working = nil
         if direct { OcrToastPanel.dismiss() }
+        sourceImage = nil
+        sourceSpace = nil
+        translatedLines.removeAll(keepingCapacity: true)
+        updateTranslateButton()
         orderOut(nil)
     }
 
@@ -312,6 +350,7 @@ final class OcrPanelController: NSPanel, OcrPanelControlling, NSTextViewDelegate
         let callback = onClose
         onClose = nil
         onFocusChange = nil
+        onTranslate = nil
         super.close()
         callback?(copied)
     }

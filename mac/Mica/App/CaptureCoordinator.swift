@@ -16,6 +16,7 @@ import os
     }
     var onRecordChange: (() -> Void)?
     var onActivityChange: (() -> Void)?
+    var onTranslateOCR: ((OwnedImg, CGColorSpace, [TranslateOcrLine], CGRect) -> Void)?
     var onShelfOutput: ((CGImage) -> Void)? {
         get { session.onShelfOutput }
         set { session.onShelfOutput = newValue }
@@ -72,6 +73,8 @@ import os
         updateDisplays()
     }
 
+    deinit { NotificationCenter.default.removeObserver(self) }
+
     @objc private func updateDisplays() {
         displayLayoutChanged(NSScreen.screens)
         capturer.warmUpTopologyIfPermitted()
@@ -123,7 +126,13 @@ import os
     private func startScroll(_ request: ScrollCaptureRequest) {
         guard recording == nil else { return }
         let callbacks = ScrollSessionCallbacks(
-            pasteboard: session.pasteboard ?? .general, makeOcrPanel: { OcrPanelController() },
+            pasteboard: session.pasteboard ?? .general, makeOcrPanel: { [weak self] in
+                let panel = OcrPanelController()
+                panel.onTranslate = { [weak self] image, space, lines, frame in
+                    self?.onTranslateOCR?(image, space, lines, frame)
+                }
+                return panel
+            },
             onPin: session.onPin!, onSave: session.onSave!, onAutoSave: session.onAutoSave!,
             onShelfOutput: { [weak self] in self?.onShelfOutput?($0) },
             onConfirmExit: OverlayDialogs.confirmExit, showToast: session.showToast!,

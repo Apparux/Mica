@@ -6,15 +6,20 @@ import Foundation
     private let fileURL: URL
 
     init(root: URL? = nil) {
-        let root = root ?? Self.defaultRoot()
-        fileURL = root.appendingPathComponent("translate.json")
+        fileURL = (root ?? TranslateConfig.directory).appendingPathComponent("translate.json")
         if let data = try? Data(contentsOf: fileURL),
-           let saved = try? JSONDecoder().decode(TranslatePreferences.self, from: data) {
+           let saved = try? JSONDecoder().decode(TranslatePreferences.self, from: data),
+           saved.services.allSatisfy(TranslateClient.validSettings),
+           Set(saved.services.map(\.id)).count == saved.services.count,
+           saved.defaultServiceID == -1 || saved.services.contains(where: { $0.id == saved.defaultServiceID }),
+           saved.sourceLanguage == "auto" || TranslateConfig.languages.contains(saved.sourceLanguage),
+           TranslateConfig.languages.contains(saved.targetLanguage) {
             preferences = saved
             return
         }
-        preferences = TranslatePreferences(defaultServiceID: TranslateServiceID.index,
-                                           sourceLanguage: "auto", targetLanguage: Self.currentTargetLanguage(),
+        let newProfile = !FileManager.default.fileExists(atPath: fileURL.path)
+        preferences = TranslatePreferences(defaultServiceID: newProfile ? TranslateServiceID.index : -1,
+                                           sourceLanguage: "auto", targetLanguage: TranslateConfig.interfaceLanguage,
                                            services: Self.builtIns())
     }
 
@@ -22,73 +27,56 @@ import Foundation
         preferences.services.first { $0.id == id }
     }
 
-    func save(_ service: TranslateService) throws {
-        if let index = preferences.services.firstIndex(where: { $0.id == service.id }) {
-            preferences.services[index] = service
-        } else {
-            preferences.services.append(service)
+    func save(_ service: TranslateService, key: String = "", clear: Bool = false) throws {
+        guard TranslateClient.validSettings(service) else { throw TranslateErrorCode.config }
+        var updated = preferences
+        switch updated.services.firstIndex(where: { $0.id == service.id }) {
+        case .some(let index): updated.services[index] = service
+        case .none: updated.services.append(service)
         }
-        try persist()
+        try persist(updated, id: service.id, key: key, clear: clear)
     }
 
     func delete(_ id: Int) throws {
-        preferences.deleteService(id)
-        let removed = TranslateKeychain.delete(serviceID: id)
-        guard removed else { throw TranslateStoreError.keychain }
-        try persist()
+        var updated = preferences
+        updated.deleteService(id)
+        try persist(updated, id: id, key: "", clear: true)
     }
 
     func setDefault(serviceID: Int, source: String, target: String) throws {
-        preferences.defaultServiceID = serviceID
-        preferences.sourceLanguage = source
-        preferences.targetLanguage = target
-        try persist()
-    }
-
-    func saveKey(_ secret: String, serviceID: Int, clear: Bool) throws {
-        let saved = clear ? TranslateKeychain.delete(serviceID: serviceID)
-            : secret.isEmpty || TranslateKeychain.save(secret, serviceID: serviceID)
-        guard saved else { throw TranslateSettingsError.keychain }
+        guard serviceID == -1 || service(serviceID) != nil, TranslateConfig.languages.contains(target),
+              source == "auto" || TranslateConfig.languages.contains(source) else { throw TranslateErrorCode.config }
+        var updated = preferences
+        updated.defaultServiceID = serviceID
+        updated.sourceLanguage = source
+        updated.targetLanguage = target
+        try persist(updated, id: serviceID, key: "", clear: false)
     }
 
     func hasSavedKey(serviceID: Int) -> Bool {
         TranslateKeychain.load(serviceID: serviceID) != nil
     }
 
-    func currentTargetLanguage() -> String { Self.currentTargetLanguage() }
-
-    func translate(_ text: String, service: TranslateService, source: String, target: String) async -> TranslateResult {
-        await TranslateClient.translate(text, service: service, source: source, target: target)
+    func test(_ service: TranslateService, key: String?) async -> TranslateResult {
+        await TranslateClient.translate("Hello, world!", service: service, source: "en", target: "zh-CN", testKey: key)
     }
 
-    func persist() throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .prettyPrinted
-        let data = try encoder.encode(preferences)
+    private func persist(_ updated: TranslatePreferences, id: Int, key: String, clear: Bool) throws {
+        let data = try JSONEncoder().encode(updated)
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        try data.write(to: fileURL, options: .atomic)
-    }
-
-    private static func defaultRoot() -> URL {
-        if let index = CommandLine.arguments.firstIndex(of: "--defaults-suite"),
-           CommandLine.arguments.indices.contains(index + 1) {
-            return URL(fileURLWithPath: NSTemporaryDirectory())
-                .appendingPathComponent("mica-s8b-tests", isDirectory: true)
-                .appendingPathComponent(CommandLine.arguments[index + 1], isDirectory: true)
+        let changeKey = clear || !key.isEmpty
+        let previous = changeKey ? TranslateKeychain.load(serviceID: id) : nil
+        if changeKey {
+            guard TranslateKeychain.save(clear ? "" : key, serviceID: id) else { throw TranslateErrorCode.secret }
         }
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("io.github.dark-hxx.Mica", isDirectory: true)
-    }
-
-    static func currentTargetLanguage() -> String {
-        let language = AppConfig.shared.lang
-        if language != "auto" { return language == "zh-Hans" ? "zh-CN" : language == "zh-Hant" ? "zh-TW" : language }
-        let preferred = Locale.preferredLanguages.first ?? "en"
-        if preferred.hasPrefix("zh-Hant") || preferred.hasPrefix("zh-TW") { return "zh-TW" }
-        if preferred.hasPrefix("zh") { return "zh-CN" }
-        let code = String(preferred.prefix(2))
-        return ["en", "ja", "ko", "fr", "de", "es"].contains(code) ? code : "en"
+        do {
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            if changeKey && !TranslateKeychain.save(previous ?? "", serviceID: id) { throw TranslateErrorCode.secret }
+            throw error
+        }
+        preferences = updated
     }
 
     private static func builtIns() -> [TranslateService] {
@@ -100,8 +88,4 @@ import Foundation
             TranslateService(id: 21, kind: .microsoft, name: "Microsoft Azure Translator", endpoint: "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0", model: "", account: "", authHeader: "", optionsJSON: "{}", timeout: 30)
         ]
     }
-}
-
-enum TranslateStoreError: Error {
-    case keychain
 }

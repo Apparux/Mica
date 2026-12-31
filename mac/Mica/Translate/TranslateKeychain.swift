@@ -3,19 +3,14 @@ import Security
 
 enum TranslateKeychain {
     private static let service = "io.github.dark-hxx.Mica.translate"
-    private static let testSuite: String? = {
-        guard let index = CommandLine.arguments.firstIndex(of: "--defaults-suite"),
-              CommandLine.arguments.indices.contains(index + 1) else { return nil }
-        return CommandLine.arguments[index + 1]
-    }()
+    static let usesIsolatedMemory = CommandLine.arguments.contains("--defaults-suite")
     private static let lock = NSLock()
     private static var testValues: [Int: Data] = [:]
-    static var usesIsolatedMemory: Bool { testSuite != nil }
 
     static func save(_ secret: String, serviceID: Int) -> Bool {
         guard !secret.isEmpty else { return delete(serviceID: serviceID) }
         let data = Data(secret.utf8)
-        if testSuite != nil {
+        if usesIsolatedMemory {
             lock.lock()
             testValues[serviceID] = data
             lock.unlock()
@@ -36,7 +31,7 @@ enum TranslateKeychain {
     }
 
     static func load(serviceID: Int) -> String? {
-        if testSuite != nil {
+        if usesIsolatedMemory {
             lock.lock()
             defer { lock.unlock() }
             guard let data = testValues[serviceID] else { return nil }
@@ -56,7 +51,7 @@ enum TranslateKeychain {
     }
 
     static func delete(serviceID: Int) -> Bool {
-        if testSuite != nil {
+        if usesIsolatedMemory {
             lock.lock()
             testValues.removeValue(forKey: serviceID)
             lock.unlock()

@@ -3,18 +3,20 @@ import AppKit
 @MainActor final class TranslateSettingsView: SettingsPage {
     private let store: TranslateSettingsProviding?
     private let onHotkeys: () -> Void
-    private let servicePopup = NSPopUpButton()
-    private let sourcePopup = NSPopUpButton()
-    private let targetPopup = NSPopUpButton()
+    private lazy var servicePopup = popup([], selected: -1, action: #selector(selectionChanged))
+    private lazy var sourcePopup = popup([], selected: -1, action: #selector(languageChanged))
+    private lazy var targetPopup = popup([], selected: -1, action: #selector(languageChanged))
     private let kindLabel = NSTextField(labelWithString: "")
     private let nameField = NSTextField()
     private let endpointField = NSTextField()
     private let modelField = NSTextField()
     private let accountField = NSTextField()
+    private let accountLabel = NSTextField(labelWithString: "")
+    private lazy var authPopup = popup([], selected: -1, action: #selector(authenticationChanged))
     private let headerField = NSTextField()
     private let timeoutField = NSTextField()
-    private let keyField = NSSecureTextField()
-    private let clearKey = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    let keyField = NSSecureTextField()
+    let clearKey = SettingsButton(checkboxWithTitle: "", target: nil, action: nil)
     private let optionsText = NSTextView()
     private let status = NSTextField(labelWithString: "")
     private var duplicateButton = NSButton()
@@ -27,6 +29,7 @@ import AppKit
         self.store = store
         self.onHotkeys = onHotkeys
         super.init()
+        spacing = 6
         let intro = NSTextField(wrappingLabelWithString: L10n.tr("TR_SERVICE_NOTICE"))
         intro.font = .systemFont(ofSize: 12)
         intro.textColor = .secondaryLabelColor
@@ -53,13 +56,12 @@ import AppKit
         let languageHeading = NSTextField(labelWithString: title("TR_LANG_HEAD"))
         languageHeading.font = .boldSystemFont(ofSize: 13)
         row(languageHeading, actionButton(title("TR_KEYS_LINK"), action: #selector(openHotkeys)))
-        configureLanguagePopup(sourcePopup, key: "TR_SRC_LANG")
-        configureLanguagePopup(targetPopup, key: "TR_DST_LANG")
+        TranslateConfig.fillLanguages(sourcePopup, source: true)
+        TranslateConfig.fillLanguages(targetPopup, source: false)
         sourcePopup.widthAnchor.constraint(equalToConstant: 155).isActive = true
         targetPopup.widthAnchor.constraint(equalToConstant: 155).isActive = true
         row(NSTextField(labelWithString: title("TR_SRC_LANG")), sourcePopup)
-        row(NSTextField(labelWithString: title("TR_DST_LANG")), targetPopup,
-            actionButton(title("TR_DEFAULT"), action: #selector(setDefaultFromButton)))
+        row(NSTextField(labelWithString: title("TR_DST_LANG")), targetPopup)
 
         let configHeading = NSTextField(labelWithString: title("TR_CONFIG_HEAD"))
         configHeading.font = .boldSystemFont(ofSize: 13)
@@ -68,8 +70,11 @@ import AppKit
         fieldRow("TR_NAME", nameField)
         fieldRow("TR_URL", endpointField)
         fieldRow("TR_MODEL", modelField)
-        fieldRow("TR_YOUDAO_APP_ID", accountField)
-        fieldRow("TR_HEADER", headerField)
+        accountLabel.stringValue = title("TR_YOUDAO_APP_ID")
+        row(accountLabel, accountField)
+        row(NSTextField(labelWithString: title("TR_AUTH")), authPopup, headerField)
+        authPopup.setAccessibilityLabel(title("TR_AUTH"))
+        authPopup.widthAnchor.constraint(equalToConstant: 164).isActive = true
         fieldRow("TR_TIMEOUT", timeoutField)
         fieldRow("TR_KEY", keyField)
         clearKey.title = title("TR_CLEAR_KEY")
@@ -78,6 +83,8 @@ import AppKit
         let optionsLabel = NSTextField(labelWithString: title("TR_ADV_OPTIONS"))
         optionsLabel.font = .systemFont(ofSize: 12)
         optionsText.isRichText = false
+        optionsText.isAutomaticQuoteSubstitutionEnabled = false
+        optionsText.isAutomaticDashSubstitutionEnabled = false
         optionsText.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         optionsText.setAccessibilityLabel(optionsLabel.stringValue)
         let optionsScroll = NSScrollView()
@@ -101,13 +108,16 @@ import AppKit
         defaultButton = actionButton(title("TR_DEFAULT"), action: #selector(setDefaultFromButton))
         testButton = actionButton(title("TR_TEST_LABEL"), action: #selector(testServiceFromButton))
         saveButton = actionButton(title("TR_SAVE"), action: #selector(saveFromButton))
-        let finalActions = NSStackView(views: [defaultButton, testButton, saveButton, status])
+        let finalActions = NSStackView(views: [defaultButton, testButton, saveButton])
         finalActions.alignment = .centerY
         finalActions.spacing = 8
         status.textColor = .secondaryLabelColor
         status.setAccessibilityElement(true)
         status.setAccessibilityRole(.staticText)
         addArrangedSubview(finalActions)
+        status.lineBreakMode = .byTruncatingTail
+        status.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
+        addArrangedSubview(status)
 
         for field in [nameField, endpointField, modelField, accountField, headerField, timeoutField, keyField] {
             field.focusRingType = .exterior
@@ -122,20 +132,23 @@ import AppKit
         keyField.placeholderString = title("TR_KEY")
         nameField.widthAnchor.constraint(equalToConstant: 350).isActive = true
         endpointField.widthAnchor.constraint(equalToConstant: 350).isActive = true
+        endpointField.font = .systemFont(ofSize: 11)
+        endpointField.cell?.lineBreakMode = .byTruncatingMiddle
         modelField.widthAnchor.constraint(equalToConstant: 350).isActive = true
-        accountField.widthAnchor.constraint(equalToConstant: 350).isActive = true
-        headerField.widthAnchor.constraint(equalToConstant: 350).isActive = true
+        accountField.widthAnchor.constraint(equalToConstant: 316).isActive = true
+        headerField.widthAnchor.constraint(equalToConstant: 178).isActive = true
+        headerField.font = .systemFont(ofSize: 11)
         timeoutField.widthAnchor.constraint(equalToConstant: 80).isActive = true
         keyField.widthAnchor.constraint(equalToConstant: 350).isActive = true
         optionsScroll.widthAnchor.constraint(equalToConstant: 350).isActive = true
 
-        if let store {
-            reloadServices(selectedID: store.preferences.defaultServiceID)
-            setLanguage(source: store.preferences.sourceLanguage, target: store.preferences.targetLanguage)
-        } else {
+        guard let store else {
             servicePopup.addItem(withTitle: "—")
             setControlsEnabled(false)
+            return
         }
+        reloadServices(selectedID: store.preferences.defaultServiceID)
+        setLanguage(source: store.preferences.sourceLanguage, target: store.preferences.targetLanguage)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -162,28 +175,35 @@ import AppKit
                 ? "{\"prompt\":\"Translate from ${source} to ${target}. Return only the translation.\"}"
                 : "{\"body\":{\"text\":\"${text}\",\"source\":\"${source}\",\"target\":\"${target}\"},\"result\":\"/translatedText\"}",
             timeout: 30)
-        try store.save(service)
+        try store.save(service, key: "", clear: true)
         reloadServices(selectedID: id)
-        loadSelectedService()
         status.stringValue = L10n.tr("TR_READY")
     }
 
-    func saveCurrent() throws {
-        guard let store, let id = selectedServiceID, var service = store.service(id) else { return }
+    private func editedService() throws -> TranslateService {
+        guard let id = selectedServiceID, var service = store?.service(id),
+              let timeout = Int(timeoutField.stringValue) else { throw TranslateErrorCode.config }
         service.name = nameField.stringValue
         service.model = modelField.stringValue
         service.account = accountField.stringValue
-        service.authHeader = headerField.stringValue
-        service.timeout = Int(timeoutField.stringValue) ?? service.timeout
+        service.timeout = timeout
         service.optionsJSON = optionsText.string
-        if custom(service) { service.endpoint = endpointField.stringValue }
-        try store.saveKey(keyField.stringValue, serviceID: id, clear: clearKey.state == .on)
-        try store.save(service)
-        keyField.stringValue = ""
-        clearKey.state = .off
-        reloadServices(selectedID: id)
-        status.stringValue = store.hasSavedKey(serviceID: id) ? title("TR_KEY_SAVED_SHORT") : L10n.tr("TR_READY")
-        updateFieldAvailability(service)
+        if service.isCustomEndpoint {
+            service.endpoint = endpointField.stringValue
+            if authPopup.indexOfSelectedItem == 2 &&
+                (headerField.stringValue.isEmpty || headerField.stringValue.caseInsensitiveCompare("Authorization") == .orderedSame) {
+                throw TranslateErrorCode.config
+            }
+            service.authHeader = headerField.stringValue
+        }
+        return service
+    }
+
+    func saveCurrent() throws {
+        guard let store else { return }
+        let service = try editedService()
+        try store.save(service, key: keyField.stringValue, clear: clearKey.state == .on)
+        reloadServices(selectedID: service.id)
     }
 
     func setDefaultCurrent() throws {
@@ -199,28 +219,23 @@ import AppKit
         var copy = source
         copy.id = newID
         copy.name = source.name + " · " + title("TR_DUPLICATE")
-        if !custom(source) {
-            copy.kind = source.kind == .index ? .chatCompletions : .httpJSON
-            if copy.kind == .httpJSON {
-                copy.optionsJSON = "{\"body\":{\"text\":\"${text}\",\"source\":\"${source}\",\"target\":\"${target}\"},\"result\":\"/translatedText\"}"
-            }
-        }
-        try store.save(copy)
+        if source.kind == .index { copy.kind = .chatCompletions }
+        try store.save(copy, key: "", clear: true)
         reloadServices(selectedID: newID)
-        loadSelectedService()
-        keyField.stringValue = ""
-        clearKey.state = .off
-        status.stringValue = L10n.tr("TR_UNSAVED_BADGE")
     }
 
     func testCurrent() async throws -> TranslateResult? {
-        try saveCurrent()
-        guard let store, let id = selectedServiceID, let service = store.service(id) else { return nil }
+        guard let store, selectedServiceID != nil else { return nil }
+        let service = try editedService()
+        let key = clearKey.state == .on ? "" : keyField.stringValue.isEmpty ? nil : keyField.stringValue
         status.stringValue = L10n.tr("TR_WORKING")
-        let result = await store.translate("Hello, world!", service: service, source: "en", target: "zh-CN")
-        status.stringValue = result.code == .ok
-            ? result.text + String(format: " · %.0f ms", result.elapsedMilliseconds)
-            : L10n.tr(errorKey(result.code))
+        testButton.isEnabled = false
+        let result = await store.test(service, key: key)
+        testButton.isEnabled = selectedServiceID != nil
+        guard selectedServiceID == service.id else { return result }
+        let message = result.code == .ok ? result.text : L10n.tr(result.code.messageKey)
+        status.stringValue = message + String(format: " · %.0f ms", result.elapsedMilliseconds)
+        status.toolTip = status.stringValue
         return result
     }
 
@@ -228,21 +243,26 @@ import AppKit
         guard let store, let id = selectedServiceID else { return }
         try store.delete(id)
         reloadServices(selectedID: store.preferences.defaultServiceID)
-        loadSelectedService()
         status.stringValue = L10n.tr("TR_READY")
     }
 
     override func resetPage() {
         guard let store else { return }
         let id = store.service(TranslateServiceID.index) == nil ? -1 : TranslateServiceID.index
-        do { try store.setDefault(serviceID: id, source: "auto", target: store.currentTargetLanguage()) }
+        do { try store.setDefault(serviceID: id, source: "auto", target: TranslateConfig.interfaceLanguage) }
         catch { status.stringValue = L10n.tr("TR_CONFIG_ERROR") }
-        setLanguage(source: "auto", target: store.currentTargetLanguage())
+        setLanguage(source: "auto", target: TranslateConfig.interfaceLanguage)
         reloadServices(selectedID: id)
-        loadSelectedService()
     }
 
     @objc private func selectionChanged() { loadSelectedService() }
+    @objc private func authenticationChanged() {
+        let index = authPopup.indexOfSelectedItem
+        headerField.isEnabled = index == 2
+        headerField.stringValue = ["", "Authorization", "X-API-Key"][index]
+        keyField.isEnabled = index != 0
+        if index == 0 { keyField.stringValue = "" }
+    }
     @objc private func addChatService() { do { try createService(kind: .chatCompletions) } catch { status.stringValue = L10n.tr("TR_CONFIG_ERROR") } }
     @objc private func addHTTPService() { do { try createService(kind: .httpJSON) } catch { status.stringValue = L10n.tr("TR_CONFIG_ERROR") } }
     @objc private func duplicateService() { do { try duplicateCurrent() } catch { status.stringValue = L10n.tr("TR_CONFIG_ERROR") } }
@@ -254,7 +274,10 @@ import AppKit
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do { try deleteCurrent() } catch { status.stringValue = L10n.tr("TR_CONFIG_ERROR") }
     }
-    @objc private func saveFromButton() { do { try saveCurrent() } catch { status.stringValue = L10n.tr("TR_KEY_ERROR") } }
+    @objc private func saveFromButton() {
+        do { try saveCurrent() }
+        catch { status.stringValue = L10n.tr((error as? TranslateErrorCode)?.messageKey ?? "TR_CONFIG_ERROR") }
+    }
     @objc private func setDefaultFromButton() { do { try setDefaultCurrent() } catch { status.stringValue = L10n.tr("TR_CONFIG_ERROR") } }
     @objc private func testServiceFromButton() {
         Task {
@@ -275,18 +298,6 @@ import AppKit
         field.setAccessibilityTitleUIElement(label)
     }
 
-    private func configureLanguagePopup(_ popup: NSPopUpButton, key: String) {
-        popup.addItem(withTitle: title("TR_AUTO"))
-        popup.lastItem?.representedObject = "auto"
-        for code in ["zh-CN", "zh-TW", "en", "ja", "ko", "fr", "de", "es", "ru"] {
-            popup.addItem(withTitle: code)
-            popup.lastItem?.representedObject = code
-        }
-        popup.setAccessibilityLabel(title(key))
-        popup.target = self
-        popup.action = #selector(languageChanged)
-    }
-
     @objc private func languageChanged() {
         guard let store else { return }
         do { try store.setDefault(serviceID: store.preferences.defaultServiceID,
@@ -300,73 +311,72 @@ import AppKit
 
     private func setLanguage(source: String, target: String) {
         for (popup, code) in [(sourcePopup, source), (targetPopup, target)] {
-            if let item = popup.itemArray.first(where: { ($0.representedObject as? String) == code }) { popup.select(item) }
-            else { popup.selectItem(at: 0) }
+            popup.selectItem(at: popup.indexOfItem(withRepresentedObject: code))
         }
     }
 
-    private func reloadServices(selectedID: Int?) {
+    private func reloadServices(selectedID: Int) {
         guard let store else { return }
-        servicePopup.removeAllItems()
-        for service in store.preferences.services.sorted(by: { order($0.id) < order($1.id) }) {
-            let marker = service.id == store.preferences.defaultServiceID ? " · " + title("TR_DEFAULT_BADGE") : ""
-            servicePopup.addItem(withTitle: service.name + marker)
-            servicePopup.lastItem?.representedObject = service.id
-        }
-        if let selectedID, let item = servicePopup.itemArray.first(where: { ($0.representedObject as? Int) == selectedID }) {
-            servicePopup.select(item)
-        } else {
-            servicePopup.selectItem(at: min(0, servicePopup.numberOfItems - 1))
-        }
+        TranslateConfig.fillServices(servicePopup, preferences: store.preferences, selectedID: selectedID)
         loadSelectedService()
     }
 
     private func loadSelectedService() {
+        status.toolTip = nil
+        authPopup.removeAllItems()
         guard let store, let id = selectedServiceID, let service = store.service(id) else {
             kindLabel.stringValue = ""
             for field in [nameField, endpointField, modelField, accountField, headerField, timeoutField, keyField] { field.stringValue = "" }
             optionsText.string = ""
             setControlsEnabled(false)
+            servicePopup.isEnabled = servicePopup.numberOfItems > 1
             return
         }
         kindLabel.stringValue = kindName(service.kind)
-        accountField.setAccessibilityLabel(service.kind == .baidu ? title("TR_BAIDU_APPID")
-            : service.kind == .microsoft ? title("TR_REGION") : title("TR_YOUDAO_APP_ID"))
+        accountLabel.stringValue = service.kind == .baidu ? title("TR_BAIDU_APPID")
+            : service.kind == .microsoft ? title("TR_REGION") : title("TR_YOUDAO_APP_ID")
+        accountField.setAccessibilityLabel(accountLabel.stringValue)
         nameField.stringValue = service.name
         endpointField.stringValue = service.endpoint
         modelField.stringValue = service.model
         accountField.stringValue = service.account
-        headerField.stringValue = service.authHeader
+        headerField.stringValue = service.kind == .microsoft ? "Ocp-Apim-Subscription-Key" : service.authHeader
+        if service.isCustomEndpoint {
+            authPopup.addItems(withTitles: [title("TR_NO_AUTH"), "Bearer", title("TR_HEADER")])
+            let bearer = service.authHeader.caseInsensitiveCompare("Authorization") == .orderedSame
+            authPopup.selectItem(at: service.authHeader.isEmpty ? 0 : bearer ? 1 : 2)
+        }
+        if !service.isCustomEndpoint {
+            let methods: [TranslateServiceKind: String] = [.youdao: "SHA-256 v3", .baidu: "MD5", .microsoft: title("TR_HEADER")]
+            authPopup.addItem(withTitle: methods[service.kind] ?? title("TR_NO_AUTH"))
+        }
         timeoutField.stringValue = String(service.timeout)
         optionsText.string = service.optionsJSON
         keyField.stringValue = ""
         clearKey.state = .off
         setControlsEnabled(true)
         updateFieldAvailability(service)
-        status.stringValue = store.hasSavedKey(serviceID: id) ? title("TR_KEY_SAVED_SHORT") : L10n.tr("TR_READY")
+        status.stringValue = clearKey.isEnabled && store.hasSavedKey(serviceID: id) ? title("TR_KEY_SAVED_SHORT") : L10n.tr("TR_READY")
     }
 
     private func updateFieldAvailability(_ service: TranslateService) {
-        endpointField.isEnabled = custom(service)
-        modelField.isEnabled = service.kind == .index || service.kind == .chatCompletions
+        duplicateButton.isEnabled = service.kind != .google
+        keyField.isEnabled = service.usesCredential
+        clearKey.isEnabled = service.isCustomEndpoint || service.usesCredential
+        endpointField.isEnabled = service.isCustomEndpoint
+        endpointField.toolTip = service.endpoint
+        modelField.isEnabled = service.isCustomEndpoint
         accountField.isEnabled = [.youdao, .baidu, .microsoft].contains(service.kind)
-        headerField.isEnabled = custom(service)
-        optionsText.isEditable = custom(service)
+        authPopup.isEnabled = service.isCustomEndpoint
+        headerField.isEnabled = service.isCustomEndpoint && authPopup.indexOfSelectedItem == 2
+        optionsText.isEditable = service.isCustomEndpoint
     }
 
     private func setControlsEnabled(_ enabled: Bool) {
         for control in [nameField as NSControl, endpointField, modelField, accountField, headerField,
                         timeoutField, keyField, clearKey, duplicateButton, deleteButton, defaultButton,
-                        testButton, saveButton, servicePopup, sourcePopup, targetPopup] { control.isEnabled = enabled }
+                        testButton, saveButton, servicePopup, sourcePopup, targetPopup, authPopup] { control.isEnabled = enabled }
         optionsText.isEditable = enabled
-    }
-
-    private func custom(_ service: TranslateService) -> Bool {
-        TranslateServiceID.custom.contains(service.id)
-    }
-
-    private func order(_ id: Int) -> Int {
-        TranslateServiceID.builtInOrder.firstIndex(of: id) ?? (5 + id)
     }
 
     private func kindName(_ kind: TranslateServiceKind) -> String {
@@ -378,22 +388,6 @@ import AppKit
         case .microsoft: return title("TR_MICROSOFT_BUILTIN")
         case .chatCompletions: return title("TR_ADD_CHAT")
         case .httpJSON: return title("TR_ADD_HTTP")
-        }
-    }
-
-    private func errorKey(_ code: TranslateErrorCode) -> String {
-        switch code {
-        case .ok: return "TR_SUCCESS"
-        case .cancel: return "TR_CANCELLED"
-        case .network: return "TR_NETWORK"
-        case .status: return "TR_HTTP_ERROR"
-        case .json: return "TR_PARSE_ERROR"
-        case .config: return "TR_CONFIG_ERROR"
-        case .empty: return "TR_EMPTY"
-        case .limit: return "TR_LIMIT"
-        case .secret: return "TR_KEY_ERROR"
-        case .layout: return "TR_PIC_LAYOUT"
-        case .offlineMissing, .offlineLanguage, .offlineFailed, .offlineInstall, .paragraph: return "TR_CONFIG_ERROR"
         }
     }
 }

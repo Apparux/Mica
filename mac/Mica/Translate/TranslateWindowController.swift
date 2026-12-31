@@ -21,7 +21,9 @@ private final class TranslateWindow: NSWindow {
     private let targetPopup = NSPopUpButton()
     private let original = NSTextView()
     private let translation = NSTextView()
-    private let status = NSTextField(labelWithString: "")
+    private let status = NSTextField(wrappingLabelWithString: "")
+    private let swap = NSButton()
+    private var loadedPreferences: TranslatePreferences
     private let translateButton = NSButton()
     private let cancelButton = NSButton()
     private let copyButton = NSButton()
@@ -37,6 +39,7 @@ private final class TranslateWindow: NSWindow {
 
     init(store: TranslateStore) {
         self.store = store
+        loadedPreferences = store.preferences
         let window = TranslateWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620),
                                      styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                      backing: .buffered, defer: true)
@@ -47,20 +50,37 @@ private final class TranslateWindow: NSWindow {
         window.animationBehavior = .none
         window.delegate = self
         window.title = L10n.tr("TR_TRANSLATE")
-        window.minSize = NSSize(width: 620, height: 480)
+        window.contentMinSize = NSSize(width: 720, height: 450)
         window.onTranslate = { [weak self] in self?.translateNow() }
         buildContent()
-        reloadServices(selectedID: store.preferences.defaultServiceID)
+        AccessibilityStyle.observe(self, #selector(refreshContrast))
+        refreshContrast()
+        TranslateConfig.fillServices(servicePopup, preferences: loadedPreferences, selectedID: loadedPreferences.defaultServiceID)
         setLanguage(source: store.preferences.sourceLanguage, target: store.preferences.targetLanguage)
         updateControls()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
+
+    @objc private func refreshContrast() {
+        status.textColor = AccessibilityStyle.increaseContrast ? .labelColor : .secondaryLabelColor
+        window?.animationBehavior = AccessibilityStyle.reduceMotion ? .none : .documentWindow
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard loadedPreferences != store.preferences else { return }
+        cancelAndClear()
+        loadedPreferences = store.preferences
+        TranslateConfig.fillServices(servicePopup, preferences: loadedPreferences, selectedID: loadedPreferences.defaultServiceID)
+        setLanguage(source: loadedPreferences.sourceLanguage, target: loadedPreferences.targetLanguage)
+    }
+
     func present(prefill: String? = nil, clipboardUnavailable: Bool = false) {
         if let prefill, prefill != original.string { setOriginalText(prefill) }
         if clipboardUnavailable { status.stringValue = L10n.tr("TR_CLIP_EMPTY") }
-        window?.center()
+        if window?.isVisible != true { window?.center() }
         NSApp.activate()
         showWindow(nil)
         window?.makeKey()
@@ -71,7 +91,6 @@ private final class TranslateWindow: NSWindow {
         guard original.string != text else { return }
         cancelAndClear()
         original.string = text
-        updateControls()
     }
 
     func setLanguage(source: String, target: String) {
@@ -84,7 +103,7 @@ private final class TranslateWindow: NSWindow {
 
     func translateNow() {
         cancelAndClear()
-        guard !original.string.isEmpty else {
+        guard !original.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             status.stringValue = L10n.tr("TR_EMPTY")
             return
         }
@@ -95,7 +114,6 @@ private final class TranslateWindow: NSWindow {
         let source = selectedLanguage(in: sourcePopup)
         let target = selectedLanguage(in: targetPopup)
         let input = original.string
-        generation += 1
         let token = generation
         isTranslating = true
         status.stringValue = L10n.tr("TR_WORKING")
@@ -110,22 +128,15 @@ private final class TranslateWindow: NSWindow {
             self.retryServiceID = result.retryServiceID
             self.status.stringValue = result.code == .ok
                 ? L10n.tr("TR_SUCCESS") + String(format: " · %.0f ms", result.elapsedMilliseconds)
-                : self.errorText(result.code)
+                : L10n.tr(result.code.messageKey)
             self.updateControls()
         }
     }
 
     func cancelTranslation() {
         guard isTranslating else { return }
-        generation += 1
-        translationTask?.cancel()
-        translationTask = nil
-        isTranslating = false
-        resultText = ""
-        retryServiceID = nil
-        translation.string = ""
+        cancelAndClear()
         status.stringValue = L10n.tr("TR_CANCELLED")
-        updateControls()
     }
 
     func retryWithSuggestedService() {
@@ -150,12 +161,10 @@ private final class TranslateWindow: NSWindow {
     func textDidChange(_ notification: Notification) {
         guard notification.object as? NSTextView === original else { return }
         cancelAndClear()
-        updateControls()
     }
 
     @objc private func selectionChanged() {
         cancelAndClear()
-        updateControls()
     }
 
     @objc private func swapLanguages() {
@@ -175,7 +184,9 @@ private final class TranslateWindow: NSWindow {
         return id
     }
 
+#if MICA_SELF_TEST
     var serviceIDs: [Int] { servicePopup.itemArray.compactMap { $0.representedObject as? Int }.filter { $0 >= 0 } }
+#endif
 
     private func buildContent() {
         guard let window else { return }
@@ -190,9 +201,15 @@ private final class TranslateWindow: NSWindow {
         servicePopup.setAccessibilityLabel(serviceLabel.stringValue)
         servicePopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 250).isActive = true
 
-        configureLanguagePopup(sourcePopup, label: "TR_SRC_LANG")
-        configureLanguagePopup(targetPopup, label: "TR_DST_LANG")
-        let swap = button("⇄", action: #selector(swapLanguages))
+        TranslateConfig.fillLanguages(sourcePopup, source: true)
+        TranslateConfig.fillLanguages(targetPopup, source: false)
+        for popup in [sourcePopup, targetPopup] {
+            popup.target = self
+            popup.action = #selector(selectionChanged)
+        }
+        swap.title = "⇄"
+        swap.target = self
+        swap.action = #selector(swapLanguages)
         swap.setAccessibilityLabel(L10n.tr("TR_DST_LANG") + " ↔ " + L10n.tr("TR_SRC_LANG"))
         let languageRow = NSStackView(views: [sourcePopup, swap, targetPopup, NSView()])
         languageRow.alignment = .centerY
@@ -201,7 +218,7 @@ private final class TranslateWindow: NSWindow {
         let header = NSStackView(views: [serviceLabel, servicePopup, NSView(), settingsButton])
         header.alignment = .centerY
         header.spacing = 8
-        settingsButton.title = L10n.tr("TR_KEYS_LINK")
+        settingsButton.title = L10n.tr("M_SETTINGS")
         settingsButton.target = self
         settingsButton.action = #selector(openSettings)
         settingsButton.setAccessibilityLabel(settingsButton.title)
@@ -223,7 +240,7 @@ private final class TranslateWindow: NSWindow {
         let panels = NSStackView(views: [textPanel(originalLabel, inputScroll), textPanel(translatedLabel, outputScroll)])
         panels.orientation = .horizontal
         panels.distribution = .fillEqually
-        panels.alignment = .top
+        panels.alignment = .height
         panels.spacing = 12
 
         status.textColor = .secondaryLabelColor
@@ -246,15 +263,14 @@ private final class TranslateWindow: NSWindow {
         retryButton.target = self
         retryButton.action = #selector(retry)
         retryButton.bezelStyle = .rounded
-        let actions = NSStackView(views: [retryButton, NSView(), status, cancelButton, copyButton, translateButton])
+        let actions = NSStackView(views: [retryButton, NSView(), cancelButton, copyButton, translateButton])
         actions.alignment = .centerY
         actions.spacing = 8
         cancelButton.setAccessibilityLabel(L10n.tr("TR_CANCEL"))
         copyButton.setAccessibilityLabel(L10n.tr("TR_COPY_RESULT"))
         translateButton.setAccessibilityLabel(L10n.tr("TR_TRANSLATE"))
-        retryButton.setAccessibilityLabel(L10n.tr("TR_RETRY_WITH").replacingOccurrences(of: "%s", with: ""))
 
-        let stack = NSStackView(views: [header, languageRow, panels, actions])
+        let stack = NSStackView(views: [header, languageRow, panels, status, actions])
         stack.orientation = .vertical
         stack.alignment = .width
         stack.spacing = 14
@@ -265,24 +281,13 @@ private final class TranslateWindow: NSWindow {
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
-            panels.heightAnchor.constraint(greaterThanOrEqualToConstant: 360),
+            panels.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            panels.heightAnchor.constraint(greaterThanOrEqualToConstant: 200),
+            inputScroll.widthAnchor.constraint(equalTo: panels.widthAnchor, multiplier: 0.5, constant: -panels.spacing / 2),
             inputScroll.widthAnchor.constraint(equalTo: outputScroll.widthAnchor),
-            serviceLabel.widthAnchor.constraint(equalToConstant: 110),
             sourcePopup.widthAnchor.constraint(equalToConstant: 165),
             targetPopup.widthAnchor.constraint(equalToConstant: 165)
         ])
-    }
-
-    private func configureLanguagePopup(_ popup: NSPopUpButton, label: String) {
-        popup.addItem(withTitle: L10n.tr("TR_AUTO"))
-        popup.lastItem?.representedObject = "auto"
-        for code in ["zh-CN", "zh-TW", "en", "ja", "ko", "fr", "de", "es", "ru"] {
-            popup.addItem(withTitle: code)
-            popup.lastItem?.representedObject = code
-        }
-        popup.target = self
-        popup.action = #selector(selectionChanged)
-        popup.setAccessibilityLabel(L10n.tr(label))
     }
 
     private func textPanel(_ label: NSTextField, _ scroll: NSScrollView) -> NSStackView {
@@ -301,7 +306,7 @@ private final class TranslateWindow: NSWindow {
         scroll.borderType = .bezelBorder
         scroll.drawsBackground = true
         scroll.documentView = view
-        view.minSize = NSSize(width: 0, height: 360)
+        view.minSize = .zero
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
@@ -310,35 +315,11 @@ private final class TranslateWindow: NSWindow {
         return scroll
     }
 
-    private func button(_ title: String, action: Selector) -> NSButton {
-        let item = NSButton(title: title, target: self, action: action)
-        item.bezelStyle = .rounded
-        return item
-    }
-
-    private func reloadServices(selectedID: Int?) {
-        servicePopup.removeAllItems()
-        servicePopup.addItem(withTitle: "—")
-        servicePopup.lastItem?.representedObject = -1
-        let ordered = store.preferences.services.sorted { lhs, rhs in
-            let lhsIndex = TranslateServiceID.builtInOrder.firstIndex(of: lhs.id) ?? (5 + lhs.id)
-            let rhsIndex = TranslateServiceID.builtInOrder.firstIndex(of: rhs.id) ?? (5 + rhs.id)
-            return lhsIndex < rhsIndex
-        }
-        for service in ordered {
-            let suffix = service.id == store.preferences.defaultServiceID ? " · " + L10n.tr("TR_DEFAULT_BADGE") : ""
-            servicePopup.addItem(withTitle: service.name + suffix)
-            servicePopup.lastItem?.representedObject = service.id
-        }
-        selectService(selectedID ?? -1)
-    }
-
     func selectService(_ id: Int) {
-        guard let item = servicePopup.itemArray.first(where: { ($0.representedObject as? Int) == id }) else {
-            servicePopup.selectItem(at: 0)
-            return
-        }
-        servicePopup.select(item)
+        let index = servicePopup.indexOfItem(withRepresentedObject: id)
+        guard index >= 0, index != servicePopup.indexOfSelectedItem else { return }
+        servicePopup.selectItem(at: index)
+        selectionChanged()
     }
 
     private func selectedLanguage(in popup: NSPopUpButton) -> String {
@@ -362,35 +343,18 @@ private final class TranslateWindow: NSWindow {
         resultText = ""
         translation.string = ""
         status.stringValue = L10n.tr("TR_READY")
-    }
-
-    private func errorText(_ code: TranslateErrorCode) -> String {
-        let key: String
-        switch code {
-        case .ok: key = "TR_SUCCESS"
-        case .cancel: key = "TR_CANCELLED"
-        case .network: key = "TR_NETWORK"
-        case .status: key = "TR_HTTP_ERROR"
-        case .json: key = "TR_PARSE_ERROR"
-        case .config: key = "TR_CONFIG_ERROR"
-        case .empty: key = "TR_EMPTY"
-        case .limit: key = "TR_LIMIT"
-        case .secret: key = "TR_KEY_ERROR"
-        case .layout: key = "TR_PIC_LAYOUT"
-        case .offlineMissing, .offlineLanguage, .offlineFailed, .offlineInstall, .paragraph: key = "TR_CONFIG_ERROR"
-        }
-        return L10n.tr(key)
+        updateControls()
     }
 
     private func updateControls() {
-        translateButton.isEnabled = !isTranslating
+        swap.isEnabled = selectedLanguage(in: sourcePopup) != "auto"
+        translateButton.isEnabled = !isTranslating && selectedServiceID != nil
         cancelButton.isEnabled = isTranslating
         copyButton.isEnabled = !resultText.isEmpty
+        retryButton.isHidden = true
         if let retryServiceID, let service = store.service(retryServiceID) {
             retryButton.title = L10n.format("TR_RETRY_WITH", service.name)
             retryButton.isHidden = false
-        } else {
-            retryButton.isHidden = true
         }
     }
 }
