@@ -57,7 +57,6 @@ extension ScrollSessionCallbacks {
         }
         if defaults.bool(forKey: "also_save") {
             onAutoSave(image, name)
-            if action != .copy { onShelfOutput(image) }
         }
         return true
     }

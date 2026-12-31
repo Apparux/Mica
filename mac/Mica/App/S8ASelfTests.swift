@@ -229,9 +229,11 @@ import MicaCore
     }
     let readout = String(decoding: label.prefix(Int(length)), as: UTF16.self)
     try requireAnnotation(readout == "20 × 40  44 px  63.4°", "shared ruler measurement \(readout)")
-    for scale in [1000, 2000, 3000] {
-        let step = ruler_tick_step(Int32(scale), Int32(68 * scale / 1000))
-        try requireAnnotation(step >= 50 && step.isMultiple(of: 10), "shared ruler tick \(scale) \(step)")
+    for scale in [1, 2, 3] {
+        let ticks = EdgeTickView(size: CGSize(width: 720, height: 24), scale: CGFloat(scale), offset: 0)
+        let step = ruler_tick_step(1000, Int32(90 * scale))
+        try requireAnnotation(ticks.step == step && ticks.step >= 90 * scale && ticks.step.isMultiple(of: 10),
+                              "edge ruler uses shared physical pixel interval \(scale)x \(step)")
     }
 
     let area = CGRect(x: 0, y: 0, width: 640, height: 480)
@@ -331,6 +333,89 @@ import MicaCore
     print("PASS shared ruler geometry, screen pixels, isolated displays, click-through panels, one-shot HUD fallback and teardown")
 }
 
+@MainActor private func checkPinShelf(_ image: CGImage, directory: URL, board: NSPasteboard) throws {
+    let defaults = AppConfig.shared.defaults
+    defaults.set(directory.path, forKey: "save_dir")
+    defaults.set(false, forKey: "pin_live_text")
+    defaults.set(false, forKey: "qr_detect")
+    let config = ShelfConfig.shared
+    config.autoCapture = true
+    let delegate = AppDelegate()
+    let pins = delegate.ensurePinManager()
+    pins.pasteboard = board
+    let shelf = delegate.ensureShelf() as! ShelfPanelController
+    defer { pins.closeAll(preservingEdits: false); shelf.close() }
+    guard let screen = NSScreen.screens.first, let region = ShelfEdgeTrigger.region(on: screen),
+          let pin = pins.addImage(image, at: CGPoint(x: screen.frame.midX, y: screen.frame.midY)) else {
+        throw AnnotationFailure(check: "empty shelf pin and drop zone")
+    }
+    let point = CGPoint(x: region.midX, y: region.midY)
+    try requireAnnotation(!shelf.triggerIsActive && shelf.itemCount == 0, "empty shelf has no tracking panel")
+    pinMouse(pin, .leftMouseDown, 48, 24)
+    let drag = pin.panel.convertPoint(fromScreen: point)
+    pinMouse(pin, .leftMouseDragged, drag.x, pin.panel.frame.height - drag.y)
+    let up = pin.panel.convertPoint(fromScreen: point)
+    pinMouse(pin, .leftMouseUp, up.x, pin.panel.frame.height - up.y)
+    try requireAnnotation(pin.isClosed && shelf.itemCount == 1 && shelf.triggerIsActive,
+                          "real mouse-up stores the first pin exactly once at \(point)")
+    if shelf.isVisible { shelf.toggle() }
+    guard let menuPin = pins.addImage(image) else { throw AnnotationFailure(check: "shelf menu pin") }
+    config.enabled = false
+    try requireAnnotation(menuPin.buildContextMenu().item(withTitle: L10n.tr("PM_TO_SHELF")) == nil,
+                          "disabled shelf omits pin action")
+    config.enabled = true
+    let language = AppConfig.shared.lang
+    for lang in L10n.languages {
+        AppConfig.shared.lang = lang
+        try requireAnnotation(menuPin.buildContextMenu().item(withTitle: L10n.tr("PM_TO_SHELF"))?.isEnabled == true,
+                              "pin shelf menu in \(lang)")
+    }
+    AppConfig.shared.lang = language
+    menuPin.copyPin()
+    try requireAnnotation(shelf.itemCount == 1 && board.data(forType: .png) != nil,
+                          "ordinary pin copy does not add a second card")
+    let menu = menuPin.buildContextMenu()
+    let index = menu.indexOfItem(withTitle: L10n.tr("PM_TO_SHELF"))
+    try requireAnnotation(index >= 0, "pin menu action")
+    menu.performActionForItem(at: index)
+    try requireAnnotation(menuPin.isClosed && shelf.itemCount == 2 && shelf.isVisible,
+                          "explicit move with automatic collection closes the pin exactly once")
+    shelf.toggle()
+    guard let manual = pins.addImage(image) else { throw AnnotationFailure(check: "manual close pin") }
+    manual.escape()
+    try requireAnnotation(manual.isClosed && shelf.itemCount == 3 && !shelf.isVisible, "Esc silently collects a pin")
+
+    let overlay = delegate.coordinator.session
+    let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    overlay.pasteboard = board
+    overlay.begin(geometry: DisplayGeometry(primaryHeight: rect.height), desktop: rect, mode: .selection)
+    overlay.present(DisplaySnapshot(displayID: screen.displayID, appKitFrame: rect.offsetBy(dx: -12000, dy: -12000),
+                                    quartzFrame: rect, safeTopInset: 0, scale: 1, colorSpace: .sRGB, cgImage: image))
+    try requireAnnotation(overlay.keyDown(qualityKey(manual.panel, kVK_ANSI_A, .command)), "select screenshot")
+    overlay.copyImage()
+    try requireAnnotation(shelf.itemCount == 4 && !shelf.isVisible, "screenshot copy silently adds one card")
+
+    let oldShelf = directory.appendingPathComponent("Shelf")
+    let inaccessible = directory.appendingPathComponent("file-instead-of-directory")
+    try Data([1]).write(to: inaccessible)
+    defaults.set(inaccessible.path, forKey: "save_dir")
+    NotificationCenter.default.post(name: .micaConfigDidChange, object: AppConfig.shared, userInfo: ["key": "save_dir"])
+    try requireAnnotation(shelf.itemCount == 0 && !shelf.triggerIsActive, "switching save directory detaches old cards")
+    guard let blocked = pins.addImage(image) else { throw AnnotationFailure(check: "failed move pin") }
+    let blockedMenu = blocked.buildContextMenu()
+    blockedMenu.performActionForItem(at: blockedMenu.indexOfItem(withTitle: L10n.tr("PM_TO_SHELF")))
+    try requireAnnotation(!blocked.isClosed && blocked.hudText == L10n.tr("SH_SAVE_FAILED") && shelf.itemCount == 0,
+                          "failed write preserves pin with feedback")
+    defaults.set(directory.path, forKey: "save_dir")
+    NotificationCenter.default.post(name: .micaConfigDidChange, object: AppConfig.shared, userInfo: ["key": "save_dir"])
+    try requireAnnotation(shelf.itemCount == 4, "restore shelf of previous save directory")
+    delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+    let files = try FileManager.default.contentsOfDirectory(atPath: oldShelf.path)
+    try requireAnnotation(blocked.isClosed && pins.count == 0 && files.count == 4 && !shelf.triggerIsActive,
+                          "application termination closes pins without collecting")
+    print("PASS actual pin mouse-up into empty shelf, localized menu move, failed write, copy, Esc, save directory and exit")
+}
+
 @MainActor func checkS8A3(suite: String, desktop: Bool = false) async throws {
     let defaults = AppConfig.shared.defaults
     let saved = defaults.persistentDomain(forName: suite)
@@ -369,11 +454,14 @@ import MicaCore
     let changingStore = ShelfStore(defaults: defaults, maximum: { config.maximum })
     guard let firstSaved = changingStore.add(image) else { throw AnnotationFailure(check: "initial save directory") }
     defaults.set(nextSaveDirectory.path, forKey: "save_dir")
+    changingStore.reload()
     guard let nextSaved = changingStore.add(image) else { throw AnnotationFailure(check: "updated save directory") }
+    changingStore.clear()
     try requireAnnotation(firstSaved.url.deletingLastPathComponent() == firstSaveDirectory.appendingPathComponent("Shelf") &&
                           nextSaved.url.deletingLastPathComponent() == nextSaveDirectory.appendingPathComponent("Shelf") &&
-                          FileManager.default.fileExists(atPath: firstSaved.url.path),
-                          "new shelf writes follow save directory changes")
+                          FileManager.default.fileExists(atPath: firstSaved.url.path) &&
+                          !FileManager.default.fileExists(atPath: nextSaved.url.path),
+                          "clearing the new directory never deletes previous shelf files")
 
     let store = ShelfStore(directory: directory, defaults: defaults, maximum: { config.maximum })
     for _ in 0..<6 {
@@ -390,21 +478,28 @@ import MicaCore
     let clearDirectory = directory.appendingPathComponent("clear", isDirectory: true)
     let clearStore = ShelfStore(directory: clearDirectory, defaults: defaults, maximum: { config.maximum })
     guard let clearedItem = clearStore.add(image) else { throw AnnotationFailure(check: "clear all item") }
+    let unrelated = clearDirectory.appendingPathComponent("shelf_vacation.png")
+    try FileManager.default.copyItem(at: clearedItem.url, to: unrelated)
+    clearStore.reload()
     clearStore.clear()
-    try requireAnnotation(clearStore.count == 0 && !FileManager.default.fileExists(atPath: clearedItem.url.path),
-                          "clear all deletes files immediately")
+    try requireAnnotation(clearStore.count == 0 && !FileManager.default.fileExists(atPath: clearedItem.url.path) &&
+                          FileManager.default.fileExists(atPath: unrelated.path), "clear deletes only managed PNGs")
     let restoredStore = ShelfStore(directory: directory, defaults: defaults, maximum: { config.maximum })
     try requireAnnotation(restoredStore.count == 5 && restoredStore.image(for: restoredStore.items[0])?.size == NSSize(width: 96, height: 48),
                           "disk reload and PNG decoding")
     let removed = restoredStore.items.last!
     restoredStore.remove(removed, after: 30)
+    restoredStore.reload()
     try requireAnnotation(restoredStore.count == 4 && FileManager.default.fileExists(atPath: removed.url.path),
                           "drag grace period preserves file")
     restoredStore.remove(removed)
     try await Task.sleep(for: .milliseconds(40))
     try requireAnnotation(!FileManager.default.fileExists(atPath: removed.url.path), "cancelable delayed deletion")
 
-    guard !NSScreen.screens.isEmpty else { throw AnnotationFailure(check: "shelf test requires a display") }
+    guard let primary = NSScreen.screens.first, let firstZone = ShelfEdgeTrigger.region(on: primary) else {
+        throw AnnotationFailure(check: "shelf test requires a display")
+    }
+    let hit = CGPoint(x: firstZone.midX, y: firstZone.midY)
     var busy = false
     var fullscreen = false
     let trigger = ShelfEdgeTrigger(enabled: { config.enabled }, itemCount: { restoredStore.count }, busy: { busy },
@@ -414,10 +509,11 @@ import MicaCore
                           "one tracking area per available screen")
     config.enabled = false
     trigger.update()
-    try requireAnnotation(!trigger.isActive, "trigger removed when shelf is disabled")
+    try requireAnnotation(!trigger.isActive && !trigger.acceptsDrop(at: hit), "disabled shelf rejects drops")
     config.enabled = true
     trigger.update()
     try requireAnnotation(trigger.isActive, "trigger restored when shelf is enabled")
+    if desktop { try await Task.sleep(for: .milliseconds(100)) }
     for screen in NSScreen.screens {
         guard let region = trigger.regions.first(where: { $0.intersects(screen.frame) }) else {
             throw AnnotationFailure(check: "missing shelf trigger region for \(screen.localizedName) frame=\(screen.frame) regions=\(trigger.regions)")
@@ -426,44 +522,112 @@ import MicaCore
                              height: screen.frame.maxY - screen.visibleFrame.maxY)
         let auxiliary = [screen.auxiliaryTopLeftArea, screen.auxiliaryTopRightArea].compactMap { $0 }
         try requireAnnotation(screen.visibleFrame.contains(region) && !region.intersects(menuBar) &&
-                              !auxiliary.contains(where: { $0.intersects(region) }),
+                              !auxiliary.contains(where: { $0.intersects(region) }) &&
+                              region.maxY <= screen.frame.maxY - screen.safeAreaInsets.top &&
+                              !trigger.acceptsDrop(at: CGPoint(x: region.midX, y: screen.frame.maxY - 1)),
                               "trigger avoids menu bar and notch regions on \(screen.localizedName)")
+        if desktop {
+            let window = NSApp.windows.first { $0.isVisible && $0.frame == region }
+            let centre = CGPoint(x: region.midX, y: region.midY)
+            let menu = CGPoint(x: region.midX, y: region.maxY + 1)
+            let hit = NSWindow.windowNumber(at: centre, belowWindowWithWindowNumber: 0)
+            let outside = NSWindow.windowNumber(at: menu, belowWindowWithWindowNumber: 0)
+            try requireAnnotation(hit == window?.windowNumber && outside != hit,
+                                  "WindowServer hit test on \(screen.localizedName): \(hit), panel \(String(describing: window?.windowNumber)), menu \(outside)")
+            print("DISPLAY \(screen.localizedName) frame=\(screen.frame) visible=\(screen.visibleFrame) " +
+                  "safeTop=\(screen.safeAreaInsets.top) auxiliary=\(auxiliary) trigger=\(region) hit=\(hit) menu=\(outside)")
+        }
     }
     busy = true
     trigger.update()
-    try requireAnnotation(!trigger.isActive, "trigger removed during active capture")
+    try requireAnnotation(!trigger.isActive && !trigger.acceptsDrop(at: hit), "trigger removed during active capture")
     busy = false
     fullscreen = true
-    trigger.update()
-    try requireAnnotation(!trigger.isActive, "trigger removed for fullscreen frontmost app")
+    let workspace = NSWorkspace.shared.notificationCenter
+    workspace.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    try requireAnnotation(!trigger.isActive && !trigger.acceptsDrop(at: hit), "trigger removed for fullscreen frontmost app")
     fullscreen = false
-    trigger.update()
+    workspace.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    try requireAnnotation(trigger.isActive, "Space change recreates tracking panels")
+    trigger.close()
+    workspace.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    try requireAnnotation(!trigger.isActive, "closed trigger no longer observes workspace notifications")
 
     config.maximum = 6
     var restored = 0
     var recognized = 0
     let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
     try MicaSurface.copyToPasteboard(image, pointSize: CGSize(width: 96, height: 48), to: board)
-    let shelf = ShelfPanelController(config: config, store: restoredStore, isBusy: { busy },
-                                     onPinImage: { restored += $0.width == 96 ? 1 : 0 },
+    let shelf = ShelfPanelController(config: config, store: restoredStore, isBusy: { busy }, fullscreen: { fullscreen },
+                                     onPinImage: { image in
+                                         restored += 1
+                                         return image.width == 96
+                                     },
                                      onOCRImage: { recognized += $0.height == 48 ? 1 : 0 })
     defer { shelf.close() }
-    try requireAnnotation(shelf.addClipboardImage(from: board) && shelf.itemCount == 5 && shelf.isVisible,
+    shelf.pasteboard = board
+    try requireAnnotation(shelf.addClipboardImage() && shelf.itemCount == 5 && shelf.isVisible,
                           "decode clipboard image and reveal shelf panel")
-    shelf.restoreItem(restoredStore.items[0])
-    shelf.recognizeItem(restoredStore.items[0])
-    try requireAnnotation(restored == 1 && recognized == 1, "restore and OCR handoff")
+    guard let card = shelf.cards?.subviews.first, let window = shelf.panel else {
+        throw AnnotationFailure(check: "shelf cards")
+    }
+    let centre = CGPoint(x: card.frame.midX, y: card.frame.midY)
+    try requireAnnotation(card.hitTest(centre) === card, "thumbnail hit reaches card")
+    let event = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                       trackingNumber: 0, userData: nil)!
+    card.mouseEntered(with: event)
+    try requireAnnotation(shelf.previewPanel?.isVisible == true && shelf.previewPanel!.frame.maxY <= window.frame.minY,
+                          "pointer preview does not obscure cards")
+    card.mouseExited(with: event)
+    try requireAnnotation(shelf.previewPanel == nil, "hover exit releases preview")
+    board.clearContents()
+    let location = card.convert(centre, to: nil)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        window.sendEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+    }
+    try requireAnnotation(MicaSurface.decodePasteboardImage(from: board)?.img.raw.w == 96 && shelf.itemCount == 5,
+                          "clicking a thumbnail copies the original image")
     guard let region = shelf.triggerRegions.first else { throw AnnotationFailure(check: "active shelf trigger region") }
     try requireAnnotation(shelf.dropPin(image, at: CGPoint(x: region.midX, y: region.midY)) && shelf.itemCount == 6,
                           "drop pin onto top-edge shelf")
     config.maximum = 5
     shelf.updateMaximum()
     try requireAnnotation(shelf.itemCount == 5, "maximum change immediately prunes the shelf")
+    let restoredItem = restoredStore.items[0]
+    shelf.recognizeItem(restoredItem)
+    shelf.restoreItem(restoredItem)
+    try requireAnnotation(restored == 1 && recognized == 1 && shelf.itemCount == 4 &&
+                          !FileManager.default.fileExists(atPath: restoredItem.url.path),
+                          "OCR and successful restore remove exactly one card")
     shelf.toggle()
     try requireAnnotation(!shelf.isVisible, "hide shelf panel")
+    guard let tracking = NSApp.windows.first(where: { $0.isVisible && $0.frame == firstZone })?.contentView else {
+        throw AnnotationFailure(check: "shelf tracking window")
+    }
+    tracking.updateTrackingAreas()
+    try requireAnnotation(tracking.trackingAreas.contains { $0.options.contains(.activeAlways) },
+                          "active NSTrackingArea installed")
+    tracking.mouseEntered(with: event)
+    try requireAnnotation(shelf.isVisible && shelf.panel?.frame.maxY == firstZone.minY,
+                          "tracking entry opens shelf without a gap")
+    shelf.toggle()
+    try checkPinShelf(image, directory: directory.appendingPathComponent("pin-actions"), board: board)
     if desktop {
         try requireAnnotation(shelf.triggerRegions.count == NSScreen.screens.count,
                               "desktop trigger spans all connected displays")
+        let pending = restoredStore.items[0]
+        let start = ContinuousClock.now
+        restoredStore.remove(pending, after: 30)
+        try await Task.sleep(until: start + .seconds(21), clock: .continuous)
+        try requireAnnotation(shelf.panel == nil && shelf.previewPanel == nil && shelf.cards == nil &&
+                              FileManager.default.fileExists(atPath: pending.url.path), "20 s cleanup and 30 s file grace")
+        print("PASS panel released and PNG still readable at \(start.duration(to: .now))")
+        try await Task.sleep(until: start + .seconds(31), clock: .continuous)
+        try requireAnnotation(!FileManager.default.fileExists(atPath: pending.url.path), "30 s deferred removal")
+        print("PASS delayed removal at \(start.duration(to: .now))")
     }
     print("PASS lazy shelf config, real PNG LRU/reload, cancellable 30 s drag grace, safe event triggers, clipboard, restore, OCR handoff and drag-in")
 }

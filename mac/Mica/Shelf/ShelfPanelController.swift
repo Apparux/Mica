@@ -53,6 +53,13 @@ import AppKit
 
     required init?(coder: NSCoder) { nil }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit is NSImageView ? self : hit
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func updateTrackingAreas() {
         if let tracking { removeTrackingArea(tracking) }
         let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -101,7 +108,7 @@ import AppKit
         add("SH_OCR", #selector(ocrAction))
         menu.addItem(.separator())
         add("SH_REMOVE", #selector(removeAction))
-        menu.popUp(positioning: nil, at: event.locationInWindow, in: self)
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
     @objc private func restoreAction() { restore() }
@@ -142,17 +149,20 @@ import AppKit
     private let config: ShelfConfig
     private let store: ShelfStore
     private let isBusy: @MainActor () -> Bool
-    private lazy var trigger = ShelfEdgeTrigger(enabled: { self.config.enabled }, itemCount: { self.store.count },
-                                                busy: isBusy,
+    private let fullscreen: @MainActor () -> Bool
+    private lazy var trigger = ShelfEdgeTrigger(enabled: { [config] in config.enabled }, itemCount: { [store] in store.count },
+                                                busy: isBusy, fullscreen: fullscreen,
                                                 onEnter: { [weak self] in self?.show(on: $0) })
-    private let onPinImage: (CGImage) -> Void
+    private let onPinImage: (CGImage) -> Bool
     private let onOCRImage: (CGImage) -> Void
-    private var panel: NSPanel?
-    private var previewPanel: NSPanel?
+    private(set) var panel: NSPanel?
+    private(set) var previewPanel: NSPanel?
+    private(set) weak var cards: NSView?
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var releaseWork: DispatchWorkItem?
     private var generation = 0
+    var pasteboard: NSPasteboard?
 
     var itemCount: Int { store.count }
     var isVisible: Bool { panel?.isVisible == true }
@@ -160,44 +170,49 @@ import AppKit
     var triggerIsActive: Bool { trigger.isActive }
 
     init(config: ShelfConfig, store: ShelfStore, isBusy: @escaping @MainActor () -> Bool,
-         onPinImage: @escaping (CGImage) -> Void, onOCRImage: @escaping (CGImage) -> Void) {
+         fullscreen: @escaping @MainActor () -> Bool,
+         onPinImage: @escaping (CGImage) -> Bool, onOCRImage: @escaping (CGImage) -> Void) {
         self.config = config
         self.store = store
         self.isBusy = isBusy
+        self.fullscreen = fullscreen
         self.onPinImage = onPinImage
         self.onOCRImage = onOCRImage
         super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(directoryChanged),
+                                               name: .micaConfigDidChange, object: nil)
+    }
+
+    @objc private func directoryChanged(_ note: Notification) {
+        guard note.userInfo?["key"] as? String == "save_dir" else { return }
+        store.reload()
+        updateCards()
+        trigger.update()
     }
 
     func addClipboardImage() -> Bool {
-        addClipboardImage(from: .general)
-    }
-
-    func addClipboardImage(from board: NSPasteboard) -> Bool {
-        guard config.enabled, let decoded = MicaSurface.decodePasteboardImage(from: board),
+        guard config.enabled, let decoded = MicaSurface.decodePasteboardImage(from: pasteboard ?? .general),
               let image = MicaSurface.makeCGImage(from: decoded.img, colorSpace: decoded.colorSpace) else { return false }
         return add(image, reveal: true)
     }
 
     @discardableResult
-    func add(_ image: CGImage) -> Bool { add(image, reveal: false) }
-
-    @discardableResult
-    private func add(_ image: CGImage, reveal: Bool) -> Bool {
+    func add(_ image: CGImage, reveal: Bool) -> Bool {
         guard config.enabled, store.add(image) != nil else { return false }
         trigger.update()
         if reveal { show() }
+        if !reveal && isVisible { updateCards() }
         return true
     }
 
     func toggle() {
-        if panel?.isVisible == true { hide() }
-        else { show() }
+        if isVisible { return hide() }
+        show()
     }
 
     func updateTrigger() {
         trigger.update()
-        if !config.enabled { hide() }
+        if isVisible && (!config.enabled || isBusy()) { hide() }
     }
 
     func updateMaximum() {
@@ -207,13 +222,13 @@ import AppKit
     }
 
     func dropPin(_ image: CGImage, at point: CGPoint) -> Bool {
-        guard config.enabled, trigger.regions.contains(where: { $0.contains(point) }),
-              store.add(image) != nil else { return false }
-        trigger.update()
-        return true
+        guard trigger.acceptsDrop(at: point) else { return false }
+        return add(image, reveal: true)
     }
 
     func close() {
+        NotificationCenter.default.removeObserver(self)
+        generation += 1
         releaseWork?.cancel()
         releaseWork = nil
         removeMonitors()
@@ -221,6 +236,7 @@ import AppKit
         previewPanel = nil
         panel?.close()
         panel = nil
+        store.releaseThumbnails()
         trigger.close()
     }
 
@@ -232,7 +248,7 @@ import AppKit
     }
 
     private func show(on screen: NSScreen) {
-        guard config.enabled else { return }
+        guard config.enabled, !isBusy() else { return }
         removeMonitors()
         generation += 1
         releaseWork?.cancel()
@@ -245,8 +261,9 @@ import AppKit
     private func rebuildPanel(on screen: NSScreen) {
         let width = min(720, max(360, screen.visibleFrame.width - 36))
         let height: CGFloat = 138
+        let top = ShelfEdgeTrigger.region(on: screen)?.minY ?? screen.visibleFrame.maxY
         let frame = CGRect(x: screen.visibleFrame.midX - width / 2,
-                           y: screen.visibleFrame.maxY - height - 6, width: width, height: height)
+                           y: top - height, width: width, height: height)
         if panel == nil {
             let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
@@ -265,12 +282,7 @@ import AppKit
     }
 
     private func makeContent(width: CGFloat, height: CGFloat) -> NSView {
-        let background = NSVisualEffectView(frame: CGRect(x: 0, y: 0, width: width, height: height))
-        background.material = .popover
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 14
-        background.layer?.masksToBounds = true
+        let background = NSView(frame: CGRect(x: 0, y: 0, width: width, height: height))
         AccessibilityStyle.applyChromeContrast(to: background, cornerRadius: 14)
         let title = NSTextField(labelWithString: L10n.tr("P_SHELF_HEAD"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -293,7 +305,21 @@ import AppKit
         let row = NSView(frame: CGRect(x: 0, y: 0, width: 1, height: 88))
         row.identifier = NSUserInterfaceItemIdentifier("shelf-cards")
         scroll.documentView = row
-        return background
+        cards = row
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: background.bounds)
+            glass.cornerRadius = 14
+            glass.contentView = background
+            return glass
+        }
+        let effect = NSVisualEffectView(frame: background.bounds)
+        effect.material = .popover
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = 14
+        effect.layer?.masksToBounds = true
+        effect.addSubview(background)
+        return effect
     }
 
     private func shelfButton(_ symbol: String, _ key: String, _ action: Selector) -> NSButton {
@@ -306,20 +332,19 @@ import AppKit
     }
 
     private func updateCards() {
-        guard let background = panel?.contentView,
-              let scroll = background.subviews.compactMap({ $0 as? NSScrollView }).first,
-              let row = scroll.documentView else { return }
+        guard let row = cards, let scroll = row.enclosingScrollView else { return }
+        hidePreview()
         row.subviews.forEach { $0.removeFromSuperview() }
         var x: CGFloat = 0
         for item in store.items {
             guard let image = store.thumbnail(for: item) else { continue }
             let card = ShelfCardView(item: item, image: image, click: { [weak self] in self?.copy(item) },
-                                     restore: { [weak self] in self?.restore(item) },
+                                     restore: { [weak self] in self?.restoreItem(item) },
                                      remove: { [weak self] delay in self?.remove(item, after: delay) },
                                      preview: { [weak self] visible in
                                          visible ? self?.showPreview(item) : self?.hidePreview()
                                      })
-            card.onOCR = { [weak self] in self?.recognize(item) }
+            card.onOCR = { [weak self] in self?.recognizeItem(item) }
             card.frame.origin.x = x
             row.addSubview(card)
             x += card.frame.width + 8
@@ -336,43 +361,37 @@ import AppKit
 
     private func copy(_ item: ShelfItem) {
         guard let image = store.image(for: item) else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects([image])
+        let board = pasteboard ?? .general
+        board.clearContents()
+        guard board.writeObjects([image]) else { return }
         store.touch(item)
         updateCards()
         trigger.update()
     }
 
     func restoreItem(_ item: ShelfItem) {
-        guard let image = store.image(for: item), var rect = Optional(CGRect(origin: .zero, size: image.size)),
-              let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return }
-        store.touch(item)
-        onPinImage(cgImage)
-        updateCards()
+        guard let image = store.image(for: item)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              onPinImage(image) else { return }
+        remove(item)
     }
 
     func recognizeItem(_ item: ShelfItem) {
-        guard let image = store.image(for: item), var rect = Optional(CGRect(origin: .zero, size: image.size)),
-              let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return }
-        onOCRImage(cgImage)
+        guard let image = store.image(for: item)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        onOCRImage(image)
     }
-
-    private func restore(_ item: ShelfItem) { restoreItem(item) }
-    private func recognize(_ item: ShelfItem) { recognizeItem(item) }
 
     private func remove(_ item: ShelfItem, after delay: TimeInterval = 0) {
         store.remove(item, after: delay)
         updateCards()
         trigger.update()
+        if store.count == 0 { hide() }
     }
 
     private func showPreview(_ item: ShelfItem) {
-        guard let image = store.image(for: item),
-              let screen = DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: NSScreen.screens)
-                ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let image = store.image(for: item), let panel, let screen = panel.screen else { return }
         let size = CGSize(width: min(360, image.size.width), height: min(260, image.size.height))
         let frame = CGRect(x: min(NSEvent.mouseLocation.x + 16, screen.visibleFrame.maxX - size.width - 12),
-                           y: min(NSEvent.mouseLocation.y + 16, screen.visibleFrame.maxY - size.height - 12),
+                           y: max(screen.visibleFrame.minY, panel.frame.minY - size.height - 8),
                            width: size.width, height: size.height)
         previewPanel?.close()
         let preview = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
@@ -437,10 +456,12 @@ import AppKit
         releaseWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.generation == generation, self.panel?.isVisible != true else { return }
-            self.panel?.contentView?.subviews.forEach { $0.removeFromSuperview() }
+            self.panel?.contentView = nil
+            self.cards = nil
             self.panel?.close()
             self.panel = nil
             self.store.releaseThumbnails()
+            self.releaseWork = nil
         }
         releaseWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(20), execute: work)

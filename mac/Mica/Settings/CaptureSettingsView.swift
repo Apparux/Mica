@@ -94,8 +94,13 @@ final class CaptureSettingsView: SettingsPage {
             guard response == .OK, let self, let url = picker.url else { return }
             config.defaults.set(url.path, forKey: "save_dir")
             config.defaults.removeObject(forKey: "last_dir")
-            refresh()
+            directoryChanged()
         }
+    }
+
+    private func directoryChanged() {
+        NotificationCenter.default.post(name: .micaConfigDidChange, object: config, userInfo: ["key": "save_dir"])
+        refresh()
     }
 
     @objc private func reveal() {
@@ -125,6 +130,6 @@ final class CaptureSettingsView: SettingsPage {
                     "exit_ask", "capture_delay", "color_hex", "detect"] {
             config.defaults.removeObject(forKey: key)
         }
-        refresh()
+        directoryChanged()
     }
 }

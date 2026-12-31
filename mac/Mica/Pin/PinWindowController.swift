@@ -833,11 +833,19 @@ final class PinPanel: NSPanel {
         let board = manager?.pasteboard ?? .general
         do {
             try MicaSurface.copyToPasteboard(baseCGImage, pointSize: pointSize, to: board)
-            manager?.onCopy?(baseCGImage)
             contentView.flashHUD(L10n.tr("PIN_COPIED"))
         } catch {
             NSSound.beep()
         }
+    }
+
+    @objc private func sendToShelf() {
+        guard !isClosed else { return }
+        guard manager?.onSendToShelf?(baseCGImage) == true else {
+            contentView.flashHUD(L10n.tr("SH_SAVE_FAILED"))
+            return
+        }
+        closePin(autoShelf: false)
     }
 
     @objc func savePin() {
@@ -1030,6 +1038,9 @@ final class PinPanel: NSPanel {
         menu.addItem(editItem)
         if !codes.isEmpty { appendCodeActions(to: menu) }
         menu.addItem(withTitle: clean("PM_OCR"), action: #selector(copyRecognizedText), keyEquivalent: "").target = self
+        if manager?.onSendToShelf != nil && ShelfConfig.shared.enabled {
+            menu.addItem(withTitle: clean("PM_TO_SHELF"), action: #selector(sendToShelf), keyEquivalent: "").target = self
+        }
 
         menu.addItem(.separator())
 

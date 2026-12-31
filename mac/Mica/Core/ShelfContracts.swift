@@ -47,7 +47,7 @@ import AppKit
     var itemCount: Int { get }
     func toggle()
     func addClipboardImage() -> Bool
-    func add(_ image: CGImage) -> Bool
+    func add(_ image: CGImage, reveal: Bool) -> Bool
     func dropPin(_ image: CGImage, at point: CGPoint) -> Bool
     func updateMaximum()
     func updateTrigger()

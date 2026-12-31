@@ -66,7 +66,7 @@ final class EdgeTickView: NSView {
     init(size: CGSize, scale: CGFloat, offset: CGFloat) {
         self.scale = scale
         self.offset = offset
-        step = Int(ruler_tick_step(Int32(1000 * scale), Int32(68 * scale)))
+        step = Int(ruler_tick_step(1000, Int32(90 * scale)))
         super.init(frame: CGRect(origin: .zero, size: size))
         AccessibilityStyle.redrawOnChange(self)
     }

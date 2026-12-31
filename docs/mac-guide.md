@@ -62,20 +62,21 @@ bash mac/scripts/package_dmg.sh
 ```sh
 (
     set -eu
-    suite="io.github.dark-hxx.Mica.s8a1.$$"
+    suite="io.github.dark-hxx.Mica.s8a.$$"
     app=build/mac/selftest.noindex/Mica.app
     cleanup() {
         /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
         rm -rf build/mac/selftest.noindex
         defaults delete "$suite" >/dev/null 2>&1 || true
+        rm -f "$HOME/Library/Preferences/$suite.plist"
     }
     trap cleanup EXIT
     bash mac/scripts/build_app.sh --selftest
-    "$app/Contents/MacOS/Mica" --defaults-suite "$suite" --self-test s8a1
+    "$app/Contents/MacOS/Mica" --defaults-suite "$suite" --self-test s8a
 )
 ```
 
-现有 Swift 包按 `Capture`、`Overlay`、`Annotate`、`Pin`、`OCR`、`Scroll`、`Record`、`Hotkeys`、`Settings` 九个平级目录组织。每个功能只依赖 `MicaCore` 和公共层，功能目录之间不互相引用。
+现有 Swift 包按 `Capture`、`Overlay`、`Annotate`、`Pin`、`OCR`、`Scroll`、`Record`、`Hotkeys`、`Settings`、`Ruler`、`Shelf` 十一个平级功能目录组织。各目录通过 `Core/` 约定接口，由 `App/` 组装，功能目录之间不互相引用。
 
 项目使用 Swift 5 语言模式。共用代码有一个全局的 `scroll_state`，Swift 6 模式可能把直接访问它判为并发错误。
 
@@ -242,7 +243,7 @@ scroll_auto_start(&a, 1, 是否指定横向)
 
 贴图继续标注的行为两端一致：空格或右键菜单进入；`Enter` 写回贴图，复制和保存同时写回，`Esc` 放弃，已有标注时先询问；写回后标注合入图片，贴图的位置、缩放和不透明度不变；标注期间贴图被关闭，画好的内容另存为一张新贴图。进入方式可以不同：Windows 版借用截图覆盖层，所以要按 100% 摆放图片（`pin_edit_place`）；Mac 版直接在贴图窗口里编辑，不需要这一步。
 
-贴图架开启自动放入后，用户主动关闭的贴图（双击、`Esc`、菜单）也放入，命令行关闭和退出应用时不放入。
+贴图架默认开启，两个快捷键默认未绑定。已有图片时，在菜单栏与刘海下方的安全区悬停可展开贴图架。空架不创建触发窗口，仍可拖入第一张贴图。开启自动放入后，复制或保存的截图与用户主动关闭的贴图（双击、`Esc`、菜单）静默入架。复制贴图、另存贴图和退出应用不会自动入架。切换截图目录后，贴图架从新目录的 `Shelf` 子目录恢复图片。
 
 截图记录回放目前只有 Windows 版，Mac 版应具备相同行为：默认关闭；复制、保存或贴图成功后才记录，`Esc` 取消、命令行截图和贴图标注不记录；保留最近 10 次。截图时按 `,` 换成更早一次的整屏画面、选区和标注，按 `.` 往回，到头回到当前屏幕并恢复原来的选区和标注；输入文字时照常输入。原样回看再输出不重复记录，修改后输出则成为新记录。显示器布局不同的记录跳过，回看时停用长截图和录屏。记录放在图片保存目录的 `History` 里，不写入系统盘的应用数据目录，只删除自己命名的文件。
 

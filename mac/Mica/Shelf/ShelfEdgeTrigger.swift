@@ -25,14 +25,13 @@ import AppKit
     private let fullscreen: @MainActor () -> Bool
     private let onEnter: @MainActor (NSScreen) -> Void
     private var panels = [CGDirectDisplayID: NSPanel]()
-    private var observers = [NSObjectProtocol]()
 
-    var regions: [CGRect] { panels.values.compactMap { $0.contentView?.frameInScreen } }
+    var regions: [CGRect] { panels.values.map(\.frame) }
     var isActive: Bool { !panels.isEmpty }
+    private var canHover: Bool { enabled() && itemCount() > 0 && !busy() && !fullscreen() }
 
     init(enabled: @escaping @MainActor () -> Bool, itemCount: @escaping @MainActor () -> Int,
-         busy: @escaping @MainActor () -> Bool,
-         fullscreen: @escaping @MainActor () -> Bool = { ShelfEdgeTrigger.frontmostIsFullscreen() },
+         busy: @escaping @MainActor () -> Bool, fullscreen: @escaping @MainActor () -> Bool,
          onEnter: @escaping @MainActor (NSScreen) -> Void) {
         self.enabled = enabled
         self.itemCount = itemCount
@@ -40,99 +39,79 @@ import AppKit
         self.fullscreen = fullscreen
         self.onEnter = onEnter
         super.init()
-        observers.append(NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.update() } })
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.update() } })
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.update() } })
+        NotificationCenter.default.addObserver(self, selector: #selector(update),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(update),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(update),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         update()
     }
 
-    deinit {
-        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    static func region(on screen: NSScreen) -> CGRect? {
+        let visible = screen.visibleFrame
+        let width = min(180, max(72, visible.width / 4))
+        let safeTop = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
+        let top = min(visible.maxY, screen.frame.maxY - safeTop)
+        let frame = CGRect(x: visible.midX - width / 2, y: top - 5, width: width, height: 5)
+        let auxiliary = [screen.auxiliaryTopLeftArea, screen.auxiliaryTopRightArea].compactMap { $0 }
+        guard visible.contains(frame), !auxiliary.contains(where: { $0.intersects(frame) }) else { return nil }
+        return frame
     }
 
-    func update() {
-        guard enabled(), itemCount() > 0, !busy(), !fullscreen() else {
-            closePanels()
-            return
-        }
+    func acceptsDrop(at point: CGPoint) -> Bool {
+        guard let screen = DisplayGeometry.screenUnderPoint(point, in: NSScreen.screens),
+              Self.region(on: screen)?.contains(point) == true else { return false }
+        return enabled() && !busy() && !fullscreen()
+    }
+
+    @objc func update() {
+        guard canHover else { return closePanels() }
         let screens = NSScreen.screens
         let activeIDs = Set(screens.map(\.displayID))
         for id in panels.keys.filter({ !activeIDs.contains($0) }) { panels.removeValue(forKey: id)?.close() }
-        for screen in screens where panels[screen.displayID] == nil {
-            let width = min(180, max(72, screen.visibleFrame.width / 4))
-            let height: CGFloat = 5
-            let safeTop = max(screen.safeAreaInsets.top, 0)
-            let contentTop = min(screen.visibleFrame.maxY, screen.frame.maxY - safeTop)
-            let x = min(max(screen.frame.midX - width / 2, screen.visibleFrame.minX + screen.safeAreaInsets.left),
-                        screen.visibleFrame.maxX - width - screen.safeAreaInsets.right)
-            let frame = CGRect(x: x, y: contentTop - height, width: width, height: height)
-            let blockedAreas = [screen.auxiliaryTopLeftArea, screen.auxiliaryTopRightArea]
-                .compactMap { $0 }.filter { !$0.isEmpty }
-            guard frame.minY >= screen.visibleFrame.minY,
-                  !blockedAreas.contains(where: { $0.intersects(frame) }) else { continue }
+        for screen in screens {
+            let id = screen.displayID
+            guard let frame = Self.region(on: screen) else {
+                panels.removeValue(forKey: id)?.close()
+                continue
+            }
+            if let panel = panels[id] {
+                if panel.frame != frame { panel.setFrame(frame, display: true) }
+                continue
+            }
             let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
             panel.level = .statusBar
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             panel.hidesOnDeactivate = false
             panel.isOpaque = false
-            panel.backgroundColor = .clear
+            // WindowServer skips fully transparent pixels during pointer hit testing.
+            panel.backgroundColor = NSColor.black.withAlphaComponent(0.01)
             panel.hasShadow = false
             panel.animationBehavior = .none
             panel.isReleasedWhenClosed = false
             let view = ShelfTriggerView(frame: CGRect(origin: .zero, size: frame.size))
             view.onEnter = { [weak self] screen in
-                guard let self, self.enabled(), self.itemCount() > 0, !self.busy(), !self.fullscreen() else {
-                    self?.update()
-                    return
-                }
+                guard let self else { return }
+                guard self.canHover else { return self.closePanels() }
                 self.onEnter(screen)
             }
-            view.wantsLayer = true
-            view.layer?.backgroundColor = NSColor.clear.cgColor
             panel.contentView = view
-            panels[screen.displayID] = panel
+            panels[id] = panel
             panel.orderFrontRegardless()
         }
     }
 
     func close() {
-        for observer in observers { NotificationCenter.default.removeObserver(observer) }
-        observers.removeAll()
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         closePanels()
     }
 
     private func closePanels() {
         for panel in panels.values { panel.close() }
         panels.removeAll()
-    }
-
-    private static func frontmostIsFullscreen() -> Bool {
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                        kCGNullWindowID) as? [NSDictionary] else { return false }
-        return windows.contains { window in
-            guard window[kCGWindowOwnerPID] as? pid_t == pid, window[kCGWindowLayer] as? Int == 0,
-                  let bounds = window[kCGWindowBounds] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
-            return NSScreen.screens.contains { screen in
-                guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-                else { return false }
-                return rect.contains(CGDisplayBounds(number.uint32Value).insetBy(dx: 0.5, dy: 0.5))
-            }
-        }
-    }
-}
-
-private extension NSView {
-    var frameInScreen: CGRect? {
-        guard let window else { return nil }
-        return window.convertToScreen(convert(bounds, to: nil))
     }
 }

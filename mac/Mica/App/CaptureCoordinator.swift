@@ -117,7 +117,7 @@ import os
             return
         }
         if recording.state.live { return recording.stop() }
-        OcrToastPanel.show("REC_BUSY", near: NSScreen.screens[0].frame)
+        if let screen = NSScreen.screens.first { OcrToastPanel.show("REC_BUSY", near: screen.frame) }
     }
 
     private func startScroll(_ request: ScrollCaptureRequest) {
@@ -265,7 +265,6 @@ import os
                                                                                 visiblePinWindowIDs: pinIDs)
                 let name = FileNaming(defaults: AppConfig.shared.defaults, window: window, date: date)
                 savePNG(snapshot.cgImage, name: name, notifyOn: screen)
-                onShelfOutput?(snapshot.cgImage)
             } catch {
                 QuickToastPanel.show(on: screen, saved: nil)
                 refreshCaptureFilter()
@@ -293,7 +292,10 @@ import os
 
     private func savePNG(_ image: CGImage, name: FileNaming, notifyOn screen: NSScreen?) {
         let finish: @MainActor @Sendable (URL?) -> Void = { url in
-            if screen == nil && url != nil { return }
+            if url != nil {
+                guard screen != nil else { return }
+                self.onShelfOutput?(image)
+            }
             if let target = screen ?? DisplayGeometry.screenUnderPoint(NSEvent.mouseLocation, in: NSScreen.screens) {
                 QuickToastPanel.show(on: target, saved: url)
                 self.refreshCaptureFilter()

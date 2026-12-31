@@ -948,6 +948,8 @@ private func selfCPUTimeSeconds() -> Double {
     let second = try requirePin(manager.addCapturePin(img: makePatternOwnedImg(width: 200, height: 100), colorSpace: p3,
                                                       originScale: 1, frame: CGRect(x: 480, y: 190, width: 200, height: 100)))
     second.toggleTopThis()
+    var shelfDrops = 0
+    manager.onDragEnded = { _, _ in shelfDrops += 1 }
     manager.onSave = { _, _ in
         first.enableClickThrough()
         return false
@@ -962,6 +964,14 @@ private func selfCPUTimeSeconds() -> Double {
             try requirePin(first.contentView.isDragging && !first.isClickThrough, "cannot enable during drag")
         }
     }
+    try requirePin(shelfDrops == 0, "stationary pin click does not trigger shelf drop")
+    for (type, point) in [(NSEvent.EventType.leftMouseDown, CGPoint(x: 60, y: 60)),
+                          (.leftMouseDragged, CGPoint(x: 100, y: 80)),
+                          (.leftMouseUp, CGPoint(x: 100, y: 80))] {
+        second.panel.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+            windowNumber: second.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+    }
+    try requirePin(shelfDrops == 1, "moved pin drag triggers shelf drop once")
 
     try pinShortcut(first, kVK_ANSI_T, .command)
     let amber = CGColor(srgbRed: 245 / 255.0, green: 158 / 255.0, blue: 11 / 255.0, alpha: 1)

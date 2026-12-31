@@ -134,10 +134,9 @@ with tempfile.TemporaryDirectory() as tmp:
         feature_sources = sorted(path for path in sources if path.parts[1] == feature)
         if not feature_sources:
             sys.exit(f"Mac rules: no sources for {feature}")
-        if feature in {"Ruler", "Shelf"}:
+        if feature in {"Ruler", "Shelf", "Hotkeys"}:
             for path in feature_sources:
-                source = path.read_text(encoding="utf-8")
-                if re.search(r"\\b(?:Timer|DispatchSourceTimer)\\b", source):
+                if sources[path] & {"Timer", "DispatchSourceTimer", "makeTimerSource", "NSTimer"}:
                     sys.exit(f"Mac rules: polling timer in event-driven {feature}: {path}")
         subprocess.run(["swiftc", "-typecheck", *flags, "-I", tmp, "-I", "../src/shared",
                         *core, *feature_sources], check=True)

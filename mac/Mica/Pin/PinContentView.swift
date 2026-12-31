@@ -20,6 +20,7 @@ private final class PinHUDContainerView: NSView {
 
     private(set) var isHovered = false
     private(set) var isDragging = false
+    private var didMovePin = false
     private var resizeEdges: AnnotationEdges = []
     private var dragStartScreenPt = CGPoint.zero
     private var dragStartFrame = CGRect.zero
@@ -327,6 +328,7 @@ private final class PinHUDContainerView: NSView {
         }
         if resizeEdges.isEmpty { clearTextSelection() }
         isDragging = true
+        didMovePin = false
         dragStartScreenPt = window.convertPoint(toScreen: event.locationInWindow)
         dragStartFrame = window.frame
         controller.syncChrome()
@@ -348,6 +350,7 @@ private final class PinHUDContainerView: NSView {
         let current = window.convertPoint(toScreen: event.locationInWindow)
         let dx = current.x - dragStartScreenPt.x
         let dy = current.y - dragStartScreenPt.y
+        didMovePin = didMovePin || hypot(dx, dy) >= 4
         if resizeEdges.isEmpty {
             window.setFrameOrigin(CGPoint(x: dragStartFrame.origin.x + dx, y: dragStartFrame.origin.y + dy))
         } else {
@@ -372,12 +375,14 @@ private final class PinHUDContainerView: NSView {
         if wasResizing {
             controller.settleZoomNow()
         }
-        if !wasResizing { controller.manager?.didDragPin(controller, to: NSEvent.mouseLocation) }
         if let window {
+            if !wasResizing && didMovePin {
+                controller.manager?.didDragPin(controller, to: window.convertPoint(toScreen: event.locationInWindow))
+                if controller.isClosed { return }
+            }
             let local = convert(event.locationInWindow, from: nil)
             isHovered = bounds.contains(local)
             if isHovered { updateCursor(for: local) } else { NSCursor.arrow.set() }
-            _ = window
         }
         controller.syncChrome()
     }

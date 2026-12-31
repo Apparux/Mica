@@ -15,7 +15,7 @@ import MicaCore
     var onOpenPreferences: (() -> Void)?
     var onStateChanged: (() -> Void)?
     var onManualClose: ((CGImage) -> Void)?
-    var onCopy: ((CGImage) -> Void)?
+    var onSendToShelf: ((CGImage) -> Bool)?
     var onDragEnded: ((PinWindowController, CGPoint) -> Void)?
     var throughHotkey: (() -> String?)?
     private(set) var throughHint: NSPanel?

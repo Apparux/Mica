@@ -33,15 +33,18 @@ struct ShelfItem: Equatable, Identifiable {
     }
 
     func reload() {
+        releaseThumbnails()
         let urls = (try? FileManager.default.contentsOfDirectory(at: directory,
                     includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey])) ?? []
         items = urls.compactMap { url in
-            guard url.pathExtension.lowercased() == "png",
-                  (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-                  let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            guard removals[url.path] == nil,
+                  url.lastPathComponent.range(of: #"^shelf_[0-9]{8}_[0-9]{6}_[0-9]{3}_[0-9A-Fa-f]{4}\.png$"#,
+                                              options: .regularExpression) != nil,
+                  let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey]),
+                  info.isRegularFile == true, let modified = info.contentModificationDate
             else { return nil }
             return ShelfItem(url: url, modified: modified)
-        }.sorted { $0.modified > $1.modified }
+        }
         prune()
     }
 
@@ -88,7 +91,7 @@ struct ShelfItem: Equatable, Identifiable {
     func releaseThumbnails() { thumbnails.removeAll() }
 
     func remove(_ item: ShelfItem, after delay: TimeInterval = 0) {
-        items.removeAll { $0 == item }
+        items.removeAll { $0.id == item.id }
         thumbnails[item.id] = nil
         removals[item.id]?.cancel()
         removals[item.id] = nil
@@ -118,12 +121,10 @@ struct ShelfItem: Equatable, Identifiable {
     }
 
     func touch(_ item: ShelfItem) {
-        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: item.url.path)
-        if let index = items.firstIndex(of: item) {
-            let updated = ShelfItem(url: item.url, modified: Date())
-            items.remove(at: index)
-            items.insert(updated, at: 0)
-        }
+        let now = Date()
+        try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: item.url.path)
+        items.removeAll { $0.id == item.id }
+        items.insert(ShelfItem(url: item.url, modified: now), at: 0)
     }
 
     func updateMaximum() { prune() }

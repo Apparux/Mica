@@ -58,6 +58,7 @@ import AppKit
             if !self.statusMenu.items.isEmpty { self.refreshMenu() }
         }
         capture.onActivityChange = { [weak self] in self?.shelf?.updateTrigger() }
+        capture.onShelfOutput = { [weak self] image in self?.autoShelf(image) }
         return capture
     }()
     private lazy var guide = PermissionGuideWindowController { [weak self] in self?.restart() }
@@ -84,7 +85,6 @@ import AppKit
             self.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame,
                                                  initialZoom: zoom, text: text, codes: codes)
         }
-        coordinator.onShelfOutput = { [weak self] image in self?.autoShelf(image) }
         item.menu = statusMenu
         NotificationCenter.default.addObserver(self, selector: #selector(refreshMenu),
                                                name: .micaLanguageDidChange, object: nil)
@@ -552,9 +552,10 @@ import AppKit
         }
         manager.onConfirmDiscard = OverlayDialogs.confirmExit
         manager.onManualClose = { [weak self] image in self?.autoShelf(image) }
-        manager.onCopy = { [weak self] image in self?.autoShelf(image) }
+        manager.onSendToShelf = { [weak self] image in self?.ensureShelf().add(image, reveal: true) == true }
         manager.onDragEnded = { [weak self] pin, point in
-            guard self?.shelf?.dropPin(pin.baseCGImage, at: point) == true else { return }
+            guard let self, self.shelfConfig.enabled,
+                  self.ensureShelf().dropPin(pin.baseCGImage, at: point) else { return }
             pin.closePin(autoShelf: false)
         }
         manager.onStateChanged = { [weak self] in
@@ -569,22 +570,21 @@ import AppKit
         }
         manager.onSave = { [weak self] image, quartzCenter in
             guard let self else { return false }
-            let saved = try self.coordinator.presentSaveDialog(image, quartzCenter: quartzCenter)
-            if saved { self.autoShelf(image) }
-            return saved
+            return try self.coordinator.presentSaveDialog(image, quartzCenter: quartzCenter)
         }
         manager.onOpenPreferences = { [weak self] in self?.presentSettings(.pin) }
         pins = manager
         return manager
     }
 
-    private func ensureShelf() -> ShelfControlling {
+    func ensureShelf() -> ShelfControlling {
         if let shelf { return shelf }
         let config = shelfConfig
         let controller = ShelfPanelController(config: config,
             store: ShelfStore(defaults: AppConfig.shared.defaults, maximum: { config.maximum }),
             isBusy: { [weak self] in self?.captureBusy ?? true },
-            onPinImage: { [weak self] in _ = self?.ensurePinManager().addImage($0) },
+            fullscreen: { [weak self] in self?.frontIsFullscreen() ?? true },
+            onPinImage: { [weak self] in self?.ensurePinManager().addImage($0) != nil },
             onOCRImage: { [weak self] image in
                 guard let pin = self?.ensurePinManager().addImage(image) else { return }
                 pin.runOCR()
@@ -595,19 +595,18 @@ import AppKit
 
     private func autoShelf(_ image: CGImage) {
         guard shelfConfig.enabled, shelfConfig.autoCapture else { return }
-        _ = ensureShelf().add(image)
+        _ = ensureShelf().add(image, reveal: false)
     }
 
     private func applyShelf() {
-        if shelfConfig.enabled { ensureShelf().updateTrigger() }
-        else { shelf?.updateTrigger() }
+        if shelfConfig.enabled { _ = ensureShelf() }
+        shelf?.updateTrigger()
     }
 
     @objc private func shelfConfigChanged(_ notification: Notification) {
-        guard let key = notification.userInfo?["key"] as? String,
-              key.hasPrefix("shelf_") || key == "shelf_defaults" else { return }
-        if key == "shelf_max_items" { shelf?.updateMaximum() }
-        else { applyShelf() }
+        guard let key = notification.userInfo?["key"] as? String, key.hasPrefix("shelf_") else { return }
+        if key == "shelf_max_items" || key == "shelf_defaults" { shelf?.updateMaximum() }
+        if key == "shelf_enabled" || key == "shelf_defaults" { applyShelf() }
         if !statusMenu.items.isEmpty { refreshMenu() }
     }
 
