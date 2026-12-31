@@ -7,18 +7,21 @@ import AppKit
     private let restore: () -> Void
     private let remove: (TimeInterval) -> Void
     private let preview: (Bool) -> Void
+    private let presentMenuOrModal: (Bool) -> Void
     private var start = CGPoint.zero
     private var dragged = false
     private var tracking: NSTrackingArea?
 
     init(item: ShelfItem, image: NSImage, click: @escaping () -> Void, restore: @escaping () -> Void,
-         remove: @escaping (TimeInterval) -> Void, preview: @escaping (Bool) -> Void) {
+         remove: @escaping (TimeInterval) -> Void, preview: @escaping (Bool) -> Void,
+         presentMenuOrModal: @escaping (Bool) -> Void) {
         self.item = item
         self.image = image
         self.click = click
         self.restore = restore
         self.remove = remove
         self.preview = preview
+        self.presentMenuOrModal = presentMenuOrModal
         super.init(frame: CGRect(x: 0, y: 0, width: 92, height: 86))
         wantsLayer = true
         layer?.cornerRadius = 9
@@ -97,6 +100,8 @@ import AppKit
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        presentMenuOrModal(true)
+        defer { presentMenuOrModal(false) }
         let menu = NSMenu()
         func add(_ key: String, _ action: Selector) {
             let entry = menu.addItem(withTitle: L10n.tr(key), action: action, keyEquivalent: "")
@@ -118,6 +123,8 @@ import AppKit
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = item.url.lastPathComponent
+        presentMenuOrModal(true)
+        defer { presentMenuOrModal(false) }
         if panel.runModal() == .OK, let url = panel.url {
             do { try MicaSurface.writeImage(cgImage, format: .png, to: url) }
             catch { NSApp.presentError(error) }
@@ -152,7 +159,7 @@ import AppKit
     private let fullscreen: @MainActor () -> Bool
     private lazy var trigger = ShelfEdgeTrigger(enabled: { [config] in config.enabled }, itemCount: { [store] in store.count },
                                                 busy: isBusy, fullscreen: fullscreen,
-                                                onEnter: { [weak self] in self?.show(on: $0) })
+                                                onEnter: { [weak self] in self?.show(on: $0, fromTrigger: true) })
     private let onPinImage: (CGImage) -> Bool
     private let onOCRImage: (CGImage) -> Void
     private(set) var panel: NSPanel?
@@ -162,6 +169,8 @@ import AppKit
     private var localMonitor: Any?
     private var releaseWork: DispatchWorkItem?
     private var generation = 0
+    private var enteredPanel = false
+    var isPresentingMenuOrModal = false
     var pasteboard: NSPasteboard?
 
     var itemCount: Int { store.count }
@@ -247,12 +256,13 @@ import AppKit
         show(on: screen)
     }
 
-    private func show(on screen: NSScreen) {
+    private func show(on screen: NSScreen, fromTrigger: Bool = false) {
         guard config.enabled, !isBusy() else { return }
         removeMonitors()
         generation += 1
         releaseWork?.cancel()
         releaseWork = nil
+        enteredPanel = fromTrigger
         rebuildPanel(on: screen)
         panel?.orderFrontRegardless()
         installMonitors()
@@ -343,6 +353,8 @@ import AppKit
                                      remove: { [weak self] delay in self?.remove(item, after: delay) },
                                      preview: { [weak self] visible in
                                          visible ? self?.showPreview(item) : self?.hidePreview()
+                                     }, presentMenuOrModal: { [weak self] presenting in
+                                         self?.isPresentingMenuOrModal = presenting
                                      })
             card.onOCR = { [weak self] in self?.recognizeItem(item) }
             card.frame.origin.x = x
@@ -364,8 +376,6 @@ import AppKit
         let board = pasteboard ?? .general
         board.clearContents()
         guard board.writeObjects([image]) else { return }
-        store.touch(item)
-        updateCards()
         trigger.update()
     }
 
@@ -420,15 +430,20 @@ import AppKit
         guard globalMonitor == nil else { return }
         let generation = self.generation
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown]) {
-            [weak self] _ in
+            [weak self] event in
             MainActor.assumeIsolated {
                 guard let self, self.generation == generation else { return }
-                self.dismissIfOutside()
+                self.dismissIfOutside(event.type, at: NSEvent.mouseLocation)
             }
         }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown]) {
             [weak self] event in
-            if self?.generation == generation { MainActor.assumeIsolated { self?.dismissIfOutside() } }
+            if self?.generation == generation {
+                MainActor.assumeIsolated {
+                    self?.dismissIfOutside(event.type,
+                        at: event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation)
+                }
+            }
             return event
         }
     }
@@ -440,15 +455,18 @@ import AppKit
         localMonitor = nil
     }
 
-    private func dismissIfOutside() {
-        guard let panel, panel.isVisible else { return }
-        let point = NSEvent.mouseLocation
-        if !panel.frame.contains(point) && !trigger.regions.contains(where: { $0.contains(point) }) {
-            hide()
+    func dismissIfOutside(_ eventType: NSEvent.EventType, at point: CGPoint) {
+        guard let panel, panel.isVisible, !isPresentingMenuOrModal else { return }
+        if panel.frame.contains(point) || trigger.regions.contains(where: { $0.contains(point) }) {
+            enteredPanel = true
+            return
         }
+        guard enteredPanel || eventType == .leftMouseDown || eventType == .rightMouseDown else { return }
+        hide()
     }
 
     private func hide() {
+        enteredPanel = false
         panel?.orderOut(nil)
         hidePreview()
         removeMonitors()

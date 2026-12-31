@@ -404,7 +404,8 @@ class SettingsPage: NSStackView {
             if let stack = view as? NSStackView { return stack.arrangedSubviews.flatMap(controls) }
             if let scroll = view as? NSScrollView, let table = scroll.documentView as? NSTableView { return [table] }
             if let button = view as? NSButton, button.refusesFirstResponder { return [] }
-            if view is NSButton || view is SwatchView || (view as? NSTextField)?.acceptsFirstResponder == true { return [view] }
+            if view is NSButton || view is NSSlider || view is SwatchView ||
+               (view as? NSTextField)?.acceptsFirstResponder == true { return [view] }
             return []
         }
         return controls(self)

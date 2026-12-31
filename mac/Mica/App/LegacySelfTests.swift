@@ -2527,9 +2527,12 @@ private extension AnnotationSettingsView.SwatchCanvasView {
 
     let requiredShortcutKeys = ["⌘L", "⌘1–⌘9", "⌘Z / ⇧⌘Z", "⌘E", "⇧⌘B", "⌘B / ⌘I / ⌘U", "+ / -", "⌫",
                                 "⌘O", "⇧⌘C", "⇧⌘O", "⌘A", "⇧⌘R", "⇧⌘G", "⌃⇧P"]
+    let previousShelfMaximum = ShelfConfig.shared.maximum
+    defer { ShelfConfig.shared.maximum = previousShelfMaximum }
     for language in L10n.languages {
         AppConfig.shared.lang = language
         for (index, tab) in SettingsWindowController.Tab.allCases.enumerated() {
+            if tab == .pin { ShelfConfig.shared.maximum = 100 }
             settings.sidebar.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             try checkSidebar(settings)
             win.layoutIfNeeded()
@@ -2537,6 +2540,11 @@ private extension AnnotationSettingsView.SwatchCanvasView {
             try requireAnnotation(win.title == tab.label, "tab selection \(language)/\(tab.rawValue)")
             guard let content = win.contentView else { throw AnnotationFailure(check: "content \(tab)") }
             try verifyNoOverflow(in: content, context: "\(language)/\(tab.rawValue)")
+            if tab == .pin {
+                let label = (content as! PinSettingsView).maximumValue
+                try requireAnnotation(label.stringValue == "100" && label.frame.width >= label.fittingSize.width,
+                                      "shelf_max_items 100 clipping \(language)")
+            }
         }
         let builtIn = HotkeysSettingsView.builtInShortcuts()
         for key in requiredShortcutKeys {

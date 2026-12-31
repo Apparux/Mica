@@ -1,5 +1,9 @@
 import AppKit
 
+private final class SettingsSlider: NSSlider {
+    override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
+}
+
 final class PinSettingsView: SettingsPage {
     private let pins = PinConfig.shared
     private let shelf = ShelfConfig.shared
@@ -7,8 +11,8 @@ final class PinSettingsView: SettingsPage {
     private lazy var frameOption = option(title("G_PIN_FRAME"), action: #selector(toggleFrame))
     private lazy var shelfEnabled = option(title("G_SHELF_ENABLED"), action: #selector(updateShelf))
     private lazy var shelfAuto = option(title("G_SHELF_AUTO"), action: #selector(updateShelf))
-    private let maximum = NSSlider(value: 24, minValue: 5, maxValue: 100, target: nil, action: nil)
-    private let maximumValue = NSTextField(labelWithString: "24")
+    private let maximum = SettingsSlider(value: 24, minValue: 5, maxValue: 100, target: nil, action: nil)
+    let maximumValue = NSTextField(labelWithString: "24")
 
     override init() {
         super.init()
@@ -25,7 +29,7 @@ final class PinSettingsView: SettingsPage {
         maximum.setAccessibilityLabel(title("G_SHELF_MAX"))
         let maximumLabel = NSTextField(labelWithString: title("G_SHELF_MAX"))
         maximumValue.alignment = .right
-        maximumValue.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        maximumValue.widthAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
         maximumValue.setAccessibilityTitleUIElement(maximumLabel)
         let maximumRow = NSStackView(views: [maximumLabel, NSView(), maximum, maximumValue])
         maximumRow.alignment = .centerY

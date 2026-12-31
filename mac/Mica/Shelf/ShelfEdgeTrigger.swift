@@ -1,6 +1,6 @@
 import AppKit
 
-@MainActor private final class ShelfTriggerView: NSView {
+@MainActor final class ShelfTriggerView: NSView {
     var onEnter: ((NSScreen) -> Void)?
     private var tracking: NSTrackingArea?
 
@@ -14,6 +14,7 @@ import AppKit
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard ShelfEdgeTrigger.acceptsMouseEntry(pressedMouseButtons: NSEvent.pressedMouseButtons) else { return }
         if let screen = window?.screen { onEnter?(screen) }
     }
 }
@@ -29,6 +30,7 @@ import AppKit
     var regions: [CGRect] { panels.values.map(\.frame) }
     var isActive: Bool { !panels.isEmpty }
     private var canHover: Bool { enabled() && itemCount() > 0 && !busy() && !fullscreen() }
+    static func acceptsMouseEntry(pressedMouseButtons: Int) -> Bool { pressedMouseButtons == 0 }
 
     init(enabled: @escaping @MainActor () -> Bool, itemCount: @escaping @MainActor () -> Int,
          busy: @escaping @MainActor () -> Bool, fullscreen: @escaping @MainActor () -> Bool,
@@ -84,7 +86,7 @@ import AppKit
             let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
             panel.level = .statusBar
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            panel.collectionBehavior = [.canJoinAllSpaces]
             panel.hidesOnDeactivate = false
             panel.isOpaque = false
             // WindowServer skips fully transparent pixels during pointer hit testing.

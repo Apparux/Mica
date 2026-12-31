@@ -46,6 +46,7 @@ import AppKit
     var availableUpdate: UpdateRelease? { updateState.release }
     private var pins: PinManager?
     private var shelf: ShelfControlling?
+    private(set) var shelfOcrPanel: OcrPanelController?
     private var disabledBeforeRecording: Bool?
     private lazy var quit = NSMenuItem()
     let hotkeys = GlobalHotkeyManager()
@@ -586,8 +587,16 @@ import AppKit
             fullscreen: { [weak self] in self?.frontIsFullscreen() ?? true },
             onPinImage: { [weak self] in self?.ensurePinManager().addImage($0) != nil },
             onOCRImage: { [weak self] image in
-                guard let pin = self?.ensurePinManager().addImage(image) else { return }
-                pin.runOCR()
+                guard let self, let owned = MicaSurface.copyToOwnedImg(image) else { return }
+                self.shelfOcrPanel?.close()
+                let panel = OcrPanelController()
+                panel.onClose = { [weak self, weak panel] _ in
+                    if self?.shelfOcrPanel === panel { self?.shelfOcrPanel = nil }
+                }
+                self.shelfOcrPanel = panel
+                panel.show(owned.img, space: owned.colorSpace,
+                           beside: CGRect(origin: NSEvent.mouseLocation, size: CGSize(width: 1, height: 1)),
+                           pasteboard: .general, direct: false)
             })
         shelf = controller
         return controller

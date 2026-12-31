@@ -31,6 +31,21 @@ import MicaOCRProtocol
         while let current = item, visited.insert(ObjectIdentifier(current)).inserted {
             item = current.nextKeyView
         }
+        var independentControls = [NSControl]()
+        func collectControls(_ view: NSView) {
+            guard !view.isHiddenOrHasHiddenAncestor else { return }
+            if let control = view as? NSControl, control.isEnabled && control.canBecomeKeyView {
+                independentControls.append(control)
+            }
+            for child in view.subviews { collectControls(child) }
+        }
+        for child in page.arrangedSubviews { collectControls(child) }
+        for control in independentControls {
+            let context = "\(tab) \(type(of: control)) \(control.accessibilityLabel() ?? "")"
+            try requireAnnotation(controls.contains { $0 === control }, "control missing from focusControls \(context)")
+            try requireAnnotation(visited.contains(ObjectIdentifier(control)) && control.canBecomeKeyView,
+                                  "control missing from key loop \(context)")
+        }
         for view in expected {
             let name = view.accessibilityLabel() ?? view.accessibilityTitle() ?? ""
             let context = "\(tab) \(type(of: view)) \(name)"

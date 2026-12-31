@@ -42,6 +42,8 @@ import Carbon
     deinit {
         for ref in registrations.values { UnregisterEventHotKey(ref) }
         if let handler { RemoveEventHandler(handler) }
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
     }
 
     @objc private func configChanged(_ note: Notification) {

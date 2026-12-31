@@ -60,7 +60,7 @@ private func ocrTable(space: CGColorSpace) throws -> (OwnedImg, String) {
     return (grid, tsv)
 }
 
-private func ocrDocumentImage(space: CGColorSpace) throws -> OwnedImg {
+func ocrDocumentImage(space: CGColorSpace) throws -> OwnedImg {
     // Match the four columns and baselines of Probe5.document().
     let rows = (1...44).flatMap { row -> [(String, Int, Int)] in
         let number = String(format: "%03d", row)

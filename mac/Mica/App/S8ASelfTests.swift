@@ -140,6 +140,17 @@ import MicaCore
     try requireAnnotation(!pins.hasClickThroughPins && manager.status[.pinThrough] == .unset, "through recovery disarms")
     config.blockApps = ""
     try requireAnnotation(manager.status[.capture] == .registered, "Carbon hotkeys restored")
+    weak var released: GlobalHotkeyManager?
+    autoreleasepool {
+        let observer = GlobalHotkeyManager()
+        observer.isTemporarilyDisabled = true
+        released = observer
+    }
+    try requireAnnotation(released == nil, "global hotkey observer deinitializes")
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification,
+        object: NSWorkspace.shared, userInfo: [NSWorkspace.applicationUserInfoKey: app])
+    NotificationCenter.default.post(name: .micaConfigDidChange, object: config,
+                                    userInfo: ["key": "block_apps"])
     print("PASS application activation, Carbon unregister / restore, pin click-through exemption")
 }
 
@@ -333,7 +344,7 @@ import MicaCore
     print("PASS shared ruler geometry, screen pixels, isolated displays, click-through panels, one-shot HUD fallback and teardown")
 }
 
-@MainActor private func checkPinShelf(_ image: CGImage, directory: URL, board: NSPasteboard) throws {
+@MainActor private func checkPinShelf(_ image: CGImage, directory: URL, board: NSPasteboard) async throws {
     let defaults = AppConfig.shared.defaults
     defaults.set(directory.path, forKey: "save_dir")
     defaults.set(false, forKey: "pin_live_text")
@@ -526,6 +537,9 @@ import MicaCore
                               region.maxY <= screen.frame.maxY - screen.safeAreaInsets.top &&
                               !trigger.acceptsDrop(at: CGPoint(x: region.midX, y: screen.frame.maxY - 1)),
                               "trigger avoids menu bar and notch regions on \(screen.localizedName)")
+        let triggerPanel = NSApp.windows.first { $0.isVisible && $0.frame == region }
+        try requireAnnotation(triggerPanel?.collectionBehavior.contains(.fullScreenAuxiliary) == false,
+                              "edge trigger does not join full-screen auxiliary Spaces")
         if desktop {
             let window = NSApp.windows.first { $0.isVisible && $0.frame == region }
             let centre = CGPoint(x: region.midX, y: region.midY)
@@ -569,6 +583,47 @@ import MicaCore
     shelf.pasteboard = board
     try requireAnnotation(shelf.addClipboardImage() && shelf.itemCount == 5 && shelf.isVisible,
                           "decode clipboard image and reveal shelf panel")
+    let outside = CGPoint(x: primary.frame.minX + 40, y: primary.frame.minY + 40)
+    shelf.dismissIfOutside(.mouseMoved, at: outside)
+    try requireAnnotation(shelf.isVisible, "manual reveal remains visible before pointer enters")
+    shelf.dismissIfOutside(.mouseMoved, at: CGPoint(x: shelf.panel!.frame.midX, y: shelf.panel!.frame.midY))
+    shelf.dismissIfOutside(.mouseMoved, at: outside)
+    try requireAnnotation(!shelf.isVisible, "manual reveal dismisses after entering then leaving")
+    shelf.toggle()
+    shelf.dismissIfOutside(.mouseMoved, at: outside)
+    try requireAnnotation(shelf.isVisible, "manual toggle remains visible before pointer enters")
+    shelf.dismissIfOutside(.mouseMoved, at: CGPoint(x: shelf.panel!.frame.midX, y: shelf.panel!.frame.midY))
+    shelf.dismissIfOutside(.mouseMoved, at: outside)
+    try requireAnnotation(!shelf.isVisible, "manual toggle dismisses after entering then leaving")
+    shelf.toggle()
+    shelf.dismissIfOutside(.leftMouseDown, at: outside)
+    try requireAnnotation(!shelf.isVisible, "outside click dismisses manual reveal")
+    shelf.toggle()
+    shelf.isPresentingMenuOrModal = true
+    shelf.dismissIfOutside(.leftMouseDown, at: outside)
+    try requireAnnotation(shelf.isVisible, "menu and modal presentation protects shelf")
+    shelf.isPresentingMenuOrModal = false
+
+    let target = restoredStore.items[2]
+    let adjacent = restoredStore.items[1]
+    guard let row = shelf.cards, let targetWindow = shelf.panel, row.subviews.count >= 3 else {
+        throw AnnotationFailure(check: "third shelf card")
+    }
+    let targetCard = row.subviews[2]
+    let targetPoint = targetCard.convert(CGPoint(x: targetCard.bounds.midX, y: targetCard.bounds.midY), to: nil)
+    for clicks in [1, 2] {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            targetWindow.sendEvent(NSEvent.mouseEvent(with: type, location: targetPoint, modifierFlags: [],
+                timestamp: 0, windowNumber: targetWindow.windowNumber, context: nil, eventNumber: clicks,
+                clickCount: clicks, pressure: 1)!)
+        }
+    }
+    try requireAnnotation(!FileManager.default.fileExists(atPath: target.url.path) &&
+                          FileManager.default.fileExists(atPath: adjacent.url.path) && restored == 1,
+                          "double-clicking the third card restores that item")
+    try requireAnnotation(shelf.add(image, reveal: false) && shelf.itemCount == 5,
+                          "restore shelf size after nonfirst-card double-click")
+
     guard let card = shelf.cards?.subviews.first, let window = shelf.panel else {
         throw AnnotationFailure(check: "shelf cards")
     }
@@ -590,6 +645,43 @@ import MicaCore
     }
     try requireAnnotation(MicaSurface.decodePasteboardImage(from: board)?.img.raw.w == 96 && shelf.itemCount == 5,
                           "clicking a thumbnail copies the original image")
+    let previousAutoCapture = ShelfConfig.shared.autoCapture
+    defer { ShelfConfig.shared.autoCapture = previousAutoCapture }
+    ShelfConfig.shared.autoCapture = true
+    defaults.set(directory.path, forKey: "save_dir")
+    let ocrDelegate = AppDelegate()
+    let ocrShelf = ocrDelegate.ensureShelf() as! ShelfPanelController
+    let ocrPins = ocrDelegate.ensurePinManager()
+    defer { ocrDelegate.shelfOcrPanel?.close(); ocrShelf.close(); ocrPins.closeAll() }
+    let document = try ocrDocumentImage(space: colorSpace)
+    guard let documentImage = MicaSurface.makeCGImage(from: document, colorSpace: colorSpace),
+          ocrShelf.add(documentImage, reveal: false) else {
+        throw AnnotationFailure(check: "save shelf OCR fixture")
+    }
+    let ocrDirectory = directory.appendingPathComponent("Shelf")
+    let ocrURL = try FileManager.default.contentsOfDirectory(at: ocrDirectory, includingPropertiesForKeys: nil)
+        .filter { $0.lastPathComponent.hasPrefix("shelf_") }
+        .max { $0.lastPathComponent < $1.lastPathComponent }
+    guard let ocrURL else { throw AnnotationFailure(check: "shelf OCR card") }
+    let ocrItem = ShelfItem(url: ocrURL, modified: Date())
+    let shelfCount = ocrShelf.itemCount
+    let pinCount = ocrPins.count
+    ocrShelf.recognizeItem(ocrItem)
+    guard let ocrPanel = ocrDelegate.shelfOcrPanel else {
+        throw AnnotationFailure(check: "AppDelegate shelf OCR panel")
+    }
+    let ocrDeadline = ContinuousClock.now + .seconds(16)
+    while !ocrPanel.copyButton.isEnabled && ContinuousClock.now < ocrDeadline {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    try requireAnnotation(ocrPanel.copyButton.isEnabled &&
+                          ocrPanel.editor.string.localizedCaseInsensitiveContains("capture"),
+                          "real shelf OCR result")
+    ocrPanel.close()
+    try requireAnnotation(ocrDelegate.shelfOcrPanel == nil && ocrShelf.itemCount == shelfCount &&
+                          ocrPins.count == pinCount && FileManager.default.fileExists(atPath: ocrURL.path),
+                          "AppDelegate shelf OCR does not create a pin or duplicate card")
+
     guard let region = shelf.triggerRegions.first else { throw AnnotationFailure(check: "active shelf trigger region") }
     try requireAnnotation(shelf.dropPin(image, at: CGPoint(x: region.midX, y: region.midY)) && shelf.itemCount == 6,
                           "drop pin onto top-edge shelf")
@@ -599,7 +691,7 @@ import MicaCore
     let restoredItem = restoredStore.items[0]
     shelf.recognizeItem(restoredItem)
     shelf.restoreItem(restoredItem)
-    try requireAnnotation(restored == 1 && recognized == 1 && shelf.itemCount == 4 &&
+    try requireAnnotation(restored == 2 && recognized == 1 && shelf.itemCount == 4 &&
                           !FileManager.default.fileExists(atPath: restoredItem.url.path),
                           "OCR and successful restore remove exactly one card")
     shelf.toggle()
@@ -613,8 +705,11 @@ import MicaCore
     tracking.mouseEntered(with: event)
     try requireAnnotation(shelf.isVisible && shelf.panel?.frame.maxY == firstZone.minY,
                           "tracking entry opens shelf without a gap")
+    try requireAnnotation(!ShelfEdgeTrigger.acceptsMouseEntry(pressedMouseButtons: 1) &&
+                          ShelfEdgeTrigger.acceptsMouseEntry(pressedMouseButtons: 0),
+                          "pressed mouse buttons suppress trigger entry")
     shelf.toggle()
-    try checkPinShelf(image, directory: directory.appendingPathComponent("pin-actions"), board: board)
+    try await checkPinShelf(image, directory: directory.appendingPathComponent("pin-actions"), board: board)
     if desktop {
         try requireAnnotation(shelf.triggerRegions.count == NSScreen.screens.count,
                               "desktop trigger spans all connected displays")
