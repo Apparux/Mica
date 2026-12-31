@@ -54,13 +54,13 @@ enum TranslateClient {
 #endif
 
     @MainActor static func translate(_ text: String, service: TranslateService, source: String,
-                                     target: String, testKey: String? = nil) async -> TranslateResult {
+                                     target: String, testKey: String? = nil, allowFlip: Bool = true) async -> TranslateResult {
         let began = ContinuousClock.now
         var result = TranslateResult(code: .config, text: "", effectiveSource: source, effectiveTarget: target,
                                      detectedSource: "", retryServiceID: nil, elapsedMilliseconds: 0)
         do {
             try checkLength(text, service: service)
-            let languages = try resolveLanguages(text, source: source, target: target)
+            let languages = try resolveLanguages(text, source: source, target: target, allowFlip: allowFlip)
             result.effectiveSource = languages.source
             result.effectiveTarget = languages.target
             result.detectedSource = languages.detected
@@ -165,7 +165,7 @@ enum TranslateClient {
         }
     }
 
-    @MainActor private static func resolveLanguages(_ text: String, source: String, target: String) throws
+    @MainActor private static func resolveLanguages(_ text: String, source: String, target: String, allowFlip: Bool = true) throws
         -> (source: String, target: String, detected: String) {
         guard TranslateConfig.languages.contains(target), source == "auto" || TranslateConfig.languages.contains(source)
         else { throw TranslateErrorCode.config }
@@ -190,7 +190,7 @@ enum TranslateClient {
                         effectiveSource.withUnsafeMutableBufferPointer { sourceOut in
                             effectiveTarget.withUnsafeMutableBufferPointer { targetOut in
                                 lang_resolve(textPointer.baseAddress!, sourcePointer.baseAddress!,
-                                             targetPointer.baseAddress!, true, uiPointer.baseAddress!,
+                                             targetPointer.baseAddress!, allowFlip, uiPointer.baseAddress!,
                                              sourceOut.baseAddress!, targetOut.baseAddress!, nil, nil)
                                 return sourceOut[0] != 0 && targetOut[0] != 0
                             }

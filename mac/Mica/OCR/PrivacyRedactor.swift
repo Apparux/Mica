@@ -7,6 +7,10 @@ enum PrivacyRedactor {
         let wholeLine = await OcrConfig.shared.privacyWholeLine
         let (ocr, _) = try await OcrXpcClient.shared.recognize(image, space: space)
         try Task.checkCancellation()
+        return try detect(image, ocr: ocr, wholeLine: wholeLine)
+    }
+
+    static func detect(_ image: OwnedImg, ocr: OwnedOcrOut, wholeLine: Bool) throws -> [PrivacyMask] {
         let masks = UnsafeMutablePointer<PrivacyMasks>.allocate(capacity: 1)
         defer { masks.deallocate() }
         var source = image.raw

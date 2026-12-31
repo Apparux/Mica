@@ -1,0 +1,41 @@
+import Foundation
+
+@MainActor enum CliConfig {
+    static var cliCapture: Bool {
+        get { AppConfig.shared.defaults.object(forKey: "cli_capture") as? Bool ?? true }
+        set { AppConfig.shared.defaults.set(newValue, forKey: "cli_capture") }
+    }
+}
+
+enum CliExitCode: Int32, Codable, CaseIterable {
+    case success, failure, usage, notRunning, nothing, hotkey, cancelled, timeout, forbidden
+}
+
+struct CliReply: Codable, Error {
+    let code: CliExitCode
+    let text: String
+    let json: String
+
+    init(_ fields: [String: Any] = [:], text: String = "OK", code: CliExitCode = .success) {
+        self.code = code
+        self.text = text
+        let object = fields.merging(["ok": code == .success]) { previous, _ in previous }
+        json = String(decoding: try! JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]), as: UTF8.self)
+    }
+
+    static func error(_ code: CliExitCode, _ slug: String, _ message: String) -> Self {
+        Self(["code": code.rawValue, "error": slug, "message": message.trimmingCharacters(in: .newlines)],
+             text: message, code: code)
+    }
+
+    static let usage = error(.usage, "usage", "Invalid arguments. See mica help <command>.")
+    static let cancelled = error(.cancelled, "cancelled", "Cancelled")
+    static let timeout = error(.timeout, "timeout", "Timed out")
+    static let forbidden = error(.forbidden, "forbidden", "Noninteractive capture is disabled in AI Agent settings.")
+
+    func finish(json requested: Bool) -> Never {
+        let stream = requested || code == .success ? FileHandle.standardOutput : .standardError
+        stream.write(Data(((requested ? json : text) + "\n").utf8))
+        exit(code.rawValue)
+    }
+}

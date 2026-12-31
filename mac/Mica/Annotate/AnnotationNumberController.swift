@@ -25,12 +25,12 @@ struct AnnotationNumberController {
         return RECT(left: rect.left - x, top: rect.top - y, right: rect.right + x, bottom: rect.bottom + y)
     }
 
-    static func place(_ item: OwnedAnno, drag: POINT?, in limit: RECT, scale: CGFloat) -> Bool {
+    static func place(_ item: OwnedAnno, drag: POINT?, in limit: RECT, scale: CGFloat, label: AnnotationTextRenderer? = nil) -> Bool {
         DrawQueue.assertIsolated()
         let center = item.raw.pt[0], r = item.raw.size
         if item.raw.npt == 1 && !item.appendPoint(POINT()) { return false }
         item.raw.pt[1] = POINT()
-        let empty = box(item, layout: AnnotationTextRenderer(item))
+        let empty = box(item, layout: label ?? AnnotationTextRenderer(item))
         let width = max(empty.right - empty.left, Int32(44 * scale) - 2 * empty.left)
         let height = empty.bottom - empty.top
         let x: Int32, y: Int32
@@ -58,18 +58,19 @@ struct AnnotationNumberController {
         return (x, y, endX, endY)
     }
 
-    static func draw(_ item: OwnedAnno, on target: Surf, editing: Bool) {
+    static func draw(_ item: OwnedAnno, on target: Surf, editing: Bool, label: AnnotationTextRenderer? = nil,
+                     digitInk: UInt32? = nil, background: CGColor? = nil) {
         DrawQueue.assertIsolated()
         let a = item.raw, center = a.pt[0]
         var surf = target
-        let layout = a.npt > 1 ? AnnotationTextRenderer(item) : nil
+        let layout = a.npt > 1 ? label ?? AnnotationTextRenderer(item) : nil
         let frame = layout.map { box(item, layout: $0) }
         let width = ov_num_line_w(a.size)
         if let frame, let line = connector(a, frame) {
             d_line(&surf, line.x, line.y, line.endX, line.endY, width, a.color, 255)
         }
         d_disc(&surf, Float(center.x) + 0.5, Float(center.y) + 0.5, Float(a.size), a.color, 255)
-        AnnotationTextRenderer.drawNumber(item.number, at: center, radius: a.size, color: ov_num_ink(a.color), on: target)
+        AnnotationTextRenderer.drawNumber(item.number, at: center, radius: a.size, color: digitInk ?? ov_num_ink(a.color), on: target)
         guard let layout, let frame else { return }
         AnnotationTextRenderer.composite(frame, on: target) { context in
             let margin = CGFloat(width) / 2
@@ -81,8 +82,8 @@ struct AnnotationNumberController {
             context.setLineWidth(CGFloat(width))
             context.setStrokeColor(AnnotationTextRenderer.ink(a.color))
             context.addPath(path)
-            if item.numberStyle == NUM_STYLE_CARD {
-                context.setFillColor(AnnotationTextRenderer.ink(ov_num_card_bg(layout.color)))
+            if item.numberStyle == NUM_STYLE_CARD || background != nil {
+                context.setFillColor(background ?? AnnotationTextRenderer.ink(ov_num_card_bg(layout.color)))
                 context.drawPath(using: .fillStroke)
                 return
             }

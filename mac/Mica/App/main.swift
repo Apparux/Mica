@@ -1,14 +1,15 @@
 import AppKit
 
 let args = CommandLine.arguments
-#if !MICA_SELF_TEST
-if args.dropFirst().contains(where: { $0.hasPrefix("--") && $0 != "--defaults-suite" && $0 != "--recheck" }) {
-    FileHandle.standardError.write(Data("Unsupported option\n".utf8))
-    exit(64)
-}
-#endif
 
 MainActor.assumeIsolated {
+    if let input = CliEntry.arguments(args) {
+        if let first = input.first, first.hasPrefix("--"), !["--help", "--version"].contains(first) {
+            FileHandle.standardError.write(Data("Unsupported option\n".utf8))
+            exit(64)
+        }
+        CliApplication.run(input)
+    }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     #if MICA_SELF_TEST

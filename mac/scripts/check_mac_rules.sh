@@ -57,7 +57,8 @@ for root, dirs, files in os.walk(".."):
     dirs[:] = kept
 
 tests = ("LegacySelfTests", "AnnotationRegressionChecks", "PinSelfTests", "OcrSelfTests",
-         "ScrollSelfTests", "RecordSelfTests", "QualitySelfTests", "S8ASelfTests", "S8BSelfTests")
+         "ScrollSelfTests", "RecordSelfTests", "QualitySelfTests", "S8ASelfTests", "S8BSelfTests",
+         "S8CSelfTests")
 for name in tests:
     path = Path("Mica/App", name + ".swift")
     lines = path.read_text().strip().splitlines()
@@ -79,7 +80,7 @@ if build.count("-DMICA_SELF_TEST") != 1:
     sys.exit("Mac rules: unexpected self-test define")
 print(f"Self-test isolation OK: {len(tests)} files, release + selftest.noindex")
 
-features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings", "Ruler", "Shelf", "Translate")
+features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings", "Ruler", "Shelf", "Translate", "CLI")
 folders = {p.name for p in Path("Mica").iterdir() if p.is_dir()}
 if folders != set(features) | {"App", "Core", "Resources"}:
     sys.exit(f"Mac rules: unexpected Mica folders: {sorted(folders)}")

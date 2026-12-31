@@ -21,7 +21,7 @@ struct AnnotationTextRenderer {
                   color: number ? item.numberTextColor ?? item.raw.color : item.raw.color)
     }
 
-    private init(text: String, pixelSize: CGFloat, name: String, style: Int32, color: UInt32) {
+    init(text: String, pixelSize: CGFloat, name: String, style: Int32, color: UInt32) {
         let base = name.isEmpty ? CTFontCreateUIFontForLanguage(.system, pixelSize, nil)! :
             CTFontCreateWithName(name as CFString, pixelSize, nil)
         let weight = style & OwnedAnno.bold == 0 ? base :

@@ -19,10 +19,10 @@ final class OwnedImg {
         }
     }
 
-    func withSurf<R>(ox: Int32 = 0, oy: Int32 = 0, _ body: (inout Surf) -> R) -> R {
+    func withSurf<R>(ox: Int32 = 0, oy: Int32 = 0, _ body: (inout Surf) throws -> R) rethrows -> R {
         DrawQueue.assertIsolated()
         // surf_img sets the pixel stride and half-open clip in world coordinates.
         var surf = surf_img(&raw, ox, oy)
-        return withExtendedLifetime(self) { body(&surf) }
+        return try withExtendedLifetime(self) { try body(&surf) }
     }
 }

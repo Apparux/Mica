@@ -306,7 +306,7 @@ enum MicaSurface {
         return abs(raw - rounded) < 0.08 ? rounded : raw
     }
 
-    private static func decodeImageSource(_ source: CGImageSource?,
+    static func decodeImageSource(_ source: CGImageSource?,
                                           companionTIFFData: Data? = nil,
                                           fallbackLogicalSize: CGSize? = nil)
         -> (img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat)? {
