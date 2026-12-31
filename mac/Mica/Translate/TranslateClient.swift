@@ -2,16 +2,6 @@ import CryptoKit
 import Foundation
 import MicaCore
 
-struct TranslateResult {
-    var code: TranslateErrorCode
-    var text: String
-    var effectiveSource: String
-    var effectiveTarget: String
-    var detectedSource: String
-    var retryServiceID: Int?
-    var elapsedMilliseconds: Double
-}
-
 private final class TranslateNoRedirect: NSObject, URLSessionTaskDelegate {
     private let lock = NSLock()
     private var rejectedRedirect = false

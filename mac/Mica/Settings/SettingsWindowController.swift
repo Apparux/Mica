@@ -129,6 +129,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case ocr = "TAB_OCR"
         case record = "P_RECORD"
         case hotkeys = "TAB_HOTKEYS"
+        case translate = "TR_TRANSLATE"
 
         @MainActor var label: String {
             let text = L10n.tr(rawValue)
@@ -147,6 +148,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             case .ocr: return "text.viewfinder"
             case .record: return "record.circle"
             case .hotkeys: return "keyboard"
+            case .translate: return "character.book.closed"
             }
         }
     }
@@ -159,6 +161,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
     var onRecording: ((Bool) -> Void)?
     var conflict: ((HotkeyAction) -> Bool)?
+    var translateStore: TranslateSettingsProviding?
 
     init() {
         let panel = SettingsWindow(contentRect: .zero, styleMask: [.closable], backing: .buffered, defer: true)
@@ -337,6 +340,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             keys.conflict = conflict
             keys.refresh()
             page = keys
+        case .translate:
+            page = TranslateSettingsView(store: translateStore) { [weak self] in self?.select(.hotkeys) }
         }
         page.finish()
         if sidebarBackground.superview == nil {
@@ -403,9 +408,11 @@ class SettingsPage: NSStackView {
         func controls(_ view: NSView) -> [NSView] {
             if let stack = view as? NSStackView { return stack.arrangedSubviews.flatMap(controls) }
             if let scroll = view as? NSScrollView, let table = scroll.documentView as? NSTableView { return [table] }
+            if let scroll = view as? NSScrollView, let text = scroll.documentView as? NSTextView { return [text] }
             if let button = view as? NSButton, button.refusesFirstResponder { return [] }
             if view is NSButton || view is NSSlider || view is SwatchView ||
-               (view as? NSTextField)?.acceptsFirstResponder == true { return [view] }
+               (view as? NSTextField)?.acceptsFirstResponder == true ||
+               (view as? NSTextView)?.acceptsFirstResponder == true { return [view] }
             return []
         }
         return controls(self)

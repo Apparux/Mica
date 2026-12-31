@@ -62,6 +62,20 @@ struct TranslatePreferences: Codable, Equatable {
     }
 }
 
+struct TranslateResult {
+    var code: TranslateErrorCode
+    var text: String
+    var effectiveSource: String
+    var effectiveTarget: String
+    var detectedSource: String
+    var retryServiceID: Int?
+    var elapsedMilliseconds: Double
+}
+
+enum TranslateSettingsError: Error {
+    case keychain
+}
+
 struct TranslateOcrLine: Equatable {
     var text: String
     var bounds: CGRect
@@ -81,6 +95,18 @@ protocol OcrEngineProvider {
 
 protocol ParagraphGrouper {
     func group(_ lines: [TranslateOcrLine]) throws -> [TranslateParagraph]
+}
+
+@MainActor protocol TranslateSettingsProviding: AnyObject {
+    var preferences: TranslatePreferences { get }
+    func service(_ id: Int) -> TranslateService?
+    func save(_ service: TranslateService) throws
+    func delete(_ id: Int) throws
+    func setDefault(serviceID: Int, source: String, target: String) throws
+    func saveKey(_ secret: String, serviceID: Int, clear: Bool) throws
+    func hasSavedKey(serviceID: Int) -> Bool
+    func currentTargetLanguage() -> String
+    func translate(_ text: String, service: TranslateService, source: String, target: String) async -> TranslateResult
 }
 
 @MainActor final class TranslateConfig {

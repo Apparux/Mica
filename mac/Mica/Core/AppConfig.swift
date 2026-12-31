@@ -27,6 +27,7 @@ extension Notification.Name {
             "ocr_hotkey": "none", "ocr_copy_hotkey": "none",
             "pin_hotkey": "Ctrl+Alt+P", "toggle_hotkey": "none", "through_hotkey": "none",
             "record_hotkey": "none", "shelf_toggle_hotkey": "none", "shelf_add_hotkey": "none",
+            "translate_hotkey": "none", "translate_clipboard_hotkey": "none", "translate_capture_hotkey": "none",
             "hotkeys_warned": "", "block_fullscreen": false,
             "save_dir": "", "last_dir": "", "also_save": false,
             "file_name": "Mica_yyyy-MM-dd_HH-mm-ss", "app_name": false, "app_title": 0,

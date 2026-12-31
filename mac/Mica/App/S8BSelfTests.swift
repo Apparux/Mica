@@ -1,5 +1,6 @@
 #if MICA_SELF_TEST
 import AppKit
+import Carbon
 import CryptoKit
 import Foundation
 
@@ -73,6 +74,23 @@ private final class TranslateURLProtocol: URLProtocol {
             data.append(contentsOf: bytes[..<count])
         }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+private final class TranslateRequestCounter {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() {
+        lock.lock()
+        count += 1
+        lock.unlock()
+    }
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
     }
 }
 
@@ -229,5 +247,183 @@ private final class TranslateURLProtocol: URLProtocol {
     try requireAnnotation(TranslateKeychain.delete(serviceID: 19) && TranslateKeychain.load(serviceID: 19) == nil,
                           "suite-isolated Keychain delete")
     print("S8B1_SELF_TEST_OK: 7 protocol variants, signatures, parse, cancellation, 3xx, response cap, Keychain isolation")
+}
+
+@MainActor private func waitForTranslation(_ controller: TranslateWindowController) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while controller.isTranslating {
+        try requireAnnotation(.now < deadline, "translation UI completion")
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+@MainActor func checkS8B2(suite: String) async throws {
+    let oldProtocol = TranslateClient.testProtocolClass
+    defer { TranslateClient.testProtocolClass = oldProtocol }
+    TranslateClient.testProtocolClass = TranslateURLProtocol.self
+    let config = AppConfig.shared
+    let previousLanguage = config.lang
+    let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("mica-s8b-tests", isDirectory: true)
+        .appendingPathComponent("settings-\(suite)", isDirectory: true)
+    try? FileManager.default.removeItem(at: root)
+    defer {
+        config.lang = previousLanguage
+        try? FileManager.default.removeItem(at: root)
+    }
+    let store = TranslateStore(root: root)
+    try requireAnnotation(TranslateKeychain.usesIsolatedMemory && store.preferences.defaultServiceID == 18,
+                          "S8B2 isolated settings store and Keychain")
+
+    let settings = TranslateSettingsView(store: store, onHotkeys: {})
+    try settings.createService(kind: .httpJSON)
+    let customID = store.preferences.services.first { $0.kind == .httpJSON }?.id
+    try requireAnnotation(customID != nil && store.service(customID!)?.name == "HTTP JSON", "HTTP service creation")
+    try store.saveKey("s8b2-secret", serviceID: customID!, clear: false)
+    settings.selectService(customID!)
+    try settings.saveCurrent()
+    try requireAnnotation(store.hasSavedKey(serviceID: customID!), "blank key retains stored secret")
+    try settings.duplicateCurrent()
+    let copiedID = store.preferences.services.first { $0.id != customID! && TranslateServiceID.custom.contains($0.id) }?.id
+    try requireAnnotation(copiedID != nil && !store.hasSavedKey(serviceID: copiedID!), "duplicate omits saved key")
+    try store.saveKey("s8b2-delete-secret", serviceID: copiedID!, clear: false)
+    settings.selectService(copiedID!)
+    try settings.deleteCurrent()
+    try requireAnnotation(store.service(copiedID!) == nil && !store.hasSavedKey(serviceID: copiedID!), "delete removes service and key")
+    settings.selectService(18)
+    try settings.setDefaultCurrent()
+    try requireAnnotation(store.preferences.defaultServiceID == 18, "default service selection")
+
+    TranslateURLProtocol.configure { request in
+        .init(status: 200, body: Data("{\"translatedText\":\"你好\"}".utf8), redirect: nil, delay: 0)
+    }
+    settings.selectService(customID!)
+    let tested = try await settings.testCurrent()
+    try requireAnnotation(tested?.code == .ok && tested?.text == "你好" &&
+                          TranslateURLProtocol.lastBody.contains("Hello, world!") &&
+                          TranslateURLProtocol.lastBody.contains("en") && TranslateURLProtocol.lastBody.contains("zh-CN"),
+                          "service test sends Hello, world! en to zh-CN")
+
+    let controller = TranslateWindowController(store: store)
+    defer { controller.close() }
+    try requireAnnotation(controller.selectedServiceID == 18 && controller.serviceIDs == [18, 0, 19, 20, 21, customID!],
+                          "service ordering and default selection")
+    TranslateURLProtocol.configure { _ in
+        .init(status: 200, body: Data("{\"choices\":[{\"message\":{\"content\":\"late result\"}}]}".utf8),
+              redirect: nil, delay: 0.3)
+    }
+    controller.setOriginalText("first input")
+    controller.setLanguage(source: "en", target: "zh-CN")
+    controller.translateNow()
+    try await Task.sleep(for: .milliseconds(25))
+    controller.setOriginalText("edited input")
+    try requireAnnotation(!controller.isTranslating && controller.resultText.isEmpty, "input edit cancels and clears")
+    try await Task.sleep(for: .milliseconds(350))
+    try requireAnnotation(controller.resultText.isEmpty, "cancelled result cannot overwrite edited input")
+
+    controller.translateNow()
+    try await Task.sleep(for: .milliseconds(25))
+    controller.setLanguage(source: "ja", target: "en")
+    try requireAnnotation(!controller.isTranslating && controller.resultText.isEmpty, "language edit cancels and clears")
+    try await Task.sleep(for: .milliseconds(350))
+    try requireAnnotation(controller.resultText.isEmpty, "cancelled result cannot overwrite changed languages")
+
+    controller.setOriginalText("cancel button")
+    TranslateURLProtocol.configure { _ in
+        .init(status: 200, body: Data("{\"choices\":[{\"message\":{\"content\":\"late result\"}}]}".utf8),
+              redirect: nil, delay: 0.3)
+    }
+    controller.translateNow()
+    try await Task.sleep(for: .milliseconds(25))
+    controller.cancelTranslation()
+    try requireAnnotation(!controller.isTranslating && controller.resultText.isEmpty, "cancel button stops request")
+    try await Task.sleep(for: .milliseconds(350))
+    try requireAnnotation(controller.resultText.isEmpty, "cancelled request cannot restore a result")
+
+    let requestCount = TranslateRequestCounter()
+    TranslateURLProtocol.configure { request in
+        requestCount.increment()
+        if request.url?.host == "index-translate.bilibili.com" {
+            return .init(status: 503, body: Data(), redirect: nil, delay: 0)
+        }
+        return .init(status: 200, body: Data("[[[\"translated\",\"Hello\"]]]".utf8), redirect: nil, delay: 0)
+    }
+    controller.setOriginalText("Hello")
+    controller.setLanguage(source: "en", target: "zh-CN")
+    controller.selectService(18)
+    controller.translateNow()
+    try await waitForTranslation(controller)
+    let failedRequests = requestCount.value
+    try requireAnnotation(failedRequests == 1 && controller.resultText.isEmpty &&
+                          controller.selectedServiceID == 18 && controller.retryServiceID == 0,
+                          "failed translation remains visible and offers explicit retry")
+    controller.retryWithSuggestedService()
+    try await waitForTranslation(controller)
+    let retriedRequests = requestCount.value
+    try requireAnnotation(retriedRequests == 2 && controller.selectedServiceID == 0 &&
+                          controller.resultText == "translated", "one-click Index to Google retry")
+
+    TranslateURLProtocol.configure { _ in
+        .init(status: 200, body: Data("{\"choices\":[{\"message\":{\"content\":\"keyboard result\"}}]}".utf8),
+              redirect: nil, delay: 0)
+    }
+    controller.setOriginalText("keyboard submit")
+    controller.selectService(18)
+    let commandReturn = qualityKey(controller.window!, kVK_Return, .command)
+    try requireAnnotation(controller.window!.performKeyEquivalent(with: commandReturn) && controller.isTranslating,
+                          "Command Return submits a translation")
+    try await waitForTranslation(controller)
+    try requireAnnotation(controller.resultText == "keyboard result", "Command Return result")
+
+    try requireAnnotation([HotkeyAction.translate, .translateClipboard, .translateCapture].allSatisfy {
+        config[$0] == "none"
+    }, "translation hotkeys default to none")
+    let delegate = AppDelegate()
+    delegate.menuNeedsUpdate(delegate.statusMenu)
+    for key in ["TR_TRANSLATE", "TR_CLIPBOARD", "TR_CAPTURE"] {
+        guard let item = delegate.statusMenu.items.first(where: { $0.title == L10n.tr(key) }) else {
+            throw AnnotationFailure(check: "translation menu entry \(key)")
+        }
+        try requireAnnotation(item.target === delegate && item.action != nil, "translation menu action \(key)")
+    }
+
+    let settingsWindow = SettingsWindowController()
+    settingsWindow.translateStore = store
+    defer { settingsWindow.close() }
+    settingsWindow.present(.translate)
+    let window = settingsWindow.window!
+    for language in L10n.languages {
+        config.lang = language
+        settingsWindow.select(.translate)
+        window.layoutIfNeeded()
+        try checkSidebar(settingsWindow)
+        guard let page = window.contentView as? TranslateSettingsView else {
+            throw AnnotationFailure(check: "translate settings page \(language)")
+        }
+        func verifyBounds(_ view: NSView) throws {
+            guard !view.isHidden else { return }
+            if view !== page {
+                try requireAnnotation(page.bounds.insetBy(dx: -1.5, dy: -1.5).contains(view.convert(view.bounds, to: page)),
+                                      "translate page overflow \(language) \(type(of: view))")
+            }
+            if let field = view as? NSTextField, field.usesSingleLineMode || field.maximumNumberOfLines == 1 {
+                let font = field.font ?? .systemFont(ofSize: 13)
+                let needed = ceil((field.stringValue as NSString).size(withAttributes: [.font: font]).width)
+                try requireAnnotation(field.bounds.width + 4 >= needed, "translate label clipped \(language) \(field.stringValue)")
+            }
+            if let button = view as? NSButton, !button.title.isEmpty {
+                let font = button.font ?? .systemFont(ofSize: 13)
+                let needed = ceil((button.title as NSString).size(withAttributes: [.font: font]).width)
+                try requireAnnotation(button.bounds.width + 4 >= needed, "translate button clipped \(language) \(button.title)")
+            }
+            for child in view.subviews { try verifyBounds(child) }
+        }
+        try verifyBounds(page)
+        try requireAnnotation(window.title == L10n.tr("TR_TRANSLATE") && settingsWindow.sidebar.numberOfRows == 10,
+                              "localized translate tab \(language)")
+        print("PASS 10 preference pages, translation controls fit \(language)")
+    }
+    try store.delete(18)
+    try requireAnnotation(store.preferences.defaultServiceID == -1, "deleting selected default leaves no default")
+    print("S8B2_SELF_TEST_OK: window cancellation, explicit retry, CRUD, Keychain isolation, 10 pages x 8 languages")
 }
 #endif

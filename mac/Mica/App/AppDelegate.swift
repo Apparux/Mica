@@ -9,6 +9,9 @@ import AppKit
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private lazy var screenshot = NSMenuItem()
     private lazy var recognize = NSMenuItem()
+    private lazy var translate = NSMenuItem()
+    private lazy var translateClipboard = NSMenuItem()
+    private lazy var translateCapture = NSMenuItem()
     private lazy var privacy = NSMenuItem()
     private lazy var quick = NSMenuItem()
     private lazy var delay = NSMenuItem()
@@ -35,6 +38,7 @@ import AppKit
     private lazy var update = NSMenuItem()
     private lazy var about = NSMenuItem()
     private(set) var settings: SettingsWindowController?
+    private(set) var translateWindow: TranslateWindowController?
     private(set) var updateCheckTask: Task<Void, Never>?
     private(set) var updateNotice: UpdateNoticePanel?
     private var updateState = UpdateState.idle {
@@ -211,6 +215,7 @@ import AppKit
         updateCheckTask?.cancel()
         updateCheckTask = nil
         updateNotice?.close()
+        translateWindow?.close()
         pendingRuler?.cancel()
         edges?.close()
         cross?.close()
@@ -227,6 +232,12 @@ import AppKit
             entry.action = #selector(menuCapture(_:))
             entry.representedObject = action
         }
+        translate.target = self
+        translate.action = #selector(menuTranslate)
+        translateClipboard.target = self
+        translateClipboard.action = #selector(menuTranslateClipboard)
+        translateCapture.target = self
+        translateCapture.action = #selector(menuTranslateCapture)
         pauseRecord.target = self
         pauseRecord.action = #selector(togglePause)
         endRecord.target = self
@@ -261,7 +272,8 @@ import AppKit
         about.action = #selector(showAbout)
         quit.action = #selector(NSApplication.terminate(_:))
         quit.keyEquivalent = "q"
-        menu.items = [screenshot, recognize, quick, delay, privacy, picker, record, pauseRecord, endRecord,
+        menu.items = [screenshot, recognize, translate, translateClipboard, translateCapture,
+                      quick, delay, privacy, picker, record, pauseRecord, endRecord,
                       pin, restorePins, pinsGroup, .separator(), screenRuler, edgeRuler, crosshair,
                       .separator(), shelfToggle, shelfAdd, .separator(), permission, disable, preferences,
                       update, about, .separator(), quit]
@@ -321,7 +333,8 @@ import AppKit
     @objc private func refreshMenu() {
         item.button?.setAccessibilityHelp(L10n.tr("TAGLINE"))
         let state = coordinator.recording?.state
-        for item in [screenshot, recognize, quick, delay, privacy, picker, pin, preferences, record, screenRuler,
+        for item in [screenshot, recognize, translate, translateClipboard, translateCapture, quick, delay,
+                     privacy, picker, pin, preferences, record, screenRuler,
                      edgeRuler, crosshair, shelfToggle, shelfAdd] {
             item.isHidden = coordinator.isScrollActive || state != nil
         }
@@ -333,6 +346,9 @@ import AppKit
         privacy.title = L10n.tr("PRIVACY_CAPTURE")
         screenshot.title = title("M_CAPTURE", for: .capture)
         recognize.title = title("SC_OCR", for: .ocr)
+        translate.title = title("TR_TRANSLATE", for: .translate)
+        translateClipboard.title = title("TR_CLIPBOARD", for: .translateClipboard)
+        translateCapture.title = title("TR_CAPTURE", for: .translateCapture)
         quick.title = title("H_QUICK", for: .quickCapture)
         picker.title = title("P_PICKER", for: .colorPicker)
         screenRuler.title = L10n.tr("SC_RULER")
@@ -495,6 +511,7 @@ import AppKit
             return
         }
         let controller = SettingsWindowController()
+        controller.translateStore = TranslateStore.shared
         controller.onClose = { [weak self] in self?.settings = nil }
         controller.updateState = updateState
         controller.onCheck = { [weak self] in self?.checkUpdates(automatic: false) }
@@ -690,6 +707,30 @@ import AppKit
         }
     }
 
+    @objc private func menuTranslate() { presentTranslationWindow() }
+
+    @objc private func menuTranslateClipboard() {
+        let text = NSPasteboard.general.string(forType: .string)
+        presentTranslationWindow(prefill: text ?? "", clipboardUnavailable: text?.isEmpty != false)
+    }
+
+    @objc private func menuTranslateCapture() {
+        guard PermissionState.granted else { return showGuide() }
+        coordinator.startCapture()
+    }
+
+    private func presentTranslationWindow(prefill: String? = nil, clipboardUnavailable: Bool = false) {
+        if translateWindow == nil {
+            let controller = TranslateWindowController(store: TranslateStore.shared)
+            controller.onClose = { [weak self, weak controller] in
+                if self?.translateWindow === controller { self?.translateWindow = nil }
+            }
+            controller.onOpenSettings = { [weak self] in self?.presentSettings(.translate) }
+            translateWindow = controller
+        }
+        translateWindow?.present(prefill: prefill, clipboardUnavailable: clipboardUnavailable)
+    }
+
     @objc private func menuCapture(_ sender: NSMenuItem) {
         let action = sender.representedObject as! HotkeyAction
         let seconds = sender.tag
@@ -703,6 +744,15 @@ import AppKit
             return
         }
         switch action {
+        case .translate:
+            presentTranslationWindow()
+            return
+        case .translateClipboard:
+            menuTranslateClipboard()
+            return
+        case .translateCapture:
+            menuTranslateCapture()
+            return
         case .shelfToggle:
             guard shelfConfig.enabled else { return }
             ensureShelf().toggle()
@@ -740,7 +790,8 @@ import AppKit
         case .ocr: coordinator.performOnSelection(.ocrPanel)
         case .ocrCopy: coordinator.performOnSelection(.ocrCopy)
         case .record: coordinator.toggleRecording()
-        case .pin, .togglePins, .pinThrough, .shelfToggle, .shelfAdd: break
+        case .pin, .togglePins, .pinThrough, .shelfToggle, .shelfAdd,
+             .translate, .translateClipboard, .translateCapture: break
         }
     }
 

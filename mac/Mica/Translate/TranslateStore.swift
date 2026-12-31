@@ -1,6 +1,6 @@
 import Foundation
 
-@MainActor final class TranslateStore {
+@MainActor final class TranslateStore: TranslateSettingsProviding {
     static let shared = TranslateStore()
     private(set) var preferences: TranslatePreferences
     private let fileURL: URL
@@ -43,6 +43,22 @@ import Foundation
         preferences.sourceLanguage = source
         preferences.targetLanguage = target
         try persist()
+    }
+
+    func saveKey(_ secret: String, serviceID: Int, clear: Bool) throws {
+        let saved = clear ? TranslateKeychain.delete(serviceID: serviceID)
+            : secret.isEmpty || TranslateKeychain.save(secret, serviceID: serviceID)
+        guard saved else { throw TranslateSettingsError.keychain }
+    }
+
+    func hasSavedKey(serviceID: Int) -> Bool {
+        TranslateKeychain.load(serviceID: serviceID) != nil
+    }
+
+    func currentTargetLanguage() -> String { Self.currentTargetLanguage() }
+
+    func translate(_ text: String, service: TranslateService, source: String, target: String) async -> TranslateResult {
+        await TranslateClient.translate(text, service: service, source: source, target: target)
     }
 
     func persist() throws {

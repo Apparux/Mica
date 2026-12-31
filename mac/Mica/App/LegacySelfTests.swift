@@ -18,15 +18,15 @@ import MicaCore
         for key in ["mac_onboarding_shown", "theme", "lang", "hotkey", "copy_hotkey", "quick_hotkey",
                     "delay_hotkey", "pick_hotkey", "ocr_hotkey", "ocr_copy_hotkey", "pin_hotkey",
                     "toggle_hotkey", "through_hotkey", "record_hotkey", "shelf_toggle_hotkey", "shelf_add_hotkey",
-                    "hotkeys_warned"] {
+                    "translate_hotkey", "translate_clipboard_hotkey", "translate_capture_hotkey", "hotkeys_warned"] {
             defaults.set(saved?[key], forKey: key)
         }
     }
     try expect(config.lang == "auto" && config.theme == "auto" && !config.onboardingShown, "first launch")
     try expect(config.hotkeysWarned.isEmpty && !config.blockFullscreen, "hotkey defaults")
     try expect(HotkeyAction.allCases.map { config[$0] } ==
-               ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none", "none", "none", "none"],
-               "thirteen bindings")
+               ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none", "none", "none", "none", "none", "none", "none"],
+               "sixteen bindings")
     try expect(defaults.string(forKey: "file_name") == "Mica_yyyy-MM-dd_HH-mm-ss" &&
                defaults.string(forKey: "last_dir") == "" && defaults.string(forKey: "save_dir") == "" &&
                defaults.integer(forKey: "app_title") == 0 && defaults.integer(forKey: "capture_delay") == 3 &&
@@ -2459,7 +2459,7 @@ func fnv1a64(_ image: OwnedImg) -> UInt64 {
     win.cancelOperation(nil)
     try requireAnnotation(!win.isVisible && win.contentView == nil, "settings Escape teardown")
     print("PASS annotation settings 3 Mac tooltips × 8 languages")
-    print("PASS 9 preference pages × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
+    print("PASS 10 preference pages × 8 languages zero clipping, dual palettes 1..12 CRUD/drag/reset, Shift+Cmd+B/Shift+Ctrl+B and Built-in shortcuts")
 }
 
 private extension AnnotationSettingsView.SwatchCanvasView {
@@ -2478,7 +2478,7 @@ private extension AnnotationSettingsView.SwatchCanvasView {
 
 @MainActor func checkSettingsLayout(_ settings: SettingsWindowController) throws -> NSWindow {
     try requireAnnotation(SettingsWindowController.Tab.allCases == [.general, .capture, .annotation, .toolbar, .beautify,
-                                                                     .pin, .ocr, .record, .hotkeys], "nine preference pages")
+                                                                     .pin, .ocr, .record, .hotkeys, .translate], "ten preference pages")
     settings.present(.general)
     guard let win = settings.window else { throw AnnotationFailure(check: "settings window") }
 
@@ -3097,7 +3097,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
 @MainActor func runSelfTests(_ app: NSApplication) {
     if let index = args.firstIndex(of: "--self-test") {
         let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c",
-                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1"]
+                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
@@ -3109,7 +3109,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
                 print("S4D_SELF_TEST_OK")
                 exit(0)
             }
-            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1"].contains(test) {
+            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2"].contains(test) {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
@@ -3118,6 +3118,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
                         if test == "s8a3" { try await checkS8A3(suite: suite, desktop: desktop) }
                         if test == "s8a" { try await checkS8A(suite: suite, desktop: desktop) }
                         if test == "s8b1" { try await checkS8B1(suite: suite) }
+                        if test == "s8b2" { try await checkS8B2(suite: suite) }
                         if test == "s7a" { try await checkS7A(suite: suite) }
                         if test == "s7b" { try await checkS7B(suite: suite) }
                         if test == "s7c" { try checkS7C(suite: suite) }

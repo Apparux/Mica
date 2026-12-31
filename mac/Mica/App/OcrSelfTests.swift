@@ -132,7 +132,8 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     try requireAnnotation(HotkeyAction.allCases.map(\.rawValue) ==
                           ["hotkey", "copy_hotkey", "quick_hotkey", "delay_hotkey", "pick_hotkey",
                            "ocr_hotkey", "ocr_copy_hotkey", "pin_hotkey", "toggle_hotkey", "through_hotkey", "record_hotkey",
-                           "shelf_toggle_hotkey", "shelf_add_hotkey"], "thirteen hotkey actions")
+                           "shelf_toggle_hotkey", "shelf_add_hotkey", "translate_hotkey", "translate_clipboard_hotkey",
+                           "translate_capture_hotkey"], "sixteen hotkey actions")
 
     let settings = SettingsWindowController()
     defer { settings.close() }
@@ -171,7 +172,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
         try requireAnnotation(page.captureOption.state == .on && page.pinOption.state == .on &&
                               page.qrOption.state == .on && page.privacyRange.indexOfSelectedItem == 0,
                               "OCR defaults \(language)")
-        print("PASS nine preference pages, OCR page bounds and localized labels \(language)")
+        print("PASS ten preference pages, OCR page bounds and localized labels \(language)")
     }
 
     config.lang = "zh-Hans"
@@ -204,8 +205,8 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     for action in HotkeyAction.allCases { config[action] = "Cmd+R" }
     hotkeys.resetPage()
     try requireAnnotation(HotkeyAction.allCases.map { config[$0] } ==
-                          ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none", "none", "none", "none"],
-                          "thirteen hotkey reset defaults")
+                          ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none", "none", "none", "none", "none", "none", "none"],
+                          "sixteen hotkey reset defaults")
 
     let builtIn = HotkeysSettingsView.builtInShortcuts()
     for key in ["⌘O", "⇧⌘C", "⇧⌘O", "⌘A"] {

@@ -15,6 +15,9 @@ enum HotkeyAction: String, CaseIterable {
     case record = "record_hotkey"
     case shelfToggle = "shelf_toggle_hotkey"
     case shelfAdd = "shelf_add_hotkey"
+    case translate = "translate_hotkey"
+    case translateClipboard = "translate_clipboard_hotkey"
+    case translateCapture = "translate_capture_hotkey"
 }
 
 struct HotkeyBinding: Hashable {
