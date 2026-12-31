@@ -55,7 +55,7 @@ for root, dirs, files in os.walk(".."):
     dirs[:] = kept
 
 tests = ("LegacySelfTests", "AnnotationRegressionChecks", "PinSelfTests", "OcrSelfTests",
-         "ScrollSelfTests", "RecordSelfTests", "QualitySelfTests", "S8ASelfTests")
+         "ScrollSelfTests", "RecordSelfTests", "QualitySelfTests", "S8ASelfTests", "S8BSelfTests")
 for name in tests:
     path = Path("Mica/App", name + ".swift")
     lines = path.read_text().strip().splitlines()
@@ -77,7 +77,7 @@ if build.count("-DMICA_SELF_TEST") != 1:
     sys.exit("Mac rules: unexpected self-test define")
 print(f"Self-test isolation OK: {len(tests)} files, release + selftest.noindex")
 
-features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings", "Ruler", "Shelf")
+features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings", "Ruler", "Shelf", "Translate")
 folders = {p.name for p in Path("Mica").iterdir() if p.is_dir()}
 if folders != set(features) | {"App", "Core", "Resources"}:
     sys.exit(f"Mac rules: unexpected Mica folders: {sorted(folders)}")
@@ -141,6 +141,17 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["swiftc", "-typecheck", *flags, "-I", tmp, "-I", "../src/shared",
                         *core, *feature_sources], check=True)
         print(f"Typecheck OK: Core + {feature}")
+translate_sources = "\n".join(path.read_text(encoding="utf-8") for path in Path("Mica/Translate").rglob("*.swift"))
+if re.search(r"(?:UserDefaults|defaults)\.(?:set|setValue)\([^\n]*(?:secret|apiKey|api_key|password)", translate_sources, re.I):
+    sys.exit("Mac rules: translation secret written to UserDefaults")
+if re.search(r"(?:JSONEncoder|JSONSerialization)[^\n]*(?:secret|apiKey|api_key|password)", translate_sources, re.I):
+    sys.exit("Mac rules: translation secret written to JSON")
+client = Path("Mica/Translate/TranslateClient.swift").read_text(encoding="utf-8")
+if "NoRedirect" not in client or "completionHandler(nil)" not in client:
+    sys.exit("Mac rules: translation client must reject automatic redirects")
+if "httpShouldSetCookies = false" not in client or "urlCredentialStorage = nil" not in client:
+    sys.exit("Mac rules: translation session must disable cookies and credential storage")
+print("Translation security OK: no plaintext secret persistence, ephemeral credentials, redirects rejected")
 PY
 while IFS= read -r -d '' file; do
     if [[ $(plutil -extract 'com\.apple\.security\.app-sandbox' raw "$file" 2>/dev/null) == true ]]; then

@@ -30,7 +30,8 @@ let package = Package(
                 .linkedFramework("ServiceManagement"), .linkedFramework("IOSurface"),
                 .linkedFramework("CoreText"), .linkedFramework("ApplicationServices"),
                 .linkedFramework("AVFoundation"), .linkedFramework("CoreMedia"),
-                .linkedFramework("AudioToolbox")
+                .linkedFramework("AudioToolbox"), .linkedFramework("Security"),
+                .linkedFramework("CryptoKit")
             ]
         ),
         .executableTarget(
