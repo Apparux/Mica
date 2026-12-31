@@ -5,14 +5,6 @@ import MicaCore
 struct AnnotationRenderer {
     let scale: CGFloat
 
-    static func copy(_ rect: RECT, from source: Surf, to destination: Surf) {
-        var source = source, destination = destination
-        let bytes = Int(rect.right - rect.left) * 4
-        for y in rect.top..<rect.bottom {
-            memcpy(surf_at(&destination, rect.left, y), surf_at(&source, rect.left, y), bytes)
-        }
-    }
-
     static func box(_ a: OvAnno) -> RECT {
         rect_corners(a.pt[0], a.pt[Int(a.npt) - 1])
     }

@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-enum OverlayMode { case selection, copyOnSelect, colorPicker }
+enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
 
 @MainActor final class OverlaySessionController: NSObject {
     private typealias Edges = AnnotationEdges
@@ -24,6 +24,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     private var drag: Drag?
     private var pointer = CGPoint.zero
     private var warpedPosition: CGPoint?
+    private var pendingSnap: DispatchWorkItem?
+    private var sessionSerial = 0
+    var makeRuler: (() -> RulerSessionControlling)!
+    private(set) var ruler: RulerSessionControlling?
     private(set) var snapSession: OverlaySnapSession?
     private var mode = OverlayMode.selection
     private(set) var pendingSelectionAction: AnnotationAction?
@@ -77,9 +81,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if handler != nil || monitor != nil || escapeHotKeyRef != nil || !snapshots.isEmpty {
             resetSession()
         }
+        sessionSerial += 1
         self.geometry = geometry
         self.desktop = desktop
         self.mode = mode
+        if mode == .ruler { ruler = makeRuler() }
         toolbar = ToolbarConfig(defaults: AppConfig.shared.defaults).snapshot()
         pendingSelectionAction = action
         shiftDown = NSEvent.modifierFlags.contains(.shift)
@@ -126,6 +132,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     private func resetSession() {
+        sessionSerial += 1
         suspendEscapeHotKey()
         if modal { NSApp.abortModal() }
         modal = false
@@ -134,8 +141,12 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        pendingSnap?.cancel()
+        pendingSnap = nil
         snapSession?.stop()
         snapSession = nil
+        ruler?.teardown()
+        ruler = nil
         let hadEditor = editor != nil
         if hadEditor { discardEditor() }
         for panel in panels.values { panel.park() }
@@ -175,7 +186,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             liveArea = nil
             ocrArea = nil
         }
-        panel(for: snapshot.displayID).mount(snapshot, session: self)
+        let panel = panel(for: snapshot.displayID)
+        panel.mount(snapshot, session: self)
+        if let ruler {
+            ruler.mount(snapshot, in: panel.canvas)
+            focus()
+            return
+        }
         render()
         focus()
         guard mode != .colorPicker else { return }
@@ -184,8 +201,12 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             return
         }
         // ScreenCapturer flushes the cursor panel before returning to the main queue.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.snapshots.isEmpty, self.mode != .colorPicker, self.snapSession == nil else { return }
+        guard pendingSnap == nil else { return }
+        let serial = sessionSerial
+        let start = DispatchWorkItem { [weak self] in
+            guard let self, self.sessionSerial == serial else { return }
+            self.pendingSnap = nil
+            guard !self.snapshots.isEmpty, self.mode != .ruler, self.snapSession == nil else { return }
             let mode = CaptureDetectMode.current
             let session = OverlaySnapSession(desktop: self.desktop, windows: self.windows, mode: mode,
                                              accessibilityGranted: mode == .elements && PermissionState.accessibilityGranted)
@@ -197,6 +218,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             for screen in self.snapshots { session.add(screen) }
             if self.selection == nil { self.render() }
         }
+        pendingSnap = start
+        DispatchQueue.main.async(execute: start)
     }
 
     func updateWindows(_ candidates: [WindowCandidate], cursor: NSScreen) {
@@ -209,7 +232,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             panel.layoutIfNeeded()
             return
         }
-        if mode != .colorPicker && selection == nil { render() }
+        if ruler == nil && mode != .colorPicker && selection == nil { render() }
     }
 
     @objc func focus() {
@@ -750,6 +773,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     func down(_ event: NSEvent) {
         pointer = location(event)
         warpedPosition = nil
+        if let ruler { return ruler.handle(event, at: pointer) }
         if mode == .colorPicker {
             updateMagnifier()
             copyColor()
@@ -806,6 +830,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
 
     func move(_ event: NSEvent) {
         pointer = location(event)
+        if let ruler { return ruler.handle(event, at: pointer) }
         if selectingText, let selection {
             liveText?.extendSelection(to: textPoint(selection))
             refreshText()
@@ -849,6 +874,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func up(_ event: NSEvent) {
+        if let ruler {
+            pointer = location(event)
+            return ruler.handle(event, at: pointer)
+        }
         if selectingText {
             move(event)
             selectingText = false
@@ -900,13 +929,21 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
             if editor?.isDrawing == false { annotate(event) }
             return
         }
-        guard mode != .colorPicker, selection == nil, drag == nil, event.scrollingDeltaY != 0 else { return }
+        guard ruler == nil, mode != .colorPicker, selection == nil, drag == nil, event.scrollingDeltaY != 0 else { return }
         guard snapSession?.scroll(event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas,
                                   momentum: !event.momentumPhase.isEmpty) == true else { return }
         render()
     }
 
     func keyDown(_ event: NSEvent) -> Bool {
+        if let ruler {
+            if event.type == .keyDown && event.keyCode == kVK_Escape {
+                escape()
+                return true
+            }
+            ruler.handle(event, at: pointer)
+            return event.type == .keyDown
+        }
         if editor?.ocrPanel?.hasFocus == true { return false }
         if let editor, editor.isEditingText && !isSampling {
             if event.type == .flagsChanged { shiftDown = event.modifierFlags.contains(.shift) }
@@ -1140,13 +1177,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker }
     }
 
     func pinActiveSelection() {
-        guard !modal, !snapshots.isEmpty, mode != .colorPicker,
+        guard !modal, !snapshots.isEmpty, ruler == nil, mode != .colorPicker,
               !isSampling, drag == nil, editor?.isDrawing != true, editor?.isEditingText != true else { return }
         pinImage()
     }
 
     func pinImage() {
-        guard !snapshots.isEmpty, mode != .colorPicker else { return }
+        guard !snapshots.isEmpty, ruler == nil, mode != .colorPicker else { return }
         let rect = selection ?? highlight
         do {
             let scale = editor?.scale ?? DisplayGeometry.scale(for: rect, in: snapshots)

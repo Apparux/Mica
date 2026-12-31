@@ -41,6 +41,7 @@ import os
             QrCapsuleView(items: items, pasteboard: board, image: AnnotationRenderer(scale: scale).icon(IC_QR),
                           finish: finish)
         }
+        session.makeRuler = { RulerOverlaySession() }
         session.makeLiveText = { LiveTextSession() }
         session.showToast = { OcrToastPanel.show($0, near: $1) }
         session.makeEditor = { image, space, scale, snapshot in

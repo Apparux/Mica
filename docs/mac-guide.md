@@ -227,7 +227,7 @@ scroll_auto_start(&a, 1, 是否指定横向)
 | 贴图架 | `src/shelf/` |
 | 长截图界面、自动滚动与裁剪编辑 | `src/scroll/scroll_ui.c`、`scroll_drive.c`、`scroll_edit.c` |
 | 录屏与音频 | `src/record/` |
-| 屏幕标尺与十字线 | `src/ruler/ruler_win.c` |
+| 屏幕标尺、边缘刻度和十字线 | `src/ruler/ruler_win.c` |
 | 剪贴板与图片编码 | `src/image/` |
 | 翻译服务的请求格式 | `src/translate/translate_providers.c`、[translation.md](translation.md) |
 | 首选项 | `src/settings/`，默认值见 `src/core/config.c` |

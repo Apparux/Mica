@@ -809,7 +809,7 @@ import MicaCore
         let updated = DrawQueue.sync {
             committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { source in
                 MicaSurface.withLockedSurf(surface: ioSurface!, ox: canvasRect.left, oy: canvasRect.top, clip: rect) { dst in
-                    AnnotationRenderer.copy(rect, from: source, to: dst)
+                    MicaSurface.copy(rect, from: source, to: dst)
                     if let active, active.raw.npt > 0 {
                         if active.raw.tool == T_SPOT {
                             renderer.spot(holes + [AnnotationRenderer.box(active.raw)], on: dst)
@@ -819,7 +819,7 @@ import MicaCore
                     if let item = textEditor?.item, item.raw.tool == T_NUMBER {
                         AnnotationNumberController.draw(item, on: dst, editing: true)
                     }
-                    if commit { AnnotationRenderer.copy(changed, from: dst, to: source) }
+                    if commit { MicaSurface.copy(changed, from: dst, to: source) }
                 }
             }
         }
@@ -832,7 +832,7 @@ import MicaCore
     private func rebuild(_ rect: RECT, includeSpots: Bool = true) {
         DrawQueue.sync {
             committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { dst in
-                baseImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { AnnotationRenderer.copy(rect, from: $0, to: dst) }
+                baseImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { MicaSurface.copy(rect, from: $0, to: dst) }
                 dst.clip = rect
                 renderer.replay(history.annotations, on: dst, includeSpots: includeSpots, hiding: textEditor?.index)
             }
@@ -1006,7 +1006,7 @@ import MicaCore
             else { return nil }
             DrawQueue.sync {
                 committedImg.withSurf(ox: canvasRect.left, oy: canvasRect.top) { source in
-                    output.withSurf(ox: rect.left, oy: rect.top) { AnnotationRenderer.copy(rect, from: source, to: $0) }
+                    output.withSurf(ox: rect.left, oy: rect.top) { MicaSurface.copy(rect, from: source, to: $0) }
                 }
             }
             cropped = output

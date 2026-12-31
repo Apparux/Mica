@@ -13,6 +13,14 @@ enum MicaSurface {
              right: Int32(ceil(rect.maxX * scale)), bottom: Int32(ceil(rect.maxY * scale)))
     }
 
+    static func copy(_ rect: RECT, from source: Surf, to destination: Surf) {
+        var source = source, destination = destination
+        let bytes = Int(rect.right - rect.left) * 4
+        for y in rect.top..<rect.bottom {
+            memcpy(surf_at(&destination, rect.left, y), surf_at(&source, rect.left, y), bytes)
+        }
+    }
+
     static func copyFromBGRA(pixelBuffer: CVPixelBuffer) -> OwnedImg? {
         guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA,
               CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else { return nil }

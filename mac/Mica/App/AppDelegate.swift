@@ -13,6 +13,13 @@ import AppKit
     private lazy var quick = NSMenuItem()
     private lazy var delay = NSMenuItem()
     private lazy var picker = NSMenuItem()
+    private lazy var screenRuler = NSMenuItem()
+    private lazy var edgeRuler = NSMenuItem()
+    private lazy var crosshair = NSMenuItem()
+    private lazy var rulerConfig = RulerConfig(defaults: AppConfig.shared.defaults)
+    private(set) var edges: EdgeRulerController?
+    private(set) var cross: CrosshairOverlayController?
+    private var pendingRuler: DispatchWorkItem?
     private lazy var record = NSMenuItem()
     private lazy var pauseRecord = NSMenuItem()
     private lazy var endRecord = NSMenuItem()
@@ -76,6 +83,7 @@ import AppKit
         hotkeys.hasClickThroughPins = { [weak self] in self?.pins?.hasClickThroughPins == true }
         hotkeys.onConflict = { [weak self] keys in self?.warn(keys) }
         hotkeys.registerHotkeys()
+        applyRulers()
 
         #if MICA_SELF_TEST
         if let index = args.firstIndex(of: "--measure-s1") {
@@ -190,6 +198,9 @@ import AppKit
         updateCheckTask?.cancel()
         updateCheckTask = nil
         updateNotice?.close()
+        pendingRuler?.cancel()
+        edges?.close()
+        cross?.close()
         pins?.closeAll(preservingEdits: false)
     }
 
@@ -206,6 +217,12 @@ import AppKit
         pauseRecord.action = #selector(togglePause)
         endRecord.target = self
         endRecord.action = #selector(stopRecording)
+        screenRuler.target = self
+        screenRuler.action = #selector(measureScreen)
+        edgeRuler.target = self
+        edgeRuler.action = #selector(toggleEdges)
+        crosshair.target = self
+        crosshair.action = #selector(toggleCrosshair)
         privacy.target = self
         privacy.action = #selector(menuPrivacy)
         pin.target = self
@@ -227,7 +244,8 @@ import AppKit
         quit.action = #selector(NSApplication.terminate(_:))
         quit.keyEquivalent = "q"
         menu.items = [screenshot, recognize, quick, delay, privacy, picker, record, pauseRecord, endRecord,
-                      pin, restorePins, pinsGroup, .separator(), permission, disable, preferences, update, about, .separator(), quit]
+                      pin, restorePins, pinsGroup, .separator(), screenRuler, edgeRuler, crosshair,
+                      .separator(), permission, disable, preferences, update, about, .separator(), quit]
     }
 
     private func title(_ key: String, for action: HotkeyAction) -> String {
@@ -284,7 +302,7 @@ import AppKit
     @objc private func refreshMenu() {
         item.button?.setAccessibilityHelp(L10n.tr("TAGLINE"))
         let state = coordinator.recording?.state
-        for item in [screenshot, recognize, quick, delay, privacy, picker, pin, preferences, record] {
+        for item in [screenshot, recognize, quick, delay, privacy, picker, pin, preferences, record, screenRuler, edgeRuler, crosshair] {
             item.isHidden = coordinator.isScrollActive || state != nil
         }
         record.title = title("P_RECORD", for: .record)
@@ -297,6 +315,11 @@ import AppKit
         recognize.title = title("SC_OCR", for: .ocr)
         quick.title = title("H_QUICK", for: .quickCapture)
         picker.title = title("P_PICKER", for: .colorPicker)
+        screenRuler.title = L10n.tr("SC_RULER")
+        edgeRuler.title = L10n.tr("SC_EDGE_RULER")
+        edgeRuler.state = edges == nil ? .off : .on
+        crosshair.title = L10n.tr("SC_EDGE_CROSS")
+        crosshair.state = cross == nil ? .off : .on
         pin.title = title("M_PIN", for: .pin)
         refreshDelay()
         refreshPinsSubmenu()
@@ -541,6 +564,45 @@ import AppKit
 
     @objc private func togglePause() { coordinator.recording?.togglePause() }
     @objc private func stopRecording() { coordinator.recording?.stop() }
+
+    @objc private func measureScreen() {
+        pendingRuler?.cancel()
+        let serial = coordinator.captureSerial
+        let action = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingRuler = nil
+            guard self.coordinator.captureSerial == serial, !self.captureBusy else { return }
+            guard PermissionState.granted else { return self.showGuide() }
+            self.coordinator.startCapture(mode: .ruler)
+        }
+        pendingRuler = action
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(180), execute: action)
+    }
+
+    @objc private func toggleEdges() {
+        rulerConfig.edges.toggle()
+        applyRulers()
+        refreshMenu()
+    }
+
+    @objc private func toggleCrosshair() {
+        rulerConfig.crosshair.toggle()
+        applyRulers()
+        refreshMenu()
+    }
+
+    private func applyRulers() {
+        if rulerConfig.edges && edges == nil { edges = EdgeRulerController() }
+        if !rulerConfig.edges {
+            edges?.close()
+            edges = nil
+        }
+        if rulerConfig.crosshair && cross == nil { cross = CrosshairOverlayController(rgb: rulerConfig.crossColor) }
+        if !rulerConfig.crosshair {
+            cross?.close()
+            cross = nil
+        }
+    }
 
     @objc private func menuPrivacy() {
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(180)) {

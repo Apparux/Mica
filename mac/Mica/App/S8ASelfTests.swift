@@ -211,4 +211,169 @@ import MicaCore
     try checkAppExclusions()
     try checkSettingsAccess()
 }
+@MainActor func checkS8A2(suite: String, desktop: Bool = false) async throws {
+    var geometry = RulerGeom(ax: 0, ay: 0, bx: 3, by: 4, cx: 1, cy: 2, px: 30, py: 40)
+    ruler_move(&geometry, 2, 1, 0)
+    try requireAnnotation(geometry.ax == 0 && geometry.ay == 0 && geometry.bx == 40 && geometry.by == 40,
+                          "shared ruler diagonal snap A=(\(geometry.ax),\(geometry.ay)) B=(\(geometry.bx),\(geometry.by))")
+    geometry.cx = 20
+    geometry.cy = 30
+    geometry.px = 30
+    geometry.py = 50
+    ruler_move(&geometry, 2, 0, 1)
+    try requireAnnotation(geometry.ax == 10 && geometry.ay == 10 && geometry.bx == 30 && geometry.by == 50,
+                          "shared ruler centre measurement")
+    var label = [UInt16](repeating: 0, count: 96)
+    let length = label.withUnsafeMutableBufferPointer {
+        ruler_label($0.baseAddress, Int32($0.count), &geometry)
+    }
+    let readout = String(decoding: label.prefix(Int(length)), as: UTF16.self)
+    try requireAnnotation(readout == "20 × 40  44 px  63.4°", "shared ruler measurement \(readout)")
+    for scale in [1000, 2000, 3000] {
+        let step = ruler_tick_step(Int32(scale), Int32(68 * scale / 1000))
+        try requireAnnotation(step >= 50 && step.isMultiple(of: 10), "shared ruler tick \(scale) \(step)")
+    }
+
+    let area = CGRect(x: 0, y: 0, width: 640, height: 480)
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let base = OwnedImg(width: 640, height: 480)!
+    let snapshot = DisplaySnapshot(displayID: 1, appKitFrame: area, quartzFrame: area,
+                                   safeTopInset: 0, scale: 1, colorSpace: .sRGB,
+                                   cgImage: MicaSurface.makeCGImage(from: base, colorSpace: space)!)
+    let overlay = RulerOverlaySession()
+    overlay.mount(snapshot, in: OverlayCanvasView(frame: area))
+    overlay.handle(qualityKey(NSWindow(), kVK_Escape), at: .zero)
+    let down = rulerMouse(.leftMouseDown, CGPoint(x: 20, y: 25))
+    overlay.handle(down, at: CGPoint(x: 20, y: 25))
+    overlay.handle(rulerMouse(.leftMouseDragged, CGPoint(x: 50, y: 65)), at: CGPoint(x: 50, y: 65))
+    try requireAnnotation(overlay.line?.bx == 50 && overlay.line?.by == 65 && overlay.views.count == 1,
+                          "frozen-screen ruler drag and lazy backing surface")
+    overlay.handle(rulerMouse(.leftMouseUp, CGPoint(x: 50, y: 65)), at: CGPoint(x: 50, y: 65))
+    let view = overlay.views.values.first!
+    try requireAnnotation(view.label.stringValue == "30 × 40  50 px  53.1°" &&
+                          !view.label.isHidden && view.label.accessibilityLabel() == L10n.tr("SC_RULER"),
+                          "accessible ruler label")
+    overlay.teardown()
+    try requireAnnotation(overlay.views.isEmpty && overlay.line == nil,
+                          "ruler teardown")
+
+    guard let screen = NSScreen.screens.first else { throw AnnotationFailure(check: "ruler self test requires a display") }
+    let before = AppConfig.shared.defaults.persistentDomain(forName: suite)
+    let defaults = AppConfig.shared.defaults
+    defaults.removePersistentDomain(forName: suite)
+    defer {
+        if let before { defaults.setPersistentDomain(before, forName: suite) }
+        else { defaults.removePersistentDomain(forName: suite) }
+    }
+    let config = RulerConfig(defaults: defaults)
+    let defaultColor = config.crossColor
+    try requireAnnotation(defaultColor == 0x00D6F5 &&
+                          defaults.persistentDomain(forName: suite)?.keys.contains(where: {
+                              ["cross_color", "mac_edge_ruler", "mac_crosshair"].contains($0)
+                          }) != true,
+                          "lazy ruler defaults")
+    config.crossColor = 0x123456
+    try requireAnnotation(config.crossColor == 0x123456, "persisted crosshair color")
+    config.crossColor = defaultColor
+
+    let delegate = AppDelegate()
+    let menu = delegate.statusMenu
+    delegate.menuNeedsUpdate(menu)
+    let rulerItem = menu.items.first { $0.title == L10n.tr("SC_RULER") }
+    let edgeItem = menu.items.first { $0.title == L10n.tr("SC_EDGE_RULER") }
+    let crossItem = menu.items.first { $0.title == L10n.tr("SC_EDGE_CROSS") }
+    guard let rulerItem, let edgeItem, let crossItem else {
+        throw AnnotationFailure(check: "ruler menu labels")
+    }
+    try requireAnnotation(delegate.edges == nil && delegate.cross == nil &&
+                          rulerItem.isEnabled && edgeItem.state == .off && crossItem.state == .off,
+                          "ruler menu initial states")
+    menu.performActionForItem(at: menu.index(of: edgeItem))
+    guard let edge = delegate.edges else { throw AnnotationFailure(check: "edge ruler menu toggle") }
+    try requireAnnotation(edge.panels.count == NSScreen.screens.count * 2 &&
+                          edge.panels.allSatisfy { $0.ignoresMouseEvents && !$0.canBecomeKey &&
+                              $0.collectionBehavior.contains(.fullScreenAuxiliary) &&
+                              $0.collectionBehavior.contains(.canJoinAllSpaces) } && edgeItem.state == .on,
+                          "transparent all-space edge ruler panels")
+    menu.performActionForItem(at: menu.index(of: edgeItem))
+    try requireAnnotation(delegate.edges == nil && edge.panels.isEmpty && edgeItem.state == .off,
+                          "edge ruler toggle and teardown")
+    menu.performActionForItem(at: menu.index(of: crossItem))
+    guard let cross = delegate.cross else { throw AnnotationFailure(check: "crosshair menu toggle") }
+    cross.follow(CGPoint(x: screen.frame.midX, y: screen.frame.midY))
+    try requireAnnotation(cross.lines.count == 2 && cross.monitoring && crossItem.state == .on &&
+                          cross.lines.allSatisfy { $0.ignoresMouseEvents && !$0.canBecomeKey &&
+                              $0.collectionBehavior.contains(.fullScreenAuxiliary) },
+                          "event-driven crosshair panels")
+    await cross.inspect(CGPoint(x: screen.frame.midX, y: screen.frame.midY), on: screen, granted: false)
+    guard let hud = cross.hud?.contentView as? CrosshairHUD else {
+        cross.close()
+        throw AnnotationFailure(check: "coordinate-only HUD")
+    }
+    try requireAnnotation(hud.sample == nil &&
+                          hud.readout == "\(Int(screen.frame.width * screen.backingScaleFactor / 2)), \(Int(screen.frame.height * screen.backingScaleFactor / 2))",
+                          "no-permission coordinate-only fallback")
+    if PermissionState.granted {
+        await cross.inspect(CGPoint(x: screen.frame.midX, y: screen.frame.midY), on: screen, granted: true)
+        guard let sampled = cross.hud?.contentView as? CrosshairHUD else {
+            cross.close()
+            throw AnnotationFailure(check: "pixel color HUD")
+        }
+        try requireAnnotation(sampled.sample != nil && sampled.readout.contains("#"),
+                              "ScreenCaptureKit pixel color sample")
+    }
+    menu.performActionForItem(at: menu.index(of: crossItem))
+    try requireAnnotation(delegate.cross == nil && !cross.monitoring && cross.lines.isEmpty &&
+                          cross.hud == nil && cross.inspection == nil && crossItem.state == .off,
+                          "crosshair cancellation and buffer teardown")
+
+    if desktop { try await checkRulerDesktop(delegate) }
+    print("PASS shared ruler geometry, screen pixels, isolated displays, click-through panels, one-shot HUD fallback and teardown")
+}
+
+@MainActor private func checkRulerDesktop(_ delegate: AppDelegate) async throws {
+    try requireAnnotation(PermissionState.granted, "desktop ruler verification needs screen recording permission")
+    let coordinator = delegate.coordinator
+    delegate.menuNeedsUpdate(delegate.statusMenu)
+    let menu = delegate.statusMenu
+    guard let item = menu.items.first(where: { $0.title == L10n.tr("SC_RULER") }) else {
+        throw AnnotationFailure(check: "desktop ruler menu")
+    }
+    menu.performActionForItem(at: menu.index(of: item))
+    let deadline = ContinuousClock.now + .seconds(20)
+    while coordinator.session.ruler == nil ||
+          (coordinator.session.ruler as? RulerOverlaySession)?.views.count != NSScreen.screens.count {
+        try requireAnnotation(.now < deadline, "desktop ruler capture timed out")
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    guard let ruler = coordinator.session.ruler as? RulerOverlaySession,
+          let view = ruler.views.values.first else {
+        throw AnnotationFailure(check: "desktop multi-display ruler")
+    }
+    let point = CGPoint(x: view.snapshot.quartzFrame.midX, y: view.snapshot.quartzFrame.midY)
+    ruler.handle(rulerMouse(.leftMouseDown, point), at: point)
+    let end = CGPoint(x: point.x + 96, y: point.y + 48)
+    ruler.handle(rulerMouse(.leftMouseDragged, end), at: end)
+    ruler.handle(rulerMouse(.leftMouseUp, end), at: end)
+    let labels = ruler.views.values.filter { !$0.label.isHidden }
+    try requireAnnotation(ruler.views.count == NSScreen.screens.count && labels.count == 1 &&
+                          ruler.line?.bx == Int32((end.x * view.snapshot.scale).rounded()) &&
+                          ruler.line?.by == Int32((end.y * view.snapshot.scale).rounded()),
+                          "live multi-display ruler drawing views=\(ruler.views.count) labels=\(labels.count) " +
+                          "line=\(String(describing: ruler.line.map { ($0.bx, $0.by) })) expected=\(end)")
+    coordinator.session.escape()
+    let cleanup = ContinuousClock.now + .seconds(3)
+    while coordinator.isOverlayActive {
+        try requireAnnotation(.now < cleanup, "desktop ruler capture cancellation")
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    try requireAnnotation(coordinator.session.ruler == nil, "desktop ruler close")
+    print("PASS desktop ScreenCaptureKit ruler on all displays, shared pixel geometry and cancellation")
+}
+
+@MainActor private func rulerMouse(_ type: NSEvent.EventType, _ point: CGPoint) -> NSEvent {
+    NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                       timestamp: ProcessInfo.processInfo.systemUptime,
+                       windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+}
 #endif

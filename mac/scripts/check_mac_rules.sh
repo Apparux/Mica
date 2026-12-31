@@ -77,7 +77,7 @@ if build.count("-DMICA_SELF_TEST") != 1:
     sys.exit("Mac rules: unexpected self-test define")
 print(f"Self-test isolation OK: {len(tests)} files, release + selftest.noindex")
 
-features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings")
+features = ("Capture", "Overlay", "Annotate", "Pin", "OCR", "Scroll", "Record", "Hotkeys", "Settings", "Ruler")
 folders = {p.name for p in Path("Mica").iterdir() if p.is_dir()}
 if folders != set(features) | {"App", "Core", "Resources"}:
     sys.exit(f"Mac rules: unexpected Mica folders: {sorted(folders)}")
@@ -134,6 +134,11 @@ with tempfile.TemporaryDirectory() as tmp:
         feature_sources = sorted(path for path in sources if path.parts[1] == feature)
         if not feature_sources:
             sys.exit(f"Mac rules: no sources for {feature}")
+        if feature in {"Ruler", "Shelf"}:
+            for path in feature_sources:
+                source = path.read_text(encoding="utf-8")
+                if re.search(r"\\b(?:Timer|DispatchSourceTimer)\\b", source):
+                    sys.exit(f"Mac rules: polling timer in event-driven {feature}: {path}")
         subprocess.run(["swiftc", "-typecheck", *flags, "-I", tmp, "-I", "../src/shared",
                         *core, *feature_sources], check=True)
         print(f"Typecheck OK: Core + {feature}")
