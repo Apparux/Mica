@@ -1,4 +1,24 @@
 {
+    "MAC_PLIST_MIC_USAGE": [
+        "选择麦克风音轨后，Mica 会在录屏时录制你的声音。",
+        "選擇麥克風音軌後，Mica 會在螢幕錄製時錄下你的聲音。",
+        "Mica uses the microphone to include your voice in screen recordings when you choose microphone audio.",
+        "マイク音声を選択すると、Mica は画面収録中にあなたの声を録音します。",
+        "마이크 오디오를 선택하면 Mica가 화면을 녹화하는 동안 목소리를 녹음합니다.",
+        "Si vous sélectionnez le micro, Mica enregistre votre voix pendant la capture vidéo.",
+        "Wenn du das Mikrofon auswählst, nimmt Mica bei Bildschirmaufnahmen deine Stimme auf.",
+        "Si eliges el micrófono, Mica grabará tu voz al grabar la pantalla."
+    ],
+    "MAC_PLIST_LOCAL_NET_USAGE": [
+        "Mica 会连接你在局域网内配置的翻译服务。",
+        "Mica 會連接你在區域網路中設定的翻譯服務。",
+        "Mica connects to the translation service you configured on your local network.",
+        "Mica はローカルネットワークで設定した翻訳サービスに接続します。",
+        "Mica가 로컬 네트워크에 설정한 번역 서비스에 연결합니다.",
+        "Mica se connecte au service de traduction configuré sur votre réseau local.",
+        "Mica verbindet sich mit dem Übersetzungsdienst in deinem lokalen Netzwerk.",
+        "Mica se conecta al servicio de traducción configurado en tu red local."
+    ],
     "MAC_AGENT_INSTALL": [
         "安装或更新", "安裝或更新", "Install or update", "インストール・更新", "설치 또는 업데이트",
         "Installer ou actualiser", "Installieren/aktualisieren", "Instalar o actualizar"

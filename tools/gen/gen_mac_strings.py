@@ -8,6 +8,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LANGUAGES = ("zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "de", "es")
+USAGE = {
+    "NSMicrophoneUsageDescription": "MAC_PLIST_MIC_USAGE",
+    "NSLocalNetworkUsageDescription": "MAC_PLIST_LOCAL_NET_USAGE",
+}
 CONDITIONS = {
     "defined(CONSOLE)": False,
     "defined(SETUP)": False,
@@ -100,6 +104,8 @@ def main():
     mode.add_argument("--out", type=Path)
     args = parser.parse_args()
     tables = read_tables()
+    if not set(USAGE.values()).issubset(tables):
+        raise ValueError("Missing localized privacy descriptions")
     if args.out:
         for index, language in enumerate(LANGUAGES):
             folder = args.out / f"{language}.lproj"
@@ -107,6 +113,9 @@ def main():
             with (folder / "Localizable.strings").open("w", encoding="utf-8") as output:
                 for key, row in tables.items():
                     output.write(f'"{key}" = {json.dumps(row[index], ensure_ascii=False)};\n')
+            with (folder / "InfoPlist.strings").open("w", encoding="utf-8") as output:
+                for key, source in USAGE.items():
+                    output.write(f'"{key}" = {json.dumps(tables[source][index], ensure_ascii=False)};\n')
     print(f"Mac strings OK: {len(tables)} keys x {len(LANGUAGES)} languages")
 
 

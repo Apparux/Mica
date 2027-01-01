@@ -77,7 +77,7 @@ def launch(executable=mica, *args, stdin=None):
         command.extend(bindings)
         sp.run(["defaults", "write", suite, "mac_onboarding_shown", "-bool", "true"], check=True)
     try:
-        with sp.Popen(command, stdin=stdin, stdout=sp.PIPE, stderr=sp.STDOUT, text=True) as process:
+        with sp.Popen(command, env=dict(os.environ, MallocLargeCache="0"), stdin=stdin, stdout=sp.PIPE, stderr=sp.STDOUT, text=True) as process:
             try:
                 yield suite, process
             finally:
@@ -140,7 +140,7 @@ dmg_verify = sp.run(["/usr/bin/hdiutil", "verify", str(dmg)], text=True, capture
 dmg_sha = sp.check_output(["shasum", "-a", "256", str(dmg)], text=True).split()[0]
 check("M1 DMG", f"bytes={dmg.stat().st_size} sha256={dmg_sha} verify_exit={dmg_verify.returncode}",
       dmg.stat().st_size > 0 and dmg_verify.returncode == 0)
-markers = rb'SelfTests|AnnotationRegressionChecks|SELF_TEST_OK|DESKTOP_OK|--self-test|--measure-s[0-9]|measureEditing|checkS[1-8][A-Z]'
+markers = rb'SelfTests|AnnotationRegressionChecks|SELF_TEST_OK|DESKTOP_OK|--self-test|--measure-s[0-9]|measureEditing|checkS[1-9][A-Z]'
 clean = all(not re.search(markers, sp.check_output([tool, str(mica)])) for tool in ("nm", "strings"))
 refused = sp.run([mica, "--self-test", "s1a"], capture_output=True, timeout=8)
 skill = (app / "Contents/Resources/SKILL.md").read_bytes() == Path("skills/mica/SKILL.md").read_bytes()
