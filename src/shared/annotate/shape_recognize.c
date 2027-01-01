@@ -56,6 +56,27 @@ static float sr_segment_distance(SRPoint p, SRPoint a, SRPoint b)
     return sr_distance(p, sr_lerp(a, b, t));
 }
 
+static int sr_farthest_vertex(const POINT *points, int32_t count, SRPoint a, SRPoint b,
+                              int32_t excluded_a, int32_t excluded_b)
+{
+    int32_t best = -1;
+    float greatest = -1.f;
+    for (int32_t i = 0; i < count; i++) {
+        if (i == excluded_a || i == excluded_b)
+            continue;
+        if (excluded_a >= 0 && points[i].x == points[excluded_a].x && points[i].y == points[excluded_a].y)
+            continue;
+        if (excluded_b >= 0 && points[i].x == points[excluded_b].x && points[i].y == points[excluded_b].y)
+            continue;
+        float distance = sr_segment_distance(sr_point(points[i]), a, b);
+        if (distance > greatest) {
+            greatest = distance;
+            best = i;
+        }
+    }
+    return best;
+}
+
 static float sr_length(const POINT *points, int32_t count)
 {
     float length = 0.f;
@@ -128,6 +149,8 @@ static bool sr_triangle(const POINT *points, int32_t count, const SRPoint sample
                         float length, float scale, float gap, int left, int top,
                         int right, int bottom, AnnoShape *shape)
 {
+    if (count < 4)
+        return false;
     float w = (float)(right - left), h = (float)(bottom - top);
     float major = sr_max(w, h), minor = sr_min(w, h);
     if (gap > major * 0.33f || major < 24.f * scale || minor < 12.f * scale)
@@ -148,16 +171,35 @@ static bool sr_triangle(const POINT *points, int32_t count, const SRPoint sample
     if (base < 24.f * scale || gap > base * 0.23f)
         return false;
     SRPoint axis = sr_sub(b, a);
-    float height = 0.f;
-    SRPoint tip = a;
-    for (int32_t i = 1; i < count - 1; i++) {
-        SRPoint p = sr_point(points[i]);
-        float d = sr_abs(sr_cross(sr_sub(p, a), axis)) / base;
-        if (d > height) {
-            height = d;
-            tip = p;
-        }
+    int32_t tip_index = sr_farthest_vertex(points, count, a, b, -1, -1);
+    SRPoint tip = sr_point(points[tip_index]);
+    int32_t a_index = sr_farthest_vertex(points, count, b, sr_point(points[tip_index]),
+                                         tip_index, -1);
+    if (a_index < 0)
+        return false;
+    int32_t b_index = sr_farthest_vertex(points, count, a, sr_point(points[tip_index]),
+                                         a_index, tip_index);
+    if (b_index < 0)
+        return false;
+    for (int iteration = 0; iteration < 3; iteration++) {
+        SRPoint old_a = sr_point(points[a_index]);
+        SRPoint old_b = sr_point(points[b_index]);
+        SRPoint old_tip = sr_point(points[tip_index]);
+        int32_t next_a = sr_farthest_vertex(points, count, old_b, old_tip, b_index, tip_index);
+        int32_t next_b = sr_farthest_vertex(points, count, old_a, old_tip, a_index, tip_index);
+        int32_t next_tip = sr_farthest_vertex(points, count, old_a, old_b, a_index, b_index);
+        if (next_a < 0 || next_b < 0 || next_tip < 0)
+            return false;
+        a_index = next_a;
+        b_index = next_b;
+        tip_index = next_tip;
     }
+    tip = sr_point(points[tip_index]);
+    a = sr_point(points[a_index]);
+    b = sr_point(points[b_index]);
+    base = sr_distance(a, b);
+    axis = sr_sub(b, a);
+    float height = sr_abs(sr_cross(sr_sub(tip, a), axis)) / base;
     if (height < sr_max(12.f * scale, base * 0.16f))
         return false;
 
@@ -248,6 +290,13 @@ static POINT sr_at(const POINT *points, int32_t count, int32_t index, bool rever
 static bool sr_arrow_order(const POINT *points, int32_t count, float length, float scale,
                            bool reverse, AnnoShape *shape)
 {
+    int left, top, right, bottom;
+    sr_box(points, count, &left, &top, &right, &bottom);
+    float minor = sr_min((float)(right - left), (float)(bottom - top));
+    float gap = sr_distance(sr_point(points[0]), sr_point(points[count - 1]));
+    if (gap <= minor * 0.30f)
+        return false;
+
     SRPoint tail = sr_point(sr_at(points, count, 0, reverse));
     int32_t head_index = 1;
     float size = sr_distance(tail, sr_point(sr_at(points, count, 1, reverse)));
@@ -262,6 +311,13 @@ static bool sr_arrow_order(const POINT *points, int32_t count, float length, flo
         count - head_index < 3)
         return false;
     SRPoint head = sr_point(sr_at(points, count, head_index, reverse)), axis = sr_sub(head, tail);
+    float head_near = sr_max(7.f * scale, 0.12f * size);
+    float head_near_distance = size;
+    for (int32_t i = head_index + 1; i < count; i++)
+        head_near_distance = sr_min(head_near_distance,
+                                    sr_distance(sr_point(sr_at(points, count, i, reverse)), head));
+    if (head_near_distance > head_near)
+        return false;
     float inv = 1.f / size, shaft_length = 0.f, shaft_max = 0.f;
     SRPoint prev = tail;
     for (int32_t i = 1; i <= head_index; i++) {
@@ -394,19 +450,31 @@ bool anno_matches_arrow_head(const POINT *line, int32_t line_count,
     if (sr_distance(apex, tip) > apex_limit)
         return false;
     float close_limit = sr_max(3.f * scale, 0.06f * size);
-    bool closed = sr_distance(sr_point(stroke[0]), sr_point(stroke[stroke_count - 1])) <= close_limit &&
-                  sr_distance(sr_point(stroke[0]), tip) <= apex_limit &&
-                  sr_distance(sr_point(stroke[stroke_count - 1]), tip) <= apex_limit;
     SRPoint left = {0.f, 0.f}, right = {0.f, 0.f};
     if (!sr_wings(stroke, stroke_count, tip, axis, size, scale, &left, &right))
         return false;
+    SRPoint first = sr_point(stroke[0]);
+    bool closed = sr_distance(first, sr_point(stroke[stroke_count - 1])) <= close_limit &&
+                  (sr_distance(first, tip) <= apex_limit ||
+                   sr_distance(first, left) <= close_limit || sr_distance(first, right) <= close_limit);
     float tolerance = sr_max(3.f * scale, 0.12f * size);
+    float stroke_length = sr_length(stroke, stroke_count);
+    SRPoint samples[SR_SAMPLES];
+    sr_resample(stroke, stroke_count, stroke_length, samples);
     for (int32_t i = 0; i < stroke_count; i++) {
         SRPoint p = sr_point(stroke[i]);
         float dl = sr_segment_distance(p, tip, left), dr = sr_segment_distance(p, tip, right);
         float db = sr_segment_distance(p, left, right);
         if (sr_min(dl, dr) > tolerance && sr_distance(p, tip) > apex_limit &&
             (!closed || db > tolerance))
+            return false;
+    }
+    for (int32_t i = 0; i < SR_SAMPLES; i++) {
+        SRPoint p = samples[i];
+        float dl = sr_segment_distance(p, tip, left);
+        float dr = sr_segment_distance(p, tip, right);
+        float db = sr_segment_distance(p, left, right);
+        if (sr_min(dl, dr) > tolerance && (!closed || db > tolerance))
             return false;
     }
     return true;

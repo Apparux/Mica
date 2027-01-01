@@ -11,7 +11,7 @@ try {
     $here = 'tools/checks/shared'
     $golden = "$here/shared_golden.txt"
     $cases = @("$here/main.c", "$here/shared_draw.c", "$here/shared_pictures.c", "$here/shared_text.c", "$here/shared_history.c", "$here/shared_scroll_auto.c",
-        "$here/check_qr_gen.c")
+        "$here/shared_s9.c", "$here/check_qr_gen.c")
     $shared = @(Get-ChildItem src/shared -Recurse -Filter *.c | ForEach-Object { $_.FullName })
     # The Swift package compiles src/shared with no include path at all.
     $rooted = @(Get-ChildItem src/shared -Recurse -Include *.c, *.h | Select-String -Pattern '#include "(shared|core)/')

@@ -16,6 +16,7 @@ static void shape_recognize(Hash *hash)
     const POINT circle[] = {{110, 60}, {107, 80}, {90, 95}, {70, 100}, {50, 95}, {33, 80},
                             {30, 60}, {33, 40}, {50, 25}, {70, 20}, {90, 25}, {107, 40}, {110, 60}};
     const POINT triangle[] = {{20, 80}, {68, 20}, {116, 80}, {20, 80}};
+    const POINT triangle_from_tip[] = {{68, 20}, {116, 80}, {20, 80}, {68, 20}};
     const POINT large_triangle[] = {{0, 0}, {1000000000, 2000000000}, {2000000000, 0}, {0, 0}};
     const POINT arrow[] = {{10, 60}, {100, 60}, {74, 80}, {100, 60}, {74, 40}};
     POINT reversed[COUNTOF(arrow)];
@@ -33,6 +34,9 @@ static void shape_recognize(Hash *hash)
     hash_int(hash, circle_ok);
     bool triangle_ok = anno_recognize_stroke(triangle, COUNTOF(triangle), 1.f, &shape) && shape.tool == T_PEN;
     hash_int(hash, triangle_ok);
+    bool triangle_from_tip_ok = anno_recognize_stroke(triangle_from_tip, COUNTOF(triangle_from_tip), 1.f, &shape) &&
+        shape.tool == T_PEN;
+    hash_int(hash, triangle_from_tip_ok);
     bool large_triangle_ok = anno_recognize_stroke(large_triangle, COUNTOF(large_triangle), 1.f, &shape) &&
         shape.tool == T_PEN;
     hash_int(hash, large_triangle_ok);
@@ -49,6 +53,16 @@ static void shape_recognize(Hash *hash)
                                            COUNTOF(arrow_head), 1.f));
     hash_int(hash, anno_matches_arrow_head(base_line, COUNTOF(base_line), closed_arrow_head,
                                            COUNTOF(closed_arrow_head), 1.f));
+    const POINT closed_arrow_from_wing[] = {{72, 20}, {100, 0}, {72, -20}, {72, 20}};
+    hash_int(hash, anno_matches_arrow_head(base_line, COUNTOF(base_line), closed_arrow_from_wing,
+                                           COUNTOF(closed_arrow_from_wing), 1.f));
+    const POINT open_shaft_without_nib[] = {{10, 60}, {100, 60}, {74, 80}, {74, 40}};
+    hash_int(hash, !anno_recognize_stroke(open_shaft_without_nib, COUNTOF(open_shaft_without_nib), 1.f, &shape) ||
+                  shape.tool != T_ARROW);
+    const POINT closed_single_arrow[] = {{10, 60}, {100, 60}, {74, 80},
+                                          {100, 60}, {74, 40}, {10, 60}};
+    hash_int(hash, !anno_recognize_stroke(closed_single_arrow, COUNTOF(closed_single_arrow), 1.f, &shape) ||
+                  shape.tool != T_ARROW);
 }
 
 static void pin_merge(Hash *hash)
@@ -97,16 +111,70 @@ static void pin_merge(Hash *hash)
     hash_int(hash, untouched == 0x12345678u);
 }
 
+static void check_tile(Hash *hash, uint32_t paper, uint32_t ink)
+{
+    enum { WIDTH = 256, HEIGHT = 160, PAGE_HEIGHT = 400, X = 32, Y = 72, TILE_SIZE = 8 };
+    ScrollState *s = &scroll_state;
+    Img page;
+    if (!img_create(&page, WIDTH, PAGE_HEIGHT))
+        return;
+    for (int y = 0; y < PAGE_HEIGHT; y++) {
+        Dice dice = {(uint32_t)(y + 1)};
+        for (int x = 0; x < WIDTH; x++)
+            page.px[y * WIDTH + x] = 0xFF000000u | roll(&dice);
+    }
+    for (int y = Y - TILE_SIZE; y < Y + TILE_SIZE; y++)
+        for (int x = X; x < X + TILE_SIZE; x++)
+            page.px[y * WIDTH + x] = paper;
+    page.px[Y * WIDTH + X + 2] = ink;
+    page.px[(Y + 1) * WIDTH + X + 2] = ink;
+
+    memset(s, 0, sizeof *s);
+    s->s = 1.f;
+    s->rc = (RECT){0, 0, WIDTH, HEIGHT};
+    if (!scroll_stitch_start(WIDTH, HEIGHT)) {
+        scroll_stitch_free();
+        img_destroy(&page);
+        return;
+    }
+
+    for (int shift = 0; shift <= 8; shift += 4) {
+        RECT where;
+        Img *frame = scroll_frame(&where);
+        memcpy(frame->px, page.px + (size_t)shift * WIDTH, (size_t)WIDTH * HEIGHT * sizeof *frame->px);
+        if (shift == 4)
+            for (int y = Y - shift - 4; y < Y - shift + TILE_SIZE; y++)
+                for (int x = X; x < X + TILE_SIZE; x++)
+                    frame->px[y * WIDTH + x] = paper;
+        if (shift == 8)
+            frame->px[(Y - shift + 2) * WIDTH + X + 4] = ink;
+        scroll_frame_done();
+        bool fitted = scroll_stitch_frame();
+        hash_int(hash, fitted);
+        hash_int(hash, !s->lost && s->pos == shift);
+        if (shift == 0) {
+            s->row_has_mask[Y / TILE_SIZE] = 1;
+            s->tile_mask[Y / TILE_SIZE * s->gw + X / TILE_SIZE] = 1;
+        }
+        if (shift == 4) {
+            hash_int(hash, s->canvas[(size_t)Y * WIDTH + X + 2] == ink);
+            hash_int(hash, !s->healed_any);
+        }
+        if (shift == 8) {
+            hash_int(hash, s->canvas[(size_t)Y * WIDTH + X + 2] == ink);
+            hash_int(hash, s->canvas[(size_t)(Y + 2) * WIDTH + X + 4] == ink);
+            hash_int(hash, s->healed_any);
+        }
+        s->ref_pos = shift + 4;
+    }
+    scroll_stitch_free();
+    img_destroy(&page);
+}
+
 static void scroll_flat_patch_case(Hash *hash)
 {
-    const uint32_t blank[] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
-    const uint32_t varied[] = {0xFF000000u, 0xFFFFFFFFu, 0xFF000000u, 0xFFFFFFFFu};
-    const uint32_t flat[] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
-    hash_int(hash, scroll_flat_patch(blank, 2, varied, 2, 2, 2));
-    hash_int(hash, !scroll_flat_patch(varied, 2, blank, 2, 2, 2));
-    hash_int(hash, !scroll_flat_patch(blank, 1, varied, 2, 2, 2));
-    hash_int(hash, !scroll_flat_patch(NULL, 2, varied, 2, 2, 2));
-    hash_px(hash, flat, COUNTOF(flat));
+    check_tile(hash, 0xFFFFFFFFu, 0xFF161616u);
+    check_tile(hash, 0xFF23272Fu, 0xFFF2EDE7u);
 }
 
 const SharedCase kS9Cases[] = {

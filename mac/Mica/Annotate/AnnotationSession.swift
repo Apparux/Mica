@@ -701,13 +701,14 @@ import MicaCore
         if paint(item, finish: true), item.raw.npt > 0 {
             let recognition = item.raw.tool == T_PEN && config.recognizePenShapes && !flags.contains(.option)
                 ? recognizePenStroke(item) : .none
-            if recognition != .upgraded {
+            switch recognition {
+            case .upgraded:
+                pick(nil)
+            case .none, .converted:
                 history.add(item)
                 if !item.raw.isFreehand && !item.raw.isTextMarker && reedit != .never {
                     pick(history.annotations.count - 1)
                 }
-            } else {
-                pick(nil)
             }
             toolbar.refreshHistory(history)
             reformat = recognition != .none

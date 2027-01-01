@@ -37,12 +37,28 @@ import MicaCore
                           circle.pt.1.x - circle.pt.0.x == circle.pt.1.y - circle.pt.0.y, "inscribed circle")
     try recognized([POINT(x: 20, y: 80), POINT(x: 68, y: 20), POINT(x: 116, y: 80),
                     POINT(x: 20, y: 80)], as: T_PEN, "triangle")
+    try recognized([POINT(x: 68, y: 20), POINT(x: 116, y: 80), POINT(x: 20, y: 80),
+                    POINT(x: 68, y: 20)], as: T_PEN, "triangle starting at vertex")
     try recognized([POINT(x: 0, y: 0), POINT(x: 1000000000, y: 2000000000),
                     POINT(x: 2000000000, y: 0), POINT(x: 0, y: 0)], as: T_PEN, "large-coordinate triangle")
     try recognized([POINT(x: 10, y: 60), POINT(x: 100, y: 60), POINT(x: 74, y: 80),
                     POINT(x: 100, y: 60), POINT(x: 74, y: 40)], as: T_ARROW, "forward arrow")
     try recognized([POINT(x: 74, y: 40), POINT(x: 100, y: 60), POINT(x: 74, y: 80),
                     POINT(x: 100, y: 60), POINT(x: 10, y: 60)], as: T_ARROW, "reverse arrow")
+    var missingNib = AnnoShape()
+    let openShaft = [POINT(x: 10, y: 60), POINT(x: 100, y: 60),
+                     POINT(x: 74, y: 80), POINT(x: 74, y: 40)]
+    let openShaftMatched = openShaft.withUnsafeBufferPointer {
+        anno_recognize_stroke($0.baseAddress, Int32(openShaft.count), 1, &missingNib)
+    }
+    try requireAnnotation(!openShaftMatched || missingNib.tool != T_ARROW, "single arrow needs nib neighborhood")
+    var closedStroke = AnnoShape()
+    let closedArrowStroke = [POINT(x: 10, y: 60), POINT(x: 100, y: 60), POINT(x: 74, y: 80),
+                             POINT(x: 100, y: 60), POINT(x: 74, y: 40), POINT(x: 10, y: 60)]
+    let closedStrokeMatched = closedArrowStroke.withUnsafeBufferPointer {
+        anno_recognize_stroke($0.baseAddress, Int32(closedArrowStroke.count), 1, &closedStroke)
+    }
+    try requireAnnotation(!closedStrokeMatched || closedStroke.tool != T_ARROW, "single arrow gap threshold")
 
     let line = [POINT(x: 0, y: 0), POINT(x: 100, y: 0)]
     let head = [POINT(x: 100, y: 0), POINT(x: 72, y: 20), POINT(x: 100, y: 0), POINT(x: 72, y: -20)]
@@ -62,6 +78,15 @@ import MicaCore
         }
     }
     try requireAnnotation(closedArrow, "closed two-stroke arrow with base")
+    let closedArrowFromWing = [POINT(x: 74, y: 20), POINT(x: 100, y: 0),
+                               POINT(x: 74, y: -20), POINT(x: 74, y: 20)]
+    let wingFirstArrow = line.withUnsafeBufferPointer { lineBuffer in
+        closedArrowFromWing.withUnsafeBufferPointer { headBuffer in
+            anno_matches_arrow_head(lineBuffer.baseAddress, Int32(line.count),
+                                    headBuffer.baseAddress, Int32(closedArrowFromWing.count), 1)
+        }
+    }
+    try requireAnnotation(wingFirstArrow, "closed two-stroke arrow starting at wing")
 
     let first = [UInt32(0xFF010203), 0xFF111213]
     let second = [UInt32(0xFF212223), 0xFF313233, 0xFF414243, 0xFF515253, 0xFF616263, 0xFF717273]
@@ -134,8 +159,7 @@ import MicaCore
     }
     defer {
         editor.teardown()
-        if let storedShapeSetting { defaults.set(storedShapeSetting, forKey: "anno_shape_recognize") }
-        else { defaults.removeObject(forKey: "anno_shape_recognize") }
+        defaults.set(storedShapeSetting, forKey: "anno_shape_recognize")
     }
     func drawStroke(_ points: [POINT], flags: NSEvent.ModifierFlags = []) {
         for (index, point) in points.enumerated() {
@@ -179,15 +203,7 @@ import MicaCore
                           editor.history.annotations[0].raw.pt[1].y == savedLine[1].y,
                           "one Cmd-Z restores exact line")
 
-    let blank = [UInt32](repeating: 0xFFFFFFFF, count: 4)
-    let textured = [UInt32(0xFF000000), 0xFFFFFFFF, 0xFF000000, 0xFFFFFFFF]
-    let protects = blank.withUnsafeBufferPointer { patch in
-        textured.withUnsafeBufferPointer {
-            scroll_flat_patch(patch.baseAddress, 2, $0.baseAddress, 2, 2, 2)
-        }
-    }
-    try requireAnnotation(protects, "flat patch preserves texture")
-    print("S9B1 shared_shapes=8 arrow_merge=2 pin_merge=horizontal overflow=protected flat_patch=protected option_bypass=1 cmdz_line_restore=1 lazy_default=0")
+    print("S9B1 shared_shapes=8 arrow_merge=2 pin_merge=horizontal overflow=protected option_bypass=1 cmdz_line_restore=1 lazy_default=0")
 }
 
 @MainActor func checkS9B2(suite: String) async throws {

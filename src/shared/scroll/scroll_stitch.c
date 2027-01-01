@@ -1,22 +1,6 @@
-/* Long screenshot stitcher: row features, hash/fuzzy placement, static-occlusion
- * detection/healing, canvas append and preview thumbnailing.
- *
- * Every row of pixels gets one hash per vertical strip (STRIPS of them, the margins
- * left out: a scroll bar moves at its own speed). Each row of the frame whose hash
- * is rare among the canvas rows near the last position votes for the position that
- * would put it on the canvas row with the same hash. Rows of plain background are
- * everywhere and vote for nothing. Neither does anything that looks as it did in
- * the frame before: what stays in place while the page moves (a side bar, a header)
- * knows nothing about where the page went. The position with the most votes wins
- * if it is clear of the runner-up; otherwise the frame is left out and the bar says
- * to scroll back a little, until a frame fits again. For a small region the page around
- * it is asked first (scroll_track.c).
- *
- * Scrolling forward appends newly visible rows. Scrolling back trims the canvas
- * to the matched frame's bottom, down to the initial selection. A fixed header appears once, at
- * the top. Rows at the bottom that did not move with the rest (a fixed footer)
- * are held back and added once at the very end. All of this works along rows; a page that
- * scrolls sideways comes in turned over its diagonal (scroll_axis.c). */
+/* Long screenshots match rows across frames, append visible content and repair former static
+ * occlusions. Fixed headers and footers appear once. Row-based stitching supports sideways
+ * scrolling by transposing the frame. */
 #include "scroll_internal.h"
 #include "../platform.h"
 HOT_FILE
@@ -25,45 +9,12 @@ ScrollState L;
 
 static int sc_absi(int x) { return x < 0 ? -x : x; }
 
-/* ---- rows ---- */
-
 static inline int px_diff(uint32_t a, uint32_t b)
 {
     int dr = sc_absi((int)((a >> 16) & 0xFFu) - (int)((b >> 16) & 0xFFu));
     int dg = sc_absi((int)((a >> 8) & 0xFFu) - (int)((b >> 8) & 0xFFu));
     int db = sc_absi((int)(a & 0xFFu) - (int)(b & 0xFFu));
     return MAXI(dr, MAXI(dg, db));
-}
-
-static bool flat_patch(const uint32_t *patch, int32_t patch_stride,
-                       const uint32_t *existing, int32_t existing_stride,
-                       int32_t width, int32_t height)
-{
-    if (!patch || !existing || width < 1 || height < 1 ||
-        patch_stride < width || existing_stride < width)
-        return false;
-    uint32_t patch_base = patch[0], existing_base = existing[0];
-    if (patch_base != 0xFFFFFFFFu)
-        return false;
-    bool existing_detail = false;
-    for (int32_t y = 0; y < height; y++) {
-        const uint32_t *patch_row = patch + (size_t)y * (size_t)patch_stride;
-        const uint32_t *existing_row = existing + (size_t)y * (size_t)existing_stride;
-        for (int32_t x = 0; x < width; x++) {
-            if (px_diff(patch_row[x], patch_base) > 2)
-                return false;
-            if (px_diff(existing_row[x], existing_base) >= 10)
-                existing_detail = true;
-        }
-    }
-    return existing_detail;
-}
-
-bool scroll_flat_patch(const uint32_t *patch, int32_t patch_stride,
-                       const uint32_t *existing, int32_t existing_stride,
-                       int32_t width, int32_t height)
-{
-    return flat_patch(patch, patch_stride, existing, existing_stride, width, height);
 }
 
 uint32_t scroll_strip_hash(const uint32_t *p, int n, bool *textured_out)
@@ -183,8 +134,7 @@ static void verify_sample_row(int y, int cy, int y0, int span, int xstep,
     }
 }
 
-/* Pixel-level verification of a candidate canvas offset; rejects pure-white false matches,
- * falls back to textured rows on sparse/narrow selections, and tolerates localized unmasked occlusions. */
+/* Pixel-check a candidate offset while tolerating sparse rows and local occlusions. */
 static bool verify_offset(int cand, int *mad16_out)
 {
     int y0 = MAXI(L.head_est, -cand);
@@ -684,8 +634,7 @@ static void append(int y, int n)
     L.rows += n;
 }
 
-/* Whether the tracker shows every row between the canvas and a frame whose top is at. Starts
- * half a region early: a footer first seen in this frame takes that much back at most. */
+/* Check tracker coverage, starting half a frame early for a newly visible footer. */
 static bool gap_covered(int at)
 {
     for (int r = MINI(L.rows, MAXI(0, L.pos) + L.h / 2); r < at; r++)
@@ -694,8 +643,7 @@ static bool gap_covered(int at)
     return true;
 }
 
-/* Canvas rows up to upto that this frame does not show (scrolled past, or under a fixed
- * header): from the page around the region, now or in the frame before. */
+/* Append scrolled-past rows from the current frame or the surrounding page. */
 static void append_gap(int at, int was, int upto)
 {
     while (L.rows < upto) {
@@ -738,8 +686,7 @@ static void thumb_render_row(int tr)
     }
 }
 
-/* the small copy of the canvas: every finished row of it, each pixel the average of
- * the canvas pixels it stands for */
+/* Render each finished thumbnail row from the pixels it represents. */
 void scroll_thumb_update(void)
 {
     int w = L.w, tw = L.tw;
@@ -749,8 +696,6 @@ void scroll_thumb_update(void)
     for (; L.trows < L.tcap && (up ? L.trows * w / tw < L.rows : (L.trows + 1) * w / tw <= L.rows); L.trows++)
         thumb_render_row(L.trows);
 }
-
-/* ---- static-occlusion mask & healing ---- */
 
 /* Classify one pixel using two-sided motion consistency: +1 static, -1 moving, 0 unknown. */
 static inline int static_eval_px(int x, int y, int d, int ad, const uint32_t *prev_px, const uint32_t *cur_px)
@@ -941,6 +886,26 @@ static void static_update(int at, int *foot_wide_out, int *head_wide_out)
     *head_wide_out = hw;
 }
 
+/* A pending web tile can show only its background while an earlier frame has the ink. */
+static bool flat_patch(int x0, int x1, int y, int at)
+{
+    int y0 = MAXI(y / TILE * TILE, -at), y1 = MINI(y / TILE * TILE + TILE, MINI(L.h, L.rows - at));
+    uint32_t background = L.shot.px[(size_t)y * L.w + x0];
+    bool paper = false, ink = false;
+    for (int row = y0; row < y1; row++) {
+        const uint32_t *cur = L.shot.px + (size_t)row * L.w;
+        const uint32_t *old = L.canvas + (size_t)(row + at) * L.w;
+        for (int x = x0; x < x1; x++) {
+            if (px_diff(cur[x], background) > 2)
+                return false;
+            int contrast = px_diff(old[x], background);
+            paper |= contrast <= 2;
+            ink |= contrast >= 10;
+        }
+    }
+    return paper && ink;
+}
+
 /* Overwrite canvas tiles previously occluded by floating buttons, headers, or footer fade. */
 static bool heal_canvas(int at)
 {
@@ -955,20 +920,9 @@ static bool heal_canvas(int at)
         return false;
 
     int healed_min = L.rows, healed_max = -1;
-    uint8_t checked[L.gw];
-    uint8_t protected_tile[L.gw];
-    memset(checked, 0, (size_t)L.gw);
-    memset(protected_tile, 0, (size_t)L.gw);
-    int checked_row = -1;
     for (int R = r0; R < r1; R++) {
         int y_new = R - at;
         int ty_new = y_new / TILE;
-        int canvas_tile_row = R / TILE;
-        if (canvas_tile_row != checked_row) {
-            memset(checked, 0, (size_t)L.gw);
-            memset(protected_tile, 0, (size_t)L.gw);
-            checked_row = canvas_tile_row;
-        }
         int sy_old = (int)L.csy[R];
         bool old_band_occ = (sy_old < cy0) || (sy_old >= cy1);
         if (!old_band_occ && !L.row_has_mask[sy_old / TILE])
@@ -980,26 +934,13 @@ static bool heal_canvas(int at)
         for (int tx = 0; tx < L.gw; tx++) {
             if (hb[tx >> 3] & (1u << (tx & 7)))
                 continue;
-            if (!checked[tx]) {
-                int block_y = canvas_tile_row * TILE;
-                int source_y = block_y - at;
-                int block_h = MINI(TILE, MINI(r1 - block_y, L.h - source_y));
-                int xa = tx * TILE, xb = MINI(L.w, xa + TILE);
-                if (source_y >= 0 && block_h > 0)
-                    protected_tile[tx] = flat_patch(L.shot.px + (size_t)source_y * L.w + xa, L.w,
-                                                    L.canvas + (size_t)block_y * L.w + xa, L.w,
-                                                    xb - xa, block_h);
-                checked[tx] = 1;
-            }
-            if (protected_tile[tx])
-                continue;
             bool old_occ = old_band_occ || (L.tile_mask[ty_old * L.gw + tx] != 0);
             if (!old_occ || L.tile_mask[ty_new * L.gw + tx] != 0)
                 continue;
             int xa = tx * TILE, xb = MINI(L.w, xa + TILE);
-            uint32_t *old_patch = L.canvas + (size_t)R * L.w + xa;
-            uint32_t *new_patch = L.shot.px + (size_t)y_new * L.w + xa;
-            memcpy(old_patch, new_patch,
+            if (!old_band_occ && flat_patch(xa, xb, y_new, at))
+                continue;
+            memcpy(L.canvas + (size_t)R * L.w + xa, L.shot.px + (size_t)y_new * L.w + xa,
                    (size_t)(xb - xa) * sizeof(uint32_t));
             hb[tx >> 3] |= (uint8_t)(1u << (tx & 7));
             row_healed = true;

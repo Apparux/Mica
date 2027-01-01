@@ -141,7 +141,7 @@ Swift 里的几个小坑：
 | 截图记录 | `history/history.h` | `history_add_layout`、`history_add_scene`、`history_add_anno`、`history_pack` 写，`history_unpack`、`history_take_scene`、`history_take_anno` 读，`history_name`、`history_name_id`、`history_newest` 管文件名与先后 |
 | 缩放与旋转 | `image/pin_scale.h`、`pin_xform.h`、`zoom.h` | `pin_resample`、`pin_resample_fast`、`pin_img_rotate_90`、`zoom_wheel`、`zoom_step` |
 | 贴图合并 | `image/pin_merge.h` | `pin_merge_arrange` 按屏幕位置排列横向、纵向或网格布局；`pin_merge_render` 在白底画布上复制像素 |
-| 长截图 | `scroll/scroll_stitch.h`、`scroll_layout.h`、`scroll_auto.h` | `scroll_flat_patch` 识别可能覆盖已有文字的近似纯白瓦片；其余用法见下文 |
+| 长截图 | `scroll/scroll_stitch.h`、`scroll_layout.h`、`scroll_auto.h` | `scroll_stitch_frame` 修补遮挡时跳过尚未刷出文字的纯色瓦片 |
 | 二维码与条形码 | `qr/qr.h` | `qr_gray_snap_bgra`、`qr_scan_gray`、`qr_format_open_url` |
 | 识别结果 | `ocr/ocr_lines.h` | `ocr_arrange`、`ocr_text`、`ocr_table`、`ocr_bands` |
 | 原位选字 | `ocr/pin_text.h` | 见下文 |
@@ -169,7 +169,7 @@ px = scroll_picture(&w, &h)        结果，已经转正
 scroll_stitch_free()                无论是否成功都要调用
 ```
 
-重叠区修补时，`scroll_flat_patch` 会跳过近似纯白的新瓦片，避免分块截图尚未渲染完时擦掉拼接画布上已有的文字像素。
+修补重叠区的遮挡时，拼接器在内部比较新旧瓦片。若新瓦片只剩背景色，旧瓦片仍有文字等细节，就先保留原像素，等含有内容的新帧再修补。浅色和深色背景都适用。
 
 - 传给 `scroll_track_open` 的区域，由 `scroll_track_area()` 裁到当前显示器和被滚动的窗口内。做法参照 `src/scroll/scroll_grab.c`。
 - 它返回 `true` 时会读取选区之外的画面。用 `SCContentFilter` 排除 Mica 的窗口即可，不需要填 `cover`。
