@@ -368,6 +368,30 @@ private struct FixtureVerifier: SignatureVerifier {
         try requireAnnotation((actual == original) == fail && (process.terminationStatus != 0) == fail &&
                               !fm.fileExists(atPath:target.path+".old") && !fm.fileExists(atPath:folder.path),"handoff rollback")
     }
-    print("PASS update assets, HTTPS hosts, bounded download, cancellation, SHA-256, three signature tiers and replacement rollback")
+    let discardRoot = fm.temporaryDirectory.appendingPathComponent("mica-discard-\(UUID().uuidString)")
+    try fm.createDirectory(at:discardRoot,withIntermediateDirectories:false)
+    defer { try? fm.removeItem(at:discardRoot) }
+    let sibling = discardRoot.appendingPathComponent("sibling")
+    try Data("keep".utf8).write(to:sibling)
+    let manualDMG = discardRoot.appendingPathComponent("Mica-test.dmg")
+    try Data("dmg".utf8).write(to:manualDMG)
+    UpdateInstaller.discard(manualDMG)
+    try requireAnnotation(!fm.fileExists(atPath:manualDMG.path) && fm.fileExists(atPath:discardRoot.path) &&
+                          fm.fileExists(atPath:sibling.path),"discard DMG preserves temporary directory")
+    let ordinaryFile = discardRoot.appendingPathComponent("ordinary")
+    try Data("keep".utf8).write(to:ordinaryFile)
+    UpdateInstaller.discard(ordinaryFile)
+    let fakeApp = discardRoot.appendingPathComponent("Mica.app",isDirectory:true)
+    try fm.createDirectory(at:fakeApp,withIntermediateDirectories:false)
+    UpdateInstaller.discard(fakeApp)
+    try requireAnnotation(fm.fileExists(atPath:discardRoot.path) && fm.fileExists(atPath:sibling.path) &&
+                          fm.fileExists(atPath:ordinaryFile.path) && fm.fileExists(atPath:fakeApp.path),
+                          "discard preserves non-noindex parents")
+    let discardWork = discardRoot.appendingPathComponent("staged.noindex",isDirectory:true)
+    let stagedApp = discardWork.appendingPathComponent("Mica.app",isDirectory:true)
+    try fm.createDirectory(at:stagedApp,withIntermediateDirectories:true)
+    UpdateInstaller.discard(stagedApp)
+    try requireAnnotation(!fm.fileExists(atPath:discardWork.path),"discard removes staged noindex work directory")
+    print("PASS update assets, HTTPS hosts, bounded download, cancellation, safe staged cleanup, SHA-256, three signature tiers and replacement rollback")
 }
 #endif

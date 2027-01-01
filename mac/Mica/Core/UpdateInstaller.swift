@@ -215,8 +215,13 @@ struct UpdateInstaller {
 
     static let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
     static func discard(_ staged:URL) {
+        if staged.pathExtension == "dmg" {
+            try? FileManager.default.removeItem(at:staged)
+            return
+        }
         try? run(lsregister,["-u",staged.path])
-        try? FileManager.default.removeItem(at:staged.deletingLastPathComponent())
+        let work = staged.deletingLastPathComponent()
+        if work.pathExtension == "noindex" { try? FileManager.default.removeItem(at:work) }
     }
 
     static func handoff(_ staged: URL) throws {
