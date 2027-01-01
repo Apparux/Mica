@@ -26,7 +26,7 @@ import Carbon
     var isFrameVisible: Bool { frame.isVisible }
     var isBarVisible: Bool { bar.isVisible }
     #if MICA_SELF_TEST
-    var testIsResuming: Bool { resuming }
+    var testIsUpdating: Bool { resuming || pendingCursor != nil || streamUpdate != nil }
     #endif
 
     init(request: RecordRequest, callbacks: RecordSessionCallbacks,
@@ -230,15 +230,14 @@ import Carbon
                     transition(.recording)
                 }
             } catch {
-                if !Task.isCancelled {
-                    resuming = false
-                    pendingCursor = nil
-                    request = engine.currentRequest
-                    frame.restore(request)
-                    refreshBar()
-                    bar.place(near: area, in: screen.visibleFrame)
-                    updateBarVisibility()
-                }
+                guard !Task.isCancelled else { return }
+                resuming = false
+                pendingCursor = nil
+                request = engine.currentRequest
+                frame.restore(request)
+                refreshBar()
+                bar.place(near: area, in: screen.visibleFrame)
+                updateBarVisibility()
             }
         }
     }

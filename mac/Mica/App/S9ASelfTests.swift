@@ -89,21 +89,23 @@ import MicaCore
     try requireAnnotation(panel.polling && refreshed == 1, "green success state")
     try await Task.sleep(for: .seconds(1))
     try requireAnnotation(!panel.polling, "automatic timer release")
-    var releasingGuide: PermissionGuideWindowController? = PermissionGuideWindowController {}
-    releasingGuide?.testShowDock(.screen)
-    guard let releasingDock = releasingGuide?.testDock else { throw AnnotationFailure(check: "permission dock created") }
-    releasingDock.testStart()
-    try requireAnnotation(releasingDock.polling, "guide dock timer started")
-    releasingGuide?.close()
-    releasingGuide = nil
-    try requireAnnotation(!releasingDock.polling && !releasingDock.isVisible, "guide release closes dock timer")
+    weak var released: PermissionDockPanel?
+    let clock = try autoreleasepool {
+        let dock = PermissionDockPanel(.screen) {}
+        released = dock
+        dock.testStart()
+        guard let clock = dock.testClock, clock.isValid else { throw AnnotationFailure(check: "dock timer started") }
+        return clock
+    }
+    try await waitRecord("dock deinit") { released == nil }
+    try requireAnnotation(!clock.isValid, "dock deinit invalidates timer")
     let closingGuide = PermissionGuideWindowController {}
     closingGuide.testShowDock(.screen)
     guard let closingDock = closingGuide.testDock else { throw AnnotationFailure(check: "closing dock created") }
     closingDock.testStart()
     closingDock.testComplete()
     try await Task.sleep(for: .seconds(1))
-    try requireAnnotation(closingGuide.testDockIsNil && !closingDock.polling, "dock close clears controller")
+    try requireAnnotation(closingGuide.testDock == nil && !closingDock.polling, "dock close clears controller")
     print("S9A2 languages=8 permission_states=64 deployment=16 dock_layouts=24 sides=right,left,sidebar timers=0")
 }
 
@@ -221,6 +223,12 @@ import MicaCore
     try requireAnnotation(!manager.hasTopRowTap, "unbound tap release")
     config[.record] = "F1"
     PermissionState.simulated = (true, false, .denied, false, false)
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: NSWorkspace.shared)
+    try requireAnnotation(!manager.hasTopRowTap, "AX revocation on Space change")
+    PermissionState.simulated = nil
+    manager.registerHotkeys()
+    try requireAnnotation(manager.hasTopRowTap == trusted, "AX tap restored")
+    PermissionState.simulated = (true, false, .denied, false, false)
     manager.testRecoverTap()
     PermissionState.simulated = nil
     try requireAnnotation(!manager.hasTopRowTap, "AX revocation and tap release")
@@ -230,29 +238,26 @@ import MicaCore
 
     config[.record] = "none"
     config[.pinThrough] = "F3"
-    config.blockApps = id
-    config.blockFullscreen = false
-    manager.hasClickThroughPins = { true }
     manager.isTemporarilyDisabled = false
     var pinTriggers = 0
     manager.onTrigger = { if $0 == .pinThrough { pinTriggers += 1 } }
-    manager.testApplyRegistrations(excluding: true)
-    try requireAnnotation(manager.hasTopRowTap == PermissionState.accessibilityGranted &&
-                          manager.status[.pinThrough] == .registered, "blocked pin F3 tap registration")
-    manager.trigger(.pinThrough, fullscreen: true)
-    config.blockApps = ""
-    config.blockFullscreen = true
-    manager.testApplyRegistrations(excluding: true)
-    manager.trigger(.pinThrough, fullscreen: true)
-    try requireAnnotation(manager.hasTopRowTap == PermissionState.accessibilityGranted &&
-                          manager.status[.pinThrough] == .registered && pinTriggers == 2,
-                          "fullscreen-yield pin F3 registration and trigger")
-    manager.hasClickThroughPins = { false }
-    manager.pinsChanged()
-    try requireAnnotation(!manager.hasTopRowTap && manager.status[.pinThrough] == .unset,
-                          "release pin F3 tap after last through pin")
-    manager.hasClickThroughPins = { true }
-    config.blockFullscreen = false
+    for fullscreen in [false, true] {
+        manager.hasClickThroughPins = { true }
+        manager.testFullscreen = fullscreen
+        config.blockApps = fullscreen ? "" : id
+        config.blockFullscreen = fullscreen
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification,
+            object: NSWorkspace.shared, userInfo: [NSWorkspace.applicationUserInfoKey: app])
+        try requireAnnotation(manager.hasTopRowTap == trusted && manager.status[.pinThrough] == .registered,
+                              "yield pin F3 registration fullscreen=\(fullscreen)")
+        manager.trigger(.pinThrough, fullscreen: fullscreen)
+        manager.hasClickThroughPins = { false }
+        manager.pinsChanged()
+        try requireAnnotation(!manager.hasTopRowTap && manager.status[.pinThrough] == .unset,
+                              "release F3 after last through pin fullscreen=\(fullscreen)")
+    }
+    try requireAnnotation(pinTriggers == 2, "F3 restores pins in both yield modes")
+    manager.isTemporarilyDisabled = true
 
     let recording = HotkeyRecorderControl(label: "record hotkey") { _ in true }
     window.contentView = NSView(frame: CGRect(x: 0, y: 0, width: 240, height: 90))
@@ -260,17 +265,22 @@ import MicaCore
     var recordingState = false
     recording.onRecording = { recordingState = $0 }
     PermissionState.simulated = (true, false, .denied, false, false)
-    recording.testBeginRecording()
-    try requireAnnotation(recordingState && !recording.hasTopRowTap, "recorder without AX has no tap")
-    recording.testEndRecording()
-    try requireAnnotation(!recording.hasTopRowTap, "recorder tap cleared after stop")
+    try press(recording)
+    try requireAnnotation(recordingState && recording.testTap == nil && recording.testSource == nil,
+                          "recorder without AX has no tap")
+    window.makeFirstResponder(nil)
     PermissionState.simulated = nil
     if trusted {
-        recording.testBeginRecording()
-        try requireAnnotation(recording.hasTopRowTap, "recorder AX tap active")
-        recording.testEndRecording()
-        try requireAnnotation(!recording.hasTopRowTap, "recorder AX tap released")
+        try press(recording)
+        guard let port = recording.testTap, let source = recording.testSource else {
+            throw AnnotationFailure(check: "recorder AX tap active")
+        }
+        try requireAnnotation(CFMachPortIsValid(port) && CFRunLoopSourceIsValid(source), "valid recording tap")
+        window.makeFirstResponder(nil)
+        try requireAnnotation(!recordingState && recording.testTap == nil && recording.testSource == nil &&
+                              !CFMachPortIsValid(port) && !CFRunLoopSourceIsValid(source), "recorder AX tap released")
     }
+    print("S9A3 F3=block_apps,block_fullscreen triggers=\(pinTriggers) recorder_no_AX=none tap_released=\(trusted)")
     print("S9A3 exceptions=priority,fullscreen,Space F1-F4=media,function,repeat,release AX=\(PermissionState.accessibilityGranted)")
 }
 
@@ -278,27 +288,25 @@ import MicaCore
     let panel = RecordFramePanel(request)
     defer { panel.close() }
     let size = panel.frame.size
-    let points = [CGPoint(x: -10, y: size.height / 2), CGPoint(x: size.width + 10, y: size.height / 2),
-                  CGPoint(x: size.width / 2, y: -10), CGPoint(x: size.width / 2, y: size.height + 10)]
-    for local in points {
-        try requireAnnotation(panel.testEdges(at: local).isEmpty, "outside frame edge classification \(local)")
-        let point = panel.convertPoint(toScreen: local)
-        let converted = panel.testLocalPoint(point)
-        try requireAnnotation(abs(converted.x - local.x) < 0.1 && abs(converted.y - local.y) < 0.1,
-                              "outside frame screen conversion \(local) to \(converted)")
-        panel.beginDrag(at: point, flags: [])
-        panel.drag(to: point.applying(CGAffineTransform(translationX: 12, y: 12)))
-        try requireAnnotation(panel.testRequest.pixels == request.pixels,
-                              "outside frame extension drag at \(local) -> \(panel.testRequest.pixels)")
-    }
+    let points = [CGPoint(x: 7, y: -10), CGPoint(x: size.width - 7, y: size.height + 10),
+                  CGPoint(x: -10, y: 7), CGPoint(x: size.width + 10, y: size.height - 7)]
     let center = CGPoint(x: size.width / 2, y: size.height / 2)
-    let border = CGPoint(x: 1, y: size.height / 2)
-    let pausedGap = CGPoint(x: 15, y: 7)
     for state in [RecordSessionState.recording, .paused] {
-        try requireAnnotation(panel.testAlpha(at: border, state: state) > 0.0, "live 14pt frame hit band \(state)")
-        try requireAnnotation(panel.testAlpha(at: center, state: state) == 0.0, "live frame center transparent \(state)")
+        panel.show(state)
+        for local in points {
+            let point = panel.convertPoint(toScreen: local)
+            panel.beginDrag(at: point, flags: .option)
+            panel.drag(to: CGPoint(x: point.x + 12, y: point.y + 12))
+            try requireAnnotation(panel.testRequest.pixels == request.pixels, "outside frame drag \(state) \(local)")
+        }
+        for x in 0..<14 {
+            try requireAnnotation(panel.testAlpha(at: CGPoint(x: CGFloat(x), y: center.y)) > 0, "14pt band \(state) \(x)")
+        }
+        try requireAnnotation(panel.testAlpha(at: center) == 0, "frame center transparent \(state)")
     }
-    try requireAnnotation(panel.testAlpha(at: pausedGap, state: .paused) > 0.0, "paused dashed gap hit band")
+    let dash = (16..<26).map { panel.testAlpha(at: CGPoint(x: $0, y: 6)) }
+    try requireAnnotation(dash.allSatisfy { $0 > 0 } && dash.contains { $0 < 0.02 } && dash.contains { $0 > 0.9 },
+                          "paused dash and gap hit band \(dash)")
     print("S9A frame bounds=4-outside-lines live_hit_band=14pt paused_gap=alpha center=transparent")
 }
 
@@ -357,33 +365,52 @@ import MicaCore
     controller.togglePause()
     available = true
     try requireAnnotation(controller.state == .paused && controller.isBarVisible, "paused bar")
+    let liveFrame = frame.frame
     frame.beginDrag(at: CGPoint(x: frame.frame.minX + 7, y: frame.frame.midY), flags: .option)
     frame.drag(to: CGPoint(x: -50000, y: 50000))
     let paused = controller.request
     try requireAnnotation(paused.displayID == initial.displayID && paused.pixels.origin == .zero &&
         paused.pixels.size == initial.pixels.size && engine.currentRequest.sourceRect == live, "clamp and defer")
-    engine.testFailNextUpdate = true
+    let newFrame = try recordFrame(tick: 1)
+    if !desktop {
+        let cursor = controller.config.cursor
+        engine.testDuringUpdate = { engine in
+            engine.video.sync { engine.receive(newFrame, at: RecordCaptureEngine.now) }
+            throw CocoaError(.fileWriteUnknown)
+        }
+        controller.perform(.cursor)
+        controller.togglePause()
+        try await waitRecord("failed resume rollback") { !controller.testIsUpdating }
+        try requireAnnotation(controller.state == .paused && controller.request.sourceRect == live &&
+                              engine.currentRequest.sourceRect == live, "failed update restores paused request")
+        try requireAnnotation(frame.frame == liveFrame && frame.testRequest.sourceRect == live,
+                              "failed update restores frame \(frame.frame) vs \(liveFrame)")
+        let bar = controller.bar.frame
+        try requireAnnotation(controller.isBarVisible && abs(bar.midX - liveFrame.midX) <= 0.5 &&
+                              bar.maxY == liveFrame.minY - 3, "rollback bar \(bar) near \(liveFrame)")
+        try requireAnnotation(controller.config.cursor == cursor && engine.testLatestFrame === fixture,
+                              "failed update restores cursor and cached frame")
+        frame.beginDrag(at: CGPoint(x: frame.frame.minX + 7, y: frame.frame.midY), flags: .option)
+        frame.drag(to: CGPoint(x: -50000, y: 50000))
+        let stale = RecordCaptureEngine.now
+        engine.testDuringUpdate = { engine in
+            try requireAnnotation(engine.testLatestFrame == nil, "old frame cleared before update")
+            engine.video.sync { engine.receive(fixture, at: stale) }
+            try requireAnnotation(engine.testLatestFrame == nil, "pre-update frame rejected")
+            engine.video.sync { engine.receive(newFrame, at: RecordCaptureEngine.now) }
+        }
+    }
     controller.togglePause()
-    try await waitRecord("failed resume rollback") { !controller.testIsResuming }
-    try requireAnnotation(controller.state == .paused && controller.request.sourceRect == live &&
-                          frame.testRequest.sourceRect == live, "failed update restores request and frame")
-    frame.beginDrag(at: CGPoint(x: frame.frame.minX + 7, y: frame.frame.midY), flags: .option)
-    frame.drag(to: CGPoint(x: -50000, y: 50000))
-    let retry = controller.request
-    let moved = engine.testPrepareUpdate(retry)
-    try requireAnnotation(moved && !engine.hasLatestFrame, "paused move clears old frame before update")
-    engine.video.sync { engine.receive(fixture, at: RecordCaptureEngine.now - CMTime(seconds: 1, preferredTimescale: 600)) }
-    try requireAnnotation(!engine.hasLatestFrame, "pre-update frame rejected")
-    engine.video.sync { engine.receive(fixture, at: RecordCaptureEngine.now) }
-    engine.testFinishUpdate(retry, moved: moved, cursor: RecordConfig.current.cursor)
-    try requireAnnotation(engine.hasLatestFrame && engine.currentRequest.pixels == retry.pixels,
-                          "new frame survives configuration completion")
-    controller.togglePause()
-    try await waitRecord("resume pan") { controller.state == .recording && engine.currentRequest.pixels == retry.pixels }
+    try await waitRecord("resume pan") { controller.state == .recording && engine.currentRequest.pixels == paused.pixels }
+    if !desktop {
+        try requireAnnotation(engine.testLatestFrame === newFrame, "new frame survives configuration completion")
+        print("S9A3 rollback=request,frame,bar,cursor,cache stale=rejected first_frame=retained")
+    }
     try requireAnnotation(!controller.isBarVisible, "resume hide")
     if desktop {
         try await waitRecord("updated SCStream frame") { engine.capturedWidth == initial.width }
         controller.stop()
+        try requireAnnotation(controller.state == .saving && controller.isBarVisible, "saving bar visible")
         try await waitRecord("save MP4") { controller.ended }
         guard let result else { throw AnnotationFailure(check: "save panned movie") }
         let asset = AVURLAsset(url: result.url)

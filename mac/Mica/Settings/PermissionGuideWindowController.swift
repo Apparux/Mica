@@ -154,7 +154,6 @@ import AVFoundation
     }
 
     #if MICA_SELF_TEST
-    var testDockIsNil: Bool { dock == nil }
     var testDock: PermissionDockPanel? { dock }
     func testShowDock(_ kind: GuidePermission) { showDock(kind) }
     #endif
@@ -207,6 +206,7 @@ import AVFoundation
         refresh()
         guard sender.isEnabled, let kind = GuidePermission(rawValue: sender.tag) else { return }
         dock?.close()
+        dock = nil
         if kind == .screen && !kind.allowed && PermissionState.request() { return refresh() }
         if kind == .microphone && PermissionState.microphoneStatus == .notDetermined {
             Task {

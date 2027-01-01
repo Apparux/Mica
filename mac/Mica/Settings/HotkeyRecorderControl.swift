@@ -70,7 +70,7 @@ final class HotkeyRecorderControl: SettingsPage.ActionButton {
             readKey(event)
             return nil
         }
-        if PermissionState.accessibilityGranted { installTopRowTap() }
+        installTopRowTap()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -93,15 +93,15 @@ final class HotkeyRecorderControl: SettingsPage.ActionButton {
         if let monitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
+            stopTopRowTap()
             onRecording?(false)
             needsDisplay = true
         }
-        stopTopRowTap()
         return super.resignFirstResponder()
     }
 
     private func installTopRowTap() {
-        guard tap == nil, PermissionState.accessibilityGranted else { return }
+        guard PermissionState.accessibilityGranted else { return }
         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) |
             (1 << NSEvent.EventType.systemDefined.rawValue)
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
@@ -124,8 +124,11 @@ final class HotkeyRecorderControl: SettingsPage.ActionButton {
 
     private func consumeTopRow(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if PermissionState.accessibilityGranted, let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            if !PermissionState.accessibilityGranted { stopTopRowTap() }
+            guard PermissionState.accessibilityGranted else {
+                stopTopRowTap()
+                return Unmanaged.passUnretained(event)
+            }
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
         }
         guard let keyEvent = NSEvent(cgEvent: event),
@@ -140,9 +143,8 @@ final class HotkeyRecorderControl: SettingsPage.ActionButton {
     }
 
     #if MICA_SELF_TEST
-    var hasTopRowTap: Bool { tap != nil && tapSource != nil }
-    func testBeginRecording() { record() }
-    func testEndRecording() { _ = resignFirstResponder() }
+    var testTap: CFMachPort? { tap }
+    var testSource: CFRunLoopSource? { tapSource }
     #endif
 
     private func readKey(_ event: NSEvent) {
