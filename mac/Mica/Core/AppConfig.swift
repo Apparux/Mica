@@ -1,4 +1,20 @@
 import AppKit
+import Darwin
+
+enum AppBundle {
+    static let bundleID = "io.github.dark-hxx.Mica"
+    static let executableURL: URL = {
+        if let executable = Bundle.main.executableURL { return executable.resolvingSymlinksInPath() }
+        var size: UInt32 = 0
+        _ = _NSGetExecutablePath(nil, &size)
+        var bytes = [CChar](repeating: 0, count: Int(size))
+        let status = bytes.withUnsafeMutableBufferPointer { _NSGetExecutablePath($0.baseAddress, &size) }
+        let path = status == 0 ? String(cString: bytes) : CommandLine.arguments[0]
+        return URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    }()
+    static let bundleURL = executableURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    static let bundle = Bundle(url: bundleURL) ?? .main
+}
 
 extension Notification.Name {
     static let micaConfigDidChange = Notification.Name("micaConfigDidChange")
@@ -9,7 +25,7 @@ extension Notification.Name {
         let args = CommandLine.arguments
         guard let index = args.firstIndex(of: "--defaults-suite") else { return nil }
         guard index + 1 < args.count, !args[index + 1].isEmpty, !args[index + 1].hasPrefix("-"),
-              args[index + 1] != Bundle.main.bundleIdentifier else {
+              args[index + 1] != AppBundle.bundleID else {
             FileHandle.standardError.write(Data("Expected an isolated --defaults-suite name\n".utf8))
             exit(1)
         }
@@ -19,7 +35,13 @@ extension Notification.Name {
     let defaults: UserDefaults
 
     private init() {
-        defaults = Self.defaultsSuite.map { UserDefaults(suiteName: $0)! } ?? .standard
+        if let suite = Self.defaultsSuite {
+            defaults = UserDefaults(suiteName: suite)!
+        } else if Bundle.main.bundleIdentifier == nil {
+            defaults = UserDefaults(suiteName: AppBundle.bundleID) ?? .standard
+        } else {
+            defaults = .standard
+        }
         defaults.register(defaults: [
             "lang": "auto", "theme": "auto",
             "hotkey": "Ctrl+Alt+A", "copy_hotkey": "none", "quick_hotkey": "none",

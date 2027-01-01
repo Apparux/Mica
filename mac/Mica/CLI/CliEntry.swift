@@ -130,14 +130,14 @@ enum CliEntry {
         return Array(rest)
     }
 
-    static func applicationBundlePath(for path: String) -> URL {
+    static func applicationBundlePath(for path: String = AppBundle.executableURL.path) -> URL {
         URL(fileURLWithPath: path).resolvingSymlinksInPath()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
     @MainActor static func status(running: Bool) -> CliReply {
-        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
-        let service = Bundle.main.bundleURL.appendingPathComponent("Contents/XPCServices/io.github.dark-hxx.Mica.OCRService.xpc/Contents/MacOS/MicaOCRService")
+        let exe = AppBundle.executableURL
+        let service = AppBundle.bundleURL.appendingPathComponent("Contents/XPCServices/\(AppBundle.bundleID).OCRService.xpc/Contents/MacOS/MicaOCRService")
         return CliReply(["running": running, "version": UpdateChecker.current, "exe": exe.path,
                          "ocr_installed": FileManager.default.isExecutableFile(atPath: service.path),
                          "cli_capture": CliConfig.cliCapture], text: running ? "Mica is running" : "Mica is not running",

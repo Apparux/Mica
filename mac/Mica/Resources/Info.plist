@@ -35,6 +35,7 @@
         <key>NSExceptionDomains</key>
         <dict>
             <key>github.com</key><dict><key>NSIncludesSubdomains</key><true/></dict>
+            <key>githubusercontent.com</key><dict><key>NSIncludesSubdomains</key><true/></dict>
             <key>index-translate.bilibili.com</key><dict/>
             <key>translate.googleapis.com</key><dict/>
             <key>openapi.youdao.com</key><dict/>

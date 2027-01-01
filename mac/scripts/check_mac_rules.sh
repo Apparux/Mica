@@ -202,7 +202,9 @@ domains = info["NSAppTransportSecurity"]["NSExceptionDomains"]
 if any(domains.get(host, {"unexpected": True}) != {} for host in (
     "index-translate.bilibili.com", "translate.googleapis.com", "openapi.youdao.com",
     "fanyi-api.baidu.com", "api.cognitive.microsofttranslator.com", "api.openai.com", "example.com"
-)) or domains.get("github.com") != {"NSIncludesSubdomains": True}:
+)) or any(domains.get(host) != {"NSIncludesSubdomains": True} for host in (
+    "github.com", "githubusercontent.com"
+)):
     sys.exit("Mac rules: exception domains must keep default ATS for all fixed HTTPS hosts")
 for path in Path("Mica").rglob("*.swift"):
     if path.stem in tests:

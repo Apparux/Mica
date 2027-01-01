@@ -35,6 +35,9 @@ struct AgentInstallation {
         let fm = FileManager.default
         if linked(target) { return try fm.removeItem(at: target) }
         try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if (try? fm.destinationOfSymbolicLink(atPath: target.path)) != nil {
+            try fm.removeItem(at: target)
+        }
         try fm.createSymbolicLink(at: target, withDestinationURL: executable)
     }
 
@@ -44,7 +47,7 @@ struct AgentInstallation {
 
     func sync(_ indices: [Int], install: Bool) throws {
         let fm = FileManager.default
-        let source = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/SKILL.md")
+        let source = AppBundle.bundleURL.appendingPathComponent("Contents/Resources/SKILL.md")
         let data = install ? try Data(contentsOf: source) : nil
         for index in indices {
             let file = skill(index)

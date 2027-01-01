@@ -486,7 +486,7 @@ import AppKit
               release.tag != UpdateConfig.shared.skipUpdate else { return }
         updateState = result
         if release.dmg != nil, UpdateConfig.shared.autoInstall, MacSignatureVerifier.canInstall {
-            scheduleUpdate(release, automatic: true)
+            if scheduleUpdate(release, automatic: true) { return }
         }
         guard !captureBusy, !fullscreen() else { return }
         showUpdate(release)

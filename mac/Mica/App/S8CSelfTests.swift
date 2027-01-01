@@ -29,11 +29,74 @@ import MicaCore
     defer { try? FileManager.default.removeItem(at: temporary) }
     let executableLink = temporary.appendingPathComponent("mica")
     try FileManager.default.createSymbolicLink(at: executableLink,
-                                                withDestinationURL: URL(fileURLWithPath: CommandLine.arguments[0]))
+                                                withDestinationURL: AppBundle.executableURL)
     let resolved = CliEntry.applicationBundlePath(for: executableLink.path)
-    let realBundle = CliEntry.applicationBundlePath(for: CommandLine.arguments[0])
+    let realBundle = CliEntry.applicationBundlePath()
     try requireAnnotation(resolved.standardizedFileURL == realBundle.standardizedFileURL,
                           "CLI symlink resolves to the actual app bundle")
+    let searchPath = temporary.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "")
+    func runPath(_ arguments: [String]) throws -> (Int32, Data) {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["mica"] + arguments
+        process.currentDirectoryURL = URL(fileURLWithPath: "/tmp", isDirectory: true)
+        process.environment = ProcessInfo.processInfo.environment.merging(["PATH": searchPath]) { _, value in value }
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, output)
+    }
+    let version = try runPath(["version", "--json"])
+    let versionObject = try JSONSerialization.jsonObject(with: version.1) as! NSDictionary
+    try requireAnnotation(version.0 == 0 && versionObject["version"] as? String == UpdateChecker.current,
+                          "PATH symlink resolves app metadata")
+    let pathStatus = try runPath(["status", "--json"])
+    let pathStatusObject = try JSONSerialization.jsonObject(with: pathStatus.1) as! NSDictionary
+    try requireAnnotation(pathStatus.0 == CliExitCode.notRunning.rawValue &&
+                          pathStatusObject["exe"] as? String == AppBundle.executableURL.path &&
+                          pathStatusObject["ocr_installed"] as? Bool == true,
+                          "PATH symlink status reports real executable and XPC")
+    let emptyTranslation = try runPath(["translate", "--text", "", "--json"])
+    let emptyTranslationObject = try JSONSerialization.jsonObject(with: emptyTranslation.1) as! NSDictionary
+    try requireAnnotation(emptyTranslation.0 == CliExitCode.nothing.rawValue &&
+                          emptyTranslationObject["message"] as? String == L10n.tr("TR_INPUT_ERROR"),
+                          "PATH symlink loads localized CLI resources")
+    let pathSuite = "io.github.dark-hxx.Mica.path." + UUID().uuidString
+    let pathDefaults = UserDefaults(suiteName: pathSuite)!
+    pathDefaults.set(false, forKey: "auto_update")
+    pathDefaults.set(true, forKey: "mac_onboarding_shown")
+    var pathDaemonStarted = false
+    defer {
+        if pathDaemonStarted { _ = try? runPath(["--defaults-suite", pathSuite, "quit", "--json"]) }
+        pathDefaults.removePersistentDomain(forName: pathSuite)
+        try? FileManager.default.removeItem(at: FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/\(pathSuite).plist"))
+    }
+    pathDaemonStarted = true
+    let daemonStatus = try runPath(["--defaults-suite", pathSuite, "start", "--json"])
+    let daemonObject = try JSONSerialization.jsonObject(with: daemonStatus.1) as! NSDictionary
+    try requireAnnotation(daemonStatus.0 == 0 && daemonObject["running"] as? Bool == true &&
+                          daemonObject["exe"] as? String == AppBundle.executableURL.path,
+                          "PATH symlink starts isolated daemon from /tmp")
+    let runningStatus = try runPath(["--defaults-suite", pathSuite, "status", "--json"])
+    let runningObject = try JSONSerialization.jsonObject(with: runningStatus.1) as! NSDictionary
+    try requireAnnotation(runningStatus.0 == 0 && runningObject["running"] as? Bool == true &&
+                          runningObject["exe"] as? String == AppBundle.executableURL.path,
+                          "PATH symlink reads running daemon status")
+    let daemonQuit = try runPath(["--defaults-suite", pathSuite, "quit", "--json"])
+    pathDaemonStarted = false
+    try requireAnnotation(daemonQuit.0 == 0, "PATH symlink quits isolated daemon")
+    pathDaemonStarted = false
+    let scrollFixture = MicaSurface.makeCGImage(from: OwnedImg(width: 200, height: 100)!,
+                                                colorSpace: CGColorSpaceCreateDeviceRGB())!
+    let horizontal = try CliCommand(["scroll","--horizontal","--max-height","64"]).scaled(scrollFixture, maximumHeight: 64)
+    let vertical = try CliCommand(["scroll","--max-height","32000","--max-width","64"]).scaled(scrollFixture)
+    try requireAnnotation(horizontal.width == 128 && horizontal.height == 64 &&
+                          vertical.width == 64 && vertical.height == 32,
+                          "scroll scales the thick dimension on both axes")
 
     let sourcePath = temporary.appendingPathComponent("source.png")
     let outputPath = temporary.appendingPathComponent("annotated.png")
@@ -107,8 +170,10 @@ import MicaCore
     let fm = FileManager.default
     defer { try? fm.removeItem(at:home) }
     let install = AgentInstallation(home:home,localBin:home,path:"")
+    try fm.createDirectory(at:install.link.deletingLastPathComponent(),withIntermediateDirectories:true)
+    try fm.createSymbolicLink(at:install.link,withDestinationURL:URL(fileURLWithPath:"/old/Mica.app/Contents/MacOS/Mica"))
     try install.toggleLink()
-    try requireAnnotation(install.linked(install.link), "CLI symlink")
+    try requireAnnotation(install.linked(install.link), "CLI symlink replacement")
     try install.toggleLink()
     try requireAnnotation(!fm.fileExists(atPath:install.link.path),"CLI uninstall")
     let all = Array(AgentInstallation.clients.indices)
@@ -251,6 +316,12 @@ private struct FixtureVerifier: SignatureVerifier {
         _ = try await UpdateInstaller.download(release.dmg!,maximum:2,configuration:config)
         throw AnnotationFailure(check:"byte limit ignored")
     } catch is URLError {}
+    UpdateURLProtocol.respond = { _ in (302, ["Location":"https://evil.example/a.dmg"], Data()) }
+    do {
+        _ = try await UpdateInstaller.download(release.dmg!,maximum:UpdateInstaller.limit,configuration:config)
+        throw AnnotationFailure(check:"cross-host redirect accepted")
+    } catch is URLError {}
+    UpdateURLProtocol.respond = { _ in (200,[:],body) }
     let cancelled = Task { try await UpdateInstaller.download(release.dmg!,maximum:10,configuration:config) }
     cancelled.cancel()
     if case .success = await cancelled.result { throw AnnotationFailure(check:"download cancellation") }

@@ -14,6 +14,7 @@ Use `mica monitors --json` and `mica windows --json` for Quartz coordinates in p
 Use `mica capture --wait --temp --json` for user selection. If headless capture is disabled (8), respect that preference.
 Screen capture needs Screen Recording permission. Automated scrolling also needs Accessibility permission.
 On `scroll_input_failed` ask the user to grant access in System Settings or use a single screenshot.
+For automated scrolling, place the pointer inside the visible target window and use `--scroll-at` for a scrollable point in that same window.
 File OCR uses the bundled Vision service. `mica update --json` checks the macOS release.
 
 ## Windows

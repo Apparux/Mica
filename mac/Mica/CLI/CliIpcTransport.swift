@@ -118,7 +118,7 @@ enum CliIpcTransport {
         if command.name == "record", command.has("status") || command.has("stop") {
             throw CliReply.error(.nothing, "no_recording", "No recording")
         }
-        let app = CliEntry.applicationBundlePath(for: CommandLine.arguments[0])
+        let app = CliEntry.applicationBundlePath()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         let extra = suite.map { ["--defaults-suite", $0] } ?? []

@@ -59,7 +59,12 @@ extension AppDelegate {
                     UpdateConfig.shared.skipUpdate != release.tag) else { return }
                 guard let staged = try await UpdateInstaller().prepare(release) else { return }
                 if staged.pathExtension == "dmg" {
-                    if !Task.isCancelled { NSWorkspace.shared.open(staged) }
+                    if automatic {
+                        UpdateInstaller.discard(staged)
+                        self?.showUpdate(release)
+                    } else if !Task.isCancelled {
+                        NSWorkspace.shared.open(staged)
+                    }
                     return
                 }
                 var handedOff = false

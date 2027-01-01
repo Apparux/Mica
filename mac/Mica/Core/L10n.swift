@@ -12,7 +12,7 @@ extension Notification.Name {
         let choice = AppConfig.shared.lang
         let preferences = choice == "auto" ? Locale.preferredLanguages : [choice]
         let language = Bundle.preferredLocalizations(from: languages, forPreferences: preferences).first ?? "en"
-        return Bundle(url: Bundle.main.url(forResource: language, withExtension: "lproj")!)!
+        return Bundle(url: AppBundle.bundle.url(forResource: language, withExtension: "lproj")!)!
     }
 
     static func reload() {

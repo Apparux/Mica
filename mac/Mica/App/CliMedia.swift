@@ -47,9 +47,12 @@ import MicaCore
         let steps = try cmd.number("steps",1...500,default:50)
         let wheel = try cmd.number("wheel",-50...50,default:-3)
         let delay = try cmd.number("delay",50...5000,default:400)
-        let limit = try cmd.number("max-height",64...32000,default:32000)
-        let deadline = ContinuousClock.now + .seconds(try cmd.number("timeout",1...300,default:60))
         let across = cmd.has("horizontal")
+        let maxHeight = try cmd.number("max-height",64...32000,default:32000)
+        let maxWidth = try cmd.number("max-width",16...16384,default:16384)
+        let longest = across ? maxWidth : maxHeight
+        let thickest = across ? maxHeight : maxWidth
+        let deadline = ContinuousClock.now + .seconds(try cmd.number("timeout",1...300,default:60))
         let at = cmd.has("scroll-at") ? try cmd.coordinates("scroll-at") : [Int(area.midX),Int(area.midY)]
         let point = CGPoint(x:at[0],y:at[1])
         let windows = ScreenCapturer.windowCandidates()
@@ -59,6 +62,11 @@ import MicaCore
         let changed = CliReply.error(.failure,"scroll_target_changed","Scroll target changed")
         guard let window = windows.first(where: { $0.quartzBounds.contains(point) }),
               let screen = NSScreen.screens.first(where: { $0.displayID == request.displayID }) else { throw changed }
+        guard let cursor = CGEvent(source:nil)?.location,
+              let cursorWindow = windows.first(where: { $0.quartzBounds.contains(cursor) }),
+              cursorWindow.windowID == window.windowID else {
+            throw CliReply.error(.failure,"scroll_input_failed","Move the pointer into the visible target window")
+        }
         let engine = ScrollStitchEngine(request:request,work:request.display,bar:.zero,windows:{ ScreenCapturer.windowCandidates() })
         try ScrollQueue.shared.sync { try engine.open(sideways:across) }
         defer { ScrollQueue.shared.sync { engine.release() } }
@@ -66,7 +74,7 @@ import MicaCore
         var previous: Int32 = 0
         var stalled = 0
         var done = 0
-        var reason = "steps"
+        var reason = "max_steps"
         let capturer = ScreenCapturer()
         for index in 0...steps {
             let current = ScreenCapturer.windowCandidates().first { $0.quartzBounds.contains(point) }
@@ -77,7 +85,7 @@ import MicaCore
                                           wheel1:across ? 0 : Int32(wheel),wheel2:across ? Int32(wheel) : 0, wheel3:0)
                 else { throw CliReply.error(.failure,"scroll_input_failed","Cannot send scroll event") }
                 event.location = point
-                event.postToPid(window.ownerPID)
+                event.post(tap: .cghidEventTap)
                 try await Task.sleep(for:.milliseconds(delay))
             }
             var picture: CGImage?
@@ -95,16 +103,17 @@ import MicaCore
             stalled = index > 0 && pos == previous ? stalled + 1 : 0
             previous = pos
             if stalled >= 3 { reason = across ? "right_reached" : "bottom_reached"; break }
-            if rows >= limit { reason = across ? "max_width" : "max_height"; break }
+            if rows >= longest { reason = across ? "max_width" : "max_height"; break }
             if ContinuousClock.now >= deadline { reason = "timeout"; break }
         }
         let picture = ScrollQueue.shared.sync { scroll_state.rows > scroll_state.h ? engine.picture(detach:true) : nil }
         guard let full = picture?.image(space:request.colorSpace) else {
             throw CliReply.error(.failure,"scroll_no_progress","No scroll progress")
         }
-        let bounds = CGRect(x:0,y:0,width:across ? min(limit,full.width) : full.width,height:across ? full.height : min(limit,full.height))
+        let bounds = CGRect(x:0,y:0,width:across ? min(longest,full.width) : full.width,
+                            height:!across ? min(longest,full.height) : full.height)
         guard let crop = full.cropping(to:bounds) else { throw CocoaError(.fileReadTooLarge) }
-        let image = try cmd.scaled(crop)
+        let image = try cmd.scaled(crop,maximumHeight:across ? thickest : nil)
         let url = cmd.destination()
         try CliCommand.save(image, at:url)
         return CliReply(["path":url.path,"width":image.width,"height":image.height,"steps":done,"stop_reason":reason,"lost":false],text:url.path)

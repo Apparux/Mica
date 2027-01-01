@@ -9,15 +9,18 @@ extension CliCommand {
         return values
     }
 
-    func scaled(_ image: CGImage) throws -> CGImage {
+    func scaled(_ image: CGImage, maximumHeight: Int? = nil) throws -> CGImage {
         let width = try number("max-width", 16...16384, default: image.width)
-        guard image.width > width else { return image }
-        let height = max(1, image.height * width / image.width)
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        let height = maximumHeight ?? image.height
+        let scale = min(1, min(CGFloat(width) / CGFloat(image.width), CGFloat(height) / CGFloat(image.height)))
+        guard scale < 1 else { return image }
+        let scaledWidth = max(1, Int(CGFloat(image.width) * scale))
+        let scaledHeight = max(1, Int(CGFloat(image.height) * scale))
+        guard let context = CGContext(data: nil, width: scaledWidth, height: scaledHeight, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CocoaError(.fileReadTooLarge) }
         context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: scaledWidth, height: scaledHeight))
         guard let result = context.makeImage() else { throw CocoaError(.fileReadTooLarge) }
         return result
     }

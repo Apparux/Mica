@@ -102,7 +102,7 @@ enum UpdateState: Equatable {
 }
 
 struct UpdateChecker {
-    static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String
+    static let current = AppBundle.bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     private struct Entry: Decodable {
         struct Asset: Decodable {
             let name: String

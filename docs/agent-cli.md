@@ -18,6 +18,8 @@ mica update --json
 
 退出码 3 表示未运行。采集需授予屏幕录制权限，关闭无交互采集后可改用 `--wait`。自动滚动还需「系统设置 → 隐私与安全性 → 辅助功能」授权，权限不足返回 1 和 `scroll_input_failed`。发生目标变化、拼接丢失或无进展时不保存残图。离线图片处理不受采集开关影响。macOS 的 OCR 使用内嵌 Vision 服务。运行 `mica help` 查看当前平台可用参数。
 
+macOS 自动滚动通过系统级滚轮事件输入，鼠标指针须位于目标窗口可见内容中，`--scroll-at` 须指向同一窗口可滚动区域。先把指针移入目标内容区，再启动命令。
+
 ## Windows 安装与配置
 
 ### 1. 在 Mica 设置里一键安装（推荐，无需 Node.js）
@@ -274,7 +276,9 @@ Mica.com scroll (--window <TARGET> | --rect X,Y,W,H | --full [--monitor <N>])
                  [--timeout <1..300>] [--scroll-at X,Y] [--horizontal] [--out <FILE|DIR\> | --temp] [--json]
 ```
 
-向首次确定的目标窗口发送有超时限制的 `WM_MOUSEWHEEL` 消息（`--horizontal` 时为 `WM_MOUSEHWHEEL`），并按行哈希拼接长图；不移动真实鼠标、不激活窗口，也不回退到 `SendInput`。`--scroll-at` 为截图区域内的屏幕坐标（各轴范围 `-32768..32767`），默认取区域中心，建议显式指定可滚动正文位置。区域最小 `32×32`。
+macOS 以 `cghidEventTap` 发布有超时限制的滚轮事件并按行哈希拼接长图。指针须位于目标窗口可见内容中，`--scroll-at` 为截图区域内的屏幕坐标（各轴范围 `-32768..32767`），默认取区域中心，建议显式指定同一窗口中的可滚动正文位置。区域最小 `32×32`。
+
+Windows 向首次确定的目标窗口发送有超时限制的 `WM_MOUSEWHEEL` 消息（`--horizontal` 时为 `WM_MOUSEHWHEEL`），不移动真实鼠标、不激活窗口，也不回退到 `SendInput`。
 
 - **窗口后台与非前台支持**：
   - `--window` 通过 `PrintWindow` 离屏抓取目标窗口，并在窗口树内定位滚动控件（`ChildWindowFromPointEx`）：目标窗口**无需保持在前台或不被遮挡**，用户可正常切换到其他窗口继续操作。限制：窗口不能处于最小化状态，位置或尺寸变化/关闭会返回 `1 / scroll_target_changed`；部分 Chromium/Electron 应用在被 **100% 完全遮挡**时会暂停重绘以节能（此时返回 `1 / scroll_no_progress`，露出窗口一角即可恢复）。注意开启 `cli_capture` 后，`--window` 可采集被其他窗口遮挡但未最小化的窗口画面。
