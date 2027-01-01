@@ -220,6 +220,11 @@ import MicaCore
         updatePreviews()
     }
 
+    func beginSampling() {
+        toolbar.isHidden = true
+        textEditor?.isHidden = true
+    }
+
     func sampled(_ rgb: UInt32?) {
         toolbar.isHidden = false
         textEditor?.isHidden = false

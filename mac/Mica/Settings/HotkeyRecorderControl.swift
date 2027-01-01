@@ -47,12 +47,22 @@ final class HotkeyRecorderControl: SettingsPage.ActionButton {
         title = L10n.tr("HKF_PRESS")
         contentTintColor = .controlAccentColor
         needsDisplay = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown]) {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .systemDefined, .flagsChanged, .leftMouseDown, .rightMouseDown]) {
             [weak self] event in
             guard let self else { return event }
             if event.type == .leftMouseDown || event.type == .rightMouseDown {
                 window?.makeFirstResponder(nil)
                 return event
+            }
+            if event.type == .systemDefined || event.type == .keyDown {
+                if let key = HotkeyBinding.topRow(event), PermissionState.accessibilityGranted {
+                    guard key.down, !key.repeated else { return nil }
+                    if let binding = HotkeyBinding(event: event, topRowCode: key.code), onCommit(binding) {
+                        window?.makeFirstResponder(nil)
+                    }
+                    return nil
+                }
+                if event.type == .systemDefined { return event }
             }
             readKey(event)
             return nil

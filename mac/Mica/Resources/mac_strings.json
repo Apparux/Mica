@@ -1,4 +1,44 @@
 {
+    "MAC_SC_RESTORE": [
+        "恢复上次选区",
+        "恢復上次選取範圍",
+        "Restore last selection",
+        "前回の選択範囲を復元",
+        "이전 선택 복원",
+        "Rétablir la dernière sélection",
+        "Letzte Auswahl wiederherstellen",
+        "Restaurar la última selección"
+    ],
+    "MAC_APP_EXCEPTION": [
+        "用 !应用名 保留快捷键，全屏时也生效。",
+        "用 !App名稱 保留快速鍵，全螢幕時也生效。",
+        "Use !AppName to keep shortcuts even in full screen.",
+        "!アプリ名 でフルスクリーンでも有効にします。",
+        "!앱이름 을 쓰면 전체 화면에서도 단축키가 유지됩니다.",
+        "!NomApp conserve les raccourcis même en plein écran.",
+        "!AppName behält Kurzbefehle auch im Vollbild bei.",
+        "Usa !NombreApp para mantener los atajos en pantalla completa."
+    ],
+    "MAC_REC_HIDE": [
+        "录制时自动隐藏控制条",
+        "錄製時自動隱藏控制列",
+        "Hide controls while recording",
+        "録画中は操作バーを隠す",
+        "녹화 중 제어 막대 숨기기",
+        "Masquer les commandes pendant l’enregistrement",
+        "Bedienelemente bei der Aufnahme ausblenden",
+        "Ocultar los controles al grabar"
+    ],
+    "MAC_REC_PAN": [
+        "按住 ⌥ 拖动边框可移动录制区域。",
+        "按住 ⌥ 拖移邊框可移動錄製範圍。",
+        "Hold ⌥ and drag the border to move the recording area.",
+        "⌥ を押しながら枠をドラッグして録画範囲を移動します。",
+        "⌥ 키를 누른 채 테두리를 드래그해 녹화 영역을 이동하세요.",
+        "Maintenez ⌥ et faites glisser le cadre pour déplacer la zone.",
+        "Halte ⌥ und ziehe am Rand, um den Aufnahmebereich zu verschieben.",
+        "Mantén pulsada ⌥ y arrastra el borde para mover el área de grabación."
+    ],
     "MAC_PERMISSIONS": [
         "权限",
         "權限",

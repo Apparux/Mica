@@ -8,7 +8,9 @@ final class UpdateNoticePanel: NSPanel {
 
     init(_ release: UpdateRelease, on screen: NSScreen) {
         self.release = release
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let frame = screen.visibleFrame
+        super.init(contentRect: CGRect(origin: frame.origin, size: .zero),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .statusBar
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
@@ -39,19 +41,24 @@ final class UpdateNoticePanel: NSPanel {
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
         top.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -16).isActive = true
-        let size = stack.fittingSize
-        let frame = screen.visibleFrame
-        setFrame(CGRect(x: frame.maxX - size.width - 16, y: frame.minY + 16,
-                        width: size.width, height: size.height), display: false)
-        let effect = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
+        let effect = NSVisualEffectView()
         effect.material = .popover
         effect.state = .active
         effect.wantsLayer = true
         effect.layer?.cornerRadius = 14
         effect.layer?.masksToBounds = true
-        stack.frame = effect.bounds
+        stack.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: effect.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: effect.bottomAnchor)
+        ])
         contentView = effect
+        let size = effect.fittingSize
+        setFrame(CGRect(x: frame.maxX - size.width - 16, y: frame.minY + 16,
+                        width: size.width, height: size.height), display: false)
         AccessibilityStyle.applyChromeContrast(to: stack, cornerRadius: 14)
         initialFirstResponder = open
         open.nextKeyView = dismiss

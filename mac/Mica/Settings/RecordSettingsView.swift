@@ -9,6 +9,7 @@ final class RecordSettingsView: SettingsPage {
     lazy var audio = popup(RecordAudioMode.allCases.map { title($0.titleKey) }, selected: 0, action: #selector(update))
     lazy var cursor = option(title("REC_CURSOR"), action: #selector(update))
     lazy var clickFX = option(title("REC_CLICK_FX"), action: #selector(update))
+    lazy var hideBar = option(title("MAC_REC_HIDE"), action: #selector(update))
     lazy var countdown = option(title("REC_COUNTDOWN") + "  " + L10n.format("C_DELAY_SEC", 3), action: #selector(update))
     lazy var shortcuts = SettingsButton(title: title("P_RECORD_KEYS"), target: self, action: #selector(showHotkeys))
 
@@ -30,6 +31,7 @@ final class RecordSettingsView: SettingsPage {
         addArrangedSubview(cursor)
         addArrangedSubview(clickFX)
         addArrangedSubview(countdown)
+        addArrangedSubview(hideBar)
         shortcuts.isBordered = false
         shortcuts.contentTintColor = .linkColor
         addArrangedSubview(shortcuts)
@@ -51,6 +53,7 @@ final class RecordSettingsView: SettingsPage {
         cursor.state = value.cursor ? .on : .off
         clickFX.state = value.clickFX ? .on : .off
         clickFX.isEnabled = value.cursor
+        hideBar.state = value.hideBar ? .on : .off
         countdown.state = value.countdown == 0 ? .off : .on
     }
 
@@ -90,7 +93,8 @@ final class RecordSettingsView: SettingsPage {
                                             fps: RecordConfig.videoRates[videoRate.indexOfSelectedItem],
                                             gifFPS: RecordConfig.gifRates[gifRate.indexOfSelectedItem],
                                             countdown: countdown.state == .on ? 3 : 0, cursor: cursor.state == .on,
-                                            clickFX: clickFX.state == .on, audio: RecordAudioMode.allCases[audio.indexOfSelectedItem])
+                                            clickFX: clickFX.state == .on, audio: RecordAudioMode.allCases[audio.indexOfSelectedItem],
+                                            hideBar: hideBar.state == .on)
         clickFX.isEnabled = cursor.state == .on
     }
 

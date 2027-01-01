@@ -470,10 +470,10 @@ private func checkRecordBackpressure(in dir: URL) throws {
         DrawQueue.sync { DrawQueue.releaseScratch() }
         MemoryReclaim.flushDeferred()
     }
-    let keys = ["rec_dir", "rec_fps", "rec_gif_fps", "rec_countdown", "rec_cursor", "rec_click_fx", "rec_audio"]
+    let keys = ["rec_dir", "rec_fps", "rec_gif_fps", "rec_countdown", "rec_cursor", "rec_click_fx", "rec_audio", "rec_hide_bar"]
     try requireAnnotation(keys.allSatisfy { defaults.object(forKey: $0) == nil }, "rec_* lazy startup")
     try requireAnnotation(RecordConfig.current == RecordConfig() && keys.allSatisfy { defaults.object(forKey: $0) != nil },
-                          "seven record defaults")
+                          "eight record defaults")
     let standard = URL.downloadsDirectory.appending(path: "Mica/Recordings", directoryHint: .isDirectory)
     let parent = standard.deletingLastPathComponent()
     let parentExisted = FileManager.default.fileExists(atPath: parent.path)
@@ -505,7 +505,7 @@ private func checkRecordBackpressure(in dir: URL) throws {
     try requireAnnotation(request?.displayID == 2 && request?.width == 80 && request?.height == 64 &&
                           request?.sourceRect.origin == CGPoint(x: 0, y: 2) && selection(25) == nil,
                           "largest display intersection, even pixels and minimum")
-    print("PASS seven lazy preferences, recording paths and single-display crop")
+    print("PASS eight lazy preferences, recording paths and single-display crop")
     try checkRecordGIF(in: dir, fps: 10)
     try checkRecordGIF(in: dir, fps: 15)
     try checkRecordBackpressure(in: dir)
@@ -528,7 +528,7 @@ private func checkRecordBackpressure(in dir: URL) throws {
     return RecordRequest(format: format, selection: area, screens: [snapshot], geometry: geometry)!
 }
 
-@MainActor private func waitRecord(_ stage: String, _ condition: () -> Bool) async throws {
+@MainActor func waitRecord(_ stage: String, _ condition: () -> Bool) async throws {
     let end = ContinuousClock.now + .seconds(15)
     while !condition() {
         try requireAnnotation(.now < end, "timeout waiting for \(stage)")
@@ -600,11 +600,12 @@ private func checkRecordBackpressure(in dir: URL) throws {
     page.audio.selectItem(at: 3)
     page.countdown.state = .off
     page.clickFX.state = .on
+    page.hideBar.state = .on
     page.cursor.state = .off
     try press(page.cursor)
     try requireAnnotation(!page.clickFX.isEnabled && RecordConfig.current ==
                           RecordConfig(directory: dir.path, fps: 60, gifFPS: 10, countdown: 0, cursor: false,
-                                       clickFX: true, audio: .both), "all seven persisted controls")
+                                       clickFX: true, audio: .both, hideBar: true), "all eight persisted controls")
     page.destination.selectItem(at: 0)
     try press(page.destination)
     try requireAnnotation(RecordConfig.current.directory.isEmpty, "follow screenshot directory")

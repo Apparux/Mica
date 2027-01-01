@@ -7,6 +7,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     private typealias Edges = AnnotationEdges
 
     private enum Drag {
+        case sample
         case select(CGPoint)
         case move(CGPoint, CGRect)
         case resize(CGPoint, CGRect, Edges)
@@ -19,6 +20,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     private var geometry: DisplayGeometry!
     private var desktop = CGRect.null
     private var selection: CGRect?
+    private var lastSelection: CGRect?
     private var ocrArea: CGRect?
     private var directOcr = false
     private var drag: Drag?
@@ -349,6 +351,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                 translationCard?.close()
                 requestPrivacy()
             case .sample:
+                self.editor?.beginSampling()
                 isSampling = true
                 render()
             case .toolChanged:
@@ -387,6 +390,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             showToast?("MAC_REC_TOO_SMALL", geometry.toAppKit(area))
             return
         }
+        lastSelection = area
         teardown()
         onRecord(request)
     }
@@ -400,6 +404,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             showToast?("LONG_TOO_SMALL", geometry.toAppKit(area))
             return
         }
+        lastSelection = area
         teardown()
         onLongCapture(request)
     }
@@ -413,6 +418,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         }
         guard let panel = editor.makeOcrPanel?() else { return }
         translationCard?.close()
+        lastSelection = selection
         editor.ocrPanel = panel
         panel.onTranslate = { [weak self] _, _, lines, _ in
             guard let self, let editor = self.editor else { return }
@@ -494,6 +500,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     }
 
     private func finishSampling(_ color: UInt32? = nil) {
+        drag = nil
         isSampling = false
         editor?.sampled(color)
         render()
@@ -848,13 +855,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             return
         }
         if isSampling {
-            let screen = display(at: pointer)
-            let x = floor((pointer.x - screen.quartzFrame.minX) * screen.scale)
-            let y = floor((pointer.y - screen.quartzFrame.minY) * screen.scale)
-            if let pixel = screen.cgImage.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)),
-               let color = MicaSurface.copyToOwnedImg(pixel) {
-                finishSampling(color.img.raw.px[0] & 0xffffff)
-            }
+            drag = .sample
+            updateMagnifier()
             return
         }
         let sides = edges(at: pointer, of: rect)
@@ -906,6 +908,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             return
         }
         switch drag {
+        case .sample:
+            updateMagnifier()
+            return
         case .select(let origin):
             guard selection != nil || hypot(pointer.x - origin.x, pointer.y - origin.y) > 3 else {
                 updateMagnifier()
@@ -939,6 +944,16 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     }
 
     func up(_ event: NSEvent) {
+        if case .sample = drag {
+            pointer = location(event)
+            let screen = display(at: pointer)
+            let x = floor((pointer.x - screen.quartzFrame.minX) * screen.scale)
+            let y = floor((pointer.y - screen.quartzFrame.minY) * screen.scale)
+            let pixel = screen.cgImage.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))
+            let color = pixel.flatMap { MicaSurface.copyToOwnedImg($0) }
+            finishSampling(color.map { $0.img.raw.px[0] & 0xffffff })
+            return
+        }
         if let ruler {
             pointer = location(event)
             return ruler.handle(event, at: pointer)
@@ -1048,6 +1063,15 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             return true
         }
         guard drag == nil else { return false }
+        if code == kVK_ANSI_R, selection == nil, mode == .selection || mode == .copyOnSelect,
+           event.modifierFlags.intersection([.command, .option, .control, .shift, .function]).isEmpty,
+           let lastSelection {
+            let area = lastSelection.intersection(desktop)
+            guard snapshots.contains(where: { $0.quartzFrame.intersects(area) }) else { return false }
+            selection = aligned(area)
+            render()
+            return true
+        }
         if selection == nil, mode != .colorPicker, let item = toolbar.match(event) {
             if event.isARepeat { return true }
             switch item {
@@ -1227,7 +1251,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         do {
             let crop = try output(selection)
             let saved = try onSave(crop.image, naming(for: selection))
-            if saved { onShelfOutput?(crop.image) }
+            if saved {
+                lastSelection = selection
+                onShelfOutput?(crop.image)
+            }
             endDialog(finish: saved)
         } catch {
             NSApp.presentError(error)
@@ -1240,10 +1267,12 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         do {
             let crop = try output(selection)
             if let onSelectionOutput {
+                lastSelection = selection
                 onSelectionOutput(crop.image, nil, selection.origin)
                 return teardown()
             }
             try MicaSurface.copyToPasteboard(crop.image, pointSize: crop.pointSize, to: pasteboard ?? .general)
+            lastSelection = selection
             onShelfOutput?(crop.image)
             if AppConfig.shared.defaults.bool(forKey: "also_save") { onAutoSave?(crop.image, naming(for: selection)) }
             teardown()
@@ -1303,6 +1332,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                 targetFrame = CGRect(x: x.rounded(), y: y.rounded(), width: ptW, height: ptH)
             }
             let callback = onPin
+            if callback != nil { lastSelection = rect }
             let canTransfer = translatedImage == nil && editor?.hasMarks == false && editor?.isBeautifyEnabled == false && rect == liveArea
             liveText?.clearSelection()
             let text = canTransfer ? liveText?.text : nil

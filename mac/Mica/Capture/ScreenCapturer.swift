@@ -63,6 +63,15 @@ import os
         windows(includingSelfWindowIDs: includingSelfWindowIDs)
     }
 
+    nonisolated static func isDockSurface(owner: String, layer: Int, rect: CGRect) -> Bool {
+        guard owner == "Dock", layer == CGWindowLevelForKey(.dockWindow) else { return false }
+        var count: UInt32 = 0
+        CGGetDisplaysWithRect(rect, 0, nil, &count)
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetDisplaysWithRect(rect, count, &ids, &count) == .success else { return false }
+        return ids.prefix(Int(count)).contains { rect.contains(CGDisplayBounds($0)) }
+    }
+
     private nonisolated static func windows(includingSelfWindowIDs: Set<CGWindowID> = []) -> [WindowCandidate] {
         let selfPID = getpid()
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
@@ -79,6 +88,7 @@ import os
             else { return nil }
             let owner = info[kCGWindowOwnerName] as? String ?? ""
             if owner == "Dock" && layer == 0 { return nil }
+            if isDockSurface(owner: owner, layer: layer, rect: rect) { return nil }
             return WindowCandidate(windowID: id, ownerPID: pid, ownerName: owner,
                                    title: info[kCGWindowName] as? String ?? "", quartzBounds: rect)
         }

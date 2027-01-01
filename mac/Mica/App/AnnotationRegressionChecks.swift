@@ -123,9 +123,13 @@ extension EditCheck {
                 try requireAnnotation(overlay.isSampling && view.isHidden, "sampler open")
                 if cancel { escape() }
                 if !cancel {
-                    overlay.down(NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: 200, y: 200),
-                                                   modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
-                                                   eventNumber: 0, clickCount: 1, pressure: 1)!)
+                    func sampleEvent(_ type: NSEvent.EventType) -> NSEvent {
+                        NSEvent.mouseEvent(with: type, location: CGPoint(x: 200, y: 200), modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                    }
+                    overlay.down(sampleEvent(.leftMouseDown))
+                    try requireAnnotation(overlay.isSampling && editor.toolbar.isHidden, "drag sampling")
+                    overlay.up(sampleEvent(.leftMouseUp))
                 }
                 try requireAnnotation(!overlay.isSampling && !view.isHidden && panel.firstResponder === view &&
                                       !overlay.hasActiveEscapeHotKey && view.item.raw.color == (cancel ? 0xef4444 : 0xffffff),

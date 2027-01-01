@@ -69,6 +69,10 @@ import AppKit
     let statusMenu = NSMenu()
     private(set) lazy var coordinator: CaptureCoordinator = {
         let capture = CaptureCoordinator()
+        capture.canStopRecording = { [weak self] in
+            guard let self else { return false }
+            return (item.isVisible && item.button?.window?.isVisible == true) || hotkeys.canStopRecording
+        }
         capture.onRecordChange = { [weak self] in
             guard let self else { return }
             if self.coordinator.recording?.state == .ready { self.settings?.close() }

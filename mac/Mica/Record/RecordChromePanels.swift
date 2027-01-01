@@ -68,12 +68,15 @@ final class RecordFramePanel: RecordPanel {
         private var area: CGRect { bounds.insetBy(dx: 7, dy: 7) }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {
-            panel.anchor = (NSEvent.mouseLocation, panel.request.pixels, edges(convert(event.locationInWindow, from: nil)))
+            panel.beginDrag(at: NSEvent.mouseLocation, flags: event.modifierFlags)
         }
-        override func mouseDragged(with event: NSEvent) { panel.drag() }
-        override func mouseUp(with event: NSEvent) { panel.anchor = nil }
+        override func mouseDragged(with event: NSEvent) { panel.drag(to: NSEvent.mouseLocation) }
+        override func mouseUp(with event: NSEvent) {
+            panel.anchor = nil
+            panel.updateTracking(event.modifierFlags)
+        }
 
-        private func edges(_ point: CGPoint) -> AnnotationEdges {
+        func edges(_ point: CGPoint) -> AnnotationEdges {
             var sides = AnnotationEdges()
             if abs(point.x - area.minX) <= 7 { sides.insert(.left) }
             if abs(point.x - area.maxX) <= 7 { sides.insert(.right) }
@@ -83,6 +86,10 @@ final class RecordFramePanel: RecordPanel {
         }
 
         override func resetCursorRects() {
+            if state.live {
+                addCursorRect(bounds, cursor: .openHand)
+                return
+            }
             guard state == .ready else { return }
             let xs = [bounds.minX, area.minX + 7, area.maxX - 7, bounds.maxX]
             let ys = [bounds.minY, area.minY + 7, area.maxY - 7, bounds.maxY]
@@ -96,6 +103,16 @@ final class RecordFramePanel: RecordPanel {
 
         override func draw(_ dirtyRect: NSRect) {
             let color: NSColor = state == .recording ? .systemRed : (state == .paused ? .systemOrange : .systemBlue)
+            if state == .ready {
+                NSColor.black.withAlphaComponent(0.01).setFill()
+                bounds.fill()
+            }
+            if state.live {
+                color.setFill()
+                let width = min(52, area.width)
+                let grip = CGRect(x: area.midX - width / 2, y: area.maxY - 3, width: width, height: 7)
+                NSBezierPath(roundedRect: grip, xRadius: 3, yRadius: 3).fill()
+            }
             color.setStroke()
             let path = NSBezierPath(rect: area.insetBy(dx: -1, dy: -1))
             path.lineWidth = AccessibilityStyle.selectionBorderWidth(scale: 1)
@@ -115,6 +132,8 @@ final class RecordFramePanel: RecordPanel {
     }
 
     private let border = Border()
+    private var localMonitor: Any?
+    private var globalMonitor: Any?
     private var anchor: (CGPoint, CGRect, AnnotationEdges)?
     private var request: RecordRequest
     var onChange: ((RecordRequest) -> Void)?
@@ -124,20 +143,59 @@ final class RecordFramePanel: RecordPanel {
         super.init()
         hasShadow = false
         AccessibilityStyle.redrawOnChange(border)
+        border.setAccessibilityHelp(L10n.tr("MAC_REC_PAN"))
         contentView = border
         setFrame(request.geometry.toAppKit(request.selection).insetBy(dx: -7, dy: -7), display: true)
     }
 
     func show(_ state: RecordSessionState) {
-        ignoresMouseEvents = state != .ready
+        stopTracking()
         border.state = state
         border.needsDisplay = true
+        invalidateCursorRects(for: border)
+        if state == .ready || state.live {
+            let events: NSEvent.EventTypeMask = [.flagsChanged, .mouseMoved]
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
+                self?.updateTracking(event.modifierFlags)
+            }
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
+                self?.updateTracking(event.modifierFlags)
+                return event
+            }
+            updateTracking(NSEvent.modifierFlags)
+        }
         orderFrontRegardless()
     }
 
-    private func drag() {
+    func stopTracking() {
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        localMonitor = nil
+        globalMonitor = nil
+        anchor = nil
+        ignoresMouseEvents = true
+    }
+
+    private func updateTracking(_ flags: NSEvent.ModifierFlags) {
+        guard anchor == nil else { return }
+        let option = flags.contains(.option)
+        let active = border.state == .ready ? !option : option && !border.edges(mouseLocationOutsideOfEventStream).isEmpty
+        if ignoresMouseEvents == active { ignoresMouseEvents = !active }
+    }
+
+    func beginDrag(at point: CGPoint, flags: NSEvent.ModifierFlags) {
+        let sides = border.edges(convertPoint(fromScreen: point))
+        if border.state.live {
+            guard flags.contains(.option), !sides.isEmpty else { return }
+            anchor = (point, request.pixels, [])
+            return
+        }
+        guard border.state == .ready, !flags.contains(.option) else { return }
+        anchor = (point, request.pixels, sides)
+    }
+
+    func drag(to delta: CGPoint) {
         guard let (point, rect, sides) = anchor else { return }
-        let delta = NSEvent.mouseLocation
         let dx = ((delta.x - point.x) * request.scale / 2).rounded() * 2
         let dy = ((point.y - delta.y) * request.scale / 2).rounded() * 2
         let left = sides.contains(.left) ? max(0, min(rect.minX + dx, rect.maxX - 32)) : rect.minX

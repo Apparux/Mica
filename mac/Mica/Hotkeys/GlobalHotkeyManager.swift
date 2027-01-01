@@ -4,7 +4,14 @@ import Carbon
 @MainActor final class GlobalHotkeyManager: NSObject {
     enum Status { case unset, registered, conflict }
 
+    enum Rule { case normal, yield, keep }
+
+    private var rule = Rule.normal
     private var excluded = false
+    private var tap: CFMachPort?
+    private var tapSource: CFRunLoopSource?
+    private var topRow = [UInt32: HotkeyAction]()
+    private var held = Set<UInt32>()
     private var allowRestore = false
     private var handler: EventHandlerRef?
     private var registrations = [HotkeyAction: EventHotKeyRef]()
@@ -35,11 +42,15 @@ import Carbon
         if result != noErr { NSLog("InstallEventHandler failed (%d)", result) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activated),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activated),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(configChanged),
                                                name: .micaConfigDidChange, object: nil)
     }
 
     deinit {
+        if let tapSource { CFRunLoopSourceInvalidate(tapSource) }
+        if let tap { CFMachPortInvalidate(tap) }
         for ref in registrations.values { UnregisterEventHotKey(ref) }
         if let handler { RemoveEventHandler(handler) }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
@@ -48,30 +59,41 @@ import Carbon
 
     @objc private func configChanged(_ note: Notification) {
         guard let key = note.userInfo?["key"] as? String,
-              key == "block_apps" || HotkeyAction(rawValue: key) != nil else { return }
+              key == "block_apps" || key == "block_fullscreen" || HotkeyAction(rawValue: key) != nil else { return }
         registerHotkeys()
     }
 
-    static func matches(_ list: String, name: String?, executable: String?, bundle: String?) -> Bool {
+    static func matches(_ list: String, name: String?, executable: String?, bundle: String?) -> Rule {
         func normalized(_ value: String) -> String {
             let text = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             return text.hasSuffix(".app") || text.hasSuffix(".exe") ? String(text.dropLast(4)) : text
         }
         let names = [name, executable, bundle].compactMap { $0.map(normalized) }
-        return list.split(separator: "|").contains { names.contains(normalized(String($0))) }
+        var result = Rule.normal
+        for entry in list.split(separator: "|") {
+            let token = normalized(String(entry))
+            let keep = token.hasPrefix("!")
+            let name = keep ? normalized(String(token.dropFirst())) : token
+            guard !name.isEmpty, names.contains(name) else { continue }
+            if keep { return .keep }
+            result = .yield
+        }
+        return result
     }
 
     private func shouldYield(to application: NSRunningApplication?) -> Bool {
-        let list = AppConfig.shared.blockApps
-        guard !list.isEmpty, let application else { return false }
-        return Self.matches(list, name: application.localizedName, executable: application.executableURL?.lastPathComponent,
-                            bundle: application.bundleIdentifier)
+        let config = AppConfig.shared
+        let list = config.blockApps
+        rule = list.isEmpty ? .normal : Self.matches(list, name: application?.localizedName,
+            executable: application?.executableURL?.lastPathComponent, bundle: application?.bundleIdentifier)
+        return rule == .yield || (rule == .normal && config.blockFullscreen && frontWindowIsFullscreen())
     }
 
     @objc private func activated(_ notification: Notification) {
         let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        let next = shouldYield(to: app)
-        if next != excluded { applyRegistrations(excluding: next) }
+        let next = shouldYield(to: app ?? NSWorkspace.shared.frontmostApplication)
+        let changed = !topRow.isEmpty && (tap != nil) != PermissionState.accessibilityGranted
+        if next != excluded || changed { applyRegistrations(excluding: next) }
     }
 
     func pinsChanged() {
@@ -83,6 +105,12 @@ import Carbon
     }
 
     private func applyRegistrations(excluding blocked: Bool) {
+        if let tapSource { CFRunLoopSourceInvalidate(tapSource) }
+        if let tap { CFMachPortInvalidate(tap) }
+        tapSource = nil
+        tap = nil
+        topRow.removeAll()
+        held.removeAll()
         excluded = blocked
         allowRestore = blocked && hasClickThroughPins()
         for ref in registrations.values { UnregisterEventHotKey(ref) }
@@ -106,9 +134,18 @@ import Carbon
             let raw = config[action]
             let binding = HotkeyBinding(raw)
             if binding?.isUnset == true { continue }
+            if !blocked, let binding, binding.isTopRow, let code = binding.keyCode, topRow[code] == nil {
+                if topRow.isEmpty && PermissionState.accessibilityGranted { installTap() }
+                topRow[code] = action
+                if tap != nil {
+                    status[action] = .registered
+                    continue
+                }
+            }
             let id = EventHotKeyID(signature: 0x4D494341, id: UInt32(index))
             var ref: EventHotKeyRef?
             if handler != nil, let binding, let code = binding.keyCode,
+               !binding.isTopRow || tap == nil,
                !reserved.contains(where: { ($0[kHISymbolicHotKeyCode] as? NSNumber)?.uint32Value == code &&
                    ($0[kHISymbolicHotKeyModifiers] as? NSNumber)?.uint32Value == binding.carbonModifiers }),
                RegisterEventHotKey(code, binding.carbonModifiers, id, GetApplicationEventTarget(),
@@ -127,11 +164,60 @@ import Carbon
         if !conflicts.isEmpty { onConflict?(conflicts) }
     }
 
+    private func canTrigger(_ action: HotkeyAction, fullscreen: @autoclosure () -> Bool) -> Bool {
+        guard status[action] == .registered else { return false }
+        if action == .pinThrough && hasClickThroughPins() { return true }
+        return rule == .keep || (!excluded && (!AppConfig.shared.blockFullscreen || !fullscreen()))
+    }
+
+    var canStopRecording: Bool { canTrigger(.record, fullscreen: frontWindowIsFullscreen()) }
+
     func trigger(_ action: HotkeyAction, fullscreen: @autoclosure () -> Bool) {
-        guard registrations[action] != nil else { return }
-        let restoring = action == .pinThrough && hasClickThroughPins()
-        if !restoring && AppConfig.shared.blockFullscreen && fullscreen() { return }
-        onTrigger?(action)
+        if canTrigger(action, fullscreen: fullscreen()) { onTrigger?(action) }
+    }
+
+    #if MICA_SELF_TEST
+    var hasTopRowTap: Bool { tap != nil && tapSource != nil }
+    #endif
+
+    private func installTap() {
+        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) |
+            (1 << NSEvent.EventType.systemDefined.rawValue)
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+            options: .defaultTap, eventsOfInterest: CGEventMask(mask), callback: { _, type, event, context in
+                let owner = Unmanaged<GlobalHotkeyManager>.fromOpaque(context!).takeUnretainedValue()
+                return MainActor.assumeIsolated {
+                    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                        owner.held.removeAll()
+                        if let port = owner.tap { CGEvent.tapEnable(tap: port, enable: true) }
+                        return Unmanaged.passUnretained(event)
+                    }
+                    if let key = NSEvent(cgEvent: event), owner.consume(key) { return nil }
+                    return Unmanaged.passUnretained(event)
+                }
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return }
+        let source = CFMachPortCreateRunLoopSource(nil, port, 0)!
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        tap = port
+        tapSource = source
+    }
+
+    private func consume(_ event: NSEvent) -> Bool {
+        guard let key = HotkeyBinding.topRow(event) else { return false }
+        if !key.down { return held.remove(key.code) != nil }
+        if key.repeated { return held.contains(key.code) }
+        guard PermissionState.accessibilityGranted else {
+            registerHotkeys()
+            return false
+        }
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              let action = topRow[key.code], canTrigger(action, fullscreen: frontWindowIsFullscreen()) else { return false }
+        held.insert(key.code)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, topRow[key.code] == action else { return }
+            trigger(action, fullscreen: frontWindowIsFullscreen())
+        }
+        return true
     }
 
     private func frontWindowIsFullscreen() -> Bool {

@@ -3,7 +3,8 @@ import ScreenCaptureKit
 
 final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     let video = DispatchQueue(label: "RecordVideoQueue", qos: .userInitiated)
-    private let request: RecordRequest
+    private var request: RecordRequest
+    var currentRequest: RecordRequest { video.sync { request } }
     private let config: RecordConfig
     private let fps: Int
     private let mp4: RecordMp4Writer?
@@ -41,6 +42,7 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     var capturedWidth: Int? { video.sync { latest.map(CVPixelBufferGetWidth) } }
 
     func configuration(cursor: Bool) -> SCStreamConfiguration {
+        let request = currentRequest
         let settings = SCStreamConfiguration()
         settings.sourceRect = request.sourceRect
         settings.width = request.width
@@ -94,9 +96,16 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    func updateCursor(_ enabled: Bool) async throws {
-        try await stream?.updateConfiguration(configuration(cursor: enabled))
-        if !enabled { video.sync { clearRipples() } }
+    func update(_ target: RecordRequest, cursor: Bool) async throws {
+        let settings = configuration(cursor: cursor)
+        settings.sourceRect = target.sourceRect
+        try await stream?.updateConfiguration(settings)
+        video.sync {
+            let moved = request.pixels != target.pixels
+            if moved || !cursor { clearRipples() }
+            if moved && timeline.paused { latest = nil }
+            request = target
+        }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {

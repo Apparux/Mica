@@ -43,6 +43,11 @@ final class HotkeysSettingsView: SettingsPage {
         apps.action = #selector(updateApps)
         apps.cell?.sendsActionOnEndEditing = true
         addArrangedSubview(apps)
+        let exception = NSTextField(wrappingLabelWithString: title("MAC_APP_EXCEPTION"))
+        exception.font = .systemFont(ofSize: 12)
+        exception.textColor = .secondaryLabelColor
+        exception.preferredMaxLayoutWidth = rowWidth
+        addArrangedSubview(exception)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -132,6 +137,7 @@ final class HotkeysSettingsView: SettingsPage {
             ("⇧⌘C", clean("H_OCRCOPY")),
             ("⇧⌘O", clean("PRIVACY_CAPTURE")),
             ("⌘A", clean("MAC_SC_SELECT_TEXT")),
+            ("R", clean("MAC_SC_RESTORE")),
             ("⌘R", clean("SC_SIZE")),
             ("⇧⌘R", clean("SC_REC")),
             ("⇧⌘G", clean("SC_GIF")),

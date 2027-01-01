@@ -71,6 +71,7 @@ struct AnnotationDesktop {
     func handle(_ event: NSEvent, at point: CGPoint, edges: AnnotationEdges) -> Bool
     func cancelStroke()
     func prepareToHide()
+    func beginSampling()
     func sampled(_ rgb: UInt32?)
     func exportOwnedImage() -> OwnedImg?
     func exportEditsOnClose() -> OwnedImg?

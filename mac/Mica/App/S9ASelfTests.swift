@@ -1,5 +1,8 @@
 #if MICA_SELF_TEST
 import AppKit
+import AVFoundation
+import Carbon
+import MicaCore
 
 @MainActor func checkS9A1() throws {
     let release = AppBundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
@@ -87,5 +90,210 @@ import AppKit
     try await Task.sleep(for: .seconds(1))
     try requireAnnotation(!panel.polling, "automatic timer release")
     print("S9A2 languages=8 permission_states=64 deployment=16 dock_layouts=24 sides=right,left,sidebar timers=0")
+}
+
+@MainActor private func checkSelectionRecall() throws {
+    let layer = Int(CGWindowLevelForKey(.dockWindow))
+    for screen in NSScreen.screens {
+        let bounds = CGDisplayBounds(screen.displayID)
+        try requireAnnotation(ScreenCapturer.isDockSurface(owner: "Dock", layer: layer, rect: bounds) &&
+            !ScreenCapturer.isDockSurface(owner: "Finder", layer: layer, rect: bounds) &&
+            !ScreenCapturer.isDockSurface(owner: "Dock", layer: 1, rect: bounds) &&
+            !ScreenCapturer.isDockSurface(owner: "Dock", layer: layer, rect: bounds.insetBy(dx: 10, dy: 10)), "Dock surface")
+    }
+    let session = OverlaySessionController()
+    session.makeEditor = { AnnotationSession(baseImg: $0, colorSpace: $1, scale: $2, annotations: [],
+                                              isPictureMode: false, toolbarSnapshot: $3) }
+    let window = NSWindow()
+    window.isReleasedWhenClosed = false
+    defer { session.teardown(); window.close() }
+    let area = CGRect(x: 0, y: 0, width: 960, height: 600)
+    let image = MicaSurface.makeCGImage(from: OwnedImg(width: 960, height: 600)!,
+                                        colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!
+    func begin(_ desktop: CGRect) {
+        session.begin(geometry: DisplayGeometry(primaryHeight: area.height), desktop: desktop, mode: .selection)
+        session.present(DisplaySnapshot(displayID: 1, appKitFrame: area.offsetBy(dx: -12000, dy: -12000),
+            quartzFrame: area, safeTopInset: 0, scale: 1, colorSpace: .sRGB, cgImage: image))
+    }
+    let saved = CGRect(x: 110, y: 80, width: 720, height: 415)
+    begin(area)
+    try requireAnnotation(!session.keyDown(qualityKey(window, kVK_ANSI_R)) &&
+                          session.keyDown(qualityKey(window, kVK_ANSI_A, .command)), "empty recall")
+    session.editor?.onAction?(.selection(.set(saved)))
+    session.onSave = { _, _ in true }
+    session.performOnSelection(.save)
+    try requireAnnotation(session.editor == nil, "confirmed selection")
+    begin(area)
+    session.onSave = { _, _ in false }
+    _ = session.keyDown(qualityKey(window, kVK_ANSI_A, .command))
+    session.performOnSelection(.save)
+    try requireAnnotation(session.editor != nil, "cancel save")
+    let desktop = area.insetBy(dx: 150, dy: 100)
+    begin(desktop)
+    _ = session.keyDown(qualityKey(window, kVK_ANSI_R, .option))
+    try requireAnnotation(session.editor == nil && session.keyDown(qualityKey(window, kVK_ANSI_R)), "plain R")
+    guard let editor = session.editor as? AnnotationSession else { throw AnnotationFailure(check: "restore editor") }
+    try requireAnnotation(editor.history.selection == saved.intersection(desktop), "clipped previous selection")
+    editor.selectTool(T_RECT)
+    for cancel in [true, false] {
+        editor.onAction?(.sample)
+        func mouse(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: CGPoint(x: 300, y: 300), modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        session.down(mouse(.leftMouseDown))
+        try requireAnnotation(session.isSampling && editor.toolbar.isHidden &&
+                              editor.toolbar.properties?.isHiddenOrHasHiddenAncestor == true, "hide sampling controls")
+        if cancel { session.escape() }
+        if !cancel { session.up(mouse(.leftMouseUp)) }
+        try requireAnnotation(!session.isSampling && !editor.toolbar.isHidden &&
+                              editor.toolbar.properties?.isHiddenOrHasHiddenAncestor == false, "restore sampling controls")
+    }
+    print("S9A3 Dock displays=\(NSScreen.screens.count) recall=confirmed,clipped sampler=cancel,release")
+}
+
+@MainActor private func checkTopRow() throws {
+    for rules in ["editor | !Editor.app", " !EDITOR.EXE | editor "] {
+        try requireAnnotation(GlobalHotkeyManager.matches(rules, name: "Editor", executable: nil, bundle: nil) == .keep,
+                              "exception priority")
+    }
+    func media(_ code: Int, _ value: Int) -> NSEvent {
+        NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                           context: nil, subtype: 8, data1: code << 16 | value, data2: -1)!
+    }
+    let window = NSWindow()
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    for (index, code) in [kVK_F1, kVK_F2, kVK_F3, kVK_F4].enumerated() {
+        let raw = [3, 2, 160, 131][index]
+        let press = media(raw, 0xa00)
+        let key = HotkeyBinding.topRow(press)!
+        let binding = HotkeyBinding(event: press, topRowCode: key.code)
+        try requireAnnotation(key.code == UInt32(code) && key.down && !key.repeated &&
+            HotkeyBinding.topRow(media(raw, 0xb00))?.down == false &&
+            HotkeyBinding.topRow(media(raw, 0xa01))?.repeated == true &&
+            HotkeyBinding.topRow(qualityKey(window, code))?.code == key.code && binding?.isTopRow == true &&
+            binding?.iniString == "F\(index + 1)", "media F\(index + 1)")
+    }
+    try requireAnnotation(HotkeyBinding.topRow(media(0, 0xa00)) == nil && HotkeyBinding("Cmd+F1")?.isTopRow == false,
+                          "ignore volume and modified binding")
+    let config = AppConfig.shared
+    let app = NSRunningApplication.current
+    let id = app.bundleIdentifier!
+    config[.record] = "Cmd+Ctrl+Alt+Shift+7"
+    config.blockFullscreen = true
+    let manager = GlobalHotkeyManager()
+    defer { manager.isTemporarilyDisabled = true }
+    var presses = 0
+    manager.onTrigger = { if $0 == .record { presses += 1 } }
+    for rule in [id, "!\(id)|\(id)"] {
+        config.blockApps = rule
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification,
+            object: NSWorkspace.shared, userInfo: [NSWorkspace.applicationUserInfoKey: app])
+        manager.trigger(.record, fullscreen: true)
+        try requireAnnotation(manager.status[.record] == (rule == id ? .unset : .registered), "fullscreen exception")
+    }
+    try requireAnnotation(presses == 1 && manager.canStopRecording, "fullscreen routing")
+    config.blockApps = ""
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: NSWorkspace.shared)
+    manager.trigger(.record, fullscreen: true)
+    try requireAnnotation(presses == 1, "Space reevaluation")
+    config.blockFullscreen = false
+    let trusted = PermissionState.accessibilityGranted
+    config[.record] = "F4"
+    try requireAnnotation(manager.hasTopRowTap == trusted, "AX tap registration")
+    config[.record] = "none"
+    try requireAnnotation(!manager.hasTopRowTap, "unbound tap release")
+    config[.record] = "F1"
+    PermissionState.simulated = (true, false, .denied, false, false)
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: NSWorkspace.shared)
+    PermissionState.simulated = nil
+    try requireAnnotation(!manager.hasTopRowTap, "AX revocation")
+    manager.registerHotkeys()
+    manager.isTemporarilyDisabled = true
+    try requireAnnotation(!manager.canStopRecording && !manager.hasTopRowTap, "disabled hotkeys")
+    print("S9A3 exceptions=priority,fullscreen,Space F1-F4=media,function,repeat,release AX=\(PermissionState.accessibilityGranted)")
+}
+
+@MainActor func checkS9A3(suite: String, desktop: Bool) async throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    let board = NSPasteboard.withUniqueName()
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer {
+        RecordToastPanel.current?.close()
+        board.releaseGlobally()
+        defaults.setPersistentDomain(saved ?? [:], forName: suite)
+        try? FileManager.default.removeItem(at: dir)
+    }
+    try checkSelectionRecall()
+    try checkTopRow()
+    try requireAnnotation(defaults.object(forKey: "rec_hide_bar") == nil, "lazy bar setting")
+    RecordConfig.current = RecordConfig(directory: dir.path, countdown: 0, hideBar: true)
+    let initial = try recordingRequest(.mp4)
+    let fixture = try recordFrame()
+    var available = true
+    var result: RecordResult?
+    let callbacks = RecordSessionCallbacks(pasteboard: board, onState: { _ in }, onEnd: { result = $0 },
+        showMessage: { print($0) }, canStopExternally: { available })
+    let controller = RecordSessionController(request: initial, callbacks: callbacks) { engine in
+        if desktop { return try await engine.start() }
+        engine.video.sync { engine.receive(fixture, at: RecordCaptureEngine.now) }
+    }
+    controller.start()
+    let frame = controller.frame
+    let center = CGPoint(x: frame.frame.midX, y: frame.frame.midY)
+    let offset = CGPoint(x: center.x + 20, y: center.y - 10)
+    frame.beginDrag(at: center, flags: .option)
+    frame.drag(to: offset)
+    try requireAnnotation(controller.request.pixels == initial.pixels && controller.isBarVisible, "ready Option passes through")
+    frame.beginDrag(at: center, flags: [])
+    frame.drag(to: offset)
+    let ready = controller.request.sourceRect
+    try requireAnnotation(ready == initial.sourceRect.offsetBy(dx: 20, dy: 10), "ready pan")
+    controller.perform(.start)
+    try await waitRecord("first frame") { controller.engine?.hasFrame == true || controller.ended }
+    guard let engine = controller.engine else { throw AnnotationFailure(check: "recording launch") }
+    try requireAnnotation(!controller.isBarVisible && engine.currentRequest.sourceRect == ready, "auto hide")
+    let grip = CGPoint(x: frame.frame.midX, y: frame.frame.maxY - 7)
+    frame.beginDrag(at: grip, flags: [])
+    frame.drag(to: .zero)
+    try requireAnnotation(controller.request.sourceRect == ready, "live requires Option")
+    frame.beginDrag(at: grip, flags: .option)
+    for dx in [12, 24, 36] { frame.drag(to: CGPoint(x: grip.x + CGFloat(dx), y: grip.y)) }
+    let live = ready.offsetBy(dx: 36, dy: 0)
+    try await waitRecord("coalesced pan") { engine.currentRequest.sourceRect == live }
+    available = false
+    try await waitRecord("restore stop path") { controller.isBarVisible }
+    controller.togglePause()
+    available = true
+    try requireAnnotation(controller.state == .paused && controller.isBarVisible, "paused bar")
+    frame.beginDrag(at: CGPoint(x: frame.frame.minX + 7, y: frame.frame.midY), flags: .option)
+    frame.drag(to: CGPoint(x: -50000, y: 50000))
+    let paused = controller.request
+    try requireAnnotation(paused.displayID == initial.displayID && paused.pixels.origin == .zero &&
+        paused.pixels.size == initial.pixels.size && engine.currentRequest.sourceRect == live, "clamp and defer")
+    controller.togglePause()
+    try await waitRecord("resume pan") { controller.state == .recording && engine.currentRequest.pixels == paused.pixels }
+    try requireAnnotation(!controller.isBarVisible, "resume hide")
+    if desktop {
+        try await waitRecord("updated SCStream frame") { engine.capturedWidth == initial.width }
+        controller.stop()
+        try await waitRecord("save MP4") { controller.ended }
+        guard let result else { throw AnnotationFailure(check: "save panned movie") }
+        let asset = AVURLAsset(url: result.url)
+        guard try await asset.load(.isPlayable), let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw AnnotationFailure(check: "panned playback")
+        }
+        try requireAnnotation(try await track.load(.naturalSize) == initial.pixels.size, "locked output dimensions")
+        print("S9A3 SCStream MP4 playable=\(initial.width)x\(initial.height) bytes=\(result.bytes)")
+    }
+    if !desktop {
+        controller.perform(.discard)
+        try await waitRecord("discard MP4") { controller.ended }
+    }
+    try requireAnnotation(!controller.isFrameVisible && !controller.isBarVisible && controller.keys.isEmpty, "release")
+    print("S9A3 pan=ready,live,paused,resume locked_size=1 hide=guarded")
 }
 #endif

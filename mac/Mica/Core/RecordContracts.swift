@@ -27,6 +27,7 @@ struct RecordConfig: Equatable {
     var cursor = true
     var clickFX = false
     var audio = RecordAudioMode.off
+    var hideBar = false
 
     static let videoRates = [15, 30, 60]
     static let gifRates = [10, 15]
@@ -39,7 +40,7 @@ struct RecordConfig: Equatable {
 
     private var values: [String: Any] {
         ["rec_dir": directory, "rec_fps": fps, "rec_gif_fps": gifFPS, "rec_countdown": countdown,
-         "rec_cursor": cursor, "rec_click_fx": clickFX, "rec_audio": audio.rawValue]
+         "rec_cursor": cursor, "rec_click_fx": clickFX, "rec_audio": audio.rawValue, "rec_hide_bar": hideBar]
     }
 
     @MainActor static var current: Self {
@@ -50,7 +51,8 @@ struct RecordConfig: Equatable {
                         fps: videoRates.contains(fps) ? fps : 30, gifFPS: gifRates.contains(gif) ? gif : 15,
                         countdown: defaults.integer(forKey: "rec_countdown") == 0 ? 0 : 3,
                         cursor: defaults.bool(forKey: "rec_cursor"), clickFX: defaults.bool(forKey: "rec_click_fx"),
-                        audio: RecordAudioMode(rawValue: defaults.string(forKey: "rec_audio")!) ?? .off)
+                        audio: RecordAudioMode(rawValue: defaults.string(forKey: "rec_audio")!) ?? .off,
+                        hideBar: defaults.bool(forKey: "rec_hide_bar"))
         }
         set {
             for (key, value) in newValue.values { defaults.set(value, forKey: key) }
@@ -115,6 +117,7 @@ struct RecordSessionCallbacks {
     let onState: (RecordSessionState) -> Void
     let onEnd: (RecordResult?) -> Void
     let showMessage: (String) -> Void
+    var canStopExternally: () -> Bool = { false }
 }
 
 @MainActor protocol RecordSessionControlling: AnyObject {

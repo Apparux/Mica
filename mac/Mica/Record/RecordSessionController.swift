@@ -5,13 +5,15 @@ import Carbon
 @MainActor final class RecordSessionController: RecordSessionControlling {
     private let callbacks: RecordSessionCallbacks
     private let connect: (RecordCaptureEngine) async throws -> Void
-    private let frame: RecordFramePanel
+    let frame: RecordFramePanel
     let bar = RecordBarPanel()
     private var counter: RecordCountdownPanel?
     private var timer: Timer?
     private var remaining = 0
     private var launch: Task<Void, Never>?
-    private var cursorUpdate: Task<Void, Never>?
+    private var streamUpdate: Task<Void, Never>?
+    private var pendingCursor: Bool?
+    private var resuming = false
     private var monitor: Any?
     private var handler: EventHandlerRef?
     private(set) var keys = [Int: EventHotKeyRef]()
@@ -43,7 +45,8 @@ import Carbon
         frame.onChange = { [weak self] request in
             guard let self else { return }
             self.request.resize(to: request.pixels)
-            bar.dimensions(self.request)
+            if state == .ready { bar.dimensions(self.request) }
+            if state == .recording { updateStream() }
             bar.place(near: area, in: screen.visibleFrame)
         }
         bar.onAction = { [weak self] action, index in self?.perform(action, index: index) }
@@ -60,7 +63,7 @@ import Carbon
         registerKeys()
         frame.show(next)
         refreshBar()
-        bar.orderFrontRegardless()
+        updateBarVisibility()
         callbacks.onState(next)
     }
 
@@ -68,6 +71,12 @@ import Carbon
         bar.render(state, request: request, config: config, muted: muted)
         if state == .ready || state == .countdown { bar.place(near: area, in: screen.visibleFrame) }
         if state.live { updateStats() }
+    }
+
+    private func updateBarVisibility() {
+        let hidden = state == .recording && config.hideBar && callbacks.canStopExternally()
+        if hidden && bar.isVisible { bar.orderOut(nil) }
+        if !hidden && !bar.isVisible { bar.orderFrontRegardless() }
     }
 
     private func updateStats() {
@@ -85,7 +94,9 @@ import Carbon
             switch action {
             case .pause: togglePause()
             case .stop: stop()
-            case .cursor: changeCursor()
+            case .cursor:
+                pendingCursor = !(pendingCursor ?? config.cursor)
+                updateStream()
             case .mute:
                 muted.toggle()
                 engine?.setMuted(muted)
@@ -128,6 +139,7 @@ import Carbon
         timer = nil
         counter?.close()
         counter = nil
+        frame.stopTracking()
         launch = Task { [self] in
             defer { launch = nil }
             RecordConfig.current = config
@@ -152,7 +164,10 @@ import Carbon
                 guard !Task.isCancelled else { return }
                 trackClicks()
                 timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.updateStats() }
+                    MainActor.assumeIsolated {
+                        self?.updateBarVisibility()
+                        self?.updateStats()
+                    }
                 }
             } catch {
                 if !Task.isCancelled { finish(save: true, interrupted: true, failed: true) }
@@ -184,20 +199,33 @@ import Carbon
         if state.live { refreshBar() }
     }
 
-    private func changeCursor() {
-        guard cursorUpdate == nil, let engine else { return }
-        let enabled = !config.cursor
-        cursorUpdate = Task { [self] in
-            defer { cursorUpdate = nil }
+    // Coalesce drag events and cursor changes into one ordered stream of configuration updates.
+    private func updateStream() {
+        guard streamUpdate == nil, let engine else { return }
+        streamUpdate = Task { [self] in
+            defer { streamUpdate = nil }
             await launch?.value
-            guard !Task.isCancelled else { return }
             do {
-                try await engine.updateCursor(enabled)
-                guard !Task.isCancelled else { return }
-                config.cursor = enabled
-                RecordConfig.current.cursor = enabled
-                trackClicks()
-                refreshBar()
+                while !Task.isCancelled {
+                    let current = engine.currentRequest
+                    let target = state == .recording || resuming ? request : current
+                    let cursor = pendingCursor ?? config.cursor
+                    if target.pixels == current.pixels && cursor == config.cursor { break }
+                    try await engine.update(target, cursor: cursor)
+                    guard !Task.isCancelled else { return }
+                    if cursor != config.cursor {
+                        config.cursor = cursor
+                        RecordConfig.current.cursor = cursor
+                        trackClicks()
+                        refreshBar()
+                    }
+                }
+                pendingCursor = nil
+                if resuming && !Task.isCancelled {
+                    resuming = false
+                    engine.setPaused(false)
+                    transition(.recording)
+                }
             } catch {
                 if !Task.isCancelled { interrupt() }
             }
@@ -215,9 +243,14 @@ import Carbon
     }
 
     func togglePause() {
-        guard state.live else { return }
+        guard state.live, !resuming, let engine else { return }
+        if state == .paused && (streamUpdate != nil || engine.currentRequest.pixels != request.pixels) {
+            resuming = true
+            updateStream()
+            return
+        }
         let paused = state == .recording
-        engine?.setPaused(paused)
+        engine.setPaused(paused)
         transition(paused ? .paused : .recording)
     }
 
@@ -237,11 +270,11 @@ import Carbon
         timer = nil
         counter?.close()
         counter = nil
-        frame.ignoresMouseEvents = true
+        frame.stopTracking()
         if save { refreshBar() }
         callbacks.onState(.saving)
         let time = RecordCaptureEngine.now
-        let starting = launch, updating = cursorUpdate
+        let starting = launch, updating = streamUpdate
         starting?.cancel()
         updating?.cancel()
         Task { [self] in

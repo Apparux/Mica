@@ -14,6 +14,7 @@ import os
     var makeRecording: (RecordRequest, RecordSessionCallbacks) -> RecordSessionControlling = {
         RecordSessionController(request: $0, callbacks: $1)
     }
+    var canStopRecording: () -> Bool = { false }
     var onRecordChange: (() -> Void)?
     var onActivityChange: (() -> Void)?
     var onTranslateOCR: ((OwnedImg, CGColorSpace, [TranslateOcrLine], CGRect) -> Void)?
@@ -107,7 +108,8 @@ import os
                 afterRecording?()
                 afterRecording = nil
             },
-            showMessage: { OcrToastPanel.show($0, near: request.geometry.toAppKit(request.selection)) })
+            showMessage: { OcrToastPanel.show($0, near: request.geometry.toAppKit(request.selection)) },
+            canStopExternally: canStopRecording)
         let controller = makeRecording(request, callbacks)
         recording = controller
         controller.start()

@@ -106,10 +106,10 @@ import MicaCore
 @MainActor private func checkAppExclusions() throws {
     let config = AppConfig.shared
     let list = " Xcode.app | Editor.EXE | com.example.test "
-    try requireAnnotation(GlobalHotkeyManager.matches(list, name: "XCODE", executable: nil, bundle: nil) &&
-                          GlobalHotkeyManager.matches(list, name: nil, executable: "Editor", bundle: nil) &&
-                          GlobalHotkeyManager.matches(list, name: nil, executable: nil, bundle: "COM.EXAMPLE.Test") &&
-                          !GlobalHotkeyManager.matches(list, name: "EditorTool", executable: nil, bundle: nil),
+    try requireAnnotation(GlobalHotkeyManager.matches(list, name: "XCODE", executable: nil, bundle: nil) == .yield &&
+                          GlobalHotkeyManager.matches(list, name: nil, executable: "Editor", bundle: nil) == .yield &&
+                          GlobalHotkeyManager.matches(list, name: nil, executable: nil, bundle: "COM.EXAMPLE.Test") == .yield &&
+                          GlobalHotkeyManager.matches(list, name: "EditorTool", executable: nil, bundle: nil) == .normal,
                           "exclusion identity")
     config[.capture] = "Cmd+Ctrl+Alt+Shift+7"
     config[.pin] = "none"

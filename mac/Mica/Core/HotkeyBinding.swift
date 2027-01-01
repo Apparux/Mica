@@ -65,14 +65,44 @@ struct HotkeyBinding: Hashable {
         self.init(key: name == "NONE" ? "none" : name, flags: flags)
     }
 
-    init?(event: NSEvent) {
+    static func topRow(_ event: NSEvent) -> (code: UInt32, down: Bool, repeated: Bool)? {
+        if event.type == .systemDefined {
+            guard event.subtype.rawValue == 8 else { return nil }
+            let code: Int
+            switch (event.data1 >> 16) & 0xffff {
+            case 3: code = kVK_F1
+            case 2: code = kVK_F2
+            case 160: code = kVK_F3
+            case 13, 131, 177: code = kVK_F4
+            default: return nil
+            }
+            let state = (event.data1 >> 8) & 0xff
+            guard state == 10 || state == 11 else { return nil }
+            return (UInt32(code), state == 10, event.data1 & 1 != 0)
+        }
+        let code: Int
+        switch Int(event.keyCode) {
+        case kVK_F1, 145: code = kVK_F1
+        case kVK_F2, 144: code = kVK_F2
+        case kVK_F3, 160: code = kVK_F3
+        case kVK_F4, 131, 177: code = kVK_F4
+        default: return nil
+        }
+        return (UInt32(code), event.type == .keyDown, event.isARepeat)
+    }
+
+    var isTopRow: Bool {
+        carbonModifiers == 0 && ["F1", "F2", "F3", "F4"].contains(key)
+    }
+
+    init?(event: NSEvent, topRowCode: UInt32? = nil) {
         let flags = event.modifierFlags
         var mask: UInt32 = 0
         if flags.contains(.control) { mask |= UInt32(controlKey) }
         if flags.contains(.option) { mask |= UInt32(optionKey) }
         if flags.contains(.shift) { mask |= UInt32(shiftKey) }
         if flags.contains(.command) { mask |= UInt32(cmdKey) }
-        self.init(keyCode: UInt32(event.keyCode), carbonModifiers: mask)
+        self.init(keyCode: topRowCode ?? UInt32(event.keyCode), carbonModifiers: mask)
     }
 
     init?(keyCode: UInt32, carbonModifiers: UInt32) {
