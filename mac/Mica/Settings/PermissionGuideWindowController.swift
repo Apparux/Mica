@@ -130,6 +130,11 @@ import AVFoundation
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        MainActor.assumeIsolated { dock?.close() }
+    }
+
     func present() {
         NSApp.activate()
         refresh()
@@ -140,6 +145,19 @@ import AVFoundation
         dock?.close()
         dock = nil
     }
+
+    private func showDock(_ kind: GuidePermission) {
+        let panel = PermissionDockPanel(kind) { [weak self] in self?.refresh() }
+        panel.onClose = { [weak self] in self?.dock = nil }
+        dock = panel
+        panel.start()
+    }
+
+    #if MICA_SELF_TEST
+    var testDockIsNil: Bool { dock == nil }
+    var testDock: PermissionDockPanel? { dock }
+    func testShowDock(_ kind: GuidePermission) { showDock(kind) }
+    #endif
 
     @objc func refresh() {
         let replaced = PermissionState.isAppReplaced
@@ -198,8 +216,7 @@ import AVFoundation
             return
         }
         if !kind.allowed {
-            dock = PermissionDockPanel(kind) { [weak self] in self?.refresh() }
-            dock?.start()
+            showDock(kind)
         }
         switch kind {
         case .screen: PermissionState.openSettings()

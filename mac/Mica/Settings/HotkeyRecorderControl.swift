@@ -6,6 +6,8 @@ final class HotkeyRecorderControl: SettingsPage.ActionButton {
     let warning = NSTextField(labelWithString: "")
     var onRecording: ((Bool) -> Void)?
     private var monitor: Any?
+    private var tap: CFMachPort?
+    private var tapSource: CFRunLoopSource?
 
     init(label: String, onCommit: @escaping (HotkeyBinding?) -> Bool) {
         self.onCommit = onCommit
@@ -30,6 +32,7 @@ final class HotkeyRecorderControl: SettingsPage.ActionButton {
     deinit {
         NotificationCenter.default.removeObserver(self)
         if let monitor { NSEvent.removeMonitor(monitor) }
+        stopTopRowTap()
     }
 
     func refresh(_ key: String, conflict: Bool = false) {
@@ -67,6 +70,7 @@ final class HotkeyRecorderControl: SettingsPage.ActionButton {
             readKey(event)
             return nil
         }
+        if PermissionState.accessibilityGranted { installTopRowTap() }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -92,8 +96,54 @@ final class HotkeyRecorderControl: SettingsPage.ActionButton {
             onRecording?(false)
             needsDisplay = true
         }
+        stopTopRowTap()
         return super.resignFirstResponder()
     }
+
+    private func installTopRowTap() {
+        guard tap == nil, PermissionState.accessibilityGranted else { return }
+        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) |
+            (1 << NSEvent.EventType.systemDefined.rawValue)
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+            options: .defaultTap, eventsOfInterest: CGEventMask(mask), callback: { _, type, event, context in
+                let owner = Unmanaged<HotkeyRecorderControl>.fromOpaque(context!).takeUnretainedValue()
+                return MainActor.assumeIsolated { owner.consumeTopRow(type, event) }
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return }
+        let source = CFMachPortCreateRunLoopSource(nil, port, 0)!
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        tap = port
+        tapSource = source
+    }
+
+    private func stopTopRowTap() {
+        if let tapSource { CFRunLoopSourceInvalidate(tapSource) }
+        if let tap { CFMachPortInvalidate(tap) }
+        tapSource = nil
+        tap = nil
+    }
+
+    private func consumeTopRow(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if PermissionState.accessibilityGranted, let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if !PermissionState.accessibilityGranted { stopTopRowTap() }
+            return Unmanaged.passUnretained(event)
+        }
+        guard let keyEvent = NSEvent(cgEvent: event),
+              let key = HotkeyBinding.topRow(keyEvent),
+              event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty else {
+            return Unmanaged.passUnretained(event)
+        }
+        guard key.down, !key.repeated,
+              let binding = HotkeyBinding(event: keyEvent, topRowCode: key.code) else { return nil }
+        if onCommit(binding) { window?.makeFirstResponder(nil) }
+        return nil
+    }
+
+    #if MICA_SELF_TEST
+    var hasTopRowTap: Bool { tap != nil && tapSource != nil }
+    func testBeginRecording() { record() }
+    func testEndRecording() { _ = resignFirstResponder() }
+    #endif
 
     private func readKey(_ event: NSEvent) {
         if event.type == .flagsChanged {

@@ -77,6 +77,7 @@ final class RecordFramePanel: RecordPanel {
         }
 
         func edges(_ point: CGPoint) -> AnnotationEdges {
+            guard bounds.contains(point) else { return [] }
             var sides = AnnotationEdges()
             if abs(point.x - area.minX) <= 7 { sides.insert(.left) }
             if abs(point.x - area.maxX) <= 7 { sides.insert(.right) }
@@ -84,6 +85,8 @@ final class RecordFramePanel: RecordPanel {
             if abs(point.y - area.minY) <= 7 { sides.insert(.bottom) }
             return sides
         }
+
+        func contains(_ point: CGPoint) -> Bool { bounds.contains(point) }
 
         override func resetCursorRects() {
             if state.live {
@@ -108,6 +111,10 @@ final class RecordFramePanel: RecordPanel {
                 bounds.fill()
             }
             if state.live {
+                NSColor.black.withAlphaComponent(0.01).setStroke()
+                let hitBand = NSBezierPath(rect: area)
+                hitBand.lineWidth = 14
+                hitBand.stroke()
                 color.setFill()
                 let width = min(52, area.width)
                 let grip = CGRect(x: area.midX - width / 2, y: area.maxY - 3, width: width, height: 7)
@@ -184,7 +191,9 @@ final class RecordFramePanel: RecordPanel {
     }
 
     func beginDrag(at point: CGPoint, flags: NSEvent.ModifierFlags) {
-        let sides = border.edges(convertPoint(fromScreen: point))
+        let location = convertPoint(fromScreen: point)
+        guard border.contains(location) else { return }
+        let sides = border.edges(location)
         if border.state.live {
             guard flags.contains(.option), !sides.isEmpty else { return }
             anchor = (point, request.pixels, [])
@@ -207,6 +216,29 @@ final class RecordFramePanel: RecordPanel {
         setFrame(request.geometry.toAppKit(request.selection).insetBy(dx: -7, dy: -7), display: true)
         onChange?(request)
     }
+
+    func restore(_ request: RecordRequest) {
+        self.request = request
+        setFrame(request.geometry.toAppKit(request.selection).insetBy(dx: -7, dy: -7), display: true)
+    }
+
+    #if MICA_SELF_TEST
+    var testRequest: RecordRequest { request }
+    func testLocalPoint(_ point: CGPoint) -> CGPoint { convertPoint(fromScreen: point) }
+    func testEdges(at point: CGPoint) -> AnnotationEdges { border.edges(point) }
+    func testAlpha(at point: CGPoint, state: RecordSessionState) -> CGFloat {
+        border.state = state
+        let size = border.bounds.size
+        let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+        border.draw(border.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        return image.colorAt(x: Int(point.x), y: Int(point.y))?.alphaComponent ?? -1
+    }
+    #endif
 }
 
 final class RecordCountdownPanel: RecordPanel {

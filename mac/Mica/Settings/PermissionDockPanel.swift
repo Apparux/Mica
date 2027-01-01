@@ -21,6 +21,7 @@ private final class PermissionIcon: NSImageView, NSDraggingSource {
     private var windowDeadline = ContinuousClock.now
     private var clock: Timer?
     private let refresh: () -> Void
+    var onClose: (() -> Void)?
     override var canBecomeKey: Bool { true }
 
     init(_ permission: GuidePermission, refresh: @escaping () -> Void) {
@@ -80,6 +81,11 @@ private final class PermissionIcon: NSImageView, NSDraggingSource {
         contentView = effect
     }
 
+    deinit {
+        clock?.invalidate()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
     static func origin(settings: CGRect, visible: CGRect, size: CGSize) -> CGPoint {
         let right = settings.maxX + 10
         let left = settings.minX - 10 - size.width
@@ -131,8 +137,9 @@ private final class PermissionIcon: NSImageView, NSDraggingSource {
                   rect.width >= 480, rect.height >= 300 else { continue }
             windowID = info[kCGWindowNumber] as? CGWindowID
             let screens = NSScreen.screens
+            guard !screens.isEmpty else { return }
             let area = DisplayGeometry(screens: screens).toAppKit(rect)
-            let screen = DisplayGeometry.screenUnderPoint(CGPoint(x: area.midX, y: area.midY), in: screens)!
+            guard let screen = DisplayGeometry.screenUnderPoint(CGPoint(x: area.midX, y: area.midY), in: screens) else { return }
             setFrameOrigin(Self.origin(settings: area, visible: screen.visibleFrame, size: frame.size))
             if !isVisible { orderFrontRegardless() }
             if permission.allowed { complete() }
@@ -149,9 +156,11 @@ private final class PermissionIcon: NSImageView, NSDraggingSource {
         instruction.stringValue = L10n.tr("MAC_PERM_STATUS_OK")
         instruction.textColor = .systemGreen
         clock?.invalidate()
-        clock = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.8, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }
+        clock = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     #if MICA_SELF_TEST
@@ -165,5 +174,8 @@ private final class PermissionIcon: NSImageView, NSDraggingSource {
         clock?.invalidate()
         clock = nil
         super.close()
+        let onClose = self.onClose
+        self.onClose = nil
+        onClose?()
     }
 }

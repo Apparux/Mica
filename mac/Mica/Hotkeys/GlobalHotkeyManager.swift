@@ -134,7 +134,7 @@ import Carbon
             let raw = config[action]
             let binding = HotkeyBinding(raw)
             if binding?.isUnset == true { continue }
-            if !blocked, let binding, binding.isTopRow, let code = binding.keyCode, topRow[code] == nil {
+            if let binding, binding.isTopRow, let code = binding.keyCode, topRow[code] == nil {
                 if topRow.isEmpty && PermissionState.accessibilityGranted { installTap() }
                 topRow[code] = action
                 if tap != nil {
@@ -178,6 +178,11 @@ import Carbon
 
     #if MICA_SELF_TEST
     var hasTopRowTap: Bool { tap != nil && tapSource != nil }
+    func testApplyRegistrations(excluding blocked: Bool) {
+        rule = blocked ? .yield : .normal
+        applyRegistrations(excluding: blocked)
+    }
+    func testRecoverTap() { recoverTap() }
     #endif
 
     private func installTap() {
@@ -188,8 +193,7 @@ import Carbon
                 let owner = Unmanaged<GlobalHotkeyManager>.fromOpaque(context!).takeUnretainedValue()
                 return MainActor.assumeIsolated {
                     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                        owner.held.removeAll()
-                        if let port = owner.tap { CGEvent.tapEnable(tap: port, enable: true) }
+                        owner.recoverTap()
                         return Unmanaged.passUnretained(event)
                     }
                     if let key = NSEvent(cgEvent: event), owner.consume(key) { return nil }
@@ -200,6 +204,12 @@ import Carbon
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         tap = port
         tapSource = source
+    }
+
+    private func recoverTap() {
+        held.removeAll()
+        guard PermissionState.accessibilityGranted else { return registerHotkeys() }
+        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
     }
 
     private func consume(_ event: NSEvent) -> Bool {
