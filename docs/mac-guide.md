@@ -6,7 +6,7 @@
 
 ## 现在的状态
 
-- `src/shared/` 的算法由 Windows 与 macOS 共用，Release 和 Debug 的 57 项基准已在 Apple Silicon Mac 上核对。
+- `src/shared/` 的算法由 Windows 与 macOS 共用，S9-B M1 新增画笔图形识别、贴图合并和长截图空白瓦片保护；Release 与 Debug 的 60 项基准已在 Apple Silicon Mac 上核对。
 - macOS 版使用 Swift 5、AppKit 与 Vision，部署目标为 macOS 14+、Apple Silicon。命令行构建使用 Apple Command Line Tools，`mac/Mica.xcodeproj` 与 scheme 仍待安装 `Xcode.app` 后补齐。
 - S1–S8-C 的自动化回归和 DMG 打包脚本已在 macOS 27.3.1 实测。跨 macOS 版本、固定签名、公证和真实应用的人工复核见[开发路线](mac-roadmap.md)。
 
@@ -28,13 +28,13 @@ swift run -c release check_shared | diff -u tools/checks/shared/shared_golden.tx
 swift run -c debug check_shared | diff -u tools/checks/shared/shared_golden.txt -
 ```
 
-两次 diff 均无差异且退出码为 0 即通过。它用固定输入跑 57 个用例，并核对每个结果的哈希。
+两次 diff 均无差异且退出码为 0 即通过。它用固定输入跑 60 个用例，并核对每个结果的哈希。S9-B M1 保留原有前 57 项基准，只在末尾增加新算法用例。
 
 - 编译失败：多半是工具链差异，请直接修 `Package.swift`、`module.modulemap` 或 `platform_posix.c`。
-- 某几行不同：运行 `swift run -c release check_shared <用例名>` 单独看。**不要改基准文件**，先找出两端为什么不同。
+- 某几行不同：运行 `swift run -c release check_shared <用例名>` 单独看。先找出两端为什么不同；新算法的基准只能追加到文件末尾。
 - 只有编码相关的二维码用例不同时，先检查 `platform_posix.c` 里的 `iconv`。只有 `history_file` 不同时，检查同一文件里的 `mem_pack` 和 `mem_unpack`（系统的 Compression 库）。
 
-S7 已完成该验证。后续修改共用算法时仍须按此流程核对两端基准。
+S9-B M1 已在 Apple Silicon Mac 上完成该验证。后续修改共用算法时仍须按此流程核对两端基准。
 
 ## 构建 Mac 应用
 
@@ -134,12 +134,14 @@ Swift 里的几个小坑：
 | --- | --- | --- |
 | 栅格化与图标 | `draw/draw.h` | `d_fill`、`d_line`、`d_polyline`、`d_ellipse`、`d_arrow`、`d_mosaic`、`d_gaussian_blur`、`d_lens`、`d_spot`、`d_icon` |
 | 标注 | `annotate/anno.h`、`annotation_tools.h` | 矩形、椭圆、箭头、荧光笔和序号的绘制、命中检测和手柄，都以 `OvAnno` 为输入 |
+| 画笔图形识别 | `annotate/shape_recognize.h` | `anno_recognize_stroke` 识别直线、矩形、椭圆、内切正圆、三角和正反向单笔箭头；`anno_matches_arrow_head` 检查接在直线后的双笔箭头 |
 | 标尺 | `annotate/ruler.h` | `ruler_move`、`ruler_label`、`ruler_draw`、`ruler_tick_step` |
 | 截图美化 | `beautify/beautify.h` | `beautify_apply`，以及设置页用的预览和色卡 |
 | 面板检测 | `detect/panels.h` | `panel_detect` 从像素找面板和控件，`panel_cuts` 判断一个框的边缘是否切过内容 |
 | 截图记录 | `history/history.h` | `history_add_layout`、`history_add_scene`、`history_add_anno`、`history_pack` 写，`history_unpack`、`history_take_scene`、`history_take_anno` 读，`history_name`、`history_name_id`、`history_newest` 管文件名与先后 |
 | 缩放与旋转 | `image/pin_scale.h`、`pin_xform.h`、`zoom.h` | `pin_resample`、`pin_resample_fast`、`pin_img_rotate_90`、`zoom_wheel`、`zoom_step` |
-| 长截图 | `scroll/scroll_stitch.h`、`scroll_layout.h`、`scroll_auto.h` | 见下文 |
+| 贴图合并 | `image/pin_merge.h` | `pin_merge_arrange` 按屏幕位置排列横向、纵向或网格布局；`pin_merge_render` 在白底画布上复制像素 |
+| 长截图 | `scroll/scroll_stitch.h`、`scroll_layout.h`、`scroll_auto.h` | `scroll_flat_patch` 识别可能覆盖已有文字的近似纯白瓦片；其余用法见下文 |
 | 二维码与条形码 | `qr/qr.h` | `qr_gray_snap_bgra`、`qr_scan_gray`、`qr_format_open_url` |
 | 识别结果 | `ocr/ocr_lines.h` | `ocr_arrange`、`ocr_text`、`ocr_table`、`ocr_bands` |
 | 原位选字 | `ocr/pin_text.h` | 见下文 |
@@ -166,6 +168,8 @@ scroll_stitch_finish()
 px = scroll_picture(&w, &h)        结果，已经转正
 scroll_stitch_free()                无论是否成功都要调用
 ```
+
+重叠区修补时，`scroll_flat_patch` 会跳过近似纯白的新瓦片，避免分块截图尚未渲染完时擦掉拼接画布上已有的文字像素。
 
 - 传给 `scroll_track_open` 的区域，由 `scroll_track_area()` 裁到当前显示器和被滚动的窗口内。做法参照 `src/scroll/scroll_grab.c`。
 - 它返回 `true` 时会读取选区之外的画面。用 `SCContentFilter` 排除 Mica 的窗口即可，不需要填 `cover`。
@@ -214,6 +218,8 @@ scroll_auto_start(&a, 1, 是否指定横向)
 把一次标注存成 `OvAnno`，画在选区图像的副本上，再交给 `CALayer` 显示。这样屏幕上看到的、复制的和保存的是同一份像素，也与 Windows 版一致。
 
 下列几种不在 `ov_*` 函数里，直接用栅格化函数：画笔 `d_polyline`，马赛克 `d_mosaic`、`d_mosaic_brush`、`d_gaussian_blur`，聚光灯 `d_spot`，放大镜 `d_lens`。文字由 Core Text 绘制，编号的圆和文本框尺寸来自 `ov_num_*`。
+
+Mac 画笔识别通过 `anno_recognize_stroke` 将单笔转换为线条、闭合图形或箭头；按住 Option 可跳过本次识别。紧接着直线绘制的箭头头部由 `anno_matches_arrow_head` 检查，并单独记录升级操作，因此一次撤销会恢复原直线。
 
 ### 翻译
 

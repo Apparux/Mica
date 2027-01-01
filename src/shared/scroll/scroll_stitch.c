@@ -35,6 +35,37 @@ static inline int px_diff(uint32_t a, uint32_t b)
     return MAXI(dr, MAXI(dg, db));
 }
 
+static bool flat_patch(const uint32_t *patch, int32_t patch_stride,
+                       const uint32_t *existing, int32_t existing_stride,
+                       int32_t width, int32_t height)
+{
+    if (!patch || !existing || width < 1 || height < 1 ||
+        patch_stride < width || existing_stride < width)
+        return false;
+    uint32_t patch_base = patch[0], existing_base = existing[0];
+    if (patch_base != 0xFFFFFFFFu)
+        return false;
+    bool existing_detail = false;
+    for (int32_t y = 0; y < height; y++) {
+        const uint32_t *patch_row = patch + (size_t)y * (size_t)patch_stride;
+        const uint32_t *existing_row = existing + (size_t)y * (size_t)existing_stride;
+        for (int32_t x = 0; x < width; x++) {
+            if (px_diff(patch_row[x], patch_base) > 2)
+                return false;
+            if (px_diff(existing_row[x], existing_base) >= 10)
+                existing_detail = true;
+        }
+    }
+    return existing_detail;
+}
+
+bool scroll_flat_patch(const uint32_t *patch, int32_t patch_stride,
+                       const uint32_t *existing, int32_t existing_stride,
+                       int32_t width, int32_t height)
+{
+    return flat_patch(patch, patch_stride, existing, existing_stride, width, height);
+}
+
 uint32_t scroll_strip_hash(const uint32_t *p, int n, bool *textured_out)
 {
     uint64_t a = 0x9E3779B97F4A7C15ull, b = 0xC2B2AE3D27D4EB4Full, v;
@@ -924,9 +955,20 @@ static bool heal_canvas(int at)
         return false;
 
     int healed_min = L.rows, healed_max = -1;
+    uint8_t checked[L.gw];
+    uint8_t protected_tile[L.gw];
+    memset(checked, 0, (size_t)L.gw);
+    memset(protected_tile, 0, (size_t)L.gw);
+    int checked_row = -1;
     for (int R = r0; R < r1; R++) {
         int y_new = R - at;
         int ty_new = y_new / TILE;
+        int canvas_tile_row = R / TILE;
+        if (canvas_tile_row != checked_row) {
+            memset(checked, 0, (size_t)L.gw);
+            memset(protected_tile, 0, (size_t)L.gw);
+            checked_row = canvas_tile_row;
+        }
         int sy_old = (int)L.csy[R];
         bool old_band_occ = (sy_old < cy0) || (sy_old >= cy1);
         if (!old_band_occ && !L.row_has_mask[sy_old / TILE])
@@ -938,11 +980,26 @@ static bool heal_canvas(int at)
         for (int tx = 0; tx < L.gw; tx++) {
             if (hb[tx >> 3] & (1u << (tx & 7)))
                 continue;
+            if (!checked[tx]) {
+                int block_y = canvas_tile_row * TILE;
+                int source_y = block_y - at;
+                int block_h = MINI(TILE, MINI(r1 - block_y, L.h - source_y));
+                int xa = tx * TILE, xb = MINI(L.w, xa + TILE);
+                if (source_y >= 0 && block_h > 0)
+                    protected_tile[tx] = flat_patch(L.shot.px + (size_t)source_y * L.w + xa, L.w,
+                                                    L.canvas + (size_t)block_y * L.w + xa, L.w,
+                                                    xb - xa, block_h);
+                checked[tx] = 1;
+            }
+            if (protected_tile[tx])
+                continue;
             bool old_occ = old_band_occ || (L.tile_mask[ty_old * L.gw + tx] != 0);
             if (!old_occ || L.tile_mask[ty_new * L.gw + tx] != 0)
                 continue;
             int xa = tx * TILE, xb = MINI(L.w, xa + TILE);
-            memcpy(L.canvas + (size_t)R * L.w + xa, L.shot.px + (size_t)y_new * L.w + xa,
+            uint32_t *old_patch = L.canvas + (size_t)R * L.w + xa;
+            uint32_t *new_patch = L.shot.px + (size_t)y_new * L.w + xa;
+            memcpy(old_patch, new_patch,
                    (size_t)(xb - xa) * sizeof(uint32_t));
             hb[tx >> 3] |= (uint8_t)(1u << (tx & 7));
             row_healed = true;

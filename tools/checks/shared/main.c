@@ -1,3 +1,6 @@
+#ifdef __clang__
+#pragma STDC FP_CONTRACT OFF
+#endif
 /* Prints a hash of what every shared algorithm makes of fixed inputs, one "name hash" per line.
  *
  * check_shared.ps1 builds this twice on Windows: as Windows uses the shared code (assembly
@@ -10,7 +13,7 @@
 
 int main(int argc, char **argv)
 {
-    const SharedCase *const groups[] = {kDrawCases, kPictureCases, kTextCases, kHistoryCases, kScrollCases};
+    const SharedCase *const groups[] = {kDrawCases, kPictureCases, kTextCases, kHistoryCases, kScrollCases, kS9Cases};
     for (int g = 0; g < COUNTOF(groups); g++)
         for (const SharedCase *c = groups[g]; c->name; c++) {
             if (argc > 1 && strncmp(c->name, argv[1], strlen(argv[1])))

@@ -71,6 +71,11 @@ typedef struct {
 
 extern ScrollState scroll_state;
 
+/* True when a flat patch would erase existing textured pixels. */
+bool scroll_flat_patch(const uint32_t *patch, int32_t patch_stride,
+                       const uint32_t *existing, int32_t existing_stride,
+                       int32_t width, int32_t height);
+
 bool scroll_stitch_start(int w, int h); /* false: out of memory; free it all the same */
 void scroll_stitch_free(void);
 /* The page is known to scroll sideways. After scroll_track_open, before the first frame; false:

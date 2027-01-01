@@ -404,6 +404,26 @@
         "Bei der nächsten Aufnahme automatisch das zuletzt verwendete Markierungswerkzeug auswählen.",
         "Selecciona automáticamente la última herramienta de anotación en la próxima captura."
     ],
+    "MAC_ANNO_SHAPE_RECOGNIZE": [
+        "识别画笔绘制的图形与箭头",
+        "辨識畫筆繪製的圖形與箭頭",
+        "Recognize shapes and arrows drawn with the pen",
+        "ペンで描いた図形と矢印を認識",
+        "펜으로 그린 도형과 화살표 인식",
+        "Reconnaître les formes et les flèches dessinées au stylet",
+        "Mit dem Stift gezeichnete Formen und Pfeile erkennen",
+        "Reconocer formas y flechas dibujadas con el lápiz"
+    ],
+    "MAC_ANNO_SHAPE_RECOGNIZE_TIP": [
+        "画笔收笔后自动识别直线、矩形、椭圆、圆、三角形和箭头。按住 Option 可临时绕过识别。",
+        "畫筆收筆後自動辨識直線、矩形、橢圓、圓、三角形與箭頭。按住 Option 可暫時略過辨識。",
+        "Recognize lines, rectangles, ellipses, circles, triangles and arrows after a pen stroke. Hold Option to bypass recognition.",
+        "ペンを離した後に直線、長方形、楕円、円、三角形、矢印を認識します。Option を押すと一時的に無効になります。",
+        "펜을 놓으면 선, 사각형, 타원, 원, 삼각형, 화살표를 인식합니다. Option 키를 누르면 일시적으로 건너뜁니다.",
+        "Reconnaît les lignes, rectangles, ellipses, cercles, triangles et flèches après le tracé. Maintenez Option pour ignorer temporairement la reconnaissance.",
+        "Erkennt nach dem Zeichnen Linien, Rechtecke, Ellipsen, Kreise, Dreiecke und Pfeile. Mit Option wird die Erkennung vorübergehend umgangen.",
+        "Reconoce líneas, rectángulos, elipses, círculos, triángulos y flechas al terminar el trazo. Mantén pulsada Opción para omitirla temporalmente."
+    ],
     "MAC_ANNO_CLIP_SEL_TIP": [
         "将绘制、移动和缩放限制在选区内。复制和保存时只保留选区内的内容。",
         "將繪製、移動和縮放限制在選取範圍內。拷貝和儲存時只保留選取範圍內的內容。",

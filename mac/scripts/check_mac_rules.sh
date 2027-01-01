@@ -58,7 +58,7 @@ for root, dirs, files in os.walk(".."):
 
 tests = ("LegacySelfTests", "AnnotationRegressionChecks", "PinSelfTests", "OcrSelfTests",
          "ScrollSelfTests", "RecordSelfTests", "QualitySelfTests", "S8ASelfTests", "S8BSelfTests",
-         "S8CSelfTests", "S9ASelfTests")
+         "S8CSelfTests", "S9ASelfTests", "S9BSelfTests")
 for name in tests:
     path = Path("Mica/App", name + ".swift")
     lines = path.read_text().strip().splitlines()

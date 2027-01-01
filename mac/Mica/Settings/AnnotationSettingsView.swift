@@ -23,6 +23,7 @@ final class AnnotationSettingsView: SettingsPage {
     )
     private lazy var rememberToolCheck = option(title("P_ANNO_CAP_REMEMBER"), action: #selector(updateSettings))
     private lazy var clipSelectionCheck = option(title("P_ANNO_CLIP_SEL"), action: #selector(updateSettings))
+    private lazy var recognizePenShapesCheck = option(title("MAC_ANNO_SHAPE_RECOGNIZE"), action: #selector(updateSettings))
 
     override init() {
         super.init()
@@ -34,6 +35,7 @@ final class AnnotationSettingsView: SettingsPage {
         penCursorPopup.toolTip = L10n.tr("P_ANNO_PEN_CURSOR_TIP")
         rememberToolCheck.toolTip = L10n.tr("MAC_ANNO_CAP_REMEMBER_TIP")
         clipSelectionCheck.toolTip = L10n.tr("MAC_ANNO_CLIP_SEL_TIP")
+        recognizePenShapesCheck.toolTip = L10n.tr("MAC_ANNO_SHAPE_RECOGNIZE_TIP")
 
         row(sameColorCheck, editPaletteButton)
         row(NSTextField(labelWithString: title("P_ANNO_REEDIT")), reeditPopup)
@@ -42,6 +44,7 @@ final class AnnotationSettingsView: SettingsPage {
         separator()
         addArrangedSubview(rememberToolCheck)
         addArrangedSubview(clipSelectionCheck)
+        addArrangedSubview(recognizePenShapesCheck)
         refresh()
     }
 
@@ -54,6 +57,7 @@ final class AnnotationSettingsView: SettingsPage {
         penCursorPopup.selectItem(at: cursorModes.firstIndex(of: anno.penCursor) ?? 0)
         rememberToolCheck.state = anno.rememberTool ? .on : .off
         clipSelectionCheck.state = anno.clipSelection ? .on : .off
+        recognizePenShapesCheck.state = anno.recognizePenShapes ? .on : .off
     }
 
     @objc private func updateSettings() {
@@ -63,6 +67,7 @@ final class AnnotationSettingsView: SettingsPage {
         anno.penCursor = cursorModes[max(0, penCursorPopup.indexOfSelectedItem)]
         anno.rememberTool = rememberToolCheck.state == .on
         anno.clipSelection = clipSelectionCheck.state == .on
+        anno.recognizePenShapes = recognizePenShapesCheck.state == .on
     }
 
     override func resetPage() {

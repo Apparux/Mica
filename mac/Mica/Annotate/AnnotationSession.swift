@@ -4,6 +4,8 @@ import IOSurface
 import MicaCore
 
 @MainActor final class AnnotationSession: NSObject, AnnotationSessionControlling {
+    private enum PenRecognition: Equatable { case none, converted, upgraded }
+
     let renderer: AnnotationRenderer
     let colorSpace: CGColorSpace
     let isPictureMode: Bool
@@ -695,14 +697,53 @@ import MicaCore
             cancelStroke()
             return
         }
+        var reformat = false
         if paint(item, finish: true), item.raw.npt > 0 {
-            history.add(item)
+            let recognition = item.raw.tool == T_PEN && config.recognizePenShapes && !flags.contains(.option)
+                ? recognizePenStroke(item) : .none
+            if recognition != .upgraded {
+                history.add(item)
+                if !item.raw.isFreehand && !item.raw.isTextMarker && reedit != .never {
+                    pick(history.annotations.count - 1)
+                }
+            } else {
+                pick(nil)
+            }
             toolbar.refreshHistory(history)
-            if !item.raw.isFreehand && !item.raw.isTextMarker && reedit != .never { pick(history.annotations.count - 1) }
+            reformat = recognition != .none
         }
         active = nil
         samples.removeAll()
         holes.removeAll()
+        if reformat { redraw() }
+    }
+
+    private func recognizePenStroke(_ stroke: OwnedAnno) -> PenRecognition {
+        if let previous = history.annotations.last, previous.raw.tool == T_LINE,
+           let linePoints = previous.raw.pt, let strokePoints = stroke.raw.pt,
+           anno_matches_arrow_head(UnsafePointer(linePoints), previous.raw.npt,
+                                   UnsafePointer(strokePoints), stroke.raw.npt, Float(renderer.scale)),
+           let original = previous.clone() {
+            history.edit(history.annotations.count - 1, original: original)
+            previous.raw.tool = T_ARROW
+            return .upgraded
+        }
+
+        guard let strokePoints = stroke.raw.pt else { return .none }
+        var shape = AnnoShape()
+        guard anno_recognize_stroke(UnsafePointer(strokePoints), stroke.raw.npt,
+                                    Float(renderer.scale), &shape) else { return .none }
+        let points = withUnsafePointer(to: &shape.pt) {
+            $0.withMemoryRebound(to: POINT.self, capacity: Int(shape.npt)) {
+                Array(UnsafeBufferPointer(start: $0, count: Int(shape.npt)))
+            }
+        }
+        guard stroke.setPoints(points) else { return .none }
+        stroke.raw.tool = shape.tool
+        if shape.tool == T_RECT || shape.tool == T_ELLIPSE { stroke.raw.fill = config.fill }
+        if shape.tool == T_LINE { stroke.raw.stroke = config.stroke & STROKE_GRADIENT }
+        if shape.tool == T_ARROW { stroke.raw.stroke = config.stroke }
+        return .converted
     }
 
     private func begin(at point: POINT) -> Bool {

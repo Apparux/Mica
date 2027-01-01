@@ -101,6 +101,11 @@ import MicaCore
         set { defaults.set(newValue, forKey: "anno_clip_selection") }
     }
 
+    var recognizePenShapes: Bool {
+        get { defaults.bool(forKey: "anno_shape_recognize") }
+        set { defaults.set(newValue, forKey: "anno_shape_recognize") }
+    }
+
     var rememberTool: Bool {
         get { defaults.bool(forKey: "anno_capture_remember_tool") }
         set { defaults.set(newValue, forKey: "anno_capture_remember_tool") }
@@ -252,7 +257,8 @@ import MicaCore
 
     func resetAnnotationPageDefaults() {
         for key in ["anno_same_color", "anno_palette", "anno_marker_palette", "anno_reedit",
-                    "anno_quick_mark", "anno_pen_cursor", "anno_capture_remember_tool", "anno_clip_selection"] {
+                    "anno_quick_mark", "anno_pen_cursor", "anno_capture_remember_tool", "anno_clip_selection",
+                    "anno_shape_recognize"] {
             defaults.removeObject(forKey: key)
         }
         let index = defaults.integer(forKey: "anno_color_idx")

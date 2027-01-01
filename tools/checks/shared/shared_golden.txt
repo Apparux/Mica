@@ -55,3 +55,6 @@ history_file a4ae1ab124ede403
 history_names 04fc036ab206701d
 scroll_auto 82792d2d0256acd3
 scroll_auto_again b0eeedac6bd5e5e4
+shape_recognize 88d7451eef0bfc24
+pin_merge 27576db62e09b646
+scroll_flat_patch db70c80d1cce6591
