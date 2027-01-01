@@ -43,8 +43,8 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     var capturedWidth: Int? { video.sync { latest.map(CVPixelBufferGetWidth) } }
 
     #if MICA_SELF_TEST
-    var testFailNextUpdate = false
-    var hasLatestFrame: Bool { video.sync { latest != nil } }
+    var testDuringUpdate: ((RecordCaptureEngine) throws -> Void)?
+    var testLatestFrame: CVPixelBuffer? { video.sync { latest } }
     #endif
 
     func configuration(cursor: Bool) -> SCStreamConfiguration {
@@ -103,31 +103,32 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func update(_ target: RecordRequest, cursor: Bool) async throws {
-        #if MICA_SELF_TEST
-        if testFailNextUpdate {
-            testFailNextUpdate = false
-            throw CocoaError(.fileWriteUnknown)
-        }
-        #endif
-        let moved = prepareUpdate(target)
         let settings = configuration(cursor: cursor)
         settings.sourceRect = target.sourceRect
-        try await stream?.updateConfiguration(settings)
-        finishUpdate(target, moved: moved, cursor: cursor)
-    }
-
-    private func prepareUpdate(_ target: RecordRequest) -> Bool {
-        video.sync {
-            let moved = request.pixels != target.pixels
-            if moved && timeline.paused {
-                latest = nil
-                minimumFrameTime = Self.now
-            }
-            return moved
+        let moved = currentRequest.pixels != target.pixels
+        let previous = video.sync { () -> (frame: CVPixelBuffer?, boundary: CMTime)? in
+            guard moved && timeline.paused else { return nil }
+            let snapshot = (latest, minimumFrameTime)
+            latest = nil
+            minimumFrameTime = Self.now
+            return snapshot
         }
-    }
-
-    private func finishUpdate(_ target: RecordRequest, moved: Bool, cursor: Bool) {
+        do {
+            #if MICA_SELF_TEST
+            let duringUpdate = testDuringUpdate
+            testDuringUpdate = nil
+            try duringUpdate?(self)
+            #endif
+            try await stream?.updateConfiguration(settings)
+        } catch {
+            if let previous {
+                video.sync {
+                    latest = previous.frame
+                    minimumFrameTime = previous.boundary
+                }
+            }
+            throw error
+        }
         video.sync {
             if moved || !cursor { clearRipples() }
             request = target
@@ -242,13 +243,6 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func setMuted(_ muted: Bool) { mp4?.mixer?.setMuted(muted) }
-
-    #if MICA_SELF_TEST
-    func testPrepareUpdate(_ target: RecordRequest) -> Bool { prepareUpdate(target) }
-    func testFinishUpdate(_ target: RecordRequest, moved: Bool, cursor: Bool) {
-        finishUpdate(target, moved: moved, cursor: cursor)
-    }
-    #endif
 
     func finish(save: Bool, at time: CMTime) async throws -> RecordResult? {
         video.sync {

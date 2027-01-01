@@ -86,8 +86,6 @@ final class RecordFramePanel: RecordPanel {
             return sides
         }
 
-        func contains(_ point: CGPoint) -> Bool { bounds.contains(point) }
-
         override func resetCursorRects() {
             if state.live {
                 addCursorRect(bounds, cursor: .openHand)
@@ -174,6 +172,13 @@ final class RecordFramePanel: RecordPanel {
         orderFrontRegardless()
     }
 
+    deinit { MainActor.assumeIsolated { stopTracking() } }
+
+    override func close() {
+        stopTracking()
+        super.close()
+    }
+
     func stopTracking() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
@@ -191,9 +196,7 @@ final class RecordFramePanel: RecordPanel {
     }
 
     func beginDrag(at point: CGPoint, flags: NSEvent.ModifierFlags) {
-        let location = convertPoint(fromScreen: point)
-        guard border.contains(location) else { return }
-        let sides = border.edges(location)
+        let sides = border.edges(convertPoint(fromScreen: point))
         if border.state.live {
             guard flags.contains(.option), !sides.isEmpty else { return }
             anchor = (point, request.pixels, [])
@@ -218,16 +221,14 @@ final class RecordFramePanel: RecordPanel {
     }
 
     func restore(_ request: RecordRequest) {
+        anchor = nil
         self.request = request
         setFrame(request.geometry.toAppKit(request.selection).insetBy(dx: -7, dy: -7), display: true)
     }
 
     #if MICA_SELF_TEST
     var testRequest: RecordRequest { request }
-    func testLocalPoint(_ point: CGPoint) -> CGPoint { convertPoint(fromScreen: point) }
-    func testEdges(at point: CGPoint) -> AnnotationEdges { border.edges(point) }
-    func testAlpha(at point: CGPoint, state: RecordSessionState) -> CGFloat {
-        border.state = state
+    func testAlpha(at point: CGPoint) -> CGFloat {
         let size = border.bounds.size
         let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,

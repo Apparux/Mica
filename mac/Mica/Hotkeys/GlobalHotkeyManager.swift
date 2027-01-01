@@ -178,10 +178,7 @@ import Carbon
 
     #if MICA_SELF_TEST
     var hasTopRowTap: Bool { tap != nil && tapSource != nil }
-    func testApplyRegistrations(excluding blocked: Bool) {
-        rule = blocked ? .yield : .normal
-        applyRegistrations(excluding: blocked)
-    }
+    var testFullscreen: Bool?
     func testRecoverTap() { recoverTap() }
     #endif
 
@@ -231,6 +228,9 @@ import Carbon
     }
 
     private func frontWindowIsFullscreen() -> Bool {
+        #if MICA_SELF_TEST
+        if let testFullscreen { return testFullscreen }
+        #endif
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                         kCGNullWindowID) as? [NSDictionary] else { return false }

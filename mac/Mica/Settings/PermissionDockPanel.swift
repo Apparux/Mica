@@ -89,7 +89,7 @@ private final class PermissionIcon: NSImageView, NSDraggingSource {
     static func origin(settings: CGRect, visible: CGRect, size: CGSize) -> CGPoint {
         let right = settings.maxX + 10
         let left = settings.minX - 10 - size.width
-        let x = right + size.width <= visible.maxX ? right : max(visible.minX, left)
+        let x = right + size.width <= visible.maxX ? right : min(visible.maxX - size.width, max(visible.minX, left))
         let y = min(visible.maxY, settings.maxY - 78) - size.height
         return CGPoint(x: x, y: max(visible.minY, y))
     }
@@ -164,6 +164,7 @@ private final class PermissionIcon: NSImageView, NSDraggingSource {
     }
 
     #if MICA_SELF_TEST
+    var testClock: Timer? { clock }
     var polling: Bool { clock?.isValid == true }
     func testStart() { poll() }
     func testComplete() { complete() }
