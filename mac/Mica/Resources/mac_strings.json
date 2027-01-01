@@ -1,4 +1,164 @@
 {
+    "MAC_PERMISSIONS": [
+        "权限",
+        "權限",
+        "Permissions",
+        "アクセス許可",
+        "권한",
+        "Autorisations",
+        "Berechtigungen",
+        "Permisos"
+    ],
+    "MAC_PERM_SCREEN": [
+        "截图和录屏需要此权限。",
+        "截圖和螢幕錄製需要此權限。",
+        "Required for screenshots and recordings.",
+        "画面撮影と収録に必要です。",
+        "스크린샷과 화면 녹화에 필요합니다.",
+        "Nécessaire pour les captures et les enregistrements.",
+        "Für Screenshots und Aufnahmen erforderlich.",
+        "Necesario para capturas y grabaciones."
+    ],
+    "MAC_PERM_AX": [
+        "可选，用于识别控件、自动滚动和顶排功能键。",
+        "選用，用於辨識控制項、自動捲動和頂排功能鍵。",
+        "Optional for control detection, auto-scroll and top-row keys.",
+        "部品の検出、自動スクロール、最上段のキーに使用します（任意）。",
+        "컨트롤 감지, 자동 스크롤 및 상단 키에 사용합니다(선택 사항).",
+        "Facultatif pour détecter les contrôles, défiler automatiquement et utiliser les touches de fonction.",
+        "Optional für Steuerelemente, automatisches Scrollen und Funktionstasten.",
+        "Opcional para detectar controles, desplazar automáticamente y usar las teclas de función."
+    ],
+    "MAC_PERM_MIC": [
+        "可选，用于录制旁白。",
+        "選用，用於錄製旁白。",
+        "Optional for voice-overs.",
+        "ナレーションの録音に使用します（任意）。",
+        "내레이션 녹음에 사용합니다(선택 사항).",
+        "Facultatif pour enregistrer votre voix.",
+        "Optional für Sprachaufnahmen.",
+        "Opcional para grabar la voz."
+    ],
+    "MAC_AX_ACCESS": [
+        "辅助功能",
+        "輔助使用",
+        "Accessibility",
+        "アクセシビリティ",
+        "손쉬운 사용",
+        "Accessibilité",
+        "Bedienungshilfen",
+        "Accesibilidad"
+    ],
+    "MAC_AX_DEVICE": [
+        "设备控制与数据访问",
+        "裝置控制與資料取用",
+        "Device Control and Data Access",
+        "デバイス制御とデータアクセス",
+        "기기 제어 및 데이터 접근",
+        "Contrôle des appareils et accès aux données",
+        "Gerätesteuerung und Datenzugriff",
+        "Control de dispositivos y acceso a datos"
+    ],
+    "MAC_AX_PROTECTION": [
+        "系统与应用保护覆盖",
+        "系統與 App 保護覆寫",
+        "System & App Protection Override",
+        "システムとアプリの保護の上書き",
+        "시스템 및 앱 보호 재정의",
+        "Dérogation à la protection du système et des apps",
+        "System- und App-Schutz außer Kraft setzen",
+        "Anulación de la protección del sistema y las apps"
+    ],
+    "MAC_PERM_OFF": [
+        "未开启",
+        "未開啟",
+        "Off",
+        "オフ",
+        "꺼짐",
+        "Désactivé",
+        "Aus",
+        "Desactivado"
+    ],
+    "MAC_PERM_REFUSED": [
+        "已拒绝",
+        "已拒絕",
+        "Denied",
+        "拒否",
+        "거부됨",
+        "Refusé",
+        "Verweigert",
+        "Denegado"
+    ],
+    "MAC_PERM_INSTALL": [
+        "需先安装",
+        "需先安裝",
+        "Install first",
+        "要インストール",
+        "설치 필요",
+        "À installer",
+        "Erst installieren",
+        "Instala la app"
+    ],
+    "MAC_PERM_RESTART": [
+        "需重启",
+        "需重新啟動",
+        "Restart needed",
+        "要再起動",
+        "재시작 필요",
+        "À redémarrer",
+        "Neustart nötig",
+        "Reinicia la app"
+    ],
+    "MAC_PERM_TEMP": [
+        "请先把 Mica 拖入“应用程序”文件夹，从那里打开后再授权。",
+        "請先將 Mica 拖入「應用程式」檔案夾，從該處開啟後再授權。",
+        "Drag Mica to Applications and open it there before granting access.",
+        "Mica を「アプリケーション」に移動し、そこから開いて許可してください。",
+        "Mica를 응용 프로그램 폴더로 드래그한 뒤 그곳에서 열고 권한을 허용하세요.",
+        "Glissez Mica dans Applications et ouvrez-la depuis ce dossier avant d’accorder les autorisations.",
+        "Ziehe Mica in „Programme“ und öffne die App dort, bevor du Zugriff gewährst.",
+        "Arrastra Mica a Aplicaciones y ábrela desde allí antes de conceder permisos."
+    ],
+    "MAC_PERM_CHANGED": [
+        "Mica 已被替换。请重启应用，重新检查权限。",
+        "Mica 已被替換。請重新啟動 App 並檢查權限。",
+        "Mica was replaced. Restart to check permissions for the new copy.",
+        "Mica が置き換えられました。再起動して権限を確認してください。",
+        "Mica가 교체되었습니다. 앱을 다시 시작해 권한을 확인하세요.",
+        "Mica a été remplacée. Relancez-la pour vérifier les autorisations.",
+        "Mica wurde ersetzt. Starte die App neu, um die Berechtigungen zu prüfen.",
+        "Se ha sustituido Mica. Reinicia la app para comprobar los permisos."
+    ],
+    "MAC_PERM_FINDER": [
+        "在访达中显示",
+        "在 Finder 中顯示",
+        "Show in Finder",
+        "Finder に表示",
+        "Finder에서 보기",
+        "Afficher dans le Finder",
+        "Im Finder zeigen",
+        "Mostrar en Finder"
+    ],
+    "MAC_PERM_DRAG": [
+        "开启 Mica 旁的开关。如果列表中没有 Mica，请把图标拖进去。",
+        "開啟 Mica 旁的開關。若列表中沒有 Mica，請將圖示拖入。",
+        "Turn on Mica. If it’s missing, drag the icon into the list.",
+        "Mica をオンにします。表示されない場合はアイコンをリストにドラッグします。",
+        "Mica를 켜세요. 목록에 없으면 아이콘을 드래그해 추가하세요.",
+        "Activez Mica. Si elle n’apparaît pas, glissez son icône dans la liste.",
+        "Aktiviere Mica. Fehlt die App, ziehe das Symbol in die Liste.",
+        "Activa Mica. Si no aparece, arrastra el icono a la lista."
+    ],
+    "MAC_PERM_MIC_GUIDE": [
+        "打开 Mica 旁的开关，允许录制旁白。",
+        "開啟 Mica 旁的開關，允許錄製旁白。",
+        "Turn on Mica to allow voice recording.",
+        "音声の録音を許可するには Mica をオンにします。",
+        "Mica를 켜서 음성 녹음을 허용하세요.",
+        "Activez Mica pour autoriser l’enregistrement vocal.",
+        "Aktiviere Mica für Sprachaufnahmen.",
+        "Activa Mica para permitir la grabación de voz."
+    ],
     "MAC_PLIST_MIC_USAGE": [
         "选择麦克风音轨后，Mica 会在录屏时录制你的声音。",
         "選擇麥克風音軌後，Mica 會在螢幕錄製時錄下你的聲音。",

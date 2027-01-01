@@ -46,17 +46,14 @@ import MicaCore
     defer { guide.close() }
     guard let window = guide.window, let content = window.contentView,
           let stack = content.subviews.first as? NSStackView else { throw Failure(check: "permission window") }
-    let granted = PermissionState.granted
     var titles = Set<String>()
     for language in L10n.languages {
         config.lang = language
         window.layoutIfNeeded()
         let visible = stack.arrangedSubviews.filter { !$0.isHidden }
-        let labels = visible.compactMap { ($0 as? NSTextField)?.stringValue }
-        let expected = granted ? ["MAC_PERM_TITLE"] : ["MAC_PERM_TITLE", "MAC_PERM_BODY"]
-        try expect(labels == expected.map(L10n.tr), "live refresh \(language)")
-        let buttons = visible.flatMap { $0.subviews }.compactMap { $0 as? NSButton }
-        try expect(buttons.contains { $0.title == L10n.tr("MAC_PERM_OPEN_SETTINGS") && !$0.isHidden },
+        let rows = visible.compactMap { $0 as? PermissionGuideWindowController.Row }
+        try expect(rows.map { $0.heading.stringValue } == GuidePermission.allCases.map { $0.title }, "live refresh \(language)")
+        try expect(rows.contains { $0.action.title == L10n.tr("MAC_PERM_OPEN_SETTINGS") && !$0.action.isHidden },
                    "settings link \(language)")
         for view in stack.arrangedSubviews where !view.isHidden {
             try expect(content.bounds.contains(view.convert(view.bounds, to: content)), "guide layout \(language)")
@@ -3097,8 +3094,9 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
 
 @MainActor func runSelfTests(_ app: NSApplication) {
     if let index = args.firstIndex(of: "--self-test") {
+        PermissionState.recordLaunchIdentity()
         let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c",
-                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2", "s8b3", "s8b", "s8c1", "s8c2", "s8c3", "s8c", "s8", "s9a1"]
+                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2", "s8b3", "s8b", "s8c1", "s8c2", "s8c3", "s8c", "s8", "s9a1", "s9a2"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
@@ -3110,10 +3108,11 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
                 print("S4D_SELF_TEST_OK")
                 exit(0)
             }
-            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2", "s8b3", "s8b", "s8c1", "s8c2", "s8c3", "s8c", "s8", "s9a1"].contains(test) {
+            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2", "s8b3", "s8b", "s8c1", "s8c2", "s8c3", "s8c", "s8", "s9a1", "s9a2"].contains(test) {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
+                        if test == "s9a2" { try await checkS9A2() }
                         if test == "s9a1" { try checkS9A1() }
                         if test == "s8a1" { try checkS8A1(suite: suite) }
                         if test == "s8a2" { try await checkS8A2(suite: suite, desktop: desktop) }

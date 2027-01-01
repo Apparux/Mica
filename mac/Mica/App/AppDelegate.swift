@@ -93,6 +93,7 @@ import AppKit
     private lazy var guide = PermissionGuideWindowController { [weak self] in self?.restart() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        PermissionState.recordLaunchIdentity()
         let config = AppConfig.shared
         config.applyTheme()
         installMainMenu()
@@ -410,8 +411,8 @@ import AppKit
         pin.title = title("M_PIN", for: .pin)
         refreshDelay()
         refreshPinsSubmenu()
-        permission.title = L10n.tr("MAC_PERM_MENU_WARN")
-        permission.isHidden = PermissionState.granted
+        permission.title = PermissionState.granted ? L10n.tr("MAC_PERMISSIONS") + "…" : L10n.tr("MAC_PERM_MENU_WARN")
+        permission.isHidden = preferences.isHidden
         disable.title = L10n.tr("M_DISABLE_HK")
         disable.state = hotkeys.isTemporarilyDisabled ? .on : .off
         preferences.title = L10n.tr("M_SETTINGS").replacingOccurrences(of: "...", with: "…")
