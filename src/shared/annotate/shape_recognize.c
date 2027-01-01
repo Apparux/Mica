@@ -14,10 +14,23 @@ static float sr_sqrtf(float x)
 {
     if (x <= 0.f)
         return 0.f;
-    float guess = x > 1.f ? x : 1.f;
-    for (int i = 0; i < 32; i++)
-        guess = 0.5f * (guess + x / guess);
-    return guess;
+    float factor = 1.f;
+    while (x > 4.f) {
+        x *= 0.25f;
+        factor *= 2.f;
+    }
+    while (x < 1.f) {
+        x *= 4.f;
+        factor *= 0.5f;
+    }
+    float guess = x;
+    for (int i = 0; i < 16; i++) {
+        float next = 0.5f * (guess + x / guess);
+        if (next == guess)
+            break;
+        guess = next;
+    }
+    return guess * factor;
 }
 
 static SRPoint sr_point(POINT p) { return (SRPoint){(float)p.x, (float)p.y}; }
@@ -380,6 +393,10 @@ bool anno_matches_arrow_head(const POINT *line, int32_t line_count,
     float apex_limit = sr_clamp(0.12f * size, 7.f * scale, 24.f * scale);
     if (sr_distance(apex, tip) > apex_limit)
         return false;
+    float close_limit = sr_max(3.f * scale, 0.06f * size);
+    bool closed = sr_distance(sr_point(stroke[0]), sr_point(stroke[stroke_count - 1])) <= close_limit &&
+                  sr_distance(sr_point(stroke[0]), tip) <= apex_limit &&
+                  sr_distance(sr_point(stroke[stroke_count - 1]), tip) <= apex_limit;
     SRPoint left = {0.f, 0.f}, right = {0.f, 0.f};
     if (!sr_wings(stroke, stroke_count, tip, axis, size, scale, &left, &right))
         return false;
@@ -387,7 +404,9 @@ bool anno_matches_arrow_head(const POINT *line, int32_t line_count,
     for (int32_t i = 0; i < stroke_count; i++) {
         SRPoint p = sr_point(stroke[i]);
         float dl = sr_segment_distance(p, tip, left), dr = sr_segment_distance(p, tip, right);
-        if (sr_min(dl, dr) > tolerance && sr_distance(p, tip) > apex_limit)
+        float db = sr_segment_distance(p, left, right);
+        if (sr_min(dl, dr) > tolerance && sr_distance(p, tip) > apex_limit &&
+            (!closed || db > tolerance))
             return false;
     }
     return true;
