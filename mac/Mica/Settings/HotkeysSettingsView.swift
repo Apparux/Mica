@@ -16,7 +16,7 @@ final class HotkeysSettingsView: SettingsPage {
         row(heading, actionButton(title("P_BUILTIN"), action: #selector(showBuiltIn)))
         let names = ["H_CAPTURE", "H_COPY", "H_QUICK", "H_DELAY", "H_PICK", "H_OCR", "H_OCRCOPY",
                      "H_PIN", "H_TOGGLE", "H_PIN_THROUGH", "H_RECORD", "H_SHELF_TOGGLE", "H_SHELF_ADD",
-                     "TR_TRANSLATE", "TR_CLIPBOARD", "TR_CAPTURE"]
+                     "TR_TRANSLATE", "TR_CLIPBOARD", "TR_CAPTURE", "H_PIN_RESTORE"]
         for (action, key) in zip(HotkeyAction.allCases, names) {
             let field = HotkeyRecorderControl(label: title(key)) { [config] binding in
                 config[action] = binding?.iniString ?? "none"

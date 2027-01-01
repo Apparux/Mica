@@ -1,6 +1,7 @@
 import AppKit
 
 final class CaptureSettingsView: SettingsPage {
+    var onClearHistory: (() -> Void)?
     final class PathField: NSTextField {
         override var acceptsFirstResponder: Bool { true }
         override var canBecomeKeyView: Bool { !isHiddenOrHasHiddenAncestor }
@@ -16,6 +17,8 @@ final class CaptureSettingsView: SettingsPage {
     private lazy var delay = popup(delays.map { L10n.format("C_DELAY_SEC", $0) }, selected: 0, action: #selector(update))
     lazy var detect = popup(["C_DETECT_ELEMENTS", "C_DETECT_WINDOWS"].map(L10n.tr), selected: 0, action: #selector(update))
     private lazy var color = popup(["HEX  #3A4651", "RGB  58, 70, 81"], selected: 0, action: #selector(update))
+    private lazy var history = option(title("C_HISTORY_HEAD"), action: #selector(update))
+    private lazy var clearHistory = actionButton(title("C_HISTORY_CLEAR"), action: #selector(clearCaptureHistory))
 
     override init() {
         super.init()
@@ -41,6 +44,7 @@ final class CaptureSettingsView: SettingsPage {
         separator()
         row(NSTextField(labelWithString: title("C_DETECT")), detect)
         addArrangedSubview(confirm)
+        row(history, clearHistory)
         row(NSTextField(labelWithString: title("C_DELAY")), delay)
         row(NSTextField(labelWithString: title("P_FORMAT")), color)
         NotificationCenter.default.addObserver(self, selector: #selector(preview),
@@ -83,6 +87,7 @@ final class CaptureSettingsView: SettingsPage {
         confirm.state = defaults.bool(forKey: "exit_ask") ? .on : .off
         delay.selectItem(at: delays.firstIndex(of: defaults.integer(forKey: "capture_delay")) ?? 2)
         color.selectItem(at: defaults.bool(forKey: "color_hex") ? 0 : 1)
+        history.state = config.captureHistory ? .on : .off
         preview()
     }
 
@@ -125,11 +130,16 @@ final class CaptureSettingsView: SettingsPage {
         defaults.set(confirm.state == .on, forKey: "exit_ask")
         defaults.set(delays[delay.indexOfSelectedItem], forKey: "capture_delay")
         defaults.set(color.indexOfSelectedItem == 0, forKey: "color_hex")
+        config.captureHistory = history.state == .on
+    }
+
+    @objc private func clearCaptureHistory() {
+        onClearHistory?()
     }
 
     override func resetPage() {
         for key in ["save_dir", "last_dir", "also_save", "file_name", "app_name", "app_title",
-                    "exit_ask", "capture_delay", "color_hex", "detect"] {
+                    "exit_ask", "capture_delay", "color_hex", "detect", "capture_history"] {
             config.defaults.removeObject(forKey: key)
         }
         directoryChanged()

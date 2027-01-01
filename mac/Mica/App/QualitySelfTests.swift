@@ -194,7 +194,7 @@ import MicaOCRProtocol
     try requireAnnotation(original.window == nil && adjusted.window?.windowID == target.windowID, "L08 target")
     var frame = CGRect.zero
     let callbacks = ScrollSessionCallbacks(pasteboard: board, makeOcrPanel: { OcrPanelController() },
-        onPin: { _, _, _, rect, _, _ in frame = rect }, onSave: { _, _ in false }, onAutoSave: { _, _ in },
+        onPin: { _, _, _, rect, _, _ in frame = rect; return true }, onSave: { _, _ in false }, onAutoSave: { _, _ in },
         onShelfOutput: { _ in },
         onConfirmExit: { false }, showToast: { _, _ in }, onEnd: {})
     let pasted = try callbacks.output(.pin, picture: MmapImageBuffer(width: 1, height: 32_000)!, request: adjusted)
@@ -733,7 +733,7 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
         let editor = ScrollEditWindowController(request: scrollRequest,
             picture: MmapImageBuffer(width: request.width, height: request.height)!,
             callbacks: ScrollSessionCallbacks(pasteboard: board, makeOcrPanel: { ocr },
-                onPin: { _, _, _, _, _, _ in }, onSave: { _, _ in false }, onAutoSave: { _, _ in },
+                onPin: { _, _, _, _, _, _ in false }, onSave: { _, _ in false }, onAutoSave: { _, _ in },
                 onShelfOutput: { _ in },
                 onConfirmExit: { false }, showToast: { _, _ in }, onEnd: {}))
         inspect(editor.window!.contentView!, "scroll editor")
@@ -766,7 +766,7 @@ private func updateJSON(_ entries: [[String: Any]]) -> Data {
                                       colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, originScale: 1,
                                       initialFrame: screen.frame.insetBy(dx: 80, dy: 80), manager: pinManager)!
         let menu = pin.buildContextMenu()
-        try requireAnnotation(menu.items.filter { !$0.isSeparatorItem }.count == 14, "S7 pin actions")
+        try requireAnnotation(menu.items.filter { !$0.isSeparatorItem }.count == 17, "pin context actions")
         try checkS7Menu(menu, language: language, path: "pin menu")
         pin.closePin()
         pinManager.closeAll()

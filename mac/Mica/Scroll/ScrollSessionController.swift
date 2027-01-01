@@ -53,7 +53,7 @@ extension ScrollSessionCallbacks {
             let x = max(visible.minX, min(source.midX - width / 2, visible.maxX - width))
             let y = min(visible.maxY - height, max(visible.minY, source.midY - height / 2))
             let frame = CGRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
-            onPin(try picture.owned(), space, request.scale, frame, nil, nil)
+            guard onPin(try picture.owned(), space, request.scale, frame, nil, nil) else { return false }
         }
         if defaults.bool(forKey: "also_save") {
             onAutoSave(image, name)

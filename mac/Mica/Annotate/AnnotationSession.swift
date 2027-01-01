@@ -60,6 +60,20 @@ import MicaCore
     var onAction: ((AnnotationAction) -> Void)?
     var scale: CGFloat { renderer.scale }
     var hasMarks: Bool { !history.annotations.isEmpty }
+    func historyAnnotations(origin: CGPoint, scale: CGFloat, layoutScale: CGFloat) -> [OwnedAnno]? {
+        let originX = (origin.x * layoutScale).rounded()
+        let originY = (origin.y * layoutScale).rounded()
+        var annotations = [OwnedAnno]()
+        for item in history.annotations {
+            guard let copy = item.clone() else { return nil }
+            for index in 0..<Int(copy.raw.npt) {
+                copy.raw.pt[index].x = Int32(((originX + CGFloat(copy.raw.pt[index].x) * layoutScale / scale).rounded()))
+                copy.raw.pt[index].y = Int32(((originY + CGFloat(copy.raw.pt[index].y) * layoutScale / scale).rounded()))
+            }
+            annotations.append(copy)
+        }
+        return annotations
+    }
     var hasTool: Bool { toolbar.tool != T_NONE }
     var hasSelection: Bool { picked != nil || isEditingText }
     var isDrawing: Bool { active != nil || grab != nil || quick != nil }
@@ -676,6 +690,12 @@ import MicaCore
         ocrPanel?.close()
         if isDrawing { cancelStroke() }
         toolbar.closePopovers()
+    }
+
+    func suspendForHistory() {
+        prepareToHide()
+        toolbar.removeFromSuperview()
+        previews.removeAll()
     }
 
     func cancelStroke() {

@@ -196,6 +196,7 @@ final class OverlayCanvasView: NSView {
     }
 
     func show(_ snapshot: DisplaySnapshot) {
+        magnifier?.removeFromSuperview()
         let lens = MagnifierView(snapshot)
         addSubview(lens)
         magnifier = lens

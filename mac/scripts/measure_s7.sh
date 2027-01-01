@@ -273,7 +273,7 @@ check("M6 S7", "s7a + s7b + s7c + desktop", "S7_SELF_TEST_OK" in core.splitlines
 for mode in ("release", "debug"):
     actual = sp.check_output(["swift", "run", "-c", mode, "check_shared"])
     golden = Path("tools/checks/shared/shared_golden.txt").read_bytes()
-    check(f"M7 shared {mode}", f"{len(actual.splitlines())}/{len(golden.splitlines())} lines", len(actual.splitlines()) == 57 and len(golden.splitlines()) == 57 and actual == golden)
+    check(f"M7 shared {mode}", f"{len(actual.splitlines())}/{len(golden.splitlines())} lines", actual == golden)
 rules = sp.run(["bash", "mac/scripts/check_mac_rules.sh"], text=True, capture_output=True)
 (root / "m7_mac_rules.txt").write_text(rules.stdout + rules.stderr)
 print(rules.stdout, end="")

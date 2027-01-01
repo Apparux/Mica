@@ -50,15 +50,17 @@ final class PinPanel: NSPanel {
     let panel: PinPanel
     let contentView: PinContentView
     let liveText: LiveTextControlling
-    let sourceText: String?
+    private(set) var sourceText: String?
+    var recallID: UInt64?
+    var recallGroup = PinRecallGroup.capture
     var includeInMerge = false
     private var qrTask: Task<Void, Never>?
     private(set) var codes = [QrDecodedItem]()
     private var copyRequest: Task<Void, Never>?
 
     private(set) var img: OwnedImg
-    let colorSpace: CGColorSpace
-    let originScale: CGFloat
+    private(set) var colorSpace: CGColorSpace
+    private(set) var originScale: CGFloat
     private(set) var baseCGImage: CGImage
 
     private(set) var zoom: Float
@@ -67,6 +69,20 @@ final class PinPanel: NSPanel {
     private(set) var isClosed: Bool = false
     private var isSaving: Bool = false
     private(set) var editorController: PinEditorController?
+    private struct RecallOriginal {
+        let id: UInt64?
+        let img: OwnedImg
+        let colorSpace: CGColorSpace
+        let originScale: CGFloat
+        let baseCGImage: CGImage
+        let frame: CGRect
+        let zoom: Float
+        let sourceText: String?
+    }
+    private var recallOriginal: RecallOriginal?
+    private var recallCurrentID: UInt64?
+    private var recallGeneration = 0
+    private var recallLoading = false
 
     var isEditing: Bool { editorController != nil }
 
@@ -820,7 +836,94 @@ final class PinPanel: NSPanel {
     }
 
     func escape() {
+        if restoreRecallOriginal() { return }
         if !contentView.clearTextSelection() { closePin() }
+    }
+
+    @discardableResult
+    func handleRecallShortcut(_ code: Int, flags: NSEvent.ModifierFlags) -> Bool {
+        guard !isEditing, !contentView.isSelectingText, panel.isKeyWindow || contentView.isHovered else { return false }
+        let modifiers = flags.intersection([.command, .control, .option, .shift])
+        if code == kVK_Escape && modifiers.isEmpty { escape(); return true }
+        let older = (modifiers == .option && code == kVK_UpArrow) ||
+            (panel.isKeyWindow && modifiers.isEmpty && (code == kVK_PageUp || code == kVK_ANSI_Comma))
+        let newer = (modifiers == .option && code == kVK_DownArrow) ||
+            (panel.isKeyWindow && modifiers.isEmpty && (code == kVK_PageDown || code == kVK_ANSI_Period))
+        guard (older || newer), PinConfig.shared.pinRecall, !isClickThrough, !isCollapsed else { return false }
+        if recallLoading { return true }
+        recallLoading = true
+        recallGeneration += 1
+        let generation = recallGeneration
+        PinRecallStore.shared.adjacent(to: recallCurrentID ?? recallID, in: recallGroup, older: older) { [weak self] item in
+            guard let self, generation == self.recallGeneration else { return }
+            self.recallLoading = false
+            guard !self.isClosed, !self.isEditing, !self.isClickThrough, !self.isCollapsed, let item else { return }
+            self.showRecallImage(item)
+        }
+        return true
+    }
+
+    private func showRecallImage(_ item: PinRecallImage) {
+        guard let rendered = MicaSurface.makeCGImage(from: item.image, colorSpace: item.colorSpace) else { return }
+        if recallOriginal == nil {
+            recallOriginal = RecallOriginal(id: recallID, img: img, colorSpace: colorSpace,
+                                            originScale: originScale, baseCGImage: baseCGImage,
+                                            frame: imageFrame, zoom: zoom, sourceText: sourceText)
+        }
+        stopWheelAnimation()
+        settleWorkItem?.cancel()
+        settleWorkItem = nil
+        freeMips()
+        releaseZoomSurface()
+        settledCGImage = nil
+        resetLiveText()
+        img = item.image
+        colorSpace = item.colorSpace
+        originScale = item.originScale
+        sourceText = item.sourceText
+        recallGroup = item.group
+        baseCGImage = rendered
+        zoom = item.zoom
+        wheelTarget = item.zoom
+        recallCurrentID = item.id
+        let frame = imageFrame
+        let width = max(8, CGFloat(img.raw.w) / originScale * CGFloat(zoom))
+        let height = max(8, CGFloat(img.raw.h) / originScale * CGFloat(zoom))
+        setImageFrame(CGRect(x: frame.minX, y: frame.minY, width: width, height: height), display: true)
+        scanCodes()
+        syncLiveText(delay: 0)
+        settleZoomNow()
+        contentView.flashHUD("\(item.ordinal)/\(item.total)")
+    }
+
+    @discardableResult
+    func restoreRecallOriginal() -> Bool {
+        recallGeneration += 1
+        recallLoading = false
+        guard let original = recallOriginal else { return false }
+        stopWheelAnimation()
+        settleWorkItem?.cancel()
+        settleWorkItem = nil
+        freeMips()
+        releaseZoomSurface()
+        settledCGImage = nil
+        resetLiveText()
+        img = original.img
+        colorSpace = original.colorSpace
+        originScale = original.originScale
+        sourceText = original.sourceText
+        recallGroup = .capture
+        baseCGImage = original.baseCGImage
+        zoom = original.zoom
+        wheelTarget = original.zoom
+        recallID = original.id
+        recallOriginal = nil
+        recallCurrentID = nil
+        setImageFrame(original.frame, display: true)
+        scanCodes()
+        syncLiveText(delay: 0)
+        settleZoomNow()
+        return true
     }
 
     @objc func copyCurrentSelection() {
@@ -1006,6 +1109,8 @@ final class PinPanel: NSPanel {
 
     func closePin(preservingEdits: Bool = true, autoShelf: Bool = true) {
         guard !isClosed else { return }
+        _ = restoreRecallOriginal()
+        if preservingEdits && autoShelf { PinRecallStore.shared.rememberClosedPin(self) }
         isClosed = true
         if preservingEdits && autoShelf { manager?.onManualClose?(baseCGImage) }
         qrTask?.cancel()
@@ -1218,6 +1323,8 @@ final class PinPanel: NSPanel {
         }
         let code = Int(event.keyCode)
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+
+        if handleRecallShortcut(code, flags: flags) { return true }
 
         if code == kVK_Space && flags.isEmpty {
             if !event.isARepeat { beginEditing() }

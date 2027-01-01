@@ -56,6 +56,13 @@ import os
             editor?.makeOcrPanel = { OcrPanelController() }
             return editor
         }
+        session.makeReplayEditor = { image, space, scale, snapshot, annotations in
+            let editor = AnnotationSession(baseImg: image, colorSpace: space, scale: scale,
+                                           annotations: annotations, isPictureMode: false,
+                                           toolbarSnapshot: snapshot)
+            editor?.makeOcrPanel = { OcrPanelController() }
+            return editor
+        }
         session.onEnd = { [weak self] in
             self?.captureSerial += 1
             self?.prepareTask?.cancel()

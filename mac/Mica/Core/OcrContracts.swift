@@ -68,7 +68,7 @@ protocol PinTextHandoff: AnyObject {
     var pixelSize: CGSize { get }
 }
 
-typealias CapturePinHandler = (OwnedImg, CGColorSpace, CGFloat, CGRect, PinTextHandoff?, [QrDecodedItem]?) -> Void
+typealias CapturePinHandler = (OwnedImg, CGColorSpace, CGFloat, CGRect, PinTextHandoff?, [QrDecodedItem]?) -> Bool
 
 struct QrDecodedItem {
     let kind: QrKind

@@ -42,6 +42,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     var isDraggingSelection: Bool { drag != nil }
     private var toolbar: ToolbarSnapshot!
     var makeEditor: ((OwnedImg, CGColorSpace, CGFloat, ToolbarSnapshot) -> AnnotationSessionControlling?)?
+    var makeReplayEditor: ((OwnedImg, CGColorSpace, CGFloat, ToolbarSnapshot, [OwnedAnno]) -> AnnotationSessionControlling?)?
     private(set) var editor: AnnotationSessionControlling?
     private(set) var isSampling = false
     private var editorOrigin = CGPoint.zero
@@ -75,6 +76,36 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     private var privacySerial = 0
     private var selectingText = false
     private var overText = false
+    private let historyStore = OverlayHistoryStore.shared
+    private var historyIDs = [UInt64]()
+    private var historyPath: String?
+    private var historyIndex = -1
+    private var historyLoading = false
+    private var historyLive: (snapshots: [DisplaySnapshot], selection: CGRect?, origin: CGPoint,
+                              editor: AnnotationSessionControlling?)?
+    private var replay: OverlayHistoryReplay?
+
+#if MICA_SELF_TEST
+    var s9bHistoryIndex: Int { historyIndex }
+    var s9bSnapshotPixel: UInt32? {
+        guard let snapshot = snapshots.first, let copy = MicaSurface.copyToOwnedImg(snapshot.cgImage) else { return nil }
+        return copy.img.raw.px.pointee
+    }
+
+    func s9bInstallHistoryTest(snapshots: [DisplaySnapshot], selection: CGRect, ids: [UInt64], savePath: String) {
+        self.snapshots = snapshots
+        self.selection = selection
+        historyIDs = ids
+        historyPath = savePath
+        historyIndex = -1
+        geometry = DisplayGeometry(screens: NSScreen.screens)
+        desktop = snapshots.reduce(CGRect.null) { $0.union($1.quartzFrame) }
+        mode = .selection
+        toolbar = ToolbarConfig(defaults: AppConfig.shared.defaults).snapshot()
+        for snapshot in snapshots { panel(for: snapshot.displayID).mount(snapshot, session: self) }
+        render()
+    }
+#endif
 
     func prepare(screens: [NSScreen]) {
         for screen in screens {
@@ -93,6 +124,15 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         self.geometry = geometry
         self.desktop = desktop
         self.mode = mode
+        if mode == .selection && AppConfig.shared.captureHistory {
+            let serial = sessionSerial
+            let path = AppConfig.shared.defaults.string(forKey: "save_dir")!
+            historyPath = path
+            historyStore.newestIDs(savePath: path) { [weak self] ids in
+                guard let self, self.sessionSerial == serial else { return }
+                self.historyIDs = ids
+            }
+        }
         if mode == .ruler { ruler = makeRuler() }
         toolbar = ToolbarConfig(defaults: AppConfig.shared.defaults).snapshot()
         pendingSelectionAction = action
@@ -157,6 +197,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         ruler = nil
         let hadEditor = editor != nil
         if hadEditor { discardEditor() }
+        historyLive?.editor?.teardown()
+        historyLive = nil
+        historyIDs.removeAll()
+        historyPath = nil
+        historyIndex = -1
+        historyLoading = false
+        replay = nil
         for panel in panels.values { panel.park() }
         if hadEditor { CATransaction.flush() }
         snapshots.removeAll()
@@ -268,6 +315,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     }
 
     private var highlight: CGRect {
+        if replay != nil { return display(at: pointer).quartzFrame }
         if let snapSession { return aligned(snapSession.highlight(at: pointer, on: display(at: pointer))) }
         if let hit = window(at: pointer) {
             return aligned(hit.intersection(desktop))
@@ -288,8 +336,9 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                                dy: min(max(y, nearest.minY), nearest.maxY - height) - y)
     }
 
-    private func discardEditor() {
+    private func discardEditor(preserving: Bool = false) {
         translationCard?.close()
+        translatedImage = nil
         NotificationCenter.default.removeObserver(self, name: .micaConfigDidChange, object: nil)
         resetCodes()
         controlsCanvas = nil
@@ -302,24 +351,115 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         selectingText = false
         overText = false
         ocrArea = nil
-        editor?.teardown()
+        if preserving { editor?.suspendForHistory() }
+        if !preserving { editor?.teardown() }
         editor = nil
         rightTracking = false
         isSampling = false
         for panel in panels.values { panel.canvas.unmount() }
     }
 
+    private func switchHistory(older: Bool) {
+        guard let savePath = historyPath, canSwitchHistory, !historyLoading,
+              !snapshots.isEmpty, snapshots.reduce(CGRect.null, { $0.union($1.quartzFrame) }) == desktop else { return }
+        let ids = older ? Array(historyIDs.dropFirst(historyIndex + 1)) :
+            Array(historyIDs.prefix(max(0, historyIndex)).reversed())
+        if ids.isEmpty {
+            if !older { restoreLiveHistory() }
+            return
+        }
+        historyLoading = true
+        let serial = sessionSerial
+        historyStore.load(ids: ids, snapshots: historyLive?.snapshots ?? snapshots, savePath: savePath) { [weak self] replay in
+            guard let self, self.sessionSerial == serial else { return }
+            self.historyLoading = false
+            guard self.canSwitchHistory else { return }
+            guard let replay else {
+                if !older { self.restoreLiveHistory() }
+                return
+            }
+            let entering = self.historyLive == nil
+            if entering {
+                self.historyLive = (self.snapshots, self.selection, self.editorOrigin, self.editor)
+            }
+            self.discardEditor(preserving: entering)
+            self.replay = replay
+            self.historyIndex = self.historyIDs.firstIndex(of: replay.id)!
+            self.snapshots = replay.snapshots
+            self.selection = replay.selection
+            for snapshot in replay.snapshots { self.panels[snapshot.displayID]?.canvas.show(snapshot) }
+            self.render()
+        }
+    }
+
+    private var canSwitchHistory: Bool {
+        AppConfig.shared.captureHistory && !modal && !isSampling && drag == nil && !selectingText &&
+            editor?.isEditingText != true && editor?.isDrawing != true
+    }
+
+    private func restoreLiveHistory() {
+        guard let original = historyLive else { return }
+        discardEditor()
+        snapshots = original.snapshots
+        selection = original.selection
+        historyLive = nil
+        historyIndex = -1
+        replay = nil
+        editor = original.editor
+        editorOrigin = original.origin
+        if editor != nil { observeEditorConfig() }
+        for snapshot in snapshots { panels[snapshot.displayID]?.canvas.show(snapshot) }
+        render()
+    }
+
+    private func recordCaptureHistory(_ area: CGRect) {
+        guard AppConfig.shared.captureHistory else { return }
+        let scale = editor?.scale ?? DisplayGeometry.scale(for: area, in: snapshots)
+        let layoutScale = snapshots.map(\.scale).max()!
+        let annotations = editor?.historyAnnotations(origin: editorOrigin, scale: scale, layoutScale: layoutScale) ?? []
+        guard let scene = OverlayHistoryStore.scene(selection: area, scale: scale,
+                                                                     annotations: annotations, snapshots: snapshots),
+              replay?.scene != scene else { return }
+        historyStore.record(snapshots: snapshots, scene: scene, savePath: AppConfig.shared.defaults.string(forKey: "save_dir")!)
+    }
+
     private func edit(_ rect: CGRect, scale: CGFloat) {
         guard let crop = MicaSurface.cropSelection(rect, from: snapshots),
-              let base = MicaSurface.copyToOwnedImg(crop.image),
-              let editor = makeEditor?(base.img, base.colorSpace, scale, toolbar) else {
+              let base = MicaSurface.copyToOwnedImg(crop.image) else {
+            teardown()
+            NSApp.presentError(CocoaError(.fileReadUnknown))
+            return
+        }
+        let editor: AnnotationSessionControlling?
+        if let replay {
+            let liveOnly: Set<ToolbarItem> = [.long, .rec, .gif]
+            let replayToolbar = ToolbarSnapshot(main: toolbar.main.filter { !liveOnly.contains($0) },
+                                                more: toolbar.more.filter { !liveOnly.contains($0) },
+                                                keys: toolbar.keys.filter { !liveOnly.contains($0.key) },
+                                                picture: toolbar.picture)
+            let image = replay.scale == scale ? base.img : frozen(rect, scale: replay.scale, colorSpace: base.colorSpace)
+            let offsetX = (rect.minX * replay.scale).rounded()
+            let offsetY = (rect.minY * replay.scale).rounded()
+            let annotations = replay.annotations.compactMap { item -> OwnedAnno? in
+                guard let copy = item.clone() else { return nil }
+                for index in 0..<Int(copy.raw.npt) {
+                    copy.raw.pt[index].x = Int32((CGFloat(copy.raw.pt[index].x) * scale / snapshots.map(\.scale).max()! - offsetX).rounded())
+                    copy.raw.pt[index].y = Int32((CGFloat(copy.raw.pt[index].y) * scale / snapshots.map(\.scale).max()! - offsetY).rounded())
+                }
+                return copy
+            }
+            editor = annotations.count == replay.annotations.count
+                ? image.flatMap { makeReplayEditor?($0, base.colorSpace, replay.scale, replayToolbar, annotations) } : nil
+        } else {
+            editor = makeEditor?(base.img, base.colorSpace, scale, toolbar)
+        }
+        guard let editor else {
             teardown()
             NSApp.presentError(CocoaError(.fileReadUnknown))
             return
         }
         self.editor = editor
-        NotificationCenter.default.addObserver(self, selector: #selector(ocrConfigChanged),
-                                               name: .micaConfigDidChange, object: OcrConfig.shared)
+        observeEditorConfig()
         editor.onTextEditingChanged = { [weak self] editing in
             editing ? self?.suspendEscapeHotKey() : self?.resumeEscapeHotKey()
         }
@@ -329,6 +469,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             self?.frozen(area, scale: scale, colorSpace: space)
         }, windowAt: { [weak self] point in
             guard let self, let clip = self.selection else { return nil }
+            if self.replay != nil { return nil }
             if let snapSession = self.snapSession { return snapSession.queryRect(at: point, clip: clip) }
             return self.window(at: point)
         }))
@@ -369,6 +510,12 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                 NSApp.presentError(CocoaError(.fileReadUnknown))
             }
         }
+        if let replay, !replay.annotations.isEmpty { editor.updateFrozenImage() }
+    }
+
+    private func observeEditorConfig() {
+        NotificationCenter.default.addObserver(self, selector: #selector(ocrConfigChanged),
+                                               name: .micaConfigDidChange, object: OcrConfig.shared)
     }
 
     func performOnSelection(_ action: AnnotationAction) {
@@ -383,7 +530,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     }
 
     private func record(_ format: RecordFormat) {
-        guard let onRecord, mode == .selection, !selectingText, !isSampling, !modal, drag == nil,
+        guard let onRecord, mode == .selection, historyIndex < 0, !selectingText, !isSampling, !modal, drag == nil,
               editor?.isDrawing != true, editor?.isEditingText != true else { return }
         let area = selection ?? highlight
         guard let request = RecordRequest(format: format, selection: area, screens: snapshots, geometry: geometry) else {
@@ -396,7 +543,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     }
 
     private func longCapture() {
-        guard let onLongCapture, mode == .selection, !selectingText, !isSampling, !modal, drag == nil,
+        guard let onLongCapture, mode == .selection, historyIndex < 0, !selectingText, !isSampling, !modal, drag == nil,
               editor?.isDrawing != true, editor?.isEditingText != true else { return }
         let area = selection ?? highlight
         guard let request = ScrollCaptureRequest(selection: area, screens: snapshots, windows: windows,
@@ -1048,6 +1195,11 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         }
         guard !modal, event.type == .keyDown else { return false }
         let code = Int(event.keyCode)
+        if mode == .selection && editor?.isEditingText != true && editor?.ocrPanel?.hasFocus != true &&
+            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+            if code == kVK_ANSI_Comma && !historyIDs.isEmpty { switchHistory(older: true); return true }
+            if code == kVK_ANSI_Period && historyLive != nil { switchHistory(older: false); return true }
+        }
         if code == kVK_Escape {
             escape()
             return true
@@ -1252,6 +1404,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             let crop = try output(selection)
             let saved = try onSave(crop.image, naming(for: selection))
             if saved {
+                recordCaptureHistory(selection)
                 lastSelection = selection
                 onShelfOutput?(crop.image)
             }
@@ -1272,6 +1425,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                 return teardown()
             }
             try MicaSurface.copyToPasteboard(crop.image, pointSize: crop.pointSize, to: pasteboard ?? .general)
+            recordCaptureHistory(selection)
             lastSelection = selection
             onShelfOutput?(crop.image)
             if AppConfig.shared.defaults.bool(forKey: "also_save") { onAutoSave?(crop.image, naming(for: selection)) }
@@ -1290,7 +1444,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     }
 
     func pinImage() {
-        guard !snapshots.isEmpty, ruler == nil, mode != .colorPicker else { return }
+        guard !snapshots.isEmpty, ruler == nil, mode != .colorPicker, let onPin else { return }
         let rect = selection ?? highlight
         do {
             let scale = editor?.scale ?? DisplayGeometry.scale(for: rect, in: snapshots)
@@ -1331,14 +1485,15 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                 }
                 targetFrame = CGRect(x: x.rounded(), y: y.rounded(), width: ptW, height: ptH)
             }
-            let callback = onPin
-            if callback != nil { lastSelection = rect }
             let canTransfer = translatedImage == nil && editor?.hasMarks == false && editor?.isBeautifyEnabled == false && rect == liveArea
             liveText?.clearSelection()
             let text = canTransfer ? liveText?.text : nil
             let transferredCodes = canTransfer ? codes : nil
+            if onPin(owned.img, owned.colorSpace, scale, targetFrame, text, transferredCodes) {
+                recordCaptureHistory(rect)
+                lastSelection = rect
+            }
             teardown()
-            callback?(owned.img, owned.colorSpace, scale, targetFrame, text, transferredCodes)
         } catch {
             beginDialog()
             NSApp.presentError(error)

@@ -20,6 +20,7 @@ import MicaCore
     var throughHotkey: (() -> String?)?
     private(set) var throughHint: NSPanel?
     private var hintTimeout: DispatchWorkItem?
+    private var recallMonitor: Any?
 
     var count: Int { pins.count }
     var hasClickThroughPins: Bool { pins.contains(where: \.isClickThrough) }
@@ -41,9 +42,11 @@ import MicaCore
         _ = PinConfig.shared
         NotificationCenter.default.addObserver(self, selector: #selector(configDidChange(_:)),
                                                name: .micaConfigDidChange, object: nil)
+        installRecallMonitor(enabled: PinConfig.shared.pinRecall)
     }
 
     deinit {
+        if let recallMonitor { NSEvent.removeMonitor(recallMonitor) }
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -58,9 +61,22 @@ import MicaCore
                 pin.contentView.refreshCursor()
             }
         }
+        if key == "pin_recall" { installRecallMonitor(enabled: PinConfig.shared.pinRecall) }
         if key == "pin_top" || key == "pin_frame" || key == "pin_border" || key == "pin_shadow" ||
             key == "pin_defaults" || key == "theme" {
             syncAllChrome()
+        }
+    }
+
+    private func installRecallMonitor(enabled: Bool) {
+        if let recallMonitor { NSEvent.removeMonitor(recallMonitor) }
+        recallMonitor = nil
+        guard enabled else { return }
+        recallMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  let pin = self.pins.first(where: { $0.contentView.isHovered && !$0.panel.isKeyWindow }),
+                  pin.handleRecallShortcut(Int(event.keyCode), flags: event.modifierFlags) else { return event }
+            return nil
         }
     }
 
@@ -68,7 +84,7 @@ import MicaCore
     func addCapturePin(img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat,
                        frame: CGRect, initialZoom: Float = 1.0, makeKey: Bool = true,
                        text: PinTextHandoff? = nil, codes: [QrDecodedItem]? = nil,
-                       sourceText: String? = nil) -> PinWindowController? {
+                       sourceText: String? = nil, recordRecall: Bool = true) -> PinWindowController? {
         nextID += 1
         guard let controller = PinWindowController(id: nextID, img: img, colorSpace: colorSpace,
                                                    originScale: originScale, initialFrame: frame,
@@ -78,6 +94,7 @@ import MicaCore
             return nil
         }
         pins.append(controller)
+        if recordRecall { PinRecallStore.shared.rememberCapturePin(controller) }
         if OcrConfig.shared.pinLiveText, let text, text.pixelSize == CGSize(width: Int(img.raw.w), height: Int(img.raw.h)) {
             controller.liveText.text = text
         }

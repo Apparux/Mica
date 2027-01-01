@@ -32,6 +32,7 @@ import AppKit
     private lazy var pin = NSMenuItem()
     private lazy var pinsGroup = NSMenuItem()
     private lazy var restorePins = NSMenuItem()
+    private lazy var restoreClosedPins = NSMenuItem()
     private lazy var permission = NSMenuItem()
     private lazy var disable = NSMenuItem()
     private lazy var preferences = NSMenuItem()
@@ -114,10 +115,10 @@ import AppKit
         }
         coordinator.visiblePinWindowIDs = { [weak self] in self?.pins?.visibleWindowIDs ?? [] }
         coordinator.onPin = { [weak self] img, space, scale, frame, text, codes in
-            guard let self else { return }
+            guard let self else { return false }
             let zoom = self.coordinator.isScrollActive ? Float(frame.width * scale / CGFloat(img.raw.w)) : 1
-            self.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame,
-                                                 initialZoom: zoom, text: text, codes: codes)
+            return self.ensurePinManager().addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame,
+                                                        initialZoom: zoom, text: text, codes: codes) != nil
         }
         item.menu = statusMenu
         NotificationCenter.default.addObserver(self, selector: #selector(refreshMenu),
@@ -274,9 +275,11 @@ import AppKit
         cross?.close()
         shelf?.close()
         pins?.closeAll(preservingEdits: false)
+        PinRecallStore.shared.finish()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshPinsSubmenu()
         defer { refreshMenu() }
         guard menu.items.isEmpty else { return }
         for (entry, action) in [(screenshot, HotkeyAction.capture), (recognize, .ocr),
@@ -310,6 +313,8 @@ import AppKit
         pin.action = #selector(menuPinFromPasteboard)
         restorePins.target = self
         restorePins.action = #selector(menuRestorePins)
+        restoreClosedPins.target = self
+        restoreClosedPins.action = #selector(menuRestoreClosedPins)
         delay.target = self
         permission.target = self
         permission.action = #selector(showGuide)
@@ -326,7 +331,7 @@ import AppKit
         quit.keyEquivalent = "q"
         menu.items = [screenshot, recognize, translate, translateClipboard, translateCapture,
                       quick, delay, privacy, picker, record, pauseRecord, endRecord,
-                      pin, restorePins, pinsGroup, .separator(), screenRuler, edgeRuler, crosshair,
+                      pin, restorePins, restoreClosedPins, pinsGroup, .separator(), screenRuler, edgeRuler, crosshair,
                       .separator(), shelfToggle, shelfAdd, .separator(), permission, disable, preferences,
                       update, about, .separator(), quit]
     }
@@ -363,6 +368,8 @@ import AppKit
     private func refreshPinsSubmenu() {
         restorePins.title = L10n.tr("M_UNTHROUGH_PINS")
         restorePins.isHidden = pins?.hasClickThroughPins != true
+        restoreClosedPins.title = L10n.tr("M_PIN_RECALL")
+        restoreClosedPins.isHidden = !PinRecallStore.shared.hasClosedEntries
         let count = pins?.count ?? 0
         guard count > 0 else {
             pinsGroup.isHidden = true
@@ -567,6 +574,10 @@ import AppKit
         }
         let controller = SettingsWindowController()
         controller.translateStore = TranslateStore.shared
+        controller.onClearCaptureHistory = {
+            OverlayHistoryStore.shared.clear(savePath: AppConfig.shared.defaults.string(forKey: "save_dir")!)
+        }
+        controller.onClearPinRecall = { PinRecallStore.shared.clear() }
         controller.onClose = { [weak self] in self?.settings = nil }
         controller.updateState = updateState
         controller.onCheck = { [weak self] in self?.checkUpdates(automatic: false) }
@@ -717,6 +728,10 @@ import AppKit
         pins?.disableAllClickThrough()
     }
 
+    @objc private func menuRestoreClosedPins() {
+        PinRecallStore.shared.restoreLastClosed(into: ensurePinManager())
+    }
+
     @objc private func menuCloseAllPins() {
         pins?.closeAll()
     }
@@ -854,6 +869,10 @@ import AppKit
             if coordinator.pinActiveOverlayIfNeeded() { return }
             ensurePinManager().pinFromPasteboard()
             return
+        case .pinRestore:
+            guard PinConfig.shared.pinRecall else { return }
+            PinRecallStore.shared.restoreLastClosed(into: ensurePinManager())
+            return
         case .togglePins:
             pins?.toggleAllVisibility()
             return
@@ -882,7 +901,7 @@ import AppKit
         case .translateCapture: coordinator.performOnSelection(.translatePicture)
         case .record: coordinator.toggleRecording()
         case .pin, .togglePins, .pinThrough, .shelfToggle, .shelfAdd,
-             .translate, .translateClipboard: break
+             .translate, .translateClipboard, .pinRestore: break
         }
     }
 

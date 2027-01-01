@@ -57,6 +57,8 @@ struct AnnotationDesktop {
     var hasSelection: Bool { get }
     var hasTool: Bool { get }
     var hasMarks: Bool { get }
+    func historyAnnotations(origin: CGPoint, scale: CGFloat, layoutScale: CGFloat) -> [OwnedAnno]?
+    func suspendForHistory()
     var isDrawing: Bool { get }
     var controlsFrame: CGRect { get }
     func mount(layer: CALayer, controlsIn host: NSView?, selection: CGRect, label: CGRect, safeTop: CGFloat)

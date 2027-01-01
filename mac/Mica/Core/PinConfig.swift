@@ -31,8 +31,13 @@ import Foundation
         set { set(newValue, for: "pin_shadow") }
     }
 
+    var pinRecall: Bool {
+        get { defaults.object(forKey: "pin_recall") as? Bool ?? true }
+        set { set(newValue, for: "pin_recall") }
+    }
+
     func resetDefaults() {
-        for key in ["pin_top", "pin_frame", "pin_border", "pin_shadow"] {
+        for key in ["pin_top", "pin_frame", "pin_border", "pin_shadow", "pin_recall"] {
             defaults.removeObject(forKey: key)
         }
         NotificationCenter.default.post(name: .micaConfigDidChange, object: self, userInfo: ["key": "pin_defaults"])

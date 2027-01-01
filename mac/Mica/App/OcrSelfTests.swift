@@ -133,7 +133,7 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
                           ["hotkey", "copy_hotkey", "quick_hotkey", "delay_hotkey", "pick_hotkey",
                            "ocr_hotkey", "ocr_copy_hotkey", "pin_hotkey", "toggle_hotkey", "through_hotkey", "record_hotkey",
                            "shelf_toggle_hotkey", "shelf_add_hotkey", "translate_hotkey", "translate_clipboard_hotkey",
-                           "translate_capture_hotkey"], "sixteen hotkey actions")
+                           "translate_capture_hotkey", "pin_restore_hotkey"], "seventeen hotkey actions")
 
     let settings = SettingsWindowController()
     defer { settings.close() }
@@ -205,8 +205,8 @@ private func privacyChatImage(space: CGColorSpace) throws -> OwnedImg {
     for action in HotkeyAction.allCases { config[action] = "Cmd+R" }
     hotkeys.resetPage()
     try requireAnnotation(HotkeyAction.allCases.map { config[$0] } ==
-                          ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none", "none", "none", "none", "none", "none", "none"],
-                          "sixteen hotkey reset defaults")
+                          ["Ctrl+Alt+A", "none", "none", "none", "none", "none", "none", "Ctrl+Alt+P", "none", "none", "none", "none", "none", "none", "none", "none", "none"],
+                          "seventeen hotkey reset defaults")
 
     let builtIn = HotkeysSettingsView.builtInShortcuts()
     for key in ["⌘O", "⇧⌘C", "⇧⌘O", "⌘A"] {
@@ -887,7 +887,7 @@ private let lineEnd = CGPoint(x: 420, y: 330)
     let overlay = driver.panel.canvas.session!
     let label = desktop ? "\(driver.panel.screen!.localizedName) \(Int(driver.editor.scale))x" : "synthetic 1x"
     overlay.onPin = { img, space, scale, frame, text, codes in
-        manager.addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes)
+        manager.addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes) != nil
     }
     try await waitForText("overlay OCR") { overlay.liveText?.text != nil }
     let delay = (await requests.starts[0] - start) * 1000
@@ -1359,7 +1359,7 @@ private func codePage(_ samples: [Int], inverted: Bool = false) -> OwnedImg {
     overlay.scanQr = scan
     manager.scanQr = scan
     overlay.onPin = { image, space, scale, frame, text, codes in
-        manager.addCapturePin(img: image, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes)
+        manager.addCapturePin(img: image, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes) != nil
     }
     let driver = try selectLiveArea(panel, area: area, requests: LiveTextRequests(), board: board)
     let start = ProcessInfo.processInfo.systemUptime

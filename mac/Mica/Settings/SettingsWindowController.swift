@@ -173,6 +173,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     private var tab = Tab.general
     var onClose: (() -> Void)?
+    var onClearCaptureHistory: (() -> Void)?
+    var onClearPinRecall: (() -> Void)?
     var onCheck: (() -> Void)?
     var updateState = UpdateState.idle {
         didSet { (window?.contentView as? GeneralSettingsView)?.display(updateState) }
@@ -332,14 +334,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             general.onCheck = onCheck
             general.display(updateState)
             page = general
-        case .capture: page = CaptureSettingsView()
+        case .capture:
+            let capture = CaptureSettingsView()
+            capture.onClearHistory = onClearCaptureHistory
+            page = capture
         case .annotation: page = AnnotationSettingsView()
         case .toolbar:
             let toolbar = ToolbarSettingsView()
             toolbar.onRecording = onRecording
             page = toolbar
         case .beautify: page = BeautifySettingsView()
-        case .pin: page = PinSettingsView()
+        case .pin:
+            let pin = PinSettingsView()
+            pin.onClearRecall = onClearPinRecall
+            page = pin
         case .ocr: page = OcrSettingsView()
         case .record:
             let recording = RecordSettingsView()

@@ -563,5 +563,22 @@
     "PM_COPY_ORIGINAL": [
         "复制原文", "複製原文", "Copy Original Text", "元のテキストをコピー", "원문 복사",
         "Copier le texte d’origine", "Originaltext kopieren", "Copiar texto original"
+    ],
+    "P_RECALL": [
+        "贴图历史与关闭恢复", "貼圖歷史與關閉還原", "Pin history and closed-pin recovery", "ピン履歴と閉じたピンの復元",
+        "고정 이미지 기록 및 닫은 이미지 복원", "Historique et restauration des épingles", "Pin-Verlauf und Wiederherstellung",
+        "Historial y recuperación de imágenes fijadas"
+    ],
+    "P_RECALL_CLEAR": [
+        "清空本次历史", "清空本次記錄", "Clear session history", "今回の履歴を消去", "이번 기록 지우기",
+        "Effacer l’historique de la session", "Sitzungsverlauf löschen", "Borrar historial de sesión"
+    ],
+    "H_PIN_RESTORE": [
+        "恢复关闭的贴图", "還原已關閉的貼圖", "Restore closed pin", "閉じたピンを復元", "닫은 고정 이미지 복원",
+        "Restaurer l’épingle fermée", "Geschlossenen Pin wiederherstellen", "Restaurar imagen fijada cerrada"
+    ],
+    "M_PIN_RECALL": [
+        "恢复关闭的贴图", "還原已關閉的貼圖", "Restore closed pin", "閉じたピンを復元", "닫은 고정 이미지 복원",
+        "Restaurer l’épingle fermée", "Geschlossenen Pin wiederherstellen", "Restaurar imagen fijada cerrada"
     ]
 }

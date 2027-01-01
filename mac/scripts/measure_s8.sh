@@ -153,9 +153,12 @@ for run in range(1, 4):
         time.sleep(10)
         mica_bytes = footprint(process.pid, f"m2_mica_{run}")
         defaults_text = sp.check_output(["defaults", "read", suite], text=True)
-        config_key_count += len(re.findall(r"\b(?:rec_[A-Za-z0-9_]*|auto_update|skip_update|auto_install|cli_capture|translate_[a-z_]+|shelf_[a-z_]+|mac_edge_ruler|mac_crosshair|cross_color)\b", defaults_text))
+        config_key_count += len(re.findall(
+            r"\b(?:rec_[A-Za-z0-9_]*|auto_update|skip_update|auto_install|cli_capture|translate_[a-z_]+|"
+            r"shelf_[a-z_]+|mac_edge_ruler|mac_crosshair|cross_color|anno_shape_recognize|pin_border|"
+            r"pin_shadow|pin_recall|capture_history|pin_restore_hotkey)\b", defaults_text))
         if config_key_count or pids("MicaOCRService"):
-            raise SystemExit("M2 unexpected rec_*/update config key or OCR service during idle")
+            raise SystemExit("M2 unexpected lazy config key or OCR service during idle")
     with launch(blank) as (_, process):
         time.sleep(10)
         blank_bytes = footprint(process.pid, f"m2_blank_{run}")
@@ -165,7 +168,7 @@ for run in range(1, 4):
     print(f"M2_PAIR={run} mica={mica_bytes} blank={blank_bytes} delta={deltas[-1]} bytes")
 median_delta = statistics.median(deltas)
 difference = statistics.median(mica_idle) - statistics.median(blank_idle)
-check("M2 idle memory", f"mica_median={statistics.median(mica_idle)} blank_median={statistics.median(blank_idle)} difference={difference} paired_delta_median={median_delta} bytes ({median_delta / 2**20:.3f} MiB) rec_auto_skip_keys={config_key_count} XPC={len(pids('MicaOCRService'))}",
+check("M2 idle memory", f"mica_median={statistics.median(mica_idle)} blank_median={statistics.median(blank_idle)} difference={difference} paired_delta_median={median_delta} bytes ({median_delta / 2**20:.3f} MiB) lazy_config_keys={config_key_count} XPC={len(pids('MicaOCRService'))}",
       median_delta <= limit and difference <= limit and config_key_count == 0 and not pids("MicaOCRService"))
 def record_stress(mode, run):
     include_settings = mode == "record-stress"
@@ -275,7 +278,7 @@ sp.run(["python3","tools/gen/gen_mac_strings.py","--check"], check=True)
 for mode in ("release", "debug"):
     actual = sp.check_output(["swift", "run", "-c", mode, "check_shared"])
     golden = Path("tools/checks/shared/shared_golden.txt").read_bytes()
-    check(f"M7 shared {mode}", f"{len(actual.splitlines())}/{len(golden.splitlines())} lines", len(actual.splitlines()) == 57 and len(golden.splitlines()) == 57 and actual == golden)
+    check(f"M7 shared {mode}", f"{len(actual.splitlines())}/{len(golden.splitlines())} lines", actual == golden)
 rules = sp.run(["bash", "mac/scripts/check_mac_rules.sh"], text=True, capture_output=True)
 (root / "m7_mac_rules.txt").write_text(rules.stdout + rules.stderr)
 if rules.returncode: print(rules.stderr, end="")

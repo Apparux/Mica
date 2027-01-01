@@ -1,6 +1,7 @@
 #if MICA_SELF_TEST
 import AppKit
 import Carbon
+import Darwin
 import MicaCore
 
 @MainActor func checkS9B1() throws {
@@ -354,5 +355,206 @@ import MicaCore
     board.setString(String(repeating: "🍎", count: 10_001), forType: .string)
     try requireAnnotation(manager.pinFromPasteboard(board, beepOnEmpty: false, makeKey: false) == nil, "20k UTF-16 limit")
     print("S9B2 merge=horizontal,vertical,grid subset=2 hidden=excluded P3=1 cli=3 border=0 shadow=0 amber=1 thumbnail=96 nudge=1,10 scale=\(scale) text=2x exact_copy=1")
+}
+
+@MainActor func checkS9B3(suite: String) async throws {
+    let config = AppConfig.shared
+    let defaults = config.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer {
+        try? FileManager.default.removeItem(at: directory)
+        for key in ["save_dir", "capture_history", "pin_recall"] { defaults.set(saved?[key], forKey: key) }
+    }
+    defaults.set(directory.path, forKey: "save_dir")
+    defaults.removeObject(forKey: "capture_history")
+    defaults.removeObject(forKey: "pin_recall")
+    try requireAnnotation(!config.captureHistory && defaults.object(forKey: "capture_history") == nil &&
+                          PinConfig.shared.pinRecall && defaults.object(forKey: "pin_recall") == nil,
+                          "history switches retain lazy defaults")
+    config.captureHistory = true
+    PinConfig.shared.pinRecall = true
+
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    let source = OwnedImg(width: 4, height: 3)!
+    for index in 0..<12 { source.raw.px[index] = 0xFF000000 | UInt32(index * 0x010101) }
+    let sourceImage = MicaSurface.makeCGImage(from: source, colorSpace: colorSpace)!
+    let frame = CGRect(x: 20, y: 30, width: 4, height: 3)
+    let snapshot = DisplaySnapshot(displayID: 101, appKitFrame: frame, quartzFrame: frame, safeTopInset: 0,
+                                   scale: 1, colorSpace: NSColorSpace(cgColorSpace: colorSpace), cgImage: sourceImage)
+    let annotation = OwnedAnno()
+    annotation.raw.tool = T_LINE
+    try requireAnnotation(annotation.setPoints([POINT(x: 1, y: 2), POINT(x: 7, y: 9)]), "history annotation points")
+    let selection = CGRect(x: 20, y: 30, width: 2, height: 2)
+    let history = OverlayHistoryStore.shared
+    let scene = OverlayHistoryStore.scene(selection: selection, scale: 1, annotations: [annotation], snapshots: [snapshot])!
+    let ignoredDirectory = directory.appendingPathComponent("0000000000000002.mica", isDirectory: true)
+    try FileManager.default.createDirectory(at: ignoredDirectory, withIntermediateDirectories: false)
+    try Data("damaged".utf8).write(to: directory.appendingPathComponent("0000000000000001.mica"))
+    history.record(snapshots: [snapshot], scene: scene, savePath: directory.path)
+    let ids = await withCheckedContinuation { continuation in
+        history.newestIDs(savePath: directory.path) { continuation.resume(returning: $0) }
+    }
+    try requireAnnotation(ids.count == 1, "capture history wrote one record")
+    try requireAnnotation(FileManager.default.fileExists(atPath: ignoredDirectory.path),
+                          "history clear only considers regular owned files")
+    let corruptThenValid = await withCheckedContinuation { continuation in
+        history.load(ids: [1] + ids, snapshots: [snapshot], savePath: directory.path) {
+            continuation.resume(returning: $0)
+        }
+    }
+    try requireAnnotation(corruptThenValid?.id == ids[0], "history replay skips damaged entries")
+    let replay = await withCheckedContinuation { continuation in
+        history.load(ids: ids, snapshots: [snapshot], savePath: directory.path) { continuation.resume(returning: $0) }
+    }
+    guard let replay else { throw AnnotationFailure(check: "capture history unpack") }
+    let unpacked = MicaSurface.copyToOwnedImg(replay.snapshots[0].cgImage)!
+    try requireAnnotation(replay.selection == selection && replay.annotations.count == 1 &&
+                          replay.annotations[0].raw.tool == T_LINE && replay.annotations[0].raw.npt == 2 &&
+                          (0..<12).allSatisfy { unpacked.img.raw.px[$0] == source.raw.px[$0] },
+                          "capture history restores full screen, selection and annotation")
+    let changedLayout = DisplaySnapshot(displayID: 102, appKitFrame: frame,
+                                        quartzFrame: frame.offsetBy(dx: 1, dy: 0), safeTopInset: 0,
+                                        scale: 1, colorSpace: NSColorSpace(cgColorSpace: colorSpace), cgImage: sourceImage)
+    let skipped = await withCheckedContinuation { continuation in
+        history.load(ids: ids, snapshots: [changedLayout], savePath: directory.path) { continuation.resume(returning: $0) }
+    }
+    try requireAnnotation(skipped == nil, "capture history skips mismatched display layout")
+
+    let replaySession = OverlaySessionController()
+    replaySession.makeEditor = { image, space, scale, toolbar in
+        AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: [],
+                          isPictureMode: false, toolbarSnapshot: toolbar)
+    }
+    replaySession.makeReplayEditor = { image, space, scale, toolbar, items in
+        AnnotationSession(baseImg: image, colorSpace: space, scale: scale, annotations: items,
+                          isPictureMode: false, toolbarSnapshot: toolbar)
+    }
+    let current = OwnedImg(width: 4, height: 3)!
+    current.raw.px.initialize(repeating: 0xFF102030, count: 12)
+    let currentCGImage = MicaSurface.makeCGImage(from: current, colorSpace: colorSpace)!
+    let currentSnapshot = DisplaySnapshot(displayID: 101, appKitFrame: frame, quartzFrame: frame, safeTopInset: 0,
+                                          scale: 1, colorSpace: NSColorSpace(cgColorSpace: colorSpace),
+                                          cgImage: currentCGImage)
+    replaySession.s9bInstallHistoryTest(snapshots: [currentSnapshot],
+                                        selection: CGRect(x: 21, y: 31, width: 2, height: 2),
+                                        ids: ids, savePath: directory.path)
+    func pressHistory(_ code: Int) {
+        let character = code == kVK_ANSI_Comma ? "," : "."
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                     windowNumber: 0, context: nil, characters: character,
+                                     charactersIgnoringModifiers: character, isARepeat: false, keyCode: UInt16(code))!
+        _ = replaySession.keyDown(event)
+    }
+    pressHistory(kVK_ANSI_Comma)
+    for _ in 0..<100 {
+        if replaySession.s9bSnapshotPixel == source.raw.px[0] { break }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    print("S9B3 replay_state index=\(replaySession.s9bHistoryIndex) pixel=\(String(replaySession.s9bSnapshotPixel ?? 0, radix: 16)) expected=\(String(source.raw.px[0], radix: 16))")
+    try requireAnnotation(replaySession.s9bSnapshotPixel == source.raw.px[0] && replaySession.s9bHistoryIndex == 0,
+                          "comma replays older full-screen image")
+    var recordCalls = 0
+    replaySession.onRecord = { _ in recordCalls += 1 }
+    replaySession.onLongCapture = { _ in recordCalls += 1 }
+    replaySession.performOnSelection(.selection(.record(.mp4)))
+    replaySession.performOnSelection(.selection(.longCapture))
+    try requireAnnotation(recordCalls == 0, "recording and long capture are disabled during replay")
+    pressHistory(kVK_ANSI_Period)
+    for _ in 0..<100 {
+        if replaySession.s9bHistoryIndex < 0 { break }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try requireAnnotation(replaySession.s9bSnapshotPixel == current.raw.px[0] && replaySession.s9bHistoryIndex == -1,
+                          "period restores current frozen frame")
+
+    let recall = PinRecallStore.shared
+    recall.clear()
+    await recall.drain()
+    let first = recall.record(source, colorSpace: colorSpace, frame: frame, originScale: 1, zoom: 1,
+                              sourceText: nil, group: .capture)!
+    let secondImage = OwnedImg(width: 4, height: 3)!
+    for index in 0..<12 { secondImage.raw.px[index] = 0xFF000000 | UInt32(0xFFFFFF - index * 0x010101) }
+    let second = recall.record(secondImage, colorSpace: colorSpace, frame: frame.offsetBy(dx: 4, dy: 5),
+                               originScale: 1, zoom: 1.25, sourceText: "clipboard 🍎",
+                               group: .capture)!
+    let closedImage = OwnedImg(width: 4, height: 3)!
+    closedImage.raw.px[0] = 0xFFABCDEF
+    let closed = recall.record(closedImage, colorSpace: colorSpace, frame: frame, originScale: 2, zoom: 0.5,
+                               sourceText: "closed source", group: .closed)!
+    await recall.drain()
+    try requireAnnotation(recall.count == 3 && recall.memoryByteUsage <= 64 * 1024 * 1024 &&
+                          recall.diskByteUsage <= 1_073_741_824 && recall.openTemporaryFiles == 3,
+                          "recall queue writes within memory and disk limits")
+    let openDescriptors = await recall.descriptors()
+    try requireAnnotation(openDescriptors.count == 3, "tmpfile entries are unlinked and close-on-exec")
+    let previous = await withCheckedContinuation { continuation in
+        recall.adjacent(to: second, older: true) { continuation.resume(returning: $0) }
+    }
+    try requireAnnotation(previous?.id == first && previous?.image.raw.px[0] == source.raw.px[0],
+                          "first recall page skips its source pin and stays in capture group")
+    let firstCaptureOrdinal = previous!.ordinal
+    let manager = PinManager { LiveTextSession() }
+    let pagingPin = manager.addCapturePin(img: secondImage, colorSpace: colorSpace, originScale: 1,
+                                          frame: frame, initialZoom: 1.25, recordRecall: false)!
+    NSApp.activate(ignoringOtherApps: true)
+    pagingPin.panel.makeKeyAndOrderFront(nil)
+    pagingPin.recallID = second
+    try requireAnnotation(pagingPin.panel.isKeyWindow, "pin recall test has a key window")
+    let paged = pagingPin.handleRecallShortcut(kVK_UpArrow, flags: .option)
+    for _ in 0..<100 {
+        if pagingPin.img.raw.px[0] == source.raw.px[0] { break }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try requireAnnotation(paged && pagingPin.img.raw.px[0] == source.raw.px[0],
+                          "Option-Up pages a hovered or focused pin to the previous capture")
+    try requireAnnotation(pagingPin.handleRecallShortcut(kVK_Escape, flags: []) &&
+                          pagingPin.img.raw.px[0] == secondImage.raw.px[0] && pagingPin.zoom == 1.25 &&
+                          pagingPin.imageFrame.origin == frame.origin,
+                          "Escape restores original pin pixels, position and zoom")
+    pagingPin.closePin(preservingEdits: false, autoShelf: false)
+    let restored = await withCheckedContinuation { continuation in
+        recall.restoreLastClosed(into: manager) { continuation.resume(returning: $0) }
+    }
+    try requireAnnotation(restored?.recallID == closed && restored?.sourceText == "closed source" && restored?.zoom == 0.5 &&
+                          restored?.imageFrame.origin == frame.origin, "restore closed pin in place with original text and zoom")
+    restored?.closePin(preservingEdits: false, autoShelf: false)
+    var lastCapture: UInt64 = 0
+    for _ in 0..<22 {
+        lastCapture = recall.record(source, colorSpace: colorSpace, frame: frame, originScale: 1, zoom: 1,
+                                    sourceText: nil, group: .capture)!
+    }
+    await recall.drain()
+    let afterCapacity = await withCheckedContinuation { continuation in
+        recall.adjacent(to: lastCapture, older: true) { continuation.resume(returning: $0) }
+    }
+    try requireAnnotation(recall.count == 24 && afterCapacity?.ordinal == firstCaptureOrdinal + 22 &&
+                          afterCapacity?.total == firstCaptureOrdinal + 23,
+                          "recall caps at 24 without reusing group ordinals")
+    let allDescriptors = await recall.descriptors()
+    recall.finish()
+    await recall.drain()
+    let closedDescriptors = allDescriptors.allSatisfy { fcntl($0, F_GETFD) == -1 }
+    for index in 0..<11 {
+        let shifted = selection.offsetBy(dx: CGFloat(index), dy: CGFloat(index))
+        let item = OverlayHistoryStore.scene(selection: shifted, scale: 1, annotations: [], snapshots: [snapshot])!
+        history.record(snapshots: [snapshot], scene: item, savePath: directory.path)
+    }
+    let retained = await withCheckedContinuation { continuation in
+        history.newestIDs(savePath: directory.path) { continuation.resume(returning: $0) }
+    }
+    try requireAnnotation(retained.count == 10, "capture history retains ten entries")
+    history.clear(savePath: directory.path)
+    let afterClear = await withCheckedContinuation { continuation in
+        history.newestIDs(savePath: directory.path) { continuation.resume(returning: $0) }
+    }
+    try requireAnnotation(afterClear.isEmpty &&
+                          FileManager.default.fileExists(atPath: directory.appendingPathComponent("History").path),
+                          "clear removes only owned files and retains the History directory")
+    try requireAnnotation(recall.count == 0 && recall.openTemporaryFiles == 0 && recall.memoryByteUsage == 0 &&
+                          recall.diskByteUsage == 0 && closedDescriptors,
+                          "paired fclose closes descriptors and releases session budgets")
+    print("S9B3 capture_history=1 pack/unpack=screen+selection+annotations topology_skip=1 recall=24 memory=64MiB disk=1GiB tmpfile=unlinked+CLOEXEC source_skip=1 closed_restore=1 fclose=fd_invalid+budgets_zero")
 }
 #endif

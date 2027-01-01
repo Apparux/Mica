@@ -91,8 +91,9 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
         var pinnedFromOverlay = [PinWindowController]()
         overlay.onPin = { img, space, scale, frame, text, codes in
             guard let pin = manager.addCapturePin(img: img, colorSpace: space, originScale: scale,
-                                                  frame: frame, makeKey: false, text: text, codes: codes) else { return }
+                                                  frame: frame, makeKey: false, text: text, codes: codes) else { return false }
             pinnedFromOverlay.append(pin)
+            return true
         }
         var autoSavedImages = [CGImage]()
         overlay.onAutoSave = { image, _ in
@@ -740,6 +741,7 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
     coordinator.visiblePinWindowIDs = { manager.visibleWindowIDs }
     coordinator.onPin = { img, space, scale, frame, text, codes in
         liveCapturedPin = manager.addCapturePin(img: img, colorSpace: space, originScale: scale, frame: frame, text: text, codes: codes)
+        return liveCapturedPin != nil
     }
     coordinator.startCapture()
     let deadline = Date(timeIntervalSinceNow: 4.0)
@@ -1427,8 +1429,11 @@ private func selfCPUTimeSeconds() -> Double {
     config.lang = "zh-Hans"
     settings.select(.pin)
     let page = win.contentView as! PinSettingsView
-    let buttons = page.arrangedSubviews.compactMap { $0 as? NSButton }
+    let buttons = page.arrangedSubviews.flatMap { view in
+        (view as? NSStackView)?.arrangedSubviews ?? [view]
+    }.compactMap { $0 as? NSButton }
     try requirePin(buttons.map(\.title) == ["G_PIN_TOP", "G_PIN_BORDER", "G_PIN_SHADOW",
+                                            "P_RECALL", "P_RECALL_CLEAR",
                                             "G_SHELF_ENABLED", "G_SHELF_AUTO", "DEFAULTS"]
                    .map { L10n.tr($0) }, "pin and shelf settings")
     for x in [180, 370] {

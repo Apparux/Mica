@@ -612,7 +612,7 @@ private func checkRecordBackpressure(in dir: URL) throws {
     page.resetPage()
     try requireAnnotation(page.clickFX.isEnabled && RecordConfig.current == RecordConfig(), "reset recording settings")
     try press(page.shortcuts)
-    try requireAnnotation(window.contentView is HotkeysSettingsView && HotkeyAction.allCases.count == 16 &&
+    try requireAnnotation(window.contentView is HotkeysSettingsView && HotkeyAction.allCases.count == 17 &&
                           AppConfig.shared[.record] == "none", "record shortcut page")
     print("PASS S6B pages=10x8 hotkeys=16 record settings persistence, reset and shortcut link")
 }
