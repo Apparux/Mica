@@ -25,6 +25,9 @@ import Carbon
     private(set) var ended = false
     var isFrameVisible: Bool { frame.isVisible }
     var isBarVisible: Bool { bar.isVisible }
+    #if MICA_SELF_TEST
+    var testIsResuming: Bool { resuming }
+    #endif
 
     init(request: RecordRequest, callbacks: RecordSessionCallbacks,
          connect: @escaping (RecordCaptureEngine) async throws -> Void = { try await $0.start() }) {
@@ -227,7 +230,15 @@ import Carbon
                     transition(.recording)
                 }
             } catch {
-                if !Task.isCancelled { interrupt() }
+                if !Task.isCancelled {
+                    resuming = false
+                    pendingCursor = nil
+                    request = engine.currentRequest
+                    frame.restore(request)
+                    refreshBar()
+                    bar.place(near: area, in: screen.visibleFrame)
+                    updateBarVisibility()
+                }
             }
         }
     }
@@ -271,7 +282,10 @@ import Carbon
         counter?.close()
         counter = nil
         frame.stopTracking()
-        if save { refreshBar() }
+        if save {
+            refreshBar()
+            updateBarVisibility()
+        }
         callbacks.onState(.saving)
         let time = RecordCaptureEngine.now
         let starting = launch, updating = streamUpdate

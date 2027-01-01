@@ -11,6 +11,7 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     private let gif: RecordGifEncoder?
     private var stream: SCStream?
     private var latest: CVPixelBuffer?
+    private var minimumFrameTime = CMTime.invalid
     private var lastTime = CMTime.invalid
     private var ripples = RecordClickRipple()
     private var rippleTimer: DispatchSourceTimer?
@@ -40,6 +41,11 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     var hasFrame: Bool { video.sync { lastTime.isValid } }
     var hasRippleTimer: Bool { video.sync { rippleTimer != nil } }
     var capturedWidth: Int? { video.sync { latest.map(CVPixelBufferGetWidth) } }
+
+    #if MICA_SELF_TEST
+    var testFailNextUpdate = false
+    var hasLatestFrame: Bool { video.sync { latest != nil } }
+    #endif
 
     func configuration(cursor: Bool) -> SCStreamConfiguration {
         let request = currentRequest
@@ -97,13 +103,33 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func update(_ target: RecordRequest, cursor: Bool) async throws {
+        #if MICA_SELF_TEST
+        if testFailNextUpdate {
+            testFailNextUpdate = false
+            throw CocoaError(.fileWriteUnknown)
+        }
+        #endif
+        let moved = prepareUpdate(target)
         let settings = configuration(cursor: cursor)
         settings.sourceRect = target.sourceRect
         try await stream?.updateConfiguration(settings)
+        finishUpdate(target, moved: moved, cursor: cursor)
+    }
+
+    private func prepareUpdate(_ target: RecordRequest) -> Bool {
         video.sync {
             let moved = request.pixels != target.pixels
+            if moved && timeline.paused {
+                latest = nil
+                minimumFrameTime = Self.now
+            }
+            return moved
+        }
+    }
+
+    private func finishUpdate(_ target: RecordRequest, moved: Bool, cursor: Bool) {
+        video.sync {
             if moved || !cursor { clearRipples() }
-            if moved && timeline.paused { latest = nil }
             request = target
         }
     }
@@ -140,6 +166,7 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     func receive(_ frame: CVPixelBuffer, at time: CMTime) {
         dispatchPrecondition(condition: .onQueue(video))
         guard !closing, !interrupted else { return }
+        if minimumFrameTime.isValid && CMTimeCompare(time, minimumFrameTime) < 0 { return }
         latest = frame
         emit(at: time)
         if heartbeat == nil && lastTime.isValid && !timeline.paused { startHeartbeat() }
@@ -215,6 +242,13 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func setMuted(_ muted: Bool) { mp4?.mixer?.setMuted(muted) }
+
+    #if MICA_SELF_TEST
+    func testPrepareUpdate(_ target: RecordRequest) -> Bool { prepareUpdate(target) }
+    func testFinishUpdate(_ target: RecordRequest, moved: Bool, cursor: Bool) {
+        finishUpdate(target, moved: moved, cursor: cursor)
+    }
+    #endif
 
     func finish(save: Bool, at time: CMTime) async throws -> RecordResult? {
         video.sync {
