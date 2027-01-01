@@ -21,15 +21,25 @@ import Foundation
         set { set(newValue, for: "pin_frame") }
     }
 
+    var pinBorder: Bool {
+        get { defaults.object(forKey: "pin_border") as? Bool ?? pinFrame }
+        set { set(newValue, for: "pin_border") }
+    }
+
+    var pinShadow: Bool {
+        get { defaults.object(forKey: "pin_shadow") as? Bool ?? pinFrame }
+        set { set(newValue, for: "pin_shadow") }
+    }
+
     func resetDefaults() {
-        for key in ["pin_top", "pin_frame"] {
+        for key in ["pin_top", "pin_frame", "pin_border", "pin_shadow"] {
             defaults.removeObject(forKey: key)
         }
         NotificationCenter.default.post(name: .micaConfigDidChange, object: self, userInfo: ["key": "pin_defaults"])
     }
 
     private func set(_ value: Bool, for key: String) {
-        guard defaults.bool(forKey: key) != value else { return }
+        guard (defaults.object(forKey: key) as? Bool) != value else { return }
         defaults.set(value, forKey: key)
         NotificationCenter.default.post(name: .micaConfigDidChange, object: self, userInfo: ["key": key])
     }

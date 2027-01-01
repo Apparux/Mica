@@ -189,4 +189,154 @@ import MicaCore
     try requireAnnotation(protects, "flat patch preserves texture")
     print("S9B1 shared_shapes=8 arrow_merge=2 pin_merge=horizontal overflow=protected flat_patch=protected option_bypass=1 cmdz_line_restore=1 lazy_default=0")
 }
+
+@MainActor func checkS9B2(suite: String) async throws {
+    let defaults = AppConfig.shared.defaults
+    let saved = defaults.persistentDomain(forName: suite)
+    defaults.removePersistentDomain(forName: suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        if let saved { defaults.setPersistentDomain(saved, forName: suite) }
+    }
+    let config = PinConfig.shared
+    config.pinFrame = false
+    try requireAnnotation(!config.pinBorder && !config.pinShadow &&
+                          defaults.object(forKey: "pin_border") == nil &&
+                          defaults.object(forKey: "pin_shadow") == nil, "pin preferences inherit lazily")
+    config.pinFrame = true
+    OcrConfig.shared.qrDetect = false
+    OcrConfig.shared.pinLiveText = false
+    let delegate = AppDelegate()
+    let manager = delegate.ensurePinManager()
+    let board = NSPasteboard.withUniqueName()
+    manager.pasteboard = board
+    delegate.cliBoard = board
+    defer {
+        manager.closeAll(preservingEdits: false)
+        board.releaseGlobally()
+    }
+    let screen = NSScreen.screens.max { $0.backingScaleFactor < $1.backingScaleFactor }!
+    let area = screen.visibleFrame
+    let center = CGPoint(x: area.midX.rounded(), y: area.midY.rounded())
+    let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+    func sample(_ x: Int, _ top: Int, _ w: Int, _ h: Int, _ pixel: UInt32) throws -> PinWindowController {
+        let image = OwnedImg(width: w, height: h)!
+        image.raw.px.update(repeating: pixel, count: w * h)
+        let frame = CGRect(x: center.x + CGFloat(x), y: center.y + CGFloat(top - h), width: CGFloat(w), height: CGFloat(h))
+        guard let pin = manager.addCapturePin(img: image, colorSpace: p3, originScale: 1,
+                                               frame: frame, makeKey: false) else {
+            throw AnnotationFailure(check: "sample pin")
+        }
+        return pin
+    }
+    let red: UInt32 = 0xFFFF0000, green: UInt32 = 0xFF00FF00, blue: UInt32 = 0xFF0000FF
+    let right = try sample(160, 100, 128, 80, red)
+    let bottom = try sample(0, -20, 96, 64, green)
+    let left = try sample(-160, 100, 104, 72, blue)
+    func checkMerge(_ layout: Int32, _ w: Int, _ h: Int, _ samples: [(Int, Int, UInt32)]) throws {
+        guard let pin = manager.mergePins(layout: layout, at: center, makeKey: false) else {
+            throw AnnotationFailure(check: "merge layout \(layout)")
+        }
+        defer { pin.closePin(autoShelf: false) }
+        try requireAnnotation(pin.img.raw.w == w && pin.img.raw.h == h && pin.colorSpace == p3 &&
+                              area.contains(pin.panel.frame) && manager.count == 4, "merge size, P3, placement, originals")
+        for (x, y, color) in samples {
+            try requireAnnotation(pin.img.raw.px[y * w + x] == color, "merge \(layout) pixel \(x),\(y)")
+        }
+    }
+    try checkMerge(PIN_MERGE_HORIZONTAL, 328, 80, [(0, 0, 0xFFFFFFFF), (0, 4, blue), (104, 8, green), (200, 0, red)])
+    try checkMerge(PIN_MERGE_VERTICAL, 128, 216, [(0, 0, 0xFFFFFFFF), (12, 0, blue), (0, 72, red), (16, 152, green)])
+    try checkMerge(PIN_MERGE_GRID, 256, 160, [(12, 4, blue), (128, 0, red), (16, 88, green), (160, 120, 0xFFFFFFFF)])
+    for pin in [right, left] {
+        let menu = pin.buildContextMenu()
+        let index = menu.indexOfItem(withTitle: L10n.tr("PM_MERGE_INCLUDE"))
+        try requireAnnotation(index >= 0, "merge selection menu item")
+        menu.performActionForItem(at: index)
+        try requireAnnotation(pin.includeInMerge, "include in merge")
+    }
+    try checkMerge(PIN_MERGE_HORIZONTAL, 232, 80, [(0, 4, blue), (104, 0, red)])
+    try requireAnnotation(!manager.pins.contains(where: \.includeInMerge), "clear successful merge selection")
+    bottom.panel.orderOut(nil)
+    try checkMerge(PIN_MERGE_HORIZONTAL, 232, 80, [(0, 4, blue), (104, 0, red)])
+    bottom.show(makeKey: false)
+
+    for name in ["horizontal", "vertical", "grid"] {
+        let reply = try await delegate.dispatchCli(CliCommand(["pin", "--merge", name, "--json"]))
+        let fields = try JSONSerialization.jsonObject(with: Data(reply.json.utf8)) as! NSDictionary
+        let merged = manager.pins.last!
+        try requireAnnotation(reply.code == .success && fields["id"] as? Int == merged.panel.windowNumber &&
+                              manager.count == 4, "CLI merge \(name)")
+        merged.closePin(autoShelf: false)
+    }
+    do {
+        _ = try await delegate.dispatchCli(CliCommand(["pin", "--merge", "diagonal"]))
+        throw AnnotationFailure(check: "invalid CLI layout accepted")
+    } catch let reply as CliReply {
+        try requireAnnotation(reply.code == .usage, "CLI invalid merge usage")
+    }
+
+    right.toggleBorder()
+    try requireAnnotation(right.currentCornerRadius == 0 && right.currentBorderWidth == 0 && right.panel.hasShadow,
+                          "per-pin border off, shadow retained")
+    right.toggleShadow()
+    try requireAnnotation(!right.panel.hasShadow && left.currentBorderWidth > 0 && left.panel.hasShadow,
+                          "per-pin shadow off, neighbor unaffected")
+    right.enableClickThrough()
+    try requireAnnotation(right.currentBorderWidth >= 1.5 && right.isClickThrough, "click-through safety border")
+    manager.disableAllClickThrough()
+    try requireAnnotation(right.currentBorderWidth == 0, "restore borderless pin")
+
+    right.wheelZoom(deltaUnits: 120, anchorScreenPt: right.panel.frame.origin, precise: true)
+    right.stopWheelAndSettle()
+    let original = right.imageFrame
+    let zoom = right.zoom
+    func doubleClick() {
+        let event = NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: 35, y: 32), modifierFlags: .shift,
+                                       timestamp: 0, windowNumber: right.panel.windowNumber, context: nil,
+                                       eventNumber: 1, clickCount: 2, pressure: 1)!
+        right.contentView.mouseDown(with: event)
+    }
+    doubleClick()
+    try requireAnnotation(right.isCollapsed && right.panel.frame.size == CGSize(width: 96, height: 96) &&
+                          right.contentView.imageLayer.contentsGravity == .resizeAspect, "Shift double-click thumbnail")
+    doubleClick()
+    try requireAnnotation(!right.isCollapsed && right.imageFrame == original && right.zoom == zoom && zoom != 1,
+                          "restore exact frame and zoom")
+    func key(_ pin: PinWindowController, _ code: Int, _ flags: NSEvent.ModifierFlags = []) -> Bool {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                     windowNumber: pin.panel.windowNumber, context: nil, characters: "",
+                                     charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code))!
+        return pin.handleKeyDown(event)
+    }
+    right.panel.makeKeyAndOrderFront(nil)
+    try requireAnnotation(right.panel.isKeyWindow && !key(bottom, kVK_UpArrow), "only key pin can move")
+    let scale = right.panel.backingScaleFactor
+    try requireAnnotation(key(right, kVK_RightArrow) && key(right, kVK_DownArrow, .shift), "arrow keys handled")
+    let moved = right.panel.convertToScreen(right.contentView.convert(right.contentView.bounds, to: nil))
+    try requireAnnotation((moved.minX - original.minX) * scale == 1 && (original.minY - moved.minY) * scale == 10,
+                          "physical pixel nudge at \(scale)x: \(original) -> \(moved)")
+    try requireAnnotation(key(right, kVK_LeftArrow) && key(right, kVK_UpArrow, .shift) &&
+                          right.imageFrame == original, "nudge roundtrip")
+
+    let text = "  Mica  ⇥  你好  🍎\n" + String(repeating: "wrap this line   ", count: 30)
+    board.clearContents()
+    board.setString(text, forType: .string)
+    guard let card = manager.pinFromPasteboard(board, cursor: center, beepOnEmpty: false, makeKey: false) else {
+        throw AnnotationFailure(check: "clipboard text pin")
+    }
+    let pixels = UnsafeBufferPointer(start: card.img.raw.px, count: Int(card.img.raw.w * card.img.raw.h))
+    try requireAnnotation(card.sourceText == text && card.originScale >= 2 && card.panel.frame.width <= 0.7 * area.width &&
+                          Set(pixels).count > 10, "wrapped 2x Core Text pin")
+    board.clearContents()
+    let menu = card.buildContextMenu()
+    try requireAnnotation(menu.items.first?.title == L10n.tr("PM_COPY_ORIGINAL"), "copy original first")
+    menu.performActionForItem(at: 0)
+    try requireAnnotation(board.string(forType: .string) == text, "lossless copy original")
+    try requireAnnotation(key(card, kVK_Space) && card.isEditing, "text pin annotation")
+    card.finishEditing()
+    board.clearContents()
+    board.setString(String(repeating: "🍎", count: 10_001), forType: .string)
+    try requireAnnotation(manager.pinFromPasteboard(board, beepOnEmpty: false, makeKey: false) == nil, "20k UTF-16 limit")
+    print("S9B2 merge=horizontal,vertical,grid subset=2 hidden=excluded P3=1 cli=3 border=0 shadow=0 amber=1 thumbnail=96 nudge=1,10 scale=\(scale) text=2x exact_copy=1")
+}
 #endif

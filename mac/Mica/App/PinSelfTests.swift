@@ -48,7 +48,8 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
     }
 
     // 0. Verify lazy-load contract: PinConfig keys are NOT registered before PinConfig / PinManager is touched.
-    try requirePin(defaults.object(forKey: "pin_top") == nil && defaults.object(forKey: "pin_frame") == nil,
+    try requirePin(defaults.object(forKey: "pin_top") == nil && defaults.object(forKey: "pin_frame") == nil &&
+                   defaults.object(forKey: "pin_border") == nil && defaults.object(forKey: "pin_shadow") == nil,
                    "PinConfig must stay uninitialized at startup")
     try requirePin(config[.pin] == "Ctrl+Alt+P" && config[.togglePins] == "none",
                    "default pin_hotkey and toggle_hotkey")
@@ -188,15 +189,15 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
     }
     print("PASS capture-to-pin: 1:1 unbeautified in-place, Cmd+T window snap, and transparent beautify #FFFFFF flatten + alpha PNG also_save")
 
-    // 2. Clipboard-to-Pin: empty/text rejection, Retina 2x DPI, Display P3 ICC, Finder fileURL priority over fake icon .tiff, EXIF orientation, >90% auto-fit
+    // 2. Clipboard-to-Pin: text, Retina 2x DPI, Display P3 ICC, Finder fileURL priority over fake icon .tiff, EXIF orientation, >90% auto-fit
     do {
-        // 2a) Empty & plain-text pasteboard must return nil (no G_PIN_TEXT card in S3)
         testPasteboard.clearContents()
         try requirePin(manager.pinFromPasteboard(testPasteboard, beepOnEmpty: false, makeKey: false) == nil,
                        "empty pasteboard rejected")
         testPasteboard.setString("Hello Mica Pin Text", forType: .string)
-        try requirePin(manager.pinFromPasteboard(testPasteboard, beepOnEmpty: false, makeKey: false) == nil,
-                       "plain text pasteboard rejected per Q1")
+        let textPin = try requirePin(manager.pinFromPasteboard(testPasteboard, beepOnEmpty: false, makeKey: false))
+        try requirePin(textPin.sourceText == "Hello Mica Pin Text", "plain text pin")
+        textPin.closePin()
 
         // 2b) Retina 2x Display P3 round-trip via copyToPasteboard -> pinFromPasteboard
         let retinaSrc = makePatternOwnedImg(width: 240, height: 140, seed: 42)
@@ -468,11 +469,11 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
         try requirePin(pin.currentCornerRadius == 8, "short side >= 64 pt cornerRadius == 8")
 
         // Toggle pinFrame off/on & pinTop / isOnTop
-        pin.toggleFrame()
+        PinConfig.shared.pinFrame = false
         try requirePin(!PinConfig.shared.pinFrame && !pin.panel.hasShadow &&
                        pin.currentCornerRadius == 0 && pin.currentBorderWidth == 0,
                        "pinFrame == false disables shadow, corner radius and border")
-        pin.toggleFrame()
+        PinConfig.shared.pinFrame = true
         try requirePin(PinConfig.shared.pinFrame && pin.panel.hasShadow && pin.currentCornerRadius == 8,
                        "pinFrame == true restores shadow, corner radius and border")
 
@@ -546,14 +547,17 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
             let expected = [
                 clean("PM_COPY"), clean("PM_SAVE"), clean("PM_EDIT"), clean("PM_OCR"),
                 clean("PM_TRANSFORM"), clean("PM_RESET"), clean("PM_THROUGH"),
-                clean("PM_TOP_ALL"), clean("PM_TOP"), clean("G_PIN_LIVE_TEXT"), clean("G_PIN_FRAME"),
+                clean("PM_MERGE_INCLUDE"), clean("PM_MERGE"), clean("G_PIN_BORDER"), clean("G_PIN_SHADOW"),
+                clean("PM_TOP_ALL"), clean("PM_TOP"), clean("G_PIN_LIVE_TEXT"),
                 clean("PM_CLOSE"), clean("M_CLOSE_PINS"), clean("M_SETTINGS")
             ]
             let transforms = ["PM_ROT_CW", "PM_ROT_CCW", "PM_FLIP_H", "PM_FLIP_V"].map(clean)
-            try requirePin(nonSep.map(\.title) == expected && menu.items.count == 18 && nonSep[9].state == .on &&
-                           nonSep.compactMap(\.submenu).count == 1 &&
+            let merge = ["PM_MERGE_HORIZONTAL", "PM_MERGE_VERTICAL", "PM_MERGE_GRID"].map(clean)
+            try requirePin(nonSep.map(\.title) == expected && menu.items.count == 22 && nonSep[13].state == .on &&
+                           nonSep.compactMap(\.submenu).count == 2 &&
                            nonSep[4].submenu?.items.filter { !$0.isSeparatorItem }.map(\.title) == transforms &&
-                           nonSep[4].submenu?.item(at: 2)?.isSeparatorItem == true && !nonSep[5].isEnabled,
+                           nonSep[4].submenu?.item(at: 2)?.isSeparatorItem == true &&
+                           nonSep[8].submenu?.items.map(\.title) == merge && !nonSep[5].isEnabled,
                            "pin context menu and transform submenu in \(lang)")
         }
         config.lang = "zh-Hans"
@@ -593,7 +597,7 @@ private func makePatternOwnedImg(width: Int, height: Int, seed: UInt32 = 0) -> O
                        !pinA.hasActiveDisplayLink && !pinB.hasActiveDisplayLink,
                        "closeAll zeroes windows, layers, PinMip, IOSurface and displayLink")
     }
-    print("PASS show/hide all, close all zero-leak, 14-item context menu with PM_OCR / G_PIN_LIVE_TEXT and 4 transforms across 8 languages, zero dead items")
+    print("PASS show/hide all, close all zero-leak, 17-item context menu with 3 merge layouts, PM_OCR / G_PIN_LIVE_TEXT and 4 transforms across 8 languages, zero dead items")
 }
 
 @MainActor func checkS3ADesktop(suite: String) async throws {
@@ -1424,7 +1428,8 @@ private func selfCPUTimeSeconds() -> Double {
     settings.select(.pin)
     let page = win.contentView as! PinSettingsView
     let buttons = page.arrangedSubviews.compactMap { $0 as? NSButton }
-    try requirePin(buttons.map(\.title) == ["G_PIN_TOP", "G_PIN_FRAME", "G_SHELF_ENABLED", "G_SHELF_AUTO", "DEFAULTS"]
+    try requirePin(buttons.map(\.title) == ["G_PIN_TOP", "G_PIN_BORDER", "G_PIN_SHADOW",
+                                            "G_SHELF_ENABLED", "G_SHELF_AUTO", "DEFAULTS"]
                    .map { L10n.tr($0) }, "pin and shelf settings")
     for x in [180, 370] {
         manager.addCapturePin(img: makePatternOwnedImg(width: 160, height: 100),
@@ -1432,24 +1437,26 @@ private func selfCPUTimeSeconds() -> Double {
                               frame: CGRect(x: x, y: 100, width: 160, height: 100), makeKey: false)
     }
     let pin = manager.pins[0]
-    for button in buttons.prefix(2) {
+    for button in buttons.prefix(3) {
         button.state = .off
         try press(button)
     }
     try requirePin(manager.pins.allSatisfy { $0.panel.level == .normal && !$0.panel.hasShadow &&
                                             $0.currentBorderWidth == 0 }, "settings to pins")
-    for selector in [#selector(pin.toggleTopAll), #selector(pin.toggleFrame)] {
+    for selector in [#selector(pin.toggleTopAll), #selector(pin.toggleBorder), #selector(pin.toggleShadow)] {
         let menu = pin.buildContextMenu()
         let index = menu.indexOfItem(withTarget: pin, andAction: selector)
         try requirePin(menu.item(at: index)?.state == .off, "settings to menu")
         menu.performActionForItem(at: index)
     }
-    try requirePin(buttons.prefix(2).allSatisfy { $0.state == .on }, "menu to settings")
-    pin.toggleFrame()
+    try requirePin(buttons[0].state == .on && buttons[1].state == .off && buttons[2].state == .off &&
+                   pin.panel.hasShadow && pin.currentBorderWidth > 0 &&
+                   !manager.pins[1].panel.hasShadow && manager.pins[1].currentBorderWidth == 0,
+                   "menu overrides apply only to this pin")
     pin.toggleTopAll()
     try press(buttons[buttons.count - 1])
     try requirePin(manager.pins.allSatisfy { $0.panel.level == .floating && $0.panel.hasShadow &&
-                                            $0.currentBorderWidth > 0 } && buttons.prefix(2).allSatisfy { $0.state == .on },
+                                            $0.currentBorderWidth > 0 } && buttons.prefix(3).allSatisfy { $0.state == .on },
                    "reset all pins")
     print("PASS 9 pages × 8 languages \(widths.joined(separator: " ")) pt, pin/shelf settings, menus and reset")
 }

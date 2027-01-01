@@ -106,12 +106,28 @@ extension AppDelegate {
         let manager = ensurePinManager()
         let geometry = DisplayGeometry(screens: NSScreen.screens)
         func row(_ pin: PinWindowController) -> [String: Any] {
-            var fields: [String: Any] = CliEntry.bounds(geometry.toQuartz(pin.panel.frame))
+            var fields: [String: Any] = CliEntry.bounds(geometry.toQuartz(pin.imageFrame))
             fields["id"] = pin.panel.windowNumber
             fields["zoom"] = pin.zoom
             fields["visible"] = pin.panel.isVisible
             fields["click_through"] = pin.isClickThrough
             return fields
+        }
+        if let name = cmd["merge"] {
+            guard cmd.argument == nil, cmd.count("list", "close", "pos") == 0 else {
+                throw CliReply.usage
+            }
+            let layout: Int32
+            switch name {
+            case "horizontal": layout = PIN_MERGE_HORIZONTAL
+            case "vertical": layout = PIN_MERGE_VERTICAL
+            case "grid": layout = PIN_MERGE_GRID
+            default: throw CliReply.usage
+            }
+            guard let pin = manager.mergePins(layout: layout, makeKey: false) else {
+                throw CliReply.error(.failure, "merge_failed", "Cannot merge pins")
+            }
+            return CliReply(row(pin), text: String(pin.panel.windowNumber))
         }
         if cmd.has("list") || cmd.has("close") {
             guard cmd.count("list","close","pos") == 1, cmd.argument == nil else { throw CliReply.usage }
@@ -125,7 +141,7 @@ extension AppDelegate {
                 return CliReply(data)
             }
             return CliReply(["pins":manager.pins.map(row)], text: manager.pins.map {
-                "\($0.panel.windowNumber)\t\($0.panel.frame)" + ($0.isClickThrough ? " [click-through]" : "")
+                "\($0.panel.windowNumber)\t\($0.imageFrame)" + ($0.isClickThrough ? " [click-through]" : "")
             }.joined(separator: "\n"))
         }
         let position = cmd.has("pos") ? try cmd.coordinates("pos") : nil

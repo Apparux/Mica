@@ -206,6 +206,7 @@ Mica.com pin --close <ID|all> [--json]
 - 创建贴图返回 `{"ok":true,"id":1,"x":100,"y":100,"width":400,"height":300}`。
 - `--list` 列出当前全部贴图及坐标、尺寸、缩放比例、可见状态和鼠标穿透状态（JSON 含 `"click_through":true|false`，纯文本附加 `[click-through]`）。
 - `--close <ID|all>` 关闭指定编号或全部贴图。
+- macOS 可运行 `mica pin --merge horizontal|vertical|grid [--json]` 横向、纵向或按网格合并贴图。至少两张贴图勾选了「参与合并」时只合并勾选项，否则合并全部可见贴图。新贴图放在指针所在屏幕，原贴图保留。
 - 启动参数 `Mica.com start` 支持 `--through-hotkey <KEY>` 覆盖贴图鼠标穿透全局热键（默认 `Ctrl+Alt+F3`）。
 
 ### `pick` — 取色器

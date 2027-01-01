@@ -58,7 +58,8 @@ import MicaCore
                 pin.contentView.refreshCursor()
             }
         }
-        if key == "pin_top" || key == "pin_frame" || key == "pin_defaults" || key == "theme" {
+        if key == "pin_top" || key == "pin_frame" || key == "pin_border" || key == "pin_shadow" ||
+            key == "pin_defaults" || key == "theme" {
             syncAllChrome()
         }
     }
@@ -66,11 +67,13 @@ import MicaCore
     @discardableResult
     func addCapturePin(img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat,
                        frame: CGRect, initialZoom: Float = 1.0, makeKey: Bool = true,
-                       text: PinTextHandoff? = nil, codes: [QrDecodedItem]? = nil) -> PinWindowController? {
+                       text: PinTextHandoff? = nil, codes: [QrDecodedItem]? = nil,
+                       sourceText: String? = nil) -> PinWindowController? {
         nextID += 1
         guard let controller = PinWindowController(id: nextID, img: img, colorSpace: colorSpace,
                                                    originScale: originScale, initialFrame: frame,
-                                                   initialZoom: initialZoom, manager: self) else {
+                                                   initialZoom: initialZoom, manager: self,
+                                                   sourceText: sourceText) else {
             NSSound.beep()
             return nil
         }
@@ -85,59 +88,80 @@ import MicaCore
         return controller
     }
 
-    @discardableResult
-    func addImage(_ image: CGImage, at point: CGPoint = NSEvent.mouseLocation) -> PinWindowController? {
-        guard let screen = DisplayGeometry.screenUnderPoint(point, in: NSScreen.screens) ?? NSScreen.screens.first,
-              let converted = MicaSurface.copyToOwnedImg(image) else { return nil }
+    private func addFittedPin(_ image: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat,
+                              at point: CGPoint, makeKey: Bool, sourceText: String? = nil) -> PinWindowController? {
+        guard let screen = DisplayGeometry.screenUnderPoint(point, in: NSScreen.screens) else { return nil }
         let visible = screen.visibleFrame
-        let fit = min(0.9 * visible.width / CGFloat(image.width), 0.9 * visible.height / CGFloat(image.height))
-        let zoom: Float = fit < 1
-            ? DrawQueue.sync { zoom_limit(Int32(image.width), Int32(image.height), Float(fit)) }
-            : 1
-        let width = max(8, (CGFloat(image.width) * CGFloat(zoom)).rounded())
-        let height = max(8, (CGFloat(image.height) * CGFloat(zoom)).rounded())
+        let baseWidth = CGFloat(image.raw.w) / originScale
+        let baseHeight = CGFloat(image.raw.h) / originScale
+        let fit = min(0.9 * visible.width / baseWidth, 0.9 * visible.height / baseHeight)
+        let zoom: Float = fit < 1 ? DrawQueue.sync { zoom_limit(image.raw.w, image.raw.h, Float(fit)) } : 1
+        let width = max(8, (baseWidth * CGFloat(zoom)).rounded())
+        let height = max(8, (baseHeight * CGFloat(zoom)).rounded())
         let x = min(max((point.x - width / 2).rounded(), visible.minX), max(visible.minX, visible.maxX - width))
         let y = min(max((point.y - height / 2).rounded(), visible.minY), max(visible.minY, visible.maxY - height))
-        return addCapturePin(img: converted.img, colorSpace: converted.colorSpace, originScale: 1,
-                             frame: CGRect(x: x, y: y, width: width, height: height), initialZoom: zoom)
+        return addCapturePin(img: image, colorSpace: colorSpace, originScale: originScale,
+                             frame: CGRect(x: x, y: y, width: width, height: height), initialZoom: zoom,
+                             makeKey: makeKey, sourceText: sourceText)
+    }
+
+    @discardableResult
+    func addImage(_ image: CGImage, at point: CGPoint = NSEvent.mouseLocation) -> PinWindowController? {
+        guard let converted = MicaSurface.copyToOwnedImg(image) else { return nil }
+        return addFittedPin(converted.img, colorSpace: converted.colorSpace, originScale: 1, at: point, makeKey: true)
     }
 
     @discardableResult
     func pinFromPasteboard(_ board: NSPasteboard? = nil, cursor: CGPoint? = nil,
                            beepOnEmpty: Bool = true, makeKey: Bool = true) -> PinWindowController? {
         let source = board ?? pasteboard ?? .general
-        guard let decoded = MicaSurface.decodePasteboardImage(from: source) else {
+        let mouse = cursor ?? NSEvent.mouseLocation
+        if let decoded = MicaSurface.decodePasteboardImage(from: source) {
+            return addFittedPin(decoded.img, colorSpace: decoded.colorSpace, originScale: decoded.originScale,
+                                at: mouse, makeKey: makeKey)
+        }
+        guard let text = source.string(forType: .string), !text.isEmpty, text.utf16.count <= 20_000,
+              let screen = DisplayGeometry.screenUnderPoint(mouse, in: NSScreen.screens),
+              let card = MicaSurface.makePinTextCard(text, maximumWidth: screen.visibleFrame.width * 0.7,
+                                                     scale: max(2, screen.backingScaleFactor)) else {
             if beepOnEmpty { NSSound.beep() }
             return nil
         }
+        return addFittedPin(card.img, colorSpace: card.colorSpace, originScale: card.originScale,
+                            at: mouse, makeKey: makeKey, sourceText: text)
+    }
 
-        let mouse = cursor ?? NSEvent.mouseLocation
-        let screens = NSScreen.screens
-        let screen = DisplayGeometry.screenUnderPoint(mouse, in: screens) ?? screens.first
-        let vis = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-
-        let basePtW = CGFloat(decoded.img.raw.w) / decoded.originScale
-        let basePtH = CGFloat(decoded.img.raw.h) / decoded.originScale
-        let fit = min(0.9 * vis.width / max(1, basePtW), 0.9 * vis.height / max(1, basePtH))
-        let initialZoom: Float
-        if fit < 1.0 {
-            initialZoom = DrawQueue.sync {
-                zoom_limit(decoded.img.raw.w, decoded.img.raw.h, Float(fit))
-            }
-        } else {
-            initialZoom = 1.0
+    @discardableResult
+    func mergePins(layout: Int32, at point: CGPoint = NSEvent.mouseLocation,
+                   makeKey: Bool = true) -> PinWindowController? {
+        let selected = pins.filter(\.includeInMerge)
+        let sources = selected.count >= 2 ? selected : pins.filter { $0.panel.isVisible }
+        guard sources.count >= 2 else { return nil }
+        let geometry = DisplayGeometry(screens: NSScreen.screens)
+        let space = sources.contains { $0.colorSpace.isWideGamutRGB }
+            ? CGColorSpace(name: CGColorSpace.displayP3)! : sources[0].colorSpace
+        var images = [OwnedImg]()
+        var items = [PinMergeItem]()
+        for pin in sources {
+            let frame = geometry.toQuartz(pin.imageFrame)
+            let source = pin.colorSpace == space ? pin.img : MicaSurface.copyToOwnedImg(pin.baseCGImage, in: space)
+            guard let source else { return nil }
+            images.append(source)
+            items.append(PinMergeItem(x: Int32((frame.minX * 2).rounded()), y: Int32((frame.minY * 2).rounded()),
+                                      w: source.raw.w, h: source.raw.h, pixels: source.raw.px, offset_x: 0, offset_y: 0))
         }
-
-        let ptW = max(8.0, (basePtW * CGFloat(initialZoom)).rounded())
-        let ptH = max(8.0, (basePtH * CGFloat(initialZoom)).rounded())
-        let maxX = max(vis.minX, vis.maxX - ptW)
-        let maxY = max(vis.minY, vis.maxY - ptH)
-        let x = min(max((mouse.x - ptW / 2).rounded(), vis.minX), maxX)
-        let y = min(max((mouse.y - ptH / 2).rounded(), vis.minY), maxY)
-        let frame = CGRect(x: x, y: y, width: ptW, height: ptH)
-
-        return addCapturePin(img: decoded.img, colorSpace: decoded.colorSpace, originScale: decoded.originScale,
-                             frame: frame, initialZoom: initialZoom, makeKey: makeKey)
+        let count = Int32(items.count)
+        var width: Int32 = 0
+        var height: Int32 = 0
+        guard pin_merge_arrange(&items, count, layout, &width, &height),
+              let merged = OwnedImg(width: Int(width), height: Int(height)),
+              withExtendedLifetime(images, { pin_merge_render(merged.raw.px, width, height, items, count) }),
+              let result = addFittedPin(merged, colorSpace: space, originScale: 1, at: point, makeKey: makeKey)
+        else { return nil }
+        if selected.count >= 2 {
+            for pin in selected { pin.includeInMerge = false }
+        }
+        return result
     }
 
     func toggleAllVisibility() {
@@ -205,7 +229,7 @@ import MicaCore
     func didEnableClickThrough(_ pin: PinWindowController) {
         onStateChanged?()
         dismissHint()
-        let center = CGPoint(x: pin.panel.frame.midX, y: pin.panel.frame.midY)
+        let center = CGPoint(x: pin.imageFrame.midX, y: pin.imageFrame.midY)
         guard let screen = DisplayGeometry.screenUnderPoint(center, in: NSScreen.screens) else { return }
         let hint = throughHotkey?().map { L10n.format("MAC_PIN_THROUGH_HINT_BOTH", $0) }
             ?? L10n.tr("MAC_PIN_THROUGH_HINT_MENU")

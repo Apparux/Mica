@@ -531,5 +531,37 @@
         "Plus de 256 lignes détectées. Réduisez la sélection.",
         "Mehr als 256 Zeilen erkannt. Verkleinere die Auswahl.",
         "Se detectaron más de 256 líneas. Reduce la selección."
+    ],
+    "PM_MERGE_INCLUDE": [
+        "参与合并", "參與合併", "Include in Merge", "結合に含める", "병합에 포함",
+        "Inclure dans la fusion", "In Zusammenführung aufnehmen", "Incluir en la combinación"
+    ],
+    "PM_MERGE": [
+        "合并贴图", "合併貼圖", "Merge Pins", "ピンを結合", "핀 병합",
+        "Fusionner les épingles", "Pins zusammenführen", "Combinar imágenes fijadas"
+    ],
+    "PM_MERGE_HORIZONTAL": [
+        "横向", "橫向", "Horizontal", "横並び", "가로",
+        "Horizontale", "Horizontal", "Horizontal"
+    ],
+    "PM_MERGE_VERTICAL": [
+        "纵向", "縱向", "Vertical", "縦並び", "세로",
+        "Verticale", "Vertikal", "Vertical"
+    ],
+    "PM_MERGE_GRID": [
+        "网格", "網格", "Grid", "グリッド", "격자",
+        "Grille", "Raster", "Cuadrícula"
+    ],
+    "G_PIN_BORDER": [
+        "显示边框", "顯示邊框", "Show Border", "枠線を表示", "테두리 표시",
+        "Afficher la bordure", "Rahmen anzeigen", "Mostrar borde"
+    ],
+    "G_PIN_SHADOW": [
+        "显示阴影", "顯示陰影", "Show Shadow", "影を表示", "그림자 표시",
+        "Afficher l’ombre", "Schatten anzeigen", "Mostrar sombra"
+    ],
+    "PM_COPY_ORIGINAL": [
+        "复制原文", "複製原文", "Copy Original Text", "元のテキストをコピー", "원문 복사",
+        "Copier le texte d’origine", "Originaltext kopieren", "Copiar texto original"
     ]
 }

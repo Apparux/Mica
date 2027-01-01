@@ -50,6 +50,8 @@ final class PinPanel: NSPanel {
     let panel: PinPanel
     let contentView: PinContentView
     let liveText: LiveTextControlling
+    let sourceText: String?
+    var includeInMerge = false
     private var qrTask: Task<Void, Never>?
     private(set) var codes = [QrDecodedItem]()
     private var copyRequest: Task<Void, Never>?
@@ -88,6 +90,9 @@ final class PinPanel: NSPanel {
     private var lastShadowEnabled: Bool?
     private var lastCornerRadius: CGFloat = -1
     private var lastShadowSize = CGSize.zero
+    private var borderOverride: Bool?
+    private var shadowOverride: Bool?
+    private var expandedState: (frame: CGRect, zoom: Float)?
 
     var hasActiveMips: Bool {
         mips.0.px != nil || mips.1.px != nil || mips.2.px != nil
@@ -100,11 +105,15 @@ final class PinPanel: NSPanel {
     var hudText: String? { contentView.currentHUDText }
 
     var isClickThrough: Bool { panel.ignoresMouseEvents }
+    var isCollapsed: Bool { expandedState != nil }
+    var showsBorder: Bool { borderOverride ?? PinConfig.shared.pinBorder }
+    var showsShadow: Bool { shadowOverride ?? PinConfig.shared.pinShadow }
     var effectiveOnTop: Bool { isClickThrough || PinConfig.shared.pinTop || isOnTop }
     private var canChangeImage: Bool { !isClosed && !isClickThrough && !contentView.isDragging && !isSaving && !isEditing }
 
     init?(id: Int, img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat,
-          initialFrame: CGRect, initialZoom: Float = 1.0, manager: PinManager) {
+          initialFrame: CGRect, initialZoom: Float = 1.0, manager: PinManager,
+          sourceText: String? = nil) {
         guard let image = MicaSurface.makeCGImage(from: img, colorSpace: colorSpace) else { return nil }
         self.id = id
         self.img = img
@@ -113,6 +122,7 @@ final class PinPanel: NSPanel {
         self.zoom = initialZoom
         self.wheelTarget = initialZoom
         self.manager = manager
+        self.sourceText = sourceText
         self.liveText = manager.makeLiveText()
         self.baseCGImage = image
 
@@ -135,8 +145,9 @@ final class PinPanel: NSPanel {
         panel.ownerController = self
         AccessibilityStyle.observe(self, #selector(displayOptionsChanged))
         contentView.controller = self
-        panel.contentView = contentView
-        panel.setFrame(initialFrame, display: false)
+        contentView.autoresizingMask = [.width, .height]
+        panel.contentView!.addSubview(contentView)
+        setImageFrame(initialFrame, display: false)
         panel.initialFirstResponder = contentView
 
         let center = NotificationCenter.default
@@ -161,6 +172,16 @@ final class PinPanel: NSPanel {
                 }
             }
         }
+    }
+
+    // AppKit rounds window frames to points. Keep the subpixel offset in the content view.
+    var imageFrame: CGRect { panel.convertToScreen(contentView.frame) }
+
+    func setImageFrame(_ frame: CGRect, display: Bool) {
+        let bounds = frame.integral
+        panel.setFrame(bounds, display: false)
+        contentView.frame = frame.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+        if display { panel.displayIfNeeded() }
     }
 
     func show(makeKey: Bool = true) {
@@ -211,11 +232,12 @@ final class PinPanel: NSPanel {
 
     func syncChrome(forceShadowUpdate: Bool = false) {
         guard !isClosed else { return }
-        let frameOn = PinConfig.shared.pinFrame
-        let size = panel.frame.size
+        let borderOn = showsBorder
+        let shadowOn = showsShadow
+        let size = imageFrame.size
         let shortSide = min(size.width, size.height)
         let radius: CGFloat
-        if isEditing || !frameOn || shortSide < 24 {
+        if isEditing || !borderOn || shortSide < 24 {
             radius = 0
         } else if shortSide < 64 {
             radius = 4
@@ -226,7 +248,7 @@ final class PinPanel: NSPanel {
         let scale = max(1.0, panel.backingScaleFactor)
         let active = isEditing || contentView.isHovered || contentView.isDragging || panel.isKeyWindow
         var resolvedBorder: CGColor?
-        if frameOn {
+        if borderOn {
             contentView.effectiveAppearance.performAsCurrentDrawingAppearance {
                 if active {
                     resolvedBorder = NSColor.controlAccentColor.cgColor
@@ -246,12 +268,12 @@ final class PinPanel: NSPanel {
         contentView.updateBorder(color: resolvedBorder, scale: scale, clickThrough: isClickThrough)
         CATransaction.commit()
 
-        let shadowChanged = (lastShadowEnabled != frameOn) || (lastCornerRadius != radius) || (lastShadowSize != size)
-        if panel.hasShadow != frameOn {
-            panel.hasShadow = frameOn
+        let shadowChanged = (lastShadowEnabled != shadowOn) || (lastCornerRadius != radius) || (lastShadowSize != size)
+        if panel.hasShadow != shadowOn {
+            panel.hasShadow = shadowOn
         }
         if forceShadowUpdate || shadowChanged {
-            lastShadowEnabled = frameOn
+            lastShadowEnabled = shadowOn
             lastCornerRadius = radius
             lastShadowSize = size
             panel.invalidateShadow()
@@ -292,8 +314,8 @@ final class PinPanel: NSPanel {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         updateImagePresentation(for: newFrame.size, interactive: interactive)
-        if panel.frame != newFrame {
-            panel.setFrame(newFrame, display: true)
+        if imageFrame != newFrame {
+            setImageFrame(newFrame, display: true)
         }
         syncChrome()
         CATransaction.commit()
@@ -428,12 +450,12 @@ final class PinPanel: NSPanel {
     }
 
     func settleZoomNow() {
-        guard !isClosed else { return }
+        guard !isClosed, !isCollapsed else { return }
         settleWorkItem?.cancel()
         settleWorkItem = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        updateImagePresentation(for: panel.frame.size, interactive: false)
+        updateImagePresentation(for: imageFrame.size, interactive: false)
         syncChrome()
         CATransaction.commit()
     }
@@ -463,9 +485,9 @@ final class PinPanel: NSPanel {
     }
 
     func wheelZoom(deltaUnits: Int32, anchorScreenPt: CGPoint, precise: Bool) {
-        guard !isClosed, deltaUnits != 0 else { return }
+        guard !isClosed, !isCollapsed, deltaUnits != 0 else { return }
         isPinching = false
-        let f = panel.frame
+        let f = imageFrame
         let winUnit = RECT(left: Int32(f.minX.rounded()),
                            top: Int32(f.minY.rounded()),
                            right: Int32(f.maxX.rounded()),
@@ -549,11 +571,11 @@ final class PinPanel: NSPanel {
     }
 
     func beginPinch(anchorScreenPt: CGPoint) {
-        guard !isClosed else { return }
+        guard !isClosed, !isCollapsed else { return }
         stopWheelAnimation()
         settleWorkItem?.cancel()
         settleWorkItem = nil
-        let f = panel.frame
+        let f = imageFrame
         pinchAnchorScreenPt = anchorScreenPt
         pinchFx = f.width > 0 ? (anchorScreenPt.x - f.minX) / f.width : 0.5
         pinchFy = f.height > 0 ? (anchorScreenPt.y - f.minY) / f.height : 0.5
@@ -562,8 +584,8 @@ final class PinPanel: NSPanel {
     }
 
     func updatePinch(magnification: CGFloat) {
-        guard !isClosed else { return }
-        if !isPinching { beginPinch(anchorScreenPt: CGPoint(x: panel.frame.midX, y: panel.frame.midY)) }
+        guard !isClosed, !isCollapsed else { return }
+        if !isPinching { beginPinch(anchorScreenPt: CGPoint(x: imageFrame.midX, y: imageFrame.midY)) }
         let factor = Float(max(0.1, 1.0 + magnification))
         let prev = zoom
         pinchRawZoom = DrawQueue.sync { zoom_limit(img.raw.w, img.raw.h, pinchRawZoom * factor) }
@@ -590,7 +612,7 @@ final class PinPanel: NSPanel {
     }
 
     func dragEdgeResize(edges: AnnotationEdges, startFrame: CGRect, dx: CGFloat, dy: CGFloat) {
-        guard !isClosed, !edges.isEmpty else { return }
+        guard !isClosed, !isCollapsed, !edges.isEmpty else { return }
         stopWheelAnimation()
         let cw = edges.contains(.left) ? startFrame.width - dx
             : (edges.contains(.right) ? startFrame.width + dx : startFrame.width)
@@ -627,7 +649,7 @@ final class PinPanel: NSPanel {
 
     private func rotatedFrame() -> CGRect {
         let screens = NSScreen.screens
-        let frame = panel.frame
+        let frame = imageFrame
         let center = CGPoint(x: frame.midX, y: frame.midY)
         guard let screen = DisplayGeometry.screenUnderPoint(center, in: screens) else { return frame }
         let geometry = DisplayGeometry(screens: screens)
@@ -642,6 +664,7 @@ final class PinPanel: NSPanel {
 
     func applyTransform(_ transform: Transform) {
         guard canChangeImage else { return }
+        if isCollapsed { toggleThumbnail() }
         let transformed = DrawQueue.sync { () -> OwnedImg? in
             var source = img.raw
             switch transform {
@@ -681,7 +704,7 @@ final class PinPanel: NSPanel {
         baseCGImage = image
         if !rotated { scanCodes() }
         syncLiveText(delay: 300)
-        applyZoomedFrame(rotated ? rotatedFrame() : panel.frame, zoom: zoom, interactive: false, flashLabel: false)
+        applyZoomedFrame(rotated ? rotatedFrame() : imageFrame, zoom: zoom, interactive: false, flashLabel: false)
         contentView.flashHUD(L10n.tr("PIN_" + transform.rawValue))
     }
 
@@ -725,6 +748,7 @@ final class PinPanel: NSPanel {
 
     @objc func resetView() {
         guard !isClosed else { return }
+        if isCollapsed { toggleThumbnail() }
         if zoom == 1.0 && alpha == 100 { return }
         stopWheelAnimation()
         settleWorkItem?.cancel()
@@ -744,7 +768,7 @@ final class PinPanel: NSPanel {
         wheelAnchor.at = POINT(x: Int32.min, y: Int32.min)
         let ptW = max(8.0, (CGFloat(img.raw.w) / originScale * CGFloat(target)).rounded())
         let ptH = max(8.0, (CGFloat(img.raw.h) / originScale * CGFloat(target)).rounded())
-        let old = panel.frame
+        let old = imageFrame
         let newFrame = CGRect(x: old.minX, y: old.maxY - ptH, width: ptW, height: ptH)
         applyZoomedFrame(newFrame, zoom: target, interactive: false, flashLabel: true)
     }
@@ -857,10 +881,10 @@ final class PinPanel: NSPanel {
         let quartzCenter: CGPoint
         if !screens.isEmpty {
             let geometry = DisplayGeometry(screens: screens)
-            let mid = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+            let mid = CGPoint(x: imageFrame.midX, y: imageFrame.midY)
             quartzCenter = geometry.toQuartz(AppKitPt(point: mid)).point
         } else {
-            quartzCenter = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+            quartzCenter = CGPoint(x: imageFrame.midX, y: imageFrame.midY)
         }
         do {
             let saved = try saveHandler(snapshot, quartzCenter)
@@ -887,15 +911,50 @@ final class PinPanel: NSPanel {
         syncWindowLevel()
     }
 
-    @objc func toggleFrame() {
-        PinConfig.shared.pinFrame.toggle()
-        manager?.syncAllChrome()
+    @objc func toggleBorder() {
+        borderOverride = !showsBorder
+        syncChrome()
+    }
+
+    @objc func toggleShadow() {
+        shadowOverride = !showsShadow
+        syncChrome(forceShadowUpdate: true)
+    }
+
+    func toggleThumbnail() {
+        guard !isClosed, !isEditing, !isClickThrough else { return }
+        stopWheelAndSettle()
+        contentView.clearTextSelection()
+        contentView.hideHUD()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if let expandedState {
+            self.expandedState = nil
+            contentView.imageLayer.contentsGravity = .resize
+            wheelTarget = expandedState.zoom
+            applyZoomedFrame(expandedState.frame, zoom: expandedState.zoom, interactive: false, flashLabel: false)
+            return
+        }
+
+        expandedState = (imageFrame, zoom)
+        freeMips()
+        releaseZoomSurface()
+        settledCGImage = nil
+        contentView.imageLayer.contentsGravity = .resizeAspect
+        contentView.imageLayer.minificationFilter = .linear
+        contentView.imageLayer.contents = baseCGImage
+        let frame = CGRect(x: imageFrame.midX.rounded() - 48, y: imageFrame.midY.rounded() - 48,
+                           width: 96, height: 96)
+        setImageFrame(frame, display: true)
+        syncChrome(forceShadowUpdate: true)
     }
 
     // MARK: - In-Place Annotation Editing
 
     @objc func beginEditing() {
         guard canChangeImage, !isPinching else { return }
+        if isCollapsed { toggleThumbnail() }
         guard let session = manager?.makeEditor?(img, colorSpace, originScale) else {
             NSSound.beep()
             return
@@ -1007,9 +1066,27 @@ final class PinPanel: NSPanel {
         contentView.flashHUD(L10n.tr(code.copy(to: manager?.pasteboard ?? .general)))
     }
 
+    @objc func copySourceText() {
+        guard let sourceText else { return }
+        let board = manager?.pasteboard ?? .general
+        board.clearContents()
+        contentView.flashHUD(L10n.tr(board.setString(sourceText, forType: .string) ? "OCR_COPIED" : "COPY_FAILED"))
+    }
+
     @objc private func openCode(_ item: NSMenuItem) {
         let code = item.representedObject as! QrDecodedItem
         NSWorkspace.shared.open(code.openURL!)
+    }
+
+    @objc private func toggleMergeSelection() {
+        includeInMerge.toggle()
+    }
+
+    @objc private func mergePins(_ item: NSMenuItem) {
+        guard manager?.mergePins(layout: Int32(item.tag)) != nil else {
+            NSSound.beep()
+            return
+        }
     }
 
     func buildContextMenu() -> NSMenu {
@@ -1020,6 +1097,10 @@ final class PinPanel: NSPanel {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
+        if sourceText != nil {
+            menu.addItem(withTitle: clean("PM_COPY_ORIGINAL"), action: #selector(copySourceText),
+                         keyEquivalent: "").target = self
+        }
         let selected = liveText.hasSelection
         if selected {
             menu.addItem(withTitle: clean("PM_COPY_TEXT"), action: #selector(copyCurrentSelection), keyEquivalent: "c").target = self
@@ -1059,12 +1140,38 @@ final class PinPanel: NSPanel {
         let resetItem = NSMenuItem(title: clean("PM_RESET"), action: #selector(resetView), keyEquivalent: "0")
         resetItem.keyEquivalentModifierMask = .command
         resetItem.target = self
-        resetItem.isEnabled = !(zoom == 1.0 && alpha == 100)
+        resetItem.isEnabled = isCollapsed || zoom != 1.0 || alpha != 100
         menu.addItem(resetItem)
 
         let through = menu.addItem(withTitle: clean("PM_THROUGH"), action: #selector(enableClickThrough),
                                    keyEquivalent: "t")
         through.target = self
+
+        menu.addItem(.separator())
+
+        let include = menu.addItem(withTitle: clean("PM_MERGE_INCLUDE"), action: #selector(toggleMergeSelection),
+                                   keyEquivalent: "")
+        include.state = includeInMerge ? .on : .off
+        include.target = self
+
+        let merge = NSMenu(title: clean("PM_MERGE"))
+        for (key, layout) in [("PM_MERGE_HORIZONTAL", PIN_MERGE_HORIZONTAL),
+                              ("PM_MERGE_VERTICAL", PIN_MERGE_VERTICAL),
+                              ("PM_MERGE_GRID", PIN_MERGE_GRID)] {
+            let item = merge.addItem(withTitle: clean(key), action: #selector(mergePins(_:)), keyEquivalent: "")
+            item.tag = Int(layout)
+            item.target = self
+        }
+        menu.addItem(withTitle: merge.title, action: nil, keyEquivalent: "").submenu = merge
+
+        let borderItem = menu.addItem(withTitle: clean("G_PIN_BORDER"), action: #selector(toggleBorder),
+                                      keyEquivalent: "")
+        borderItem.state = showsBorder ? .on : .off
+        borderItem.target = self
+        let shadowItem = menu.addItem(withTitle: clean("G_PIN_SHADOW"), action: #selector(toggleShadow),
+                                      keyEquivalent: "")
+        shadowItem.state = showsShadow ? .on : .off
+        shadowItem.target = self
 
         menu.addItem(.separator())
 
@@ -1081,11 +1188,6 @@ final class PinPanel: NSPanel {
         let live = menu.addItem(withTitle: clean("G_PIN_LIVE_TEXT"), action: #selector(toggleLiveText), keyEquivalent: "")
         live.target = self
         live.state = OcrConfig.shared.pinLiveText ? .on : .off
-
-        let frameItem = NSMenuItem(title: clean("G_PIN_FRAME"), action: #selector(toggleFrame), keyEquivalent: "")
-        frameItem.state = PinConfig.shared.pinFrame ? .on : .off
-        frameItem.target = self
-        menu.addItem(frameItem)
 
         menu.addItem(.separator())
 
@@ -1124,6 +1226,23 @@ final class PinPanel: NSPanel {
         if code == kVK_Escape && flags.isEmpty {
             if !event.isARepeat { escape() }
             return true
+        }
+        if panel.isKeyWindow, !contentView.isSelectingText,
+           flags.intersection([.command, .control, .option]).isEmpty {
+            let distance = CGFloat(flags.contains(.shift) ? 10 : 1) / max(1, panel.backingScaleFactor)
+            let frame = imageFrame
+            let origin: CGPoint?
+            switch code {
+            case kVK_LeftArrow: origin = CGPoint(x: frame.minX - distance, y: frame.minY)
+            case kVK_RightArrow: origin = CGPoint(x: frame.minX + distance, y: frame.minY)
+            case kVK_UpArrow: origin = CGPoint(x: frame.minX, y: frame.minY + distance)
+            case kVK_DownArrow: origin = CGPoint(x: frame.minX, y: frame.minY - distance)
+            default: origin = nil
+            }
+            if let origin {
+                setImageFrame(CGRect(origin: origin, size: frame.size), display: true)
+                return true
+            }
         }
         guard !flags.intersection([.command, .control]).isEmpty, !flags.contains(.option) else { return false }
         if let transform = Transform.allCases.first(where: {

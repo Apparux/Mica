@@ -12,7 +12,7 @@ struct CliCommand {
         "start": "[--hotkey KEY] [--ACTION-hotkey KEY]", "settings": "[PAGE]",
         "capture": "[SOURCE] [--delay S] [--out PATH | --temp] [--clip] [--pin] [--max-width PX] [--beautify PRESET] [--beautify-pad PAD] [--beautify-frame FRAME] [--privacy [--privacy-line] [--blur]] [--once]",
         "clipboard": "[--save PATH | --temp | --text] [--once]",
-        "pin": "[FILE [--pos X,Y] | --list | --close ID|all] [--once]",
+        "pin": "[FILE [--pos X,Y] | --list | --close ID|all | --merge horizontal|vertical|grid] [--once]",
         "pick": "[--wait [--timeout S]] [--once]", "ruler": "[--hide | --cross | --cross-hide]",
         "record": "(--duration S | --start | --status | --stop) [SOURCE] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both] [--cursor | --no-cursor] [--click-fx] [--out PATH | --temp]",
         "scroll": "SOURCE [--steps N] [--wheel N] [--delay MS] [--max-height PX] [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal] [--out PATH | --temp]",
@@ -36,7 +36,7 @@ struct CliCommand {
         self.cwd = cwd
         argv = args
         let valued: Set<String> = ["filter","image","spec","ops","beautify","beautify-pad","beautify-frame",
-            "out","from","to","service","monitor","rect","timeout","delay","max-width","save","pos","close",
+            "out","from","to","service","monitor","rect","timeout","delay","max-width","save","pos","close","merge",
             "duration","fps","format","audio","steps","wheel","max-height","scroll-at"]
         var rest = args.dropFirst()
         while let token = rest.popFirst() {

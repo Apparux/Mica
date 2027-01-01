@@ -13,6 +13,7 @@ private final class PinHUDContainerView: NSView {
     let borderLayer = CALayer()
     private(set) var textHighlight: CAShapeLayer?
     private var selectingText = false
+    var isSelectingText: Bool { selectingText || controller?.liveText.hasSelection == true }
     private let hudContainer = PinHUDContainerView()
     private let hudField = NSTextField(labelWithString: "")
     private var hudWorkItem: DispatchWorkItem?
@@ -186,6 +187,7 @@ private final class PinHUDContainerView: NSView {
     }
 
     func edges(at point: CGPoint) -> AnnotationEdges {
+        if controller?.isCollapsed == true { return [] }
         let w = bounds.width, h = bounds.height
         let bx = min(6.0, max(0, (w - 8.0) / 2.0))
         let by = min(6.0, max(0, (h - 8.0) / 2.0))
@@ -259,7 +261,7 @@ private final class PinHUDContainerView: NSView {
             return
         }
         let edges = edges(at: point)
-        if edges.isEmpty, !flags.contains(.option), OcrConfig.shared.pinLiveText,
+        if edges.isEmpty, controller?.isCollapsed == false, !flags.contains(.option), OcrConfig.shared.pinLiveText,
            controller?.liveText.hit(imagePoint(point)) == true {
             NSCursor.iBeam.set()
             return
@@ -313,9 +315,13 @@ private final class PinHUDContainerView: NSView {
         guard let controller, let window else { return }
         window.makeKey()
         controller.stopWheelAnimation()
+        if event.clickCount == 2, event.modifierFlags.contains(.shift) {
+            controller.toggleThumbnail()
+            return
+        }
         let local = convert(event.locationInWindow, from: nil)
         resizeEdges = edges(at: local)
-        if resizeEdges.isEmpty, !event.modifierFlags.contains(.option), OcrConfig.shared.pinLiveText,
+        if !controller.isCollapsed, resizeEdges.isEmpty, !event.modifierFlags.contains(.option), OcrConfig.shared.pinLiveText,
            controller.liveText.beginSelection(at: imagePoint(local), word: event.clickCount == 2) {
             selectingText = event.clickCount != 2
             refreshHighlight()
@@ -330,7 +336,7 @@ private final class PinHUDContainerView: NSView {
         isDragging = true
         didMovePin = false
         dragStartScreenPt = window.convertPoint(toScreen: event.locationInWindow)
-        dragStartFrame = window.frame
+        dragStartFrame = controller.imageFrame
         controller.syncChrome()
         updateCursor(for: local)
     }
@@ -352,7 +358,7 @@ private final class PinHUDContainerView: NSView {
         let dy = current.y - dragStartScreenPt.y
         didMovePin = didMovePin || hypot(dx, dy) >= 4
         if resizeEdges.isEmpty {
-            window.setFrameOrigin(CGPoint(x: dragStartFrame.origin.x + dx, y: dragStartFrame.origin.y + dy))
+            controller.setImageFrame(dragStartFrame.offsetBy(dx: dx, dy: dy), display: false)
         } else {
             controller.dragEdgeResize(edges: resizeEdges, startFrame: dragStartFrame, dx: dx, dy: dy)
         }

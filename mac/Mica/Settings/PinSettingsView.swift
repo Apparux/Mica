@@ -8,7 +8,8 @@ final class PinSettingsView: SettingsPage {
     private let pins = PinConfig.shared
     private let shelf = ShelfConfig.shared
     private lazy var top = option(title("G_PIN_TOP"), action: #selector(toggleTop))
-    private lazy var frameOption = option(title("G_PIN_FRAME"), action: #selector(toggleFrame))
+    private lazy var borderOption = option(title("G_PIN_BORDER"), action: #selector(toggleBorder))
+    private lazy var shadowOption = option(title("G_PIN_SHADOW"), action: #selector(toggleShadow))
     private lazy var shelfEnabled = option(title("G_SHELF_ENABLED"), action: #selector(updateShelf))
     private lazy var shelfAuto = option(title("G_SHELF_AUTO"), action: #selector(updateShelf))
     private let maximum = SettingsSlider(value: 24, minValue: 5, maxValue: 100, target: nil, action: nil)
@@ -17,7 +18,8 @@ final class PinSettingsView: SettingsPage {
     override init() {
         super.init()
         addArrangedSubview(top)
-        addArrangedSubview(frameOption)
+        addArrangedSubview(borderOption)
+        addArrangedSubview(shadowOption)
         separator()
         addArrangedSubview(NSTextField(labelWithString: title("P_SHELF_HEAD")))
         addArrangedSubview(shelfEnabled)
@@ -46,7 +48,8 @@ final class PinSettingsView: SettingsPage {
 
     @objc private func refresh() {
         top.state = pins.pinTop ? .on : .off
-        frameOption.state = pins.pinFrame ? .on : .off
+        borderOption.state = pins.pinBorder ? .on : .off
+        shadowOption.state = pins.pinShadow ? .on : .off
         shelfEnabled.state = shelf.enabled ? .on : .off
         shelfAuto.state = shelf.autoCapture ? .on : .off
         maximum.integerValue = shelf.maximum
@@ -54,7 +57,8 @@ final class PinSettingsView: SettingsPage {
     }
 
     @objc private func toggleTop() { pins.pinTop = top.state == .on }
-    @objc private func toggleFrame() { pins.pinFrame = frameOption.state == .on }
+    @objc private func toggleBorder() { pins.pinBorder = borderOption.state == .on }
+    @objc private func toggleShadow() { pins.pinShadow = shadowOption.state == .on }
     @objc private func updateShelf() {
         shelf.enabled = shelfEnabled.state == .on
         shelf.autoCapture = shelfAuto.state == .on

@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import CoreVideo
 import Foundation
 import ImageIO
@@ -46,6 +47,11 @@ enum MicaSurface {
 
     static func copyToOwnedImg(_ image: CGImage) -> (img: OwnedImg, colorSpace: CGColorSpace)? {
         let space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let img = copyToOwnedImg(image, in: space) else { return nil }
+        return (img, space)
+    }
+
+    static func copyToOwnedImg(_ image: CGImage, in space: CGColorSpace) -> OwnedImg? {
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let result = OwnedImg(width: image.width, height: image.height),
               let context = CGContext(data: result.raw.px, width: image.width, height: image.height,
@@ -53,7 +59,7 @@ enum MicaSurface {
                                       space: space, bitmapInfo: info) else { return nil }
         context.setBlendMode(.copy)
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        return (result, space)
+        return result
     }
 
     static func makeDisplayIOSurface(width: Int, height: Int, colorSpace: CGColorSpace) -> IOSurface? {
@@ -249,6 +255,54 @@ enum MicaSurface {
             pasteboard.clearContents()
             guard pasteboard.writeObjects([item]) else { throw CocoaError(.fileWriteUnknown) }
         }
+    }
+
+    @MainActor static func makePinTextCard(_ text: String, maximumWidth: CGFloat, scale: CGFloat)
+        -> (img: OwnedImg, colorSpace: CGColorSpace, originScale: CGFloat)? {
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byCharWrapping
+        paragraph.lineSpacing = 3
+        let mono = NSFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+        let system = NSFont.systemFont(ofSize: 15)
+        let attributed = NSMutableAttributedString(string: text, attributes: [
+            .font: mono, .paragraphStyle: paragraph,
+            .foregroundColor: NSColor(white: dark ? 0.94 : 0.1, alpha: 1)
+        ])
+        var offset = 0
+        for character in text {
+            let length = character.utf16.count
+            if !character.isASCII {
+                attributed.addAttribute(.font, value: system, range: NSRange(location: offset, length: length))
+            }
+            offset += length
+        }
+
+        let inset: CGFloat = 16
+        let framesetter = CTFramesetterCreateWithAttributedString(attributed)
+        let constraint = CGSize(width: maximumWidth - 2 * inset, height: CGFloat.greatestFiniteMagnitude)
+        let size = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRange(), nil, constraint, nil)
+        let width = min(floor(maximumWidth), max(96, ceil(size.width) + 2 * inset + 1))
+        let height = max(56, ceil(size.height) + 2 * inset + 2)
+        let pixelWidth = Int(ceil(width * scale))
+        let pixelHeight = Int(ceil(height * scale))
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let image = OwnedImg(width: pixelWidth, height: pixelHeight),
+              let context = CGContext(data: image.raw.px, width: pixelWidth, height: pixelHeight,
+                                      bitsPerComponent: 8, bytesPerRow: pixelWidth * 4,
+                                      space: space, bitmapInfo: info) else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        let card = CGRect(x: 0, y: 0, width: width, height: height)
+        context.setFillColor(CGColor(gray: dark ? 0.12 : 0.94, alpha: 1))
+        context.fill(card)
+        context.setFillColor(CGColor(gray: dark ? 0.19 : 1, alpha: 1))
+        context.addPath(CGPath(roundedRect: card, cornerWidth: 10, cornerHeight: 10, transform: nil))
+        context.fillPath()
+        let textPath = CGPath(rect: card.insetBy(dx: inset, dy: inset), transform: nil)
+        let frame = CTFramesetterCreateFrame(framesetter, CFRange(), textPath, nil)
+        CTFrameDraw(frame, context)
+        return (image, space, scale)
     }
 
     @MainActor static func decodePasteboardImage(from pasteboard: NSPasteboard = .general)

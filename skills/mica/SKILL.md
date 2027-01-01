@@ -136,6 +136,8 @@ Mica.com pin --close <id|all> --json
 
 Note: pinning starts/uses the Mica background window (`--once` keeps the process alive until all pinned windows are closed). `--list --json` includes `"click_through": true|false` per pin.
 
+On macOS, run `mica pin --merge horizontal|vertical|grid --json` to combine pins. If at least two pins are marked for merging, only those pins are included. Otherwise, all visible pins are combined. The originals remain open.
+
 ### Pick a Screen Color
 
 ```powershell

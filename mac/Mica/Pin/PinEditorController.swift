@@ -77,7 +77,7 @@ final class PinToolbarPanel: NSPanel {
         self.editor = editor
         self.colorSpace = pin.colorSpace
         self.originScale = pin.originScale
-        self.savedFrame = pin.panel.frame
+        self.savedFrame = pin.imageFrame
         self.savedZoom = pin.zoom
         let ptW = CGFloat(pin.img.raw.w) / pin.originScale
         let ptH = CGFloat(pin.img.raw.h) / pin.originScale
@@ -164,7 +164,7 @@ final class PinToolbarPanel: NSPanel {
             self.privacyTask = nil
             guard self.canRedact, !self.editor.isEditingText else { return }
             let key = self.editor.applyPrivacy(masks)
-            self.manager?.showToast?(key, pin.panel.frame)
+            self.manager?.showToast?(key, pin.imageFrame)
         }
     }
 
@@ -181,7 +181,7 @@ final class PinToolbarPanel: NSPanel {
             self?.pin?.syncLiveText()
             self?.restoreFocus()
         }
-        panel.show(editor.exportOwnedImage(), space: colorSpace, beside: pin.panel.frame,
+        panel.show(editor.exportOwnedImage(), space: colorSpace, beside: pin.imageFrame,
                    pasteboard: manager?.pasteboard ?? .general, direct: false)
     }
 
@@ -234,13 +234,13 @@ final class PinToolbarPanel: NSPanel {
 
     @objc private func pinDidMoveOrChangeScreen(_ note: Notification) {
         guard !isTornDown, let pin, !pin.isClosed else { return }
-        savedFrame = pin.panel.frame
+        savedFrame = pin.imageFrame
         repositionToolbar()
     }
 
     func repositionToolbar(safeTopOverride: CGFloat? = nil) {
         guard !isTornDown else { return }
-        let pinFrame = pin?.panel.frame ?? savedFrame
+        let pinFrame = pin?.imageFrame ?? savedFrame
         let screens = NSScreen.screens
         let center = CGPoint(x: pinFrame.midX, y: pinFrame.midY)
         guard let screen = DisplayGeometry.screenUnderPoint(center, in: screens) else { return }
@@ -478,7 +478,7 @@ final class PinToolbarPanel: NSPanel {
     }
 
     func pinWillClose(preservingEdits: Bool) {
-        if let pin { savedFrame = pin.panel.frame }
+        if let pin { savedFrame = pin.imageFrame }
         if preservingEdits, !isModalActive, let image = editor.exportEditsOnClose() {
             finishWriteBack(image, hudKey: nil)
         }
