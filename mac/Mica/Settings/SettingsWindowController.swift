@@ -11,6 +11,8 @@ class SettingsButton: NSButton {
 }
 
 class SwatchView: NSView {
+    deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
+
     final class Item: NSAccessibilityElement {
         private let press: () -> Void
         private weak var host: NSView?
@@ -101,6 +103,20 @@ final class SettingsWindow: NSWindow {
 final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
     static let sidebarWidth: CGFloat = 180
 
+    private final class SidebarBackground: NSVisualEffectView {
+        deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
+    }
+
+    private final class SidebarCell: NSTableCellView {
+        override func layout() {
+            super.layout()
+            imageView?.frame = NSRect(x: 0, y: floor(bounds.midY) - 8, width: 16, height: 16)
+            guard let label = textField else { return }
+            let height = ceil(label.intrinsicContentSize.height)
+            label.frame = NSRect(x: 20, y: floor(bounds.midY - height / 2), width: max(0, bounds.width - 22), height: height)
+        }
+    }
+
     private final class Sidebar: NSTableView {
         override var canBecomeKeyView: Bool { !isHiddenOrHasHiddenAncestor }
         override func keyDown(with event: NSEvent) {
@@ -138,19 +154,19 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             return text == "控制" ? L10n.tr("SHORTCUTS_TITLE").replacingOccurrences(of: "Mica ", with: "") : text
         }
 
-        var icon: String {
+        @MainActor func icon(scale: CGFloat) -> NSImage {
             switch self {
-            case .general: return "gearshape"
-            case .capture: return "viewfinder"
-            case .annotation: return "pencil.tip"
-            case .toolbar: return "rectangle.topthird.inset.filled"
-            case .beautify: return "wand.and.stars"
-            case .pin: return "pin"
-            case .ocr: return "text.viewfinder"
-            case .record: return "record.circle"
-            case .hotkeys: return "keyboard"
-            case .translate: return "character.book.closed"
-            case .agent: return "terminal"
+            case .annotation: return ToolbarItem.pen.image(scale: scale)
+            case .beautify: return ToolbarItem.beautify.image(scale: scale)
+            case .pin: return ToolbarItem.pin.image(scale: scale)
+            case .ocr: return ToolbarItem.ocr.image(scale: scale)
+            case .record: return ToolbarItem.rec.image(scale: scale)
+            case .translate: return ToolbarItem.translatePicture.image(scale: scale)
+            case .general: return NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)!
+            case .capture: return NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: nil)!
+            case .toolbar: return NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: nil)!
+            case .hotkeys: return NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)!
+            case .agent: return NSImage(systemSymbolName: "terminal", accessibilityDescription: nil)!
             }
         }
     }
@@ -212,6 +228,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         NotificationCenter.default.removeObserver(self, name: .micaLanguageDidChange, object: nil)
         dismissSheet()
         window?.makeFirstResponder(nil)
+        window?.initialFirstResponder = nil
+        sidebar.nextKeyView = nil
         window?.setAccessibilityCloseButton(nil)
         sidebarBackground.removeFromSuperview()
         closeButton.removeFromSuperview()
@@ -254,7 +272,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }()
 
     private lazy var sidebarBackground: NSVisualEffectView = {
-        let background = NSVisualEffectView()
+        let background = SidebarBackground()
         background.material = .sidebar
         background.state = .active
         background.blendingMode = .withinWindow
@@ -280,25 +298,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let destination = Tab.allCases[row]
-        let cell = NSTableCellView()
-        let icon = NSImageView(image: NSImage(systemSymbolName: destination.icon, accessibilityDescription: nil)!)
-        icon.translatesAutoresizingMaskIntoConstraints = false
+        let cell = SidebarCell()
+        let icon = NSImageView(image: destination.icon(scale: tableView.window?.backingScaleFactor ?? 2))
+        icon.imageScaling = .scaleProportionallyDown
         let label = NSTextField(labelWithString: destination.label)
         label.font = .systemFont(ofSize: 12)
-        label.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(icon)
         cell.addSubview(label)
         cell.imageView = icon
         cell.textField = label
         cell.setAccessibilityLabel(destination.label)
-        NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 16),
-            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4),
-            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2)
-        ])
         return cell
     }
 
@@ -392,6 +401,13 @@ class SettingsPage: NSStackView {
         wantsLayer = true
         layer?.cornerRadius = 15
         layer?.masksToBounds = true
+        AccessibilityStyle.observe(self, #selector(refreshContrast))
+    }
+
+    deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
+
+    @objc private func refreshContrast() {
+        for control in focusControls where control is NSButton { control.needsDisplay = true }
     }
 
     override var mouseDownCanMoveWindow: Bool { true }
@@ -448,7 +464,6 @@ class SettingsPage: NSStackView {
     func popup(_ items: [String], selected: Int, action: Selector) -> NSPopUpButton {
         let button = SettingsPopup()
         button.focusRingType = .exterior
-        AccessibilityStyle.redrawOnChange(button)
         button.isBordered = false
         button.alignment = .right
         button.addItems(withTitles: items)
@@ -461,13 +476,12 @@ class SettingsPage: NSStackView {
     func actionButton(_ title: String, action: Selector) -> NSButton {
         let button = ActionButton(title: title, target: self, action: action)
         button.focusRingType = .exterior
-        AccessibilityStyle.redrawOnChange(button)
         button.isBordered = false
         return button
     }
 
     // Keep AppKit's tracking, keyboard and accessibility behavior without caching themed bitmaps.
-    private final class ActionButton: SettingsButton {
+    class ActionButton: SettingsButton {
         override var intrinsicContentSize: NSSize {
             let size = (title as NSString).size(withAttributes: [.font: font!])
             return NSSize(width: ceil(size.width) + 24, height: ceil(size.height) + 8)
@@ -484,7 +498,7 @@ class SettingsPage: NSStackView {
             outline.lineWidth = AccessibilityStyle.increaseContrast ? 2 : 1
             (isHighlighted ? NSColor.controlAccentColor : edge).setStroke()
             outline.stroke()
-            let color = isEnabled ? NSColor.labelColor : NSColor.disabledControlTextColor
+            let color = isEnabled ? (contentTintColor ?? .labelColor) : .disabledControlTextColor
             let attributes: [NSAttributedString.Key: Any] = [.font: font!, .foregroundColor: color]
             let text = title as NSString
             let size = text.size(withAttributes: attributes)
@@ -530,6 +544,11 @@ class SettingsPage: NSStackView {
     }
 
     private final class Checkbox: SettingsButton {
+        override var intrinsicContentSize: NSSize {
+            let size = (title as NSString).size(withAttributes: [.font: font!])
+            return NSSize(width: ceil(size.width) + 20, height: max(18, ceil(size.height)))
+        }
+
         override var focusRingMaskBounds: NSRect { NSRect(x: 1, y: floor(bounds.midY) - 7, width: 14, height: 14) }
         override func drawFocusRingMask() {
             NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 3, yRadius: 3).fill()
@@ -538,7 +557,7 @@ class SettingsPage: NSStackView {
             let box = focusRingMaskBounds
             let shape = NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3)
             if state == .on {
-                NSColor.controlAccentColor.setFill()
+                (isEnabled ? NSColor.controlAccentColor : .disabledControlTextColor).setFill()
                 shape.fill()
                 let check = NSBezierPath()
                 check.lineWidth = 1.7
@@ -560,15 +579,15 @@ class SettingsPage: NSStackView {
                 shape.fill()
             }
             let origin = CGPoint(x: 20, y: floor(bounds.midY) - 8)
-            (title as NSString).draw(at: origin, withAttributes: [.font: font!, .foregroundColor: NSColor.labelColor])
+            let color = isEnabled ? NSColor.labelColor : NSColor.disabledControlTextColor
+            (title as NSString).draw(at: origin, withAttributes: [.font: font!, .foregroundColor: color])
         }
     }
 
-    func option(_ title: String, action: Selector) -> NSButton {
+    func option(_ title: String, action: Selector?) -> NSButton {
         let button = Checkbox(checkboxWithTitle: title, target: self, action: action)
         button.focusRingType = .exterior
         button.setAccessibilityLabel(title)
-        AccessibilityStyle.redrawOnChange(button)
         return button
     }
 

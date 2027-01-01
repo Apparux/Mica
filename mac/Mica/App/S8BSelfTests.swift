@@ -1484,4 +1484,89 @@ private func checkPicturePixels() throws {
     try await checkS8B3()
     if desktop { try await checkS8BDesktop(suite: suite) }
 }
+
+@MainActor func measureS8Round() async throws {
+    try await checkS7MockUpdateForMeasure()
+    let service = TranslateService(id:18, kind:.index, name:"Index", endpoint:"https://index-translate.bilibili.com/v1/chat/completions",
+                                   model:"Index-Translate-2B", account:"", authHeader:"", optionsJSON:"{}", timeout:3)
+    let reply = Data(#"{"choices":[{"message":{"content":"translated"}}]}"#.utf8)
+    TranslateURLProtocol.configure { _ in .init(status:200,body:reply,redirect:nil,delay:0) }
+    TranslateClient.testProtocolClass = TranslateURLProtocol.self
+    var session: WeakUpdateSession?
+    TranslateClient.observeSession = { session = WeakUpdateSession($0) }
+    defer {
+        TranslateClient.observeSession = nil
+        TranslateClient.testProtocolClass = nil
+    }
+    let translation = await TranslateClient.translate("Hello",service:service,source:"en",target:"zh-CN")
+    try requireAnnotation(translation.text == "translated" && session != nil,"offline translation")
+    try autoreleasepool {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let store = ShelfStore(directory:folder,defaults:AppConfig.shared.defaults,maximum:{ 24 })
+        let image = MicaSurface.makeCGImage(from:OwnedImg(width:96,height:72)!,colorSpace:CGColorSpaceCreateDeviceRGB())!
+        guard let item = store.add(image) else { throw AnnotationFailure(check:"shelf write") }
+        let output = folder.appendingPathComponent("annotated.png")
+        let annotation = ["annotate","--image",item.url.path,"--ops",#"[{"type":"rect","x":3,"y":5,"w":10,"h":9}]"#,
+                          "--out",output.path]
+        for arguments in [annotation, ["monitors"], ["windows"]] {
+            let process = Process()
+            process.executableURL = Bundle.main.executableURL
+            process.arguments = ["--defaults-suite", AppConfig.defaultsSuite!] + arguments + ["--json"]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let json = try JSONSerialization.jsonObject(with: data) as? NSDictionary
+            try requireAnnotation(process.terminationStatus == 0 && json?["ok"] as? Bool == true, "CLI stress \(arguments[0])")
+        }
+        try requireAnnotation(FileManager.default.fileExists(atPath:output.path), "CLI annotation output")
+        store.clear()
+        try requireAnnotation(store.count == 0,"shelf clear")
+        let ruler = EdgeRulerController()
+        ruler.close()
+    }
+    try await Task.sleep(for:.milliseconds(40))
+    try requireAnnotation(session?.value == nil,"translation URLSession retained")
+    print("S8_ROUND settings=11 translation=offline URLSession_released=YES shelf=clear edges=closed CLI=annotate,monitors,windows")
+}
+
+@MainActor func measureS8CPU() async throws {
+    func sample(_ phase: String) async throws {
+        print("PHASE=\(phase) pid=\(getpid())")
+        fflush(stdout)
+        let ack = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async { continuation.resume(returning:readLine()) }
+        }
+        try requireAnnotation(ack == "sampled","M5 handshake")
+    }
+    // Match S7's startup interval before the five-second closed-window idle period.
+    let registrationEnd = ContinuousClock.now + .seconds(15)
+    autoreleasepool {
+        let settings = SettingsWindowController()
+        settings.present(.agent)
+        settings.close()
+    }
+    try await Task.sleep(until: registrationEnd, clock: .continuous)
+    try await Task.sleep(for: .seconds(5))
+    try await sample("CPU_START")
+    try await Task.sleep(for:.seconds(10))
+    try await sample("CPU_END")
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:directory) }
+    let edges = EdgeRulerController()
+    let cross = CrosshairOverlayController(rgb:0xff0000)
+    let store = ShelfStore(directory:directory, defaults:AppConfig.shared.defaults, maximum:{ 24 })
+    let shelf = ShelfPanelController(config:.shared,store:store,isBusy:{false},fullscreen:{false},onPinImage:{ _ in false },onOCRImage:{ _ in })
+    defer { shelf.close(); cross.close(); edges.close() }
+    let image = MicaSurface.makeCGImage(from:OwnedImg(width:128,height:64)!,colorSpace:CGColorSpaceCreateDeviceRGB())!
+    try requireAnnotation(shelf.add(image,reveal:false) && shelf.triggerIsActive,"M5 shelf trigger")
+    try await Task.sleep(for:.seconds(5))
+    let point = NSEvent.mouseLocation
+    try await sample("OVERLAY_START")
+    try await Task.sleep(for:.seconds(10))
+    try await sample("OVERLAY_END")
+    try requireAnnotation(point == NSEvent.mouseLocation && shelf.triggerIsActive,"M5 pointer or trigger changed")
+}
 #endif

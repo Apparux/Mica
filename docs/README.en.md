@@ -45,10 +45,10 @@
 | --- | --- |
 | **📸 Capture &amp; Annotate** | Smart region, window &amp; UI control snapping (including dark-mode panels and wheel nesting); curved arrows, 2× supersampled text, transparent numbered callouts, highlighters, brush mosaic, and full undo / redo |
 | **🎨 Screenshot Beautify** | **10 mesh backdrops**, **7 frame styles** (macOS window, browser, stacked cards, MacBook Pro Space Black / Silver) and 3 padding presets (compact by default), with true 32bpp alpha PNG output |
-| **📌 Pins, Scroll &amp; QR** | Always-on-top image pins (also text on Windows) with **in-place annotation / 90° rotation / flips / click-through**, manual or automatic long-scroll stitching and QR decoding; the top-edge pin shelf is Windows-only |
-| **🔤 Local OCR &amp; Privacy** | Windows supports PP-OCRv6 and translation. macOS uses Vision OCR and supports privacy masking. |
-| **🎬 Recording &amp; Measurement** | Region **MP4 (H.264)** &amp; delta-compressed **GIF** recording with cursor and click ripples. MP4 supports system audio and mic input. Both platforms have a color picker. The ruler and crosshairs are Windows-only. |
-| **🤖 AI Agent &amp; CLI (Windows only)** | `Mica.com` exposes monitor/window listing, targeted capture, auto-scroll, privacy redaction, batch annotation, recording, headless local OCR with bounding boxes, and clipboard/pin control — plus one-click `PATH` &amp; Skill setup in **Settings → AI Agent** |
+| **📌 Pins, Scroll &amp; QR** | Always-on-top image pins (also text on Windows) with **in-place annotation / 90° rotation / flips / click-through**, manual or automatic long-scroll stitching and QR decoding; both platforms support the top-edge pin shelf |
+| **🔤 Local OCR &amp; Privacy** | Windows supports PP-OCRv6 and translation. macOS uses Vision OCR and supports privacy masking and translation. |
+| **🎬 Recording &amp; Measurement** | Region **MP4 (H.264)** &amp; delta-compressed **GIF** recording with cursor and click ripples. MP4 supports system audio and mic input. Both platforms have a color picker. Both include a screen ruler and crosshairs. |
+| **🤖 AI Agent &amp; CLI** | `Mica.com` and `mica` expose monitor/window listing, targeted capture, auto-scroll, privacy redaction, batch annotation, recording, headless local OCR with bounding boxes, and clipboard/pin control — plus one-click `PATH` &amp; Skill setup in **Settings → AI Agent** |
 
 > The Windows build uses **C11 + x86-64 assembly** and native APIs (DXGI / D3D11 / GDI), with **zero C runtime**. The macOS build uses Swift and AppKit. The UI ships in **8 languages**.
 
@@ -106,7 +106,7 @@ When the macOS release is published, download `Mica-macOS-arm64.dmg` from Releas
 
 Grant **Screen Recording** when macOS prompts during the first capture or recording. Automatic scrolling and window-control snapping need **Accessibility** access. Grant microphone access only when recording microphone audio. Ordinary screenshots do not require Accessibility access.
 
-macOS supports capture, annotation, beautification, desktop pins, QR decoding, long capture, Vision OCR and privacy masking, MP4 / GIF recording, color picking, eight-language preferences and GitHub update notifications. The pin shelf, translation, screen ruler, toolbar customization and AI Agent / CLI are currently Windows-only.
+macOS supports capture, annotation, beautification, desktop pins, QR decoding, long capture, Vision OCR and privacy masking, MP4 / GIF recording, color picking, eight-language preferences and GitHub update notifications. It also includes the pin shelf, translation, a screen ruler, toolbar customization and AI Agent settings. Ad-hoc builds offer manual downloads. Signed builds can verify and install updates.
 
 | macOS shortcut | Action | With a selection | Action |
 | --- | --- | --- | --- |
@@ -133,7 +133,9 @@ See the [macOS guide](mac-guide.md) for installation, permissions and build step
 
 ## 🤖 AI Agent &amp; CLI
 
-**Windows only.**
+**macOS** Install `mica` and the Skill in Settings → AI Agent. Run `mica status --json` to check the app status. See the [CLI guide](agent-cli.md).
+
+**Windows**
 
 `Mica.com` gives scripts and AI coding agents (Claude Code, Cursor, Antigravity, Codex, Grok, etc.) a native JSON CLI with zero Node.js or Python runtime dependency. Open **Settings → AI Agent** for one-click `PATH` &amp; Skill setup, or run:
 

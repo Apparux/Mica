@@ -27,6 +27,7 @@ final class ToolbarSettingsView: SettingsPage, NSTableViewDataSource, NSTableVie
     private var selected: ToolbarItem { items[table.selectedRow] }
     let table: NSTableView = ItemTable()
     let preview = NSStackView()
+    private var previewIcons = [ToolbarItem: NSImage]()
     private lazy var fold = option(title("P_TOOL_FOLD"), action: #selector(toggleFold))
     private lazy var placement = popup([], selected: -1, action: #selector(place))
     private let hint = NSTextField(wrappingLabelWithString: "")
@@ -87,8 +88,10 @@ final class ToolbarSettingsView: SettingsPage, NSTableViewDataSource, NSTableVie
         snapshot = layoutConfig.snapshot()
         fold.state = layoutConfig.fold ? .on : .off
         for view in preview.arrangedSubviews { view.removeFromSuperview() }
+        previewIcons.removeAll(keepingCapacity: true)
         for item in snapshot.main {
             let icon = item.image(scale: window?.backingScaleFactor ?? 2)
+            previewIcons[item] = icon
             let button = NSButton(image: icon, target: self, action: #selector(locate))
             button.isBordered = false
             button.refusesFirstResponder = true
@@ -120,7 +123,7 @@ final class ToolbarSettingsView: SettingsPage, NSTableViewDataSource, NSTableVie
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let item = items[row]
-        let icon = NSImageView(image: item.image(scale: window?.backingScaleFactor ?? 2))
+        let icon = NSImageView(image: previewIcons[item] ?? item.image(scale: window?.backingScaleFactor ?? 2))
         let label = NSTextField(labelWithString: item.title)
         let key = NSTextField(labelWithString: snapshot.shortcut(item))
         let state = NSTextField(labelWithString: placementTitle(item))

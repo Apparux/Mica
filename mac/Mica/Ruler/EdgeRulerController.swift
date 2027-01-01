@@ -30,6 +30,8 @@ final class RulerPanel: NSPanel {
         rebuild()
     }
 
+    deinit { NotificationCenter.default.removeObserver(self) }
+
     @objc private func rebuild() {
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
@@ -51,9 +53,14 @@ final class RulerPanel: NSPanel {
 
     func close() {
         NotificationCenter.default.removeObserver(self)
-        for panel in panels { panel.orderOut(nil) }
+        for panel in panels {
+            panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
+        }
         panels.removeAll()
         DrawQueue.sync { DrawQueue.releaseScratch() }
+        DispatchQueue.main.async { MemoryReclaim.flushDeferred() }
     }
 }
 
@@ -70,6 +77,8 @@ final class EdgeTickView: NSView {
         super.init(frame: CGRect(origin: .zero, size: size))
         AccessibilityStyle.redrawOnChange(self)
     }
+
+    deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
 
     required init?(coder: NSCoder) { fatalError() }
 

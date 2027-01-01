@@ -42,6 +42,8 @@ final class OcrSettingsView: SettingsPage {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit { NotificationCenter.default.removeObserver(self) }
+
     @objc private func refresh() {
         captureOption.state = ocr.captureLiveText ? .on : .off
         pinOption.state = ocr.pinLiveText ? .on : .off

@@ -16,14 +16,14 @@ import AppKit
     private let headerField = NSTextField()
     private let timeoutField = NSTextField()
     let keyField = NSSecureTextField()
-    let clearKey = SettingsButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let optionsText = NSTextView()
+    private(set) lazy var clearKey = option(title("TR_CLEAR_KEY"), action: nil)
+    private let optionsText = NSTextView(usingTextLayoutManager: false)
     private let status = NSTextField(labelWithString: "")
-    private var duplicateButton = NSButton()
-    private var deleteButton = NSButton()
-    private var saveButton = NSButton()
-    private var defaultButton = NSButton()
-    private var testButton = NSButton()
+    private lazy var duplicateButton = actionButton(title("TR_DUPLICATE"), action: #selector(duplicateService))
+    private lazy var deleteButton = actionButton(title("TR_DELETE"), action: #selector(deleteServiceFromButton))
+    private lazy var saveButton = actionButton(title("TR_SAVE"), action: #selector(saveFromButton))
+    private lazy var defaultButton = actionButton(title("TR_DEFAULT"), action: #selector(setDefaultFromButton))
+    private lazy var testButton = actionButton(title("TR_TEST_LABEL"), action: #selector(testServiceFromButton))
     private var testTask: Task<Void, Never>?
     private var testGeneration = 0
 
@@ -56,8 +56,6 @@ import AppKit
 
         let addChat = actionButton(title("TR_ADD_CHAT"), action: #selector(addChatService))
         let addHTTP = actionButton(title("TR_ADD_HTTP"), action: #selector(addHTTPService))
-        duplicateButton = actionButton(title("TR_DUPLICATE"), action: #selector(duplicateService))
-        deleteButton = actionButton(title("TR_DELETE"), action: #selector(deleteServiceFromButton))
         let serviceActions = NSStackView(views: [addChat, addHTTP, duplicateButton, deleteButton])
         serviceActions.alignment = .centerY
         serviceActions.spacing = 4
@@ -87,8 +85,6 @@ import AppKit
         authPopup.widthAnchor.constraint(equalToConstant: 164).isActive = true
         fieldRow("TR_TIMEOUT", timeoutField)
         fieldRow("TR_KEY", keyField)
-        clearKey.title = title("TR_CLEAR_KEY")
-        clearKey.setAccessibilityLabel(clearKey.title)
         addArrangedSubview(clearKey)
         let optionsLabel = NSTextField(labelWithString: title("TR_ADV_OPTIONS"))
         optionsLabel.font = .systemFont(ofSize: 12)
@@ -99,7 +95,7 @@ import AppKit
         optionsText.setAccessibilityLabel(optionsLabel.stringValue)
         let optionsScroll = NSScrollView()
         optionsScroll.hasVerticalScroller = true
-        optionsScroll.borderType = .bezelBorder
+        optionsScroll.borderType = .lineBorder
         optionsScroll.documentView = optionsText
         optionsText.minSize = NSSize(width: 0, height: 74)
         optionsText.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -115,9 +111,6 @@ import AppKit
         testHint.widthAnchor.constraint(equalToConstant: rowWidth - 4).isActive = true
         addArrangedSubview(testHint)
 
-        defaultButton = actionButton(title("TR_DEFAULT"), action: #selector(setDefaultFromButton))
-        testButton = actionButton(title("TR_TEST_LABEL"), action: #selector(testServiceFromButton))
-        saveButton = actionButton(title("TR_SAVE"), action: #selector(saveFromButton))
         let finalActions = NSStackView(views: [defaultButton, testButton, saveButton])
         finalActions.alignment = .centerY
         finalActions.spacing = 8

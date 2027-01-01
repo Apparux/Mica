@@ -3098,7 +3098,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
 @MainActor func runSelfTests(_ app: NSApplication) {
     if let index = args.firstIndex(of: "--self-test") {
         let valid = ["s1a", "s1b", "s1c", "s2a", "s2b", "s2c", "s2d", "s3a", "s3b", "s3c",
-                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2", "s8b3", "s8b", "s8c1", "s8c2"]
+                     "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2", "s8b3", "s8b", "s8c1", "s8c2", "s8c3", "s8c", "s8"]
         guard index + 1 < args.count, valid.contains(args[index + 1]), let suite = AppConfig.defaultsSuite else {
             FileHandle.standardError.write(Data("Usage: Mica --defaults-suite <name> --self-test \(valid.joined(separator: "|"))\n".utf8))
             exit(1)
@@ -3110,7 +3110,7 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
                 print("S4D_SELF_TEST_OK")
                 exit(0)
             }
-            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2", "s8b3", "s8b", "s8c1", "s8c2"].contains(test) {
+            if ["s3b", "s3c", "s4a", "s4b", "s4c", "s4d", "s5a", "s5b", "s5c", "s5", "s6a", "s6b", "s6c", "s6", "s7a", "s7b", "s7c", "s7", "s8a1", "s8a2", "s8a3", "s8a", "s8b1", "s8b2", "s8b3", "s8b", "s8c1", "s8c2", "s8c3", "s8c", "s8"].contains(test) {
                 let desktop = args.contains("--desktop")
                 Task {
                     do {
@@ -3124,6 +3124,17 @@ private final class BackgroundRedrawProbe: NSObject, CALayerDelegate {
                         if test == "s8b" { try await checkS8B(suite: suite, desktop: desktop) }
                         if test == "s8c1" { try await checkS8C1(suite: suite) }
                         if test == "s8c2" { try await checkS8C2(suite: suite) }
+                        if test == "s8c3" { try await checkS8C3() }
+                        if test == "s8c" || test == "s8" {
+                            try await checkS8C1(suite: suite)
+                            try await checkS8C2(suite: suite)
+                            try await checkS8C3()
+                        }
+                        if test == "s8" {
+                            try await checkS8A(suite: suite, desktop: desktop)
+                            try await checkS8B(suite: suite, desktop: desktop)
+                            try checkS7C(suite: suite, desktop: desktop)
+                        }
                         if test == "s7a" { try await checkS7A(suite: suite) }
                         if test == "s7b" { try await checkS7B(suite: suite) }
                         if test == "s7c" { try checkS7C(suite: suite) }

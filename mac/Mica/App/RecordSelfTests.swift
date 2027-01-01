@@ -408,9 +408,18 @@ private func produceRecordGIF(in dir: URL, fps: Int) throws {
     try FileManager.default.removeItem(at: url)
 }
 
-@MainActor private func exerciseRecordSettings() throws {
+@MainActor private func exerciseRecordSettings(allPages: Bool) throws {
     let settings = SettingsWindowController()
     defer { settings.close() }
+    if allPages {
+        settings.translateStore = TranslateStore.shared
+        for tab in SettingsWindowController.Tab.allCases where tab != .record {
+            try autoreleasepool {
+                settings.select(tab)
+                try requireAnnotation(settings.window?.title == tab.label, "settings \(tab)")
+            }
+        }
+    }
     settings.present(.record)
     settings.window?.displayIfNeeded()
     guard let page = settings.window?.contentView as? RecordSettingsView else {
@@ -954,7 +963,7 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
             }
             RecordSessionController.releaseRecordingBuffers()
             if includeSettings {
-                try autoreleasepool { try exerciseRecordSettings() }
+                try autoreleasepool { try exerciseRecordSettings(allPages: args.contains("--measure-s8")) }
                 try await afterSettings?()
             }
             print("ROUND=\(round) mp4=15/30/60 audio=48k pause=PASS ripple=PASS gif=10/15 settings=\(includeSettings ? "PASS" : "SKIP")")

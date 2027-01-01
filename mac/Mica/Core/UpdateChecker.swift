@@ -4,14 +4,29 @@ import Foundation
     static let shared = UpdateConfig()
     private let defaults = AppConfig.shared.defaults
 
+    var autoInstall: Bool {
+        get { defaults.object(forKey: "auto_install") as? Bool ?? true }
+        set {
+            defaults.set(newValue, forKey: "auto_install")
+            if !newValue { NotificationCenter.default.post(name: Self.cancelInstall, object: nil) }
+        }
+    }
+
+    static let cancelInstall = Notification.Name("MicaCancelInstall")
+    static let install = Notification.Name("MicaInstallUpdate")
+
     var autoUpdate: Bool {
         get { defaults.object(forKey: "auto_update") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "auto_update") }
+        set {
+            defaults.set(newValue, forKey: "auto_update")
+            if !newValue { NotificationCenter.default.post(name: Self.cancelInstall, object: nil) }
+        }
     }
 
     var skipUpdate: String {
         get { defaults.string(forKey: "skip_update") ?? "" }
         set {
+            if !newValue.isEmpty { NotificationCenter.default.post(name: Self.cancelInstall, object: nil) }
             let bytes = newValue.utf8.filter(UpdateVersion.tagCharacter).prefix(31)
             defaults.set(String(decoding: bytes, as: UTF8.self), forKey: "skip_update")
         }
@@ -58,12 +73,22 @@ struct UpdateRelease: Equatable {
     let tag: String
     let version: UpdateVersion
     let url: URL
+    let dmg: URL?
+    let checksum: URL?
 
-    init?(tag: String, link: String) {
+    static func allowed(_ url: URL) -> Bool {
+        url.scheme == "https" && url.user == nil && url.password == nil && url.port == nil &&
+            ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"].contains(url.host ?? "")
+    }
+
+    init?(tag: String, link: String, dmg: URL? = nil, checksum: URL? = nil) {
         guard let version = UpdateVersion(tag), link == Self.tagRoot + tag, let url = URL(string: link) else { return nil }
         self.tag = tag
         self.version = version
         self.url = url
+        guard [dmg,checksum].compactMap({ $0 }).allSatisfy(Self.allowed) else { return nil }
+        self.dmg = dmg
+        self.checksum = checksum
     }
 }
 
@@ -79,7 +104,10 @@ enum UpdateState: Equatable {
 struct UpdateChecker {
     static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String
     private struct Entry: Decodable {
-        struct Asset: Decodable { let name: String }
+        struct Asset: Decodable {
+            let name: String
+            let browser_download_url: String?
+        }
         let tag_name: String
         let html_url: String
         let draft: Bool
@@ -87,17 +115,26 @@ struct UpdateChecker {
         let assets: [Asset]?
 
         var release: UpdateRelease? {
-            guard !draft, !prerelease, let value = UpdateRelease(tag: tag_name, link: html_url),
-                  value.version.standard || assets?.contains(where: { $0.name.lowercased().hasSuffix(".dmg") }) == true
-            else { return nil }
+            let filename = "Mica-macOS-arm64.dmg"
+            let image = assets?.first { $0.name == filename }
+            let digest = assets?.first { $0.name == filename + ".sha256" }
+            let dmg = image?.browser_download_url.flatMap { URL(string: $0) }
+            let checksum = digest?.browser_download_url.flatMap { URL(string: $0) }
+            guard !draft, !prerelease, digest == nil || checksum != nil,
+                  let value = UpdateRelease(tag: tag_name, link: html_url, dmg: dmg, checksum: checksum),
+                  value.version.standard || image != nil else { return nil }
             return value
         }
     }
 
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        private(set) var redirect: HTTPURLResponse?
+
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            redirect = response
             completionHandler(nil)
+            task.cancel()
         }
     }
 
@@ -119,17 +156,25 @@ struct UpdateChecker {
         options.urlCredentialStorage = nil
         options.timeoutIntervalForRequest = 8
         options.timeoutIntervalForResource = 12
-        let session = URLSession(configuration: options, delegate: NoRedirect(), delegateQueue: nil)
+        let delegate = NoRedirect()
+        let session = URLSession(configuration: options, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         observeSession?(session)
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.url == request.url else { throw URLError(.badServerResponse) }
-        return (data, http)
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.url == request.url else { throw URLError(.badServerResponse) }
+            return (data, http)
+        } catch {
+            try Task.checkCancellation()
+            guard let redirect = delegate.redirect, redirect.url == request.url else { throw error }
+            return (Data(), redirect)
+        }
     }
 
     func check(current: String = Self.current) async -> UpdateState {
+        guard let installed = UpdateVersion(current) else { return .failed }
         func compare(_ release: UpdateRelease) -> UpdateState {
-            release.version > UpdateVersion(current)! ? .newer(release) : .latest
+            release.version > installed ? .newer(release) : .latest
         }
         do {
             let (data, response) = try await fetch(latest: false)

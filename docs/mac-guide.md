@@ -8,7 +8,7 @@
 
 - `src/shared/` 的算法由 Windows 与 macOS 共用，Release 和 Debug 的 57 项基准已在 Apple Silicon Mac 上核对。
 - macOS 版使用 Swift 5、AppKit 与 Vision，部署目标为 macOS 14+、Apple Silicon。命令行构建使用 Apple Command Line Tools，`mac/Mica.xcodeproj` 与 scheme 仍待安装 `Xcode.app` 后补齐。
-- S1–S8-B 的自动化回归和 DMG 打包脚本已在 macOS 27.3.1 实测。跨 macOS 版本、固定签名、公证和真实应用的人工复核见[开发路线](mac-roadmap.md)。
+- S1–S8-C 的自动化回归和 DMG 打包脚本已在 macOS 27.3.1 实测。跨 macOS 版本、固定签名、公证和真实应用的人工复核见[开发路线](mac-roadmap.md)。
 
 ## 安装与权限
 
@@ -225,7 +225,11 @@ scroll_auto_start(&a, 1, 是否指定横向)
 
 ## 平台相关实现与 Windows 参照
 
-右列是 Windows 版的对应代码，用来查交互细节和边界情况。macOS 已实现贴图架、标尺、边缘刻度、十字线、文本与图片翻译。命令行仍待实现。
+右列是 Windows 版的对应代码，用来查交互细节和边界情况。macOS 已实现贴图架、标尺、边缘刻度、十字线、文本与图片翻译。`App/main.swift` 在初始化 AppKit 之前识别命令。`CLI/` 与其余 12 个功能目录互相隔离，`App/` 调用各模块。终端与菜单栏使用同一可执行文件。Unix socket 位于用户临时目录，权限 0600，服务端验证同 UID，隔离偏好套件使用独立路径。命令行关闭贴图不触发自动入架。
+
+应用内更新只从 GitHub 的 HTTPS 资产地址下载，DMG 上限 32 MiB。临时签名包引导手动下载，固定自签名包核对叶证书指纹，Developer ID 包核对 Apple 签名要求、团队与公证。检查主包和 OCR XPC 后，在原目录暂存新版，待主程序退出再替换，失败时恢复旧包。自动安装需启用检查与安装、无活跃会话且键鼠空闲至少 10 秒。
+
+运行 `bash mac/scripts/package_dmg.sh` 后用 `python3 tools/pack/gen_homebrew_cask.py --check` 生成 `build/mac/mica.rb`。配方绑定该 DMG 的 SHA-256，正式公证前仅用于个人 Tap 评估。终局回归用 `bash mac/scripts/measure_s8.sh`，原始采样与摘要位于 `build/s8-metrics/`。
 
 | 功能 | 参照 |
 | --- | --- |

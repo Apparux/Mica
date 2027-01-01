@@ -298,7 +298,7 @@ import MicaOCRProtocol
     try await checkDisplayOptions(board)
 }
 
-private final class UpdateURLProtocol: URLProtocol {
+final class UpdateURLProtocol: URLProtocol {
     nonisolated(unsafe) static var respond: (URLRequest) throws -> (Int, [String: String], Data) = { _ in
         throw URLError(.unsupportedURL)
     }
@@ -310,6 +310,10 @@ private final class UpdateURLProtocol: URLProtocol {
             let (status, headers, data) = try Self.respond(request)
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                                            headerFields: headers)!
+            if (300..<400).contains(status), let location = headers["Location"], let url = URL(string: location) {
+                client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: url), redirectResponse: response)
+                return
+            }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             if !data.isEmpty { client?.urlProtocol(self, didLoad: data) }
             client?.urlProtocolDidFinishLoading(self)

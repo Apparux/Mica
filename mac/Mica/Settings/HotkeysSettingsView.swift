@@ -4,7 +4,7 @@ final class HotkeysSettingsView: SettingsPage {
     var onRecording: ((Bool) -> Void)?
     var conflict: ((HotkeyAction) -> Bool)?
     private var fields = [HotkeyRecorderControl]()
-    private lazy var fullscreen = SettingsButton(checkboxWithTitle: title("H_FULLSCREEN"), target: self, action: #selector(toggle))
+    private lazy var fullscreen = option(title("H_FULLSCREEN"), action: #selector(toggle))
     private let apps = NSTextField()
     private let hint = NSTextField(labelWithString: "")
 
@@ -13,7 +13,7 @@ final class HotkeysSettingsView: SettingsPage {
         spacing = 8
         let heading = NSTextField(labelWithString: title("P_GLOBAL"))
         heading.font = .boldSystemFont(ofSize: 13)
-        row(heading, SettingsButton(title: title("P_BUILTIN"), target: self, action: #selector(showBuiltIn)))
+        row(heading, actionButton(title("P_BUILTIN"), action: #selector(showBuiltIn)))
         let names = ["H_CAPTURE", "H_COPY", "H_QUICK", "H_DELAY", "H_PICK", "H_OCR", "H_OCRCOPY",
                      "H_PIN", "H_TOGGLE", "H_PIN_THROUGH", "H_RECORD", "H_SHELF_TOGGLE", "H_SHELF_ADD",
                      "TR_TRANSLATE", "TR_CLIPBOARD", "TR_CAPTURE"]

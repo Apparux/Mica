@@ -37,6 +37,7 @@ extension AppDelegate {
 
     func dispatchCli(_ cmd: CliCommand) async throws -> CliReply {
         switch cmd.name {
+        case "update": return try await CliApplication.checkUpdate(host: self)
         case "status": return CliEntry.status(running: true)
         case "start":
             let bindings = try HotkeyAction.allCases.compactMap { action -> (HotkeyAction, String)? in

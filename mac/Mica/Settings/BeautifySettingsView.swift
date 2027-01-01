@@ -124,6 +124,8 @@ final class BeautifySettingsView: SettingsPage {
             AccessibilityStyle.observe(self, #selector(refreshBorder))
         }
 
+        deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
+
         @objc private func refreshBorder() {
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 layer?.borderWidth = AccessibilityStyle.increaseContrast ? 2 : 1

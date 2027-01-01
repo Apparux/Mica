@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-final class HotkeyRecorderControl: SettingsButton {
+final class HotkeyRecorderControl: SettingsPage.ActionButton {
     let onCommit: (HotkeyBinding?) -> Bool
     let warning = NSTextField(labelWithString: "")
     var onRecording: ((Bool) -> Void)?
@@ -10,13 +10,13 @@ final class HotkeyRecorderControl: SettingsButton {
     init(label: String, onCommit: @escaping (HotkeyBinding?) -> Bool) {
         self.onCommit = onCommit
         super.init(frame: .zero)
-        bezelStyle = .rounded
+        isBordered = false
+        focusRingType = .exterior
         setAccessibilityLabel(label)
         toolTip = L10n.tr("MAC_HK_HINT")
         target = self
         action = #selector(record)
         widthAnchor.constraint(equalToConstant: 172).isActive = true
-        AccessibilityStyle.redrawOnChange(self)
         warning.textColor = .systemRed
         warning.font = .boldSystemFont(ofSize: 16)
         warning.alignment = .center
@@ -26,6 +26,11 @@ final class HotkeyRecorderControl: SettingsButton {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        if let monitor { NSEvent.removeMonitor(monitor) }
+    }
 
     func refresh(_ key: String, conflict: Bool = false) {
         title = key.isEmpty ? L10n.tr("SC_UNSET") : key

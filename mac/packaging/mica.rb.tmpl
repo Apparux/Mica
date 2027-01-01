@@ -1,0 +1,25 @@
+cask "mica" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/dark-hxx/Mica/releases/download/v#{version}/Mica-macOS-arm64.dmg"
+  name "Mica"
+  desc "Screen capture, annotation, OCR and recording tool"
+  homepage "https://github.com/dark-hxx/Mica"
+
+  depends_on arch: :arm64
+  depends_on macos: ">= :sonoma"
+
+  app "Mica.app"
+  binary "#{appdir}/Mica.app/Contents/MacOS/Mica", target: "mica"
+
+  zap trash: [
+    "~/Library/Application Support/io.github.dark-hxx.Mica",
+    "~/Library/Caches/io.github.dark-hxx.Mica",
+    "~/Library/Caches/io.github.dark-hxx.Mica.OCRService",
+    "~/Library/HTTPStorages/io.github.dark-hxx.Mica",
+    "~/Library/Preferences/io.github.dark-hxx.Mica.OCRService.plist",
+    "~/Library/Preferences/io.github.dark-hxx.Mica.plist",
+    "~/Library/Saved Application State/io.github.dark-hxx.Mica.savedState",
+  ]
+end

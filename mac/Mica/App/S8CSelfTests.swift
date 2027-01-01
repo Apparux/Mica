@@ -209,4 +209,94 @@ import MicaCore
     try await send(["exit"])
     print("PASS isolated Unix IPC, named pasteboard, pin close without shelf, 6 Skill installs and CLI link")
 }
+
+private struct FixtureVerifier: SignatureVerifier {
+    let installed: UpdateIdentity
+    let candidate: UpdateIdentity
+    func current() -> UpdateIdentity { installed }
+    func verify(_ app: URL, identity: UpdateIdentity) throws {
+        guard identity != .adHoc, candidate == identity else { throw URLError(.noPermissionsToReadFile) }
+    }
+}
+
+@MainActor func checkS8C3() async throws {
+    let base = UpdateRelease.tagRoot + "v99.0.0"
+    let dmg = "https://github.com/dark-hxx/Mica/releases/download/v99.0.0/Mica-macOS-arm64.dmg"
+    let release = UpdateRelease(tag:"v99.0.0",link:base,dmg:URL(string:dmg),checksum:URL(string:dmg+".sha256"))!
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [UpdateURLProtocol.self]
+    defer { UpdateURLProtocol.respond = { _ in throw URLError(.unsupportedURL) } }
+    let checker = UpdateChecker(configuration:config)
+    let entry: [String:Any] = ["tag_name":"v99.0.0","html_url":base,"draft":false,"prerelease":false,
+                              "assets":["",".sha256"].map { ["name":"Mica-macOS-arm64.dmg"+$0,"browser_download_url":dmg+$0] }]
+    let json = try JSONSerialization.data(withJSONObject:[entry])
+    UpdateURLProtocol.respond = { _ in (200,[:],json) }
+    let checked = await checker.check()
+    try requireAnnotation(checked.release == release && UpdateConfig.shared.autoInstall,"release assets and auto_install")
+    try requireAnnotation(await checker.check(current:"invalid") == .failed,"malformed current version")
+    let cli = try await CliApplication.checkUpdate(checker:checker)
+    try requireAnnotation(cli.json.contains("v99.0.0"),"update --json")
+    for bad in ["http://github.com/x","https://github.com.example.com/x","https://a@github.com/x","https://github.com:99/x"] {
+        try requireAnnotation(UpdateRelease(tag:"v99.0.0",link:base,dmg:URL(string:bad)) == nil,"update host \(bad)")
+    }
+    let body = Data("abc".utf8)
+    UpdateURLProtocol.respond = { _ in (200,[:],body) }
+    let response = try await UpdateInstaller.download(release.dmg!,maximum:UpdateInstaller.limit,configuration:config)
+    try UpdateInstaller.verifyChecksum(response,Data("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  file".utf8))
+    do {
+        try UpdateInstaller.verifyChecksum(response,body)
+        throw AnnotationFailure(check:"checksum mismatch accepted")
+    } catch is URLError {}
+    do {
+        _ = try await UpdateInstaller.download(release.dmg!,maximum:2,configuration:config)
+        throw AnnotationFailure(check:"byte limit ignored")
+    } catch is URLError {}
+    let cancelled = Task { try await UpdateInstaller.download(release.dmg!,maximum:10,configuration:config) }
+    cancelled.cancel()
+    if case .success = await cancelled.result { throw AnnotationFailure(check:"download cancellation") }
+
+    let fm = FileManager.default
+    let work = fm.temporaryDirectory.appendingPathComponent("mica-test-\(UUID().uuidString).noindex")
+    defer { try? fm.removeItem(at:work) }
+    for (path, id, binary) in [("", "io.github.dark-hxx.Mica", "Mica"),
+                                ("Contents/XPCServices/io.github.dark-hxx.Mica.OCRService.xpc","io.github.dark-hxx.Mica.OCRService","MicaOCRService")] {
+        let contents = work.appendingPathComponent(path).appendingPathComponent("Contents")
+        try fm.createDirectory(at:contents.appendingPathComponent("MacOS"),withIntermediateDirectories:true)
+        let info = ["CFBundleIdentifier":id,"CFBundleExecutable":binary,"CFBundleShortVersionString":"99.0.0"]
+        try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0).write(to:contents.appendingPathComponent("Info.plist"))
+        try fm.copyItem(at:URL(fileURLWithPath:"/usr/bin/true"),to:contents.appendingPathComponent("MacOS/"+binary))
+    }
+    let fixed = UpdateIdentity.certificate(Data(repeating:1,count:32))
+    let dev = UpdateIdentity.developer("ABCDE12345")
+    for (old,new,accept) in [(UpdateIdentity.adHoc,.adHoc,false),(fixed,fixed,true),(fixed,.certificate(Data()),false),
+                             (dev,dev,true),(dev,.developer("ABCDE99999"),false),(dev,fixed,false)] {
+        let verifier = FixtureVerifier(installed:old,candidate:new)
+        let installer = UpdateInstaller(verifier:verifier)
+        let valid = (try? installer.validate(work,release:release,identity:verifier.current())) != nil
+        try requireAnnotation(valid == accept,"signature tier mismatch")
+        if old == .adHoc {
+            let staged = try await installer.prepare(release)
+            try requireAnnotation(staged == nil,"ad-hoc replacement denied")
+        }
+    }
+    let target = work.appendingPathComponent("target")
+    let original = Data("original".utf8)
+    try original.write(to:target)
+    for fail in [true,false] {
+        let folder = work.appendingPathComponent("stage")
+        let staged = folder.appendingPathComponent("candidate")
+        try fm.createDirectory(at:folder,withIntermediateDirectories:false)
+        try fm.copyItem(at:URL(fileURLWithPath:"/usr/bin/true"),to:staged)
+        let script = UpdateInstaller.replace.replacingOccurrences(of:"/usr/bin/open -g",with:fail ? "/usr/bin/false" : "/usr/bin/true")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath:"/bin/bash")
+        process.arguments = ["-c",script,"test","2147483647",target.path,staged.path,folder.path]
+        try process.run()
+        process.waitUntilExit()
+        let actual = try Data(contentsOf:target)
+        try requireAnnotation((actual == original) == fail && (process.terminationStatus != 0) == fail &&
+                              !fm.fileExists(atPath:target.path+".old") && !fm.fileExists(atPath:folder.path),"handoff rollback")
+    }
+    print("PASS update assets, HTTPS hosts, bounded download, cancellation, SHA-256, three signature tiers and replacement rollback")
+}
 #endif

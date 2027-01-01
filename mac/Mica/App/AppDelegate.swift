@@ -44,6 +44,9 @@ import AppKit
     var s8bMenuCaptureObserver: ((HotkeyAction, Int?) -> Void)?
     static var s8bMenuCaptureSelector: Selector { #selector(menuCapture(_:)) }
 #endif
+    var installation: Task<Void, Never>?
+    var installationGeneration = 0
+    var editingPin: Bool { pins?.pins.contains(where: \.isEditing) == true }
     private(set) var updateCheckTask: Task<Void, Never>?
     private(set) var updateNotice: UpdateNoticePanel?
     private var updateState = UpdateState.idle {
@@ -144,7 +147,7 @@ import AppKit
             return
         }
 
-        if let index = args.firstIndex(where: { ["--measure-s2", "--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6", "--measure-s7"].contains($0) }) {
+        if let index = args.firstIndex(where: { ["--measure-s2", "--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6", "--measure-s7", "--measure-s8"].contains($0) }) {
             guard AppConfig.defaultsSuite != nil, args.indices.contains(index + 1) else {
                 FileHandle.standardError.write(Data("Measurement needs an isolated suite and a mode.\n".utf8))
                 exit(1)
@@ -156,6 +159,21 @@ import AppKit
             }
             Task {
                 do {
+                    if args[index] == "--measure-s8" {
+                        switch args[index + 1] {
+                        case "m3": try await measureS6("record-stress", host:self, afterSettings:measureS8Round)
+                        case "m3-record": try await measureS6("record-only-stress", host:self)
+                        case "m4":
+                            try await measureEditing("latency", pins:nil, capture:{ self.handle(.capture) }, preferences:{ tab in
+                                self.presentSettings(tab)
+                                return self.settings!
+                            })
+                        case "m5": try await measureS8CPU()
+                        default: throw AnnotationFailure(check:"unknown S8 measurement")
+                        }
+                        NSApp.terminate(nil)
+                        return
+                    }
                     if args[index] == "--measure-s7" {
                         switch args[index + 1] {
                         case "m2":
@@ -222,6 +240,8 @@ import AppKit
         }
         #endif
 
+        NotificationCenter.default.addObserver(self, selector: #selector(installUpdate(_:)), name: UpdateConfig.install, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(cancelInstallation), name: UpdateConfig.cancelInstall, object: nil)
         do { try startCliServer() }
         catch { NSLog("Mica IPC: %@", error.localizedDescription) }
         if args.contains("-mica-once") { return }
@@ -236,6 +256,8 @@ import AppKit
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        cancelInstallation()
+        NotificationCenter.default.removeObserver(self)
         cliServer = nil
         updateCheckTask?.cancel()
         updateCheckTask = nil
@@ -412,7 +434,7 @@ import AppKit
         update.isHidden = preferences.isHidden
     }
 
-    private func frontIsFullscreen() -> Bool {
+    func frontIsFullscreen() -> Bool {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                         kCGNullWindowID) as? [NSDictionary] else { return true }
@@ -463,11 +485,14 @@ import AppKit
         guard let release = result.release, UpdateConfig.shared.autoUpdate,
               release.tag != UpdateConfig.shared.skipUpdate else { return }
         updateState = result
+        if release.dmg != nil, UpdateConfig.shared.autoInstall, MacSignatureVerifier.canInstall {
+            scheduleUpdate(release, automatic: true)
+        }
         guard !captureBusy, !fullscreen() else { return }
         showUpdate(release)
     }
 
-    private func showUpdate(_ release: UpdateRelease) {
+    func showUpdate(_ release: UpdateRelease) {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         updateNotice?.close()
         let notice = UpdateNoticePanel(release, on: screen)
@@ -859,7 +884,7 @@ import AppKit
     private func warn(_ keys: [String]) {
         if disabledBeforeRecording != nil { return }
         #if MICA_SELF_TEST
-        if AppConfig.defaultsSuite != nil && args.contains(where: { ["--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6", "--measure-s7"].contains($0) }) {
+        if AppConfig.defaultsSuite != nil && args.contains(where: { ["--measure-s3", "--measure-s4", "--measure-s5", "--measure-s6", "--measure-s7", "--measure-s8"].contains($0) }) {
             FileHandle.standardError.write(Data("Measurement hotkey conflict: \(keys)\n".utf8))
             return
         }

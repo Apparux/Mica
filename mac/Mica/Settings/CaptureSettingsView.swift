@@ -8,9 +8,9 @@ final class CaptureSettingsView: SettingsPage {
 
     let path = PathField()
     private let delays = [1, 2, 3, 5, 10, 15, 30]
-    private lazy var alsoSave = SettingsButton(checkboxWithTitle: title("C_ALSO_SAVE"), target: self, action: #selector(update))
-    private lazy var prefix = SettingsButton(checkboxWithTitle: title("C_APP_NAME"), target: self, action: #selector(update))
-    private lazy var confirm = SettingsButton(checkboxWithTitle: title("C_EXIT_ASK"), target: self, action: #selector(update))
+    private lazy var alsoSave = option(title("C_ALSO_SAVE"), action: #selector(update))
+    private lazy var prefix = option(title("C_APP_NAME"), action: #selector(update))
+    private lazy var confirm = option(title("C_EXIT_ASK"), action: #selector(update))
     private lazy var format = popup([], selected: -1, action: #selector(update))
     private lazy var source = popup(["C_APP_PROGRAM", "C_APP_TITLE"].map(L10n.tr), selected: 0, action: #selector(update))
     private lazy var delay = popup(delays.map { L10n.format("C_DELAY_SEC", $0) }, selected: 0, action: #selector(update))
@@ -22,8 +22,8 @@ final class CaptureSettingsView: SettingsPage {
         let heading = NSTextField(labelWithString: title("C_FILES_GROUP"))
         heading.font = .boldSystemFont(ofSize: 13)
         row(heading)
-        let change = SettingsButton(title: title("C_CHANGE"), target: self, action: #selector(choose))
-        let open = SettingsButton(title: title("G_OPEN_DIR"), target: self, action: #selector(reveal))
+        let change = actionButton(title("C_CHANGE"), action: #selector(choose))
+        let open = actionButton(title("G_OPEN_DIR"), action: #selector(reveal))
         row(NSTextField(labelWithString: title("C_SAVE_DIR")), change, open)
         path.isEditable = false
         path.isSelectable = true
@@ -51,6 +51,8 @@ final class CaptureSettingsView: SettingsPage {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
 
     @objc private func preview() {
         final class Preview: UserDefaults {

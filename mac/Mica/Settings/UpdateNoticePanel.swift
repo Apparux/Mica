@@ -31,7 +31,7 @@ final class UpdateNoticePanel: NSPanel {
         let top = NSStackView(views: [heading, NSView(), dismiss])
         let later = SettingsButton(title: L10n.tr("UPD_LATER_BTN"), target: self, action: #selector(close))
         let skip = SettingsButton(title: L10n.tr("UPD_SKIP_BTN"), target: self, action: #selector(skipVersion))
-        let open = SettingsButton(title: L10n.tr("MAC_DOWNLOAD"), target: self, action: #selector(download))
+        let open = SettingsButton(title: L10n.tr(release.dmg == nil || !MacSignatureVerifier.canInstall ? "MAC_DOWNLOAD" : "U_INSTALL_BTN"), target: self, action: #selector(download))
         let actions = NSStackView(views: [skip, later, open])
         for button in [skip, later, open] { button.setAccessibilityLabel(button.title) }
         let stack = NSStackView(views: [top, versions, actions])
@@ -61,8 +61,8 @@ final class UpdateNoticePanel: NSPanel {
     }
 
     @objc private func download() {
-        NSWorkspace.shared.open(release.url)
         close()
+        NotificationCenter.default.post(name: UpdateConfig.install, object: release)
     }
 
     @objc private func skipVersion() {

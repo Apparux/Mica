@@ -4,17 +4,18 @@ import ServiceManagement
 final class GeneralSettingsView: SettingsPage {
     private let languages = ["auto"] + L10n.languages
     private let themes = ["auto", "light", "dark"]
-    private let login = SettingsButton(checkboxWithTitle: "", target: nil, action: nil)
+    private lazy var login = option("", action: #selector(toggleLogin))
     private let permission = NSTextField(labelWithString: "")
     private let accessibility = NSTextField(labelWithString: "")
     let hint = NSTextField(wrappingLabelWithString: L10n.tr("MAC_AUTOSTART_APPROVAL_HINT"))
-    private let loginSettings = SettingsButton()
+    private lazy var loginSettings = actionButton(L10n.tr("MAC_PERM_OPEN_SETTINGS"), action: #selector(openLogin))
     private lazy var themeMenu = popup(["MAC_THEME_AUTO", "G_THEME_LIGHT", "G_THEME_DARK"].map(L10n.tr),
                                        selected: themes.firstIndex(of: config.theme) ?? 0, action: #selector(changeTheme))
 
     var onCheck: (() -> Void)?
     private var release: UpdateRelease?
     private lazy var automatic = option(L10n.tr("U_AUTO"), action: #selector(toggleAuto))
+    private lazy var install = option(L10n.tr("U_AUTO_INSTALL"), action: #selector(toggleInstall))
     private let updateStatus = NSTextField(labelWithString: "")
     lazy var checkButton = actionButton(L10n.tr("U_CHECK_BTN"), action: #selector(check))
     private lazy var download = actionButton(L10n.tr("MAC_DOWNLOAD"), action: #selector(openDownload))
@@ -33,16 +34,11 @@ final class GeneralSettingsView: SettingsPage {
         row(NSTextField(labelWithString: title("G_LANG")), language)
         row(NSTextField(labelWithString: title("G_THEME")), themeMenu)
         separator()
-        login.target = self
-        login.action = #selector(toggleLogin)
         login.setAccessibilityLabel(L10n.tr("MAC_AUTOSTART"))
         row(NSTextField(labelWithString: L10n.tr("MAC_AUTOSTART")), login)
         hint.textColor = .secondaryLabelColor
         hint.preferredMaxLayoutWidth = rowWidth
         addArrangedSubview(hint)
-        loginSettings.title = L10n.tr("MAC_PERM_OPEN_SETTINGS")
-        loginSettings.target = self
-        loginSettings.action = #selector(openLogin)
         addArrangedSubview(loginSettings)
         separator()
         for (key, label, action) in [("MAC_PERM_TITLE", permission, #selector(openPrivacy)),
@@ -77,6 +73,10 @@ final class GeneralSettingsView: SettingsPage {
         note.preferredMaxLayoutWidth = rowWidth
         automatic.setAccessibilityHelp(note.stringValue)
         row(automatic, checkButton)
+        install.state = MacSignatureVerifier.canInstall && UpdateConfig.shared.autoInstall ? .on : .off
+        install.isEnabled = automatic.state == .on && MacSignatureVerifier.canInstall
+        install.setAccessibilityHelp(L10n.tr("U_AUTO_INSTALL_HINT"))
+        addArrangedSubview(install)
         addArrangedSubview(note)
         updateStatus.setAccessibilityTitleUIElement(heading)
         row(updateStatus, download)
@@ -92,6 +92,7 @@ final class GeneralSettingsView: SettingsPage {
         release = state.release
         checkButton.isEnabled = state != .checking
         download.isHidden = release == nil
+        download.title = L10n.tr(release?.dmg == nil || !MacSignatureVerifier.canInstall ? "MAC_DOWNLOAD" : "U_INSTALL_BTN")
         updateStatus.superview?.isHidden = state == .idle
         switch state {
         case .idle: updateStatus.stringValue = ""
@@ -106,10 +107,16 @@ final class GeneralSettingsView: SettingsPage {
 
     @objc private func openProject() { NSWorkspace.shared.open(URL(string: UpdateRelease.project)!) }
     @objc private func openDownload() {
-        if let release { NSWorkspace.shared.open(release.url) }
+        if let release { NotificationCenter.default.post(name: UpdateConfig.install, object: release) }
     }
 
-    @objc private func toggleAuto() { UpdateConfig.shared.autoUpdate = automatic.state == .on }
+    @objc private func toggleAuto() {
+        UpdateConfig.shared.autoUpdate = automatic.state == .on
+        install.isEnabled = automatic.state == .on && MacSignatureVerifier.canInstall
+    }
+    @objc private func toggleInstall() { UpdateConfig.shared.autoInstall = install.state == .on }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
     @objc private func check() { onCheck?() }
 
     @objc private func changeLanguage(_ sender: NSPopUpButton) {
@@ -161,7 +168,9 @@ final class GeneralSettingsView: SettingsPage {
             toggleLogin()
         }
         automatic.state = .on
-        UpdateConfig.shared.autoUpdate = true
+        install.state = MacSignatureVerifier.canInstall ? .on : .off
+        UpdateConfig.shared.autoInstall = true
+        toggleAuto()
         UpdateConfig.shared.skipUpdate = ""
         themeMenu.selectItem(at: 0)
         config.theme = "auto"

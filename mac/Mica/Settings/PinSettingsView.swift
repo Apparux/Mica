@@ -42,6 +42,8 @@ final class PinSettingsView: SettingsPage {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit { NotificationCenter.default.removeObserver(self) }
+
     @objc private func refresh() {
         top.state = pins.pinTop ? .on : .off
         frameOption.state = pins.pinFrame ? .on : .off

@@ -26,6 +26,8 @@ import MicaCore
         do {
             if command.has("help") || command.name == "help" { return try command.help() }
             switch command.name {
+            case "update" where !command.has("install"):
+                return try await checkUpdate()
             case "version": return CliReply(["version": UpdateChecker.current], text: "Mica \(UpdateChecker.current)")
             case "monitors": return try CliEntry.monitors()
             case "windows": return CliEntry.windowList(command["filter"] ?? "")
