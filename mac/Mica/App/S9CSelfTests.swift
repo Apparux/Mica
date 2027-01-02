@@ -55,4 +55,67 @@ func s9cFixture() throws -> CGImage {
     }
     print("S9C1 composite=\(MicaSurface.calculateHeadroom(decorated)) EDR=parked")
 }
+@MainActor func checkS9C2() async throws {
+    guard #available(macOS 15, *) else { throw CocoaError(.featureUnsupported) }
+    let image = try s9cFixture()
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    try MicaSurface.copyToPasteboard(image, pointSize: CGSize(width: 128, height: 65), to: board)
+    let item = board.pasteboardItems!.first!
+    func decode(_ type: NSPasteboard.PasteboardType) -> CGImage {
+        let source = CGImageSourceCreateWithData(item.data(forType: type)! as CFData, nil)!
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)!
+    }
+    let pq = decode(.png), sdr = decode(.tiff)
+    try requireAnnotation(board.pasteboardItems?.count == 1 && pq.bitsPerComponent == 16 &&
+                          CGColorSpaceUsesITUR_2100TF(pq.colorSpace!) && sdr.bitsPerComponent == 8 &&
+                          MicaSurface.calculateHeadroom(pq) > 3.9, "PQ PNG and SDR TIFF")
+    try requireAnnotation((try? MicaSurface.encodeHDRPNG(sdr)) == nil, "reject fake HDR")
+    let cli = try CliCommand(["capture", "--hdr", "--full"])
+    try requireAnnotation(cli.has("hdr"), "capture override")
+    let delegate = AppDelegate()
+    let manager = delegate.ensurePinManager()
+    let store = PinRecallStore.shared
+    OcrConfig.shared.qrDetect = false
+    OcrConfig.shared.pinLiveText = false
+    store.clear()
+    await store.drain()
+    defer {
+        manager.closeAll(preservingEdits: false)
+        store.finish()
+    }
+    guard let pin = manager.pinFromPasteboard(board, makeKey: false) else { throw AnnotationFailure(check: "HDR pin") }
+    await store.drain()
+    try requireAnnotation(store.diskByteUsage == 8 + 128 * 65 * 8 && store.memoryByteUsage == 0, "linear bytes")
+    let restored: PinRecallImage? = await withCheckedContinuation { continuation in
+        store.adjacent(to: nil, older: true) { continuation.resume(returning: $0) }
+    }
+    try requireAnnotation(restored?.image.hdrCGImage.map(MicaSurface.hasHighlights) == true, "HDR recall")
+    let layer = pin.contentView.imageLayer
+    try requireAnnotation(layer.toneMapMode == .never, "pin EDR enabled")
+    for transform in PinWindowController.Transform.allCases {
+        pin.applyTransform(transform)
+        try requireAnnotation(pin.hdrCGImage?.width == Int(pin.img.raw.w) &&
+                              pin.hdrCGImage.map(MicaSurface.calculateHeadroom) ?? 0 > 2.5, "transform highlights")
+    }
+    pin.beginEditing()
+    guard let editor = pin.editorController else { throw AnnotationFailure(check: "pin editor") }
+    try requireAnnotation(editor.editor.addPrivacyMasks([PrivacyMask(rect: RECT(left: 4, top: 4, right: 24, bottom: 24),
+                                                                   block: 8)]), "mosaic")
+    editor.commitAndWriteBack()
+    try requireAnnotation(pin.hdrCGImage.map(MicaSurface.hasHighlights) == true, "editor highlights")
+    let other = manager.addImage(sdr)!
+    let merged = manager.mergePins(layout: PIN_MERGE_GRID, makeKey: false)!
+    try requireAnnotation(other.hdrCGImage == nil && merged.hdrCGImage.map(MicaSurface.hasHighlights) == true,
+                          "linear merge")
+    manager.closeAll(preservingEdits: false)
+    await store.drain()
+    let fds = await store.descriptors()
+    store.clear()
+    await store.drain()
+    try requireAnnotation(layer.toneMapMode == .automatic && layer.contents == nil &&
+                          !fds.isEmpty && fds.allSatisfy { fcntl($0, F_GETFD) == -1 } &&
+                          store.openTemporaryFiles == 0 && store.diskByteUsage == 0, "EDR and recall cleanup")
+    print("S9C2 PNG=\(pq.bitsPerComponent) PQ peak=\(MicaSurface.calculateHeadroom(pq)) TIFF=\(sdr.bitsPerComponent) transforms=4 editor=1 merge=1 fd=0")
+}
 #endif

@@ -206,7 +206,7 @@ import os
         capturer.warmUpTopologyIfPermitted()
     }
 
-    func startCapture(mode: OverlayMode = .selection, action: AnnotationAction? = nil) {
+    func startCapture(mode: OverlayMode = .selection, action: AnnotationAction? = nil, hdrOutput: Bool? = nil) {
         guard recording == nil, capture == nil, !isQuickCapturing, !isScrollActive else { return }
         prepareTask?.cancel()
         prepareTask = nil
@@ -233,7 +233,7 @@ import os
         capture = Task(priority: .high) {
             do {
                 try await capturer.capture(interval: interval, geometry: geometry, screens: screens, cursor: cursor,
-                                           visiblePinWindowIDs: pinIDs,
+                                           visiblePinWindowIDs: pinIDs, hdrOutput: hdrOutput,
                                            present: session.present, candidates: { candidates in
                     session.updateWindows(candidates, cursor: cursor)
                 })

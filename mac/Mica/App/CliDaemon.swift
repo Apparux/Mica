@@ -16,7 +16,8 @@ extension CliCommand {
         guard scale < 1 else { return image }
         let scaledWidth = max(1, Int(CGFloat(image.width) * scale))
         let scaledHeight = max(1, Int(CGFloat(image.height) * scale))
-        guard let context = CGContext(data: nil, width: scaledWidth, height: scaledHeight, bitsPerComponent: 8, bytesPerRow: 0,
+        guard let context = MicaSurface.extended(image) ? MicaSurface.linearCanvas(scaledWidth, scaledHeight) :
+            CGContext(data: nil, width: scaledWidth, height: scaledHeight, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CocoaError(.fileReadTooLarge) }
         context.interpolationQuality = .high
@@ -149,7 +150,7 @@ extension AppDelegate {
         defer { if cmd.argument != nil { board.releaseGlobally() } }
         if let path = cmd.argument {
             let input = try CliCommand.load(cmd.file(path))
-            let image = try CliCommand.render(input.img, space: input.colorSpace, prefs: nil)
+            let image = try input.img.hdrCGImage ?? CliCommand.render(input.img, space: input.colorSpace, prefs: nil)
             try MicaSurface.copyToPasteboard(image, pointSize: CGSize(width: image.width, height: image.height), to: board)
         }
         guard let pin = manager.pinFromPasteboard(board, beepOnEmpty: false, makeKey: false) else {
@@ -180,7 +181,7 @@ extension AppDelegate {
         if !headless && !cmd.has("wait") {
             if cmd.name == "ocr" { handle(cmd.has("copy") ? .ocrCopy : .ocr); return CliReply() }
             if cmd.name == "pick" { handle(.colorPicker); return CliReply() }
-            if cmd.count("out","temp","clip","pin","privacy","max-width","beautify") == 0 {
+            if cmd.count("out","temp","clip","pin","privacy","max-width","beautify","hdr") == 0 {
                 let delay = try cmd.number("delay",1...60,default:0)
                 if delay > 0 { coordinator.startCountdown(seconds: delay) }
                 if delay == 0 { coordinator.startCapture() }
@@ -218,8 +219,31 @@ extension AppDelegate {
             let result = try await OcrXpcClient.shared.recognize(pixels, space: source.colorSpace)
             let masks = try PrivacyRedactor.detect(pixels, ocr: result.0, wholeLine: cmd.has("privacy-line"))
             pixels = try CliApplication.redact(cmd, image: pixels, masks: masks)
+            if let hdr = source.img.hdrCGImage {
+                guard let canvas = MicaSurface.linearCanvas(hdr.width, hdr.height),
+                      let redacted = MicaSurface.makeCGImage(from: pixels, colorSpace: source.colorSpace)
+                else { throw CocoaError(.fileWriteUnknown) }
+                canvas.draw(hdr, in: CGRect(x: 0, y: 0, width: hdr.width, height: hdr.height))
+                for mask in masks {
+                    var rect = DisplayPx(clip: mask.rect).rect
+                    guard let patch = redacted.cropping(to: rect) else { throw CocoaError(.fileWriteUnknown) }
+                    rect.origin.y = CGFloat(hdr.height) - rect.maxY
+                    canvas.draw(patch, in: rect)
+                }
+                guard let output = canvas.makeImage() else { throw CocoaError(.fileWriteUnknown) }
+                if MicaSurface.hasHighlights(output) { pixels.hdrCGImage = output }
+            }
         }
-        let image = try cmd.scaled(CliCommand.render(pixels, space: source.colorSpace, prefs: cmd.beautify()))
+        let prefs = try cmd.beautify()
+        let rendered: CGImage
+        if let hdr = pixels.hdrCGImage {
+            guard let output = prefs.map({ MicaSurface.beautifyHDR(hdr, prefs: $0, space: source.colorSpace) }) ?? hdr
+            else { throw CocoaError(.fileWriteUnknown) }
+            rendered = output
+        } else {
+            rendered = try CliCommand.render(pixels, space: source.colorSpace, prefs: prefs)
+        }
+        let image = try cmd.scaled(rendered)
         let url = cmd.count("out","temp") > 0 || cmd.count("clip","pin") == 0 ? cmd.destination() : nil
         if let url { try CliCommand.save(image, at: url) }
         if cmd.has("clip") { try MicaSurface.copyToPasteboard(image, pointSize: CGSize(width: image.width,height: image.height), to: cliBoard) }
@@ -249,7 +273,8 @@ extension AppDelegate {
                 guard let output else { return continuation.resume(throwing: failure) }
                 continuation.resume(returning: output)
             }
-            coordinator.startCapture(mode: cmd.name == "pick" ? .colorPicker : .copyOnSelect)
+            coordinator.startCapture(mode: cmd.name == "pick" ? .colorPicker : .copyOnSelect,
+                                     hdrOutput: cmd.has("hdr") || AppConfig.shared.hdrOutput)
             guard coordinator.isOverlayActive else { return session.teardown() }
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(timeout), execute: timer)
         }

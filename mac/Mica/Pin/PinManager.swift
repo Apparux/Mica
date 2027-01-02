@@ -172,8 +172,25 @@ import MicaCore
         var height: Int32 = 0
         guard pin_merge_arrange(&items, count, layout, &width, &height),
               let merged = OwnedImg(width: Int(width), height: Int(height)),
-              withExtendedLifetime(images, { pin_merge_render(merged.raw.px, width, height, items, count) }),
-              let result = addFittedPin(merged, colorSpace: space, originScale: 1, at: point, makeKey: makeKey)
+              withExtendedLifetime(images, { pin_merge_render(merged.raw.px, width, height, items, count) })
+        else { return nil }
+        if sources.contains(where: { $0.hdrCGImage != nil }) {
+            guard let canvas = MicaSurface.linearCanvas(Int(width), Int(height)) else { return nil }
+            canvas.setFillColor(CGColor(gray: 1, alpha: 1))
+            canvas.fill(CGRect(x: 0, y: 0, width: Int(width), height: Int(height)))
+            let ordered = withExtendedLifetime(images) {
+                items.map { item in images.firstIndex { $0.raw.px == item.pixels }! }
+            }
+            for (item, index) in zip(items, ordered) {
+                let pin = sources[index]
+                let rect = CGRect(x: Int(item.offset_x), y: Int(height - item.offset_y - item.h),
+                                  width: Int(item.w), height: Int(item.h))
+                canvas.draw(pin.hdrCGImage ?? pin.baseCGImage, in: rect)
+            }
+            guard let output = canvas.makeImage() else { return nil }
+            merged.hdrCGImage = output
+        }
+        guard let result = addFittedPin(merged, colorSpace: space, originScale: 1, at: point, makeKey: makeKey)
         else { return nil }
         if selected.count >= 2 {
             for pin in selected { pin.includeInMerge = false }

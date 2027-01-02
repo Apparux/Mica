@@ -1054,13 +1054,22 @@ import MicaCore
 
     func exportOwnedImage() -> OwnedImg? {
         guard commitTextEdit() else { return nil }
-        return committedImg.copy()
+        return pictureOutput()
     }
 
     func exportEditsOnClose() -> OwnedImg? {
         if let textEditor, textEditor.hasMarkedText() { textEditor.cancelOperation(nil) }
         guard commitTextEdit(), hasMarks else { return nil }
-        return committedImg.copy()
+        return pictureOutput()
+    }
+
+    private func pictureOutput() -> OwnedImg? {
+        guard let output = committedImg.copy() else { return nil }
+        if isPictureMode, let hdr = baseImg.hdrCGImage {
+            guard let composed = compositeHDR(crop: hdr) else { return nil }
+            if MicaSurface.hasHighlights(composed) { output.hdrCGImage = composed }
+        }
+        return output
     }
 
     func compositeHDR(crop: CGImage) -> CGImage? {

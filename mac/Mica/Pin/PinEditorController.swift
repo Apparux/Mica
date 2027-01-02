@@ -386,7 +386,8 @@ final class PinToolbarPanel: NSPanel {
     func copyAndWriteBack() {
         guard !isTornDown, !isModalActive, !editor.isDrawing, !editor.isEditingText else { return }
         guard let outImg = editor.exportOwnedImage(),
-              let cgImage = MicaSurface.makeCGImage(from: outImg, colorSpace: colorSpace) else {
+              let cgImage = (AppConfig.shared.hdrOutput ? outImg.hdrCGImage : nil) ??
+                MicaSurface.makeCGImage(from: outImg, colorSpace: colorSpace) else {
             NSSound.beep()
             return
         }
@@ -405,7 +406,8 @@ final class PinToolbarPanel: NSPanel {
         guard !isTornDown, !isModalActive, !editor.isDrawing, !editor.isEditingText,
               let saveHandler = manager?.onSave else { return }
         guard let outImg = editor.exportOwnedImage(),
-              let cgImage = MicaSurface.makeCGImage(from: outImg, colorSpace: colorSpace) else {
+              let cgImage = (AppConfig.shared.hdrOutput ? outImg.hdrCGImage : nil) ??
+                MicaSurface.makeCGImage(from: outImg, colorSpace: colorSpace) else {
             NSSound.beep()
             return
         }

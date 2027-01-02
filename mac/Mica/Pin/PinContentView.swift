@@ -138,6 +138,7 @@ private final class PinHUDContainerView: NSView {
         resetPointerState()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        imageLayer.setEDR(false)
         imageLayer.contents = nil
         CATransaction.commit()
     }

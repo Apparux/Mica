@@ -49,6 +49,7 @@ enum MicaSurface {
         let space = extended(image) ? CGColorSpace(name: CGColorSpace.displayP3)! :
             image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard let img = copyToOwnedImg(image, in: space) else { return nil }
+        if hasHighlights(image) { img.hdrCGImage = image }
         return (img, space)
     }
 
@@ -247,15 +248,35 @@ enum MicaSurface {
         }
     }
 
+    static func encodeHDRPNG(_ image: CGImage) throws -> Data {
+        let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard hasHighlights(image), let space = CGColorSpace(name: CGColorSpace.itur_2100_PQ),
+              let pq = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 16,
+                                 bytesPerRow: image.width * 8, space: space, bitmapInfo: info)
+        else { throw CocoaError(.fileWriteUnknown) }
+        pq.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let output = pq.makeImage() else { throw CocoaError(.fileWriteUnknown) }
+        let data = try encoded(output, format: .png)
+        guard data.count > 24, data[24] == 16 else { throw CocoaError(.fileWriteUnknown) }
+        return data
+    }
+
     static func writeImage(_ image: CGImage, format: ImageFormat, to url: URL) throws {
-        try encoded(image, format: format).write(to: url, options: .atomic)
+        if case .png = format, hasHighlights(image) {
+            try encodeHDRPNG(image).write(to: url, options: .atomic)
+            return
+        }
+        guard let sdr = sdrImage(image) else { throw CocoaError(.fileWriteUnknown) }
+        try encoded(sdr, format: format).write(to: url, options: .atomic)
     }
 
     @MainActor static func copyToPasteboard(_ image: CGImage, pointSize: CGSize, to pasteboard: NSPasteboard = .general) throws {
         try autoreleasepool {
             let item = NSPasteboardItem()
-            guard let tiff = NSImage(cgImage: image, size: pointSize).tiffRepresentation,
-                  item.setData(try encoded(image, format: .png), forType: .png),
+            guard let sdr = sdrImage(image) else { throw CocoaError(.fileWriteUnknown) }
+            let png = try hasHighlights(image) ? encodeHDRPNG(image) : encoded(sdr, format: .png)
+            guard let tiff = NSImage(cgImage: sdr, size: pointSize).tiffRepresentation,
+                  item.setData(png, forType: .png),
                   item.setData(tiff, forType: .tiff) else { throw CocoaError(.fileWriteUnknown) }
             pasteboard.clearContents()
             guard pasteboard.writeObjects([item]) else { throw CocoaError(.fileWriteUnknown) }
@@ -397,6 +418,14 @@ enum MicaSurface {
             originScale = snapDisplayScale(CGFloat(outW) / logical.width)
         }
 
+        if #available(macOS 15, *), extended(cgImage) {
+            guard let linear = linearCanvas(outW, outH) else { return nil }
+            orient(linear)
+            let bounds = CGRect(x: 0, y: 0, width: srcW, height: srcH)
+            linear.draw(cgImage, in: bounds)
+            guard let image = linear.makeImage(), let mapped = copyToOwnedImg(image) else { return nil }
+            return (mapped.img, mapped.colorSpace, originScale)
+        }
         guard let result = OwnedImg(width: outW, height: outH) else { return nil }
         memset(result.raw.px, 0xFF, outW * outH * 4)
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
@@ -415,31 +444,34 @@ enum MicaSurface {
         let isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(cgImage.alphaInfo)
         context.setBlendMode(isOpaque ? .copy : .normal)
 
-        switch orientation {
-        case 2:
-            context.translateBy(x: CGFloat(outW), y: 0)
-            context.scaleBy(x: -1, y: 1)
-        case 3:
-            context.translateBy(x: CGFloat(outW), y: CGFloat(outH))
-            context.rotate(by: .pi)
-        case 4:
-            context.translateBy(x: 0, y: CGFloat(outH))
-            context.scaleBy(x: 1, y: -1)
-        case 5:
-            context.translateBy(x: CGFloat(outW), y: CGFloat(outH))
-            context.scaleBy(x: -1, y: 1)
-            context.rotate(by: -.pi / 2)
-        case 6:
-            context.translateBy(x: 0, y: CGFloat(outH))
-            context.rotate(by: -.pi / 2)
-        case 7:
-            context.scaleBy(x: -1, y: 1)
-            context.rotate(by: .pi / 2)
-        case 8:
-            context.translateBy(x: CGFloat(outW), y: 0)
-            context.rotate(by: .pi / 2)
-        default:
-            break
+        orient(context)
+        func orient(_ context: CGContext) {
+            switch orientation {
+            case 2:
+                context.translateBy(x: CGFloat(outW), y: 0)
+                context.scaleBy(x: -1, y: 1)
+            case 3:
+                context.translateBy(x: CGFloat(outW), y: CGFloat(outH))
+                context.rotate(by: .pi)
+            case 4:
+                context.translateBy(x: 0, y: CGFloat(outH))
+                context.scaleBy(x: 1, y: -1)
+            case 5:
+                context.translateBy(x: CGFloat(outW), y: CGFloat(outH))
+                context.scaleBy(x: -1, y: 1)
+                context.rotate(by: -.pi / 2)
+            case 6:
+                context.translateBy(x: 0, y: CGFloat(outH))
+                context.rotate(by: -.pi / 2)
+            case 7:
+                context.scaleBy(x: -1, y: 1)
+                context.rotate(by: .pi / 2)
+            case 8:
+                context.translateBy(x: CGFloat(outW), y: 0)
+                context.rotate(by: .pi / 2)
+            default:
+                break
+            }
         }
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: srcW, height: srcH))
         if !isOpaque {

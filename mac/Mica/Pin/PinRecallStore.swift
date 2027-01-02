@@ -38,6 +38,7 @@ struct PinRecallImage {
         let zoom: Float
         let width: Int
         let height: Int
+        let hdr: Bool
         let pixelBytes: Int
         let byteCount: Int
         var memory: Data?
@@ -56,7 +57,8 @@ struct PinRecallImage {
             self.zoom = zoom
             width = Int(image.raw.w)
             height = Int(image.raw.h)
-            pixelBytes = width * height * 4
+            hdr = image.hdrCGImage != nil
+            pixelBytes = width * height * (hdr ? 8 : 4)
             self.memory = memory
             self.file = file
             byteCount = memory.count
@@ -107,7 +109,7 @@ struct PinRecallImage {
     func record(_ image: OwnedImg, colorSpace: CGColorSpace, frame: CGRect, originScale: CGFloat,
                 zoom: Float, sourceText: String?, group: PinRecallGroup) -> UInt64? {
         guard PinConfig.shared.pinRecall else { return nil }
-        let pixelBytes = Int(image.raw.w) * Int(image.raw.h) * 4
+        let pixelBytes = Int(image.raw.w) * Int(image.raw.h) * (image.hdrCGImage == nil ? 4 : 8)
         let textBytes = sourceText?.utf8.count ?? 0
         let bytes = Self.headerSize + pixelBytes + textBytes
         guard bytes <= Self.memoryLimit else { return nil }
@@ -117,12 +119,22 @@ struct PinRecallImage {
         }
         guard memoryBytes + bytes <= Self.memoryLimit else { return nil }
 
+        let linear: CGContext?
+        if let hdr = image.hdrCGImage {
+            guard let canvas = MicaSurface.linearCanvas(hdr.width, hdr.height) else { return nil }
+            canvas.draw(hdr, in: CGRect(x: 0, y: 0, width: hdr.width, height: hdr.height))
+            linear = canvas
+        } else {
+            linear = nil
+        }
         var data = Data(count: bytes)
         var textLength = (sourceText == nil ? UInt64.max : UInt64(textBytes)).littleEndian
         data.withUnsafeMutableBytes { buffer in
             let destination = buffer.baseAddress!
             memcpy(destination, &textLength, Self.headerSize)
-            memcpy(destination.advanced(by: Self.headerSize), image.raw.px, pixelBytes)
+            withExtendedLifetime(linear) {
+                _ = memcpy(destination.advanced(by: Self.headerSize), linear?.data ?? UnsafeMutableRawPointer(image.raw.px), pixelBytes)
+            }
             if let sourceText, !sourceText.isEmpty {
                 let text = UnsafeMutableBufferPointer<UInt8>(start: destination.advanced(by: Self.headerSize + pixelBytes)
                     .assumingMemoryBound(to: UInt8.self), count: textBytes)
@@ -244,11 +256,24 @@ struct PinRecallImage {
     }
 
     private func makeImage(_ entry: Entry, data: Data, total: Int) -> PinRecallImage? {
-        guard let image = OwnedImg(width: entry.width, height: entry.height) else { return nil }
+        let image: OwnedImg
+        if entry.hdr {
+            guard let canvas = MicaSurface.linearCanvas(entry.width, entry.height) else { return nil }
+            data.copyBytes(to: canvas.data!.assumingMemoryBound(to: UInt8.self),
+                           from: Self.headerSize..<(Self.headerSize + entry.pixelBytes))
+            guard let hdr = canvas.makeImage(),
+                  let mapped = MicaSurface.makeToneMappedOwnedImg(hdr, targetSpace: entry.colorSpace) else { return nil }
+            mapped.hdrCGImage = hdr
+            image = mapped
+        } else {
+            guard let sdr = OwnedImg(width: entry.width, height: entry.height) else { return nil }
+            data.copyBytes(to: UnsafeMutableRawPointer(sdr.raw.px).assumingMemoryBound(to: UInt8.self),
+                           from: Self.headerSize..<(Self.headerSize + entry.pixelBytes))
+            image = sdr
+        }
         let text = data.withUnsafeBytes { bytes -> String? in
             let base = bytes.baseAddress!
             let textLength = UInt64(littleEndian: base.loadUnaligned(as: UInt64.self))
-            memcpy(image.raw.px, base.advanced(by: Self.headerSize), entry.pixelBytes)
             guard textLength != UInt64.max else { return nil }
             let textBytes = base.advanced(by: Self.headerSize + entry.pixelBytes).assumingMemoryBound(to: UInt8.self)
             return String(decoding: UnsafeBufferPointer(start: textBytes, count: Int(textLength)), as: UTF8.self)

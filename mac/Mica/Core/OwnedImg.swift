@@ -1,7 +1,9 @@
+import CoreGraphics
 import MicaCore
 
 final class OwnedImg {
     private(set) var raw = Img()
+    var hdrCGImage: CGImage?
 
     init?(width: Int, height: Int) {
         guard let w = Int32(exactly: width), let h = Int32(exactly: height),

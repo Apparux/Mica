@@ -1402,9 +1402,25 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             guard let image else { throw CocoaError(.fileReadUnknown) }
             return (image, CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
         }
-        if let editor { return try scaled(translatedImage ?? editor.exportImage(), at: editor.scale) }
+        if let editor, let translatedImage { return try scaled(translatedImage, at: editor.scale) }
+        if snapshots.contains(where: { $0.isHDR && $0.quartzFrame.intersects(selection) }) {
+            let scale = editor?.scale ?? DisplayGeometry.scale(for: selection, in: snapshots)
+            guard let crop = MicaSurface.cropSelection(selection, from: snapshots, at: scale) else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            if MicaSurface.hasHighlights(crop.image) {
+                if let editor { return try scaled(editor.compositeHDR(crop: crop.image), at: scale) }
+                guard AnnotationConfig.shared.beautifyEnabled else { return crop }
+                return try scaled(MicaSurface.beautifyHDR(crop.image, prefs: AnnotationConfig.shared.beautifyPrefs,
+                                                           space: CGColorSpace(name: CGColorSpace.displayP3)!), at: scale)
+            }
+        }
+        if let editor { return try scaled(editor.exportImage(), at: editor.scale) }
         guard let crop = MicaSurface.cropSelection(selection, from: snapshots) else { throw CocoaError(.fileReadUnknown) }
-        guard AnnotationConfig.shared.beautifyEnabled else { return crop }
+        guard AnnotationConfig.shared.beautifyEnabled else {
+            guard let sdr = MicaSurface.sdrImage(crop.image) else { throw CocoaError(.fileReadUnknown) }
+            return (sdr, crop.pointSize)
+        }
         guard let base = MicaSurface.copyToOwnedImg(crop.image) else { throw CocoaError(.fileReadUnknown) }
         let image = MicaSurface.applyBeautify(to: base.img, prefs: AnnotationConfig.shared.beautifyPrefs,
                                              colorSpace: base.colorSpace)

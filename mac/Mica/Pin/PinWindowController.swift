@@ -61,6 +61,8 @@ final class PinPanel: NSPanel {
     private(set) var img: OwnedImg
     private(set) var colorSpace: CGColorSpace
     private(set) var originScale: CGFloat
+    var hdrCGImage: CGImage? { img.hdrCGImage }
+    private var exportImage: CGImage { AppConfig.shared.hdrOutput ? hdrCGImage ?? baseCGImage : baseCGImage }
     private(set) var baseCGImage: CGImage
 
     private(set) var zoom: Float
@@ -383,6 +385,13 @@ final class PinPanel: NSPanel {
         contentView.imageLayer.contentsScale = scale
         contentView.borderLayer.contentsScale = scale
 
+        contentView.imageLayer.setEDR(hdrCGImage != nil)
+        if let hdrCGImage {
+            contentView.imageLayer.magnificationFilter = .nearest
+            contentView.imageLayer.minificationFilter = .linear
+            contentView.imageLayer.contents = hdrCGImage
+            return
+        }
         if dstW == iw && dstH == ih {
             if !interactive {
                 freeMips()
@@ -707,6 +716,23 @@ final class PinPanel: NSPanel {
             NSSound.beep()
             return
         }
+        if let hdrCGImage {
+            let width = Int(transformed.raw.w), height = Int(transformed.raw.h)
+            guard let canvas = MicaSurface.linearCanvas(width, height) else { NSSound.beep(); return }
+            canvas.interpolationQuality = .none
+            canvas.translateBy(x: CGFloat(width) / 2, y: CGFloat(height) / 2)
+            switch transform {
+            case .clockwise: canvas.rotate(by: -.pi / 2)
+            case .counterclockwise: canvas.rotate(by: .pi / 2)
+            case .horizontal: canvas.scaleBy(x: -1, y: 1)
+            case .vertical: canvas.scaleBy(x: 1, y: -1)
+            }
+            let size = CGSize(width: hdrCGImage.width, height: hdrCGImage.height)
+            canvas.draw(hdrCGImage, in: CGRect(x: -size.width / 2, y: -size.height / 2,
+                                               width: size.width, height: size.height))
+            guard let output = canvas.makeImage() else { NSSound.beep(); return }
+            transformed.hdrCGImage = output
+        }
         resetLiveText()
         stopWheelAnimation()
         settleWorkItem?.cancel()
@@ -973,7 +999,7 @@ final class PinPanel: NSPanel {
                                height: CGFloat(img.raw.h) / originScale)
         let board = manager?.pasteboard ?? .general
         do {
-            try MicaSurface.copyToPasteboard(baseCGImage, pointSize: pointSize, to: board)
+            try MicaSurface.copyToPasteboard(exportImage, pointSize: pointSize, to: board)
             contentView.flashHUD(L10n.tr("PIN_COPIED"))
         } catch {
             NSSound.beep()
@@ -993,7 +1019,7 @@ final class PinPanel: NSPanel {
         guard !isClosed, !isSaving, let saveHandler = manager?.onSave else { return }
         stopWheelAndSettle()
         isSaving = true
-        let snapshot = baseCGImage
+        let snapshot = exportImage
         let screens = NSScreen.screens
         let quartzCenter: CGPoint
         if !screens.isEmpty {
@@ -1060,7 +1086,7 @@ final class PinPanel: NSPanel {
         settledCGImage = nil
         contentView.imageLayer.contentsGravity = .resizeAspect
         contentView.imageLayer.minificationFilter = .linear
-        contentView.imageLayer.contents = baseCGImage
+        contentView.imageLayer.contents = hdrCGImage ?? baseCGImage
         let frame = CGRect(x: imageFrame.midX.rounded() - 48, y: imageFrame.midY.rounded() - 48,
                            width: 96, height: 96)
         setImageFrame(frame, display: true)

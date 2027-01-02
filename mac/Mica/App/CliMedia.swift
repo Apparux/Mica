@@ -39,6 +39,7 @@ import MicaCore
         let interval = ScreenCapturer.poster.beginInterval("HotkeyToFreeze")
         try await ScreenCapturer().capture(interval: interval, geometry: layout, screens: selected,
                                            cursor: selected.contains(primary) ? primary : first,
+                                           hdrOutput: cmd.name == "capture" && (cmd.has("hdr") || AppConfig.shared.hdrOutput),
                                            present: { snapshots.append($0) }, candidates: { _ in })
         screens = snapshots
     }
