@@ -83,8 +83,7 @@ import Foundation
         case "initialize":
             let version = params["protocolVersion"] as? String ?? ""
             let name = (params["clientInfo"] as? Object)?["name"] as? String ?? ""
-            let clean = name.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
-            client = clean.isEmpty ? "MCP" : String(clean.prefix(40))
+            client = CliConfig.sanitizeMcpClient(name)
             result = ["protocolVersion": Self.versions.contains(version) ? version : Self.versions[0],
                       "capabilities": ["tools": ["listChanged": false]],
                       "serverInfo": ["name": "mica", "version": UpdateChecker.current]]

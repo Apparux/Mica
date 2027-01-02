@@ -40,8 +40,9 @@ extension AppDelegate {
     }
 
     func dispatchCli(_ cmd: CliCommand) async throws -> CliReply {
-        if let client = cmd.mcpClient {
+        if let rawClient = cmd.mcpClient {
             guard CliConfig.mcpEnabled else { throw CliReply.error(.forbidden, "mcp", "MCP disabled") }
+            let client = CliConfig.sanitizeMcpClient(rawClient)
             OcrToastPanel.show("MCP · " + client, near: CGRect(origin: NSEvent.mouseLocation, size: .zero))
         }
         switch cmd.name {

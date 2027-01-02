@@ -1,6 +1,24 @@
 import Foundation
 
 @MainActor enum CliConfig {
+    static func sanitizeMcpClient(_ raw: String) -> String {
+        let controls = CharacterSet.controlCharacters
+        let whitespace = CharacterSet.whitespacesAndNewlines
+        let scalars = raw.unicodeScalars
+        if raw.count <= 40 && !scalars.contains(where: controls.contains) &&
+            scalars.first.map({ !whitespace.contains($0) }) == true &&
+            scalars.last.map({ !whitespace.contains($0) }) == true {
+            return raw
+        }
+        var clean = String()
+        clean.reserveCapacity(min(raw.utf8.count, 40))
+        for scalar in scalars where !controls.contains(scalar) {
+            clean.unicodeScalars.append(scalar)
+        }
+        clean = clean.trimmingCharacters(in: whitespace)
+        return clean.isEmpty ? "MCP" : String(clean.prefix(40))
+    }
+
     static var mcpEnabled: Bool {
         get { AppConfig.shared.defaults.object(forKey: "mcp_enabled") as? Bool ?? true }
         set { AppConfig.shared.defaults.set(newValue, forKey: "mcp_enabled") }

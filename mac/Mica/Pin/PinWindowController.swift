@@ -948,6 +948,8 @@ final class PinPanel: NSPanel {
         releaseZoomSurface()
         settledCGImage = nil
         resetLiveText()
+        expandedState = nil
+        contentView.imageLayer.contentsGravity = .resize
         img = original.img
         colorSpace = original.colorSpace
         originScale = original.originScale

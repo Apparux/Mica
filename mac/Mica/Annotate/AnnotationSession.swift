@@ -1080,19 +1080,19 @@ import MicaCore
         guard let canvas = MicaSurface.linearCanvas(width, height) else { return nil }
         canvas.draw(crop, in: bounds)
         if hasMarks {
-            guard let marks = annotationOverlay(rect, width: width, height: height) else { return nil }
-            canvas.draw(marks, in: bounds)
+            guard annotationOverlay(rect, width: width, height: height, canvas: canvas) else { return nil }
         }
         guard isBeautifyEnabled else { return canvas.makeImage() }
         guard let image = canvas.makeImage() else { return nil }
         return MicaSurface.beautifyHDR(image, prefs: config.beautifyPrefs, space: colorSpace)
     }
 
-    // Recover coverage from the opaque shared rasterizer, even for a white mark on white.
-    // Sampling tools must replace every covered pixel, including flat or clipped highlights.
-    private func annotationOverlay(_ rect: RECT, width: Int, height: Int) -> CGImage? {
+    // Recover the linear RGB operation from the opaque shared rasterizer.
+    // Sampling tools replace every covered pixel, including flat or clipped highlights.
+    @available(macOS 15, *)
+    private func annotationOverlay(_ rect: RECT, width: Int, height: Int, canvas: CGContext) -> Bool {
         guard let black = OwnedImg(width: width, height: height),
-              let white = OwnedImg(width: width, height: height) else { return nil }
+              let white = OwnedImg(width: width, height: height) else { return false }
         let count = width * height
         memset(black.raw.px, 0, count * 4)
         memset(white.raw.px, 255, count * 4)
@@ -1104,16 +1104,12 @@ import MicaCore
                 }
             }
         }
-        for i in 0..<count {
-            let background = Int(white.raw.px[i] & 255) - Int(black.raw.px[i] & 255)
-            let alpha = UInt32(clamping: min(255, 255 - background))
-            black.raw.px[i] = (black.raw.px[i] & 0xffffff) | (alpha << 24)
-        }
         let samplers = history.annotations.filter { $0.raw.tool == T_MOSAIC || $0.raw.tool == T_LENS }
         if !samplers.isEmpty {
-            memset(white.raw.px, 0, count * 4)
+            guard let mask = OwnedImg(width: width, height: height) else { return false }
+            memset(mask.raw.px, 0, count * 4)
             DrawQueue.sync {
-                white.withSurf(ox: rect.left, oy: rect.top) { mask in
+                mask.withSurf(ox: rect.left, oy: rect.top) { mask in
                     for item in samplers {
                         let a = item.raw
                         if a.tool == T_MOSAIC && a.fill == MOSAIC_BRUSH {
@@ -1134,12 +1130,59 @@ import MicaCore
             for y in 0..<height {
                 let offset = (Int(rect.top - canvasRect.top) + y) * Int(canvasRect.right - canvasRect.left)
                     + Int(rect.left - canvasRect.left)
-                for x in 0..<width where white.raw.px[y * width + x] != 0 {
-                    black.raw.px[y * width + x] = committedImg.raw.px[offset + x] | 0xff000000
+                for x in 0..<width where mask.raw.px[y * width + x] != 0 {
+                    let index = y * width + x
+                    let pixel = committedImg.raw.px[offset + x] | 0xff000000
+                    black.raw.px[index] = pixel
+                    white.raw.px[index] = pixel
                 }
             }
         }
-        return MicaSurface.makeCGImage(from: black, colorSpace: colorSpace, alphaInfo: .premultipliedFirst)
+        let linearSpace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+        guard let conversion = CGColorConversionInfo(src: colorSpace, dst: linearSpace) else { return false }
+        let sourceInfo = CGBitmapInfo.byteOrder32Little.union(
+            CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
+        let linearInfo = CGBitmapInfo.byteOrder16Little.union(.floatComponents).union(
+            CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let sourceFormat = CGColorBufferFormat(version: 0, bitmapInfo: sourceInfo, bitsPerComponent: 8,
+                                               bitsPerPixel: 32, bytesPerRow: width * 4)
+        let linearFormat = CGColorBufferFormat(version: 0, bitmapInfo: linearInfo, bitsPerComponent: 16,
+                                               bitsPerPixel: 64, bytesPerRow: width * 8)
+        let stripHeight = min(16, height)
+        var blackLinear = [SIMD4<Float16>](repeating: .zero, count: width * stripHeight)
+        var whiteLinear = [SIMD4<Float16>](repeating: .zero, count: width * stripHeight)
+        canvas.flush()
+        let pixels = canvas.data!.assumingMemoryBound(to: SIMD4<Float16>.self)
+        for row in stride(from: 0, to: height, by: stripHeight) {
+            let rows = min(stripHeight, height - row)
+            let blackConverted = blackLinear.withUnsafeMutableBytes { destination in
+                conversion.convert(width: width, height: rows, to: destination.baseAddress!, format: linearFormat,
+                                   from: UnsafeRawPointer(black.raw.px.advanced(by: row * width)),
+                                   format: sourceFormat, options: nil)
+            }
+            guard blackConverted else { return false }
+            let whiteConverted = whiteLinear.withUnsafeMutableBytes { destination in
+                conversion.convert(width: width, height: rows, to: destination.baseAddress!, format: linearFormat,
+                                   from: UnsafeRawPointer(white.raw.px.advanced(by: row * width)),
+                                   format: sourceFormat, options: nil)
+            }
+            guard whiteConverted else { return false }
+            for index in 0..<(width * rows) {
+                let dark = blackLinear[index]
+                let light = whiteLinear[index]
+                let source = pixels[row * width + index]
+                let redGain = max(0, Float(light.x) - Float(dark.x))
+                let greenGain = max(0, Float(light.y) - Float(dark.y))
+                let blueGain = max(0, Float(light.z) - Float(dark.z))
+                pixels[row * width + index] = SIMD4(
+                    Float16(Float(source.x) * redGain + Float(dark.x)),
+                    Float16(Float(source.y) * greenGain + Float(dark.y)),
+                    Float16(Float(source.z) * blueGain + Float(dark.z)),
+                    source.w)
+            }
+        }
+        canvas.flush()
+        return true
     }
 
     func exportImage() -> CGImage? {

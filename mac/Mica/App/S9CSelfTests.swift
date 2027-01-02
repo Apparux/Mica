@@ -1,6 +1,7 @@
 #if MICA_SELF_TEST
 import AppKit
 import AVFoundation
+import Carbon
 import MicaCore
 
 @available(macOS 15, *)
@@ -56,6 +57,42 @@ func s9cFixture() throws -> CGImage {
     try requireAnnotation(MicaSurface.calculateHeadroom(marked) > 2.5 &&
                           MicaSurface.calculateHeadroom(mark) <= 1.005 &&
                           MicaSurface.calculateHeadroom(decorated) > 2.5, "HDR mark and frame")
+    let yellow = OwnedAnno()
+    yellow.raw.tool = T_MARKER
+    yellow.raw.fill = MARKER_LINE
+    yellow.raw.size = 14
+    yellow.raw.color = 0xffcc00
+    try requireAnnotation(yellow.setPoints([POINT(x: 96, y: 14), POINT(x: 120, y: 14)]), "yellow HDR marker")
+    let blue = OwnedAnno()
+    blue.raw.tool = T_MARKER
+    blue.raw.fill = MARKER_LINE
+    blue.raw.size = 14
+    blue.raw.color = 0x0000ff
+    try requireAnnotation(blue.setPoints([POINT(x: 96, y: 32), POINT(x: 120, y: 32)]), "blue HDR marker")
+    let highlight = OwnedAnno()
+    highlight.raw.tool = T_HIGHLIGHT
+    highlight.raw.size = 4
+    highlight.raw.radius = 4
+    highlight.raw.color = 0xffcc00
+    try requireAnnotation(highlight.setPoints([POINT(x: 96, y: 40), POINT(x: 120, y: 58)]), "HDR highlight")
+    let colorEditor = AnnotationSession(baseImg: mapped.img, colorSpace: mapped.colorSpace, scale: 1,
+                                        annotations: [yellow, blue, highlight], isPictureMode: true)!
+    defer { colorEditor.teardown() }
+    let colored = colorEditor.compositeHDR(crop: image)!
+    let coloredSDR = MicaSurface.copyToOwnedImg(colored)!.img
+    func rgb(_ x: Int, _ y: Int) -> (red: UInt32, green: UInt32, blue: UInt32) {
+        let pixel = coloredSDR.raw.px[y * Int(coloredSDR.raw.w) + x]
+        return ((pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255)
+    }
+    let yellowPixel = rgb(108, 14)
+    let bluePixel = rgb(108, 32)
+    let highlightPixel = rgb(108, 49)
+    try requireAnnotation(yellowPixel.red > 180 && yellowPixel.green > 100 && yellowPixel.blue < 100 &&
+                          bluePixel.blue > bluePixel.red + 60 && bluePixel.blue > bluePixel.green + 60 &&
+                          highlightPixel.red > 180 && highlightPixel.green > 100 && highlightPixel.blue < 180 &&
+                          MicaSurface.calculateHeadroom(colored) > 2.5,
+                          "HDR yellow and blue multiply markers and highlight keep color and peak")
+    print("S9C1 multiply yellow=\(yellowPixel.red),\(yellowPixel.green),\(yellowPixel.blue) blue=\(bluePixel.red),\(bluePixel.green),\(bluePixel.blue) highlight=\(highlightPixel.red),\(highlightPixel.green),\(highlightPixel.blue) peak=\(MicaSurface.calculateHeadroom(colored))")
     let panel = OverlayPanel()
     panel.canvas.show(DisplaySnapshot(displayID: 1, appKitFrame: .zero, quartzFrame: .zero,
                                       safeTopInset: 0, scale: 1, colorSpace: .displayP3, cgImage: image, isHDR: true))
@@ -116,12 +153,39 @@ func s9cFixture() throws -> CGImage {
     guard let editor = pin.editorController else { throw AnnotationFailure(check: "pin editor") }
     try requireAnnotation(editor.editor.addPrivacyMasks([PrivacyMask(rect: RECT(left: 4, top: 4, right: 24, bottom: 24),
                                                                    block: 8)]), "mosaic")
+    let preWritePeak = MicaSurface.calculateHeadroom(editor.editor.compositeHDR(crop: pin.hdrCGImage!)!)
     editor.commitAndWriteBack()
+    print("S9C2 mosaic composedPeak=\(preWritePeak) writtenPeak=\(pin.hdrCGImage.map(MicaSurface.calculateHeadroom) ?? 0)")
     try requireAnnotation(pin.hdrCGImage.map(MicaSurface.hasHighlights) == true, "editor highlights")
     let other = manager.addImage(sdr)!
     let merged = manager.mergePins(layout: PIN_MERGE_GRID, makeKey: false)!
     try requireAnnotation(other.hdrCGImage == nil && merged.hdrCGImage.map(MicaSurface.hasHighlights) == true,
                           "linear merge")
+    let original = MicaSurface.copyToOwnedImg(sdr)!
+    NSApp.activate(ignoringOtherApps: true)
+    let recallPin = manager.addCapturePin(img: original.img, colorSpace: original.colorSpace, originScale: 1,
+                                          frame: CGRect(x: 220, y: 180, width: 128, height: 65), makeKey: true)!
+    await store.drain()
+    try requireAnnotation(recallPin.hdrCGImage == nil && recallPin.recallID != nil, "SDR recall original")
+    let pageHDR = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .option, timestamp: 0,
+                                   windowNumber: recallPin.panel.windowNumber, context: nil, characters: "↑",
+                                   charactersIgnoringModifiers: "↑", isARepeat: false,
+                                   keyCode: UInt16(kVK_UpArrow))!
+    try requireAnnotation(recallPin.handleRecallShortcut(pageHDR), "page from SDR to HDR recall")
+    await store.drain()
+    try requireAnnotation(recallPin.hdrCGImage.map(MicaSurface.hasHighlights) == true &&
+                          recallPin.contentView.imageLayer.toneMapMode == .never, "HDR recall enables EDR")
+    recallPin.toggleThumbnail()
+    try requireAnnotation(recallPin.isCollapsed, "collapse HDR recall thumbnail")
+    recallPin.escape()
+    let restoreLayer = recallPin.contentView.imageLayer
+    try requireAnnotation(!recallPin.isCollapsed && recallPin.hdrCGImage == nil &&
+                          restoreLayer.toneMapMode == .automatic && restoreLayer.contentsGravity == .resize,
+                          "escape restores expanded SDR content and EDR state")
+    if #available(macOS 26, *) {
+        try requireAnnotation(restoreLayer.preferredDynamicRange == .standard, "escape resets pin dynamic range")
+    }
+    print("S9C2 recall SDR→HDR→thumbnail→Escape collapsed=0 HDR=0 toneMap=automatic dynamicRange=standard")
     manager.closeAll(preservingEdits: false)
     await store.drain()
     let fds = await store.descriptors()
@@ -344,6 +408,24 @@ func s9cFixture() throws -> CGImage {
 @MainActor func checkS9C3(desktop: Bool) async throws {
     try await checkRecordingHDR(desktop: desktop)
     try await checkMCP(stress: false, desktop: desktop)
+    let longName = String(repeating: "A", count: 41)
+    try requireAnnotation(CliConfig.sanitizeMcpClient("  Agent\u{0000}\n ") == "Agent" &&
+                          CliConfig.sanitizeMcpClient("") == "MCP" &&
+                          CliConfig.sanitizeMcpClient(longName) == String(repeating: "A", count: 40),
+                          "MCP client control, empty and length sanitization")
+    let host = AppDelegate()
+    defer { OcrToastPanel.dismiss() }
+    for (raw, expected) in [("  Agent\u{0000}\n ", "Agent"), ("", "MCP"),
+                            (longName, String(repeating: "A", count: 40))] {
+        var command = try CliCommand(["status"])
+        command.mcpClient = raw
+        let reply = try await host.dispatchCli(command)
+        let toast = NSApp.windows.first { $0 is OcrToastPanel && $0.isVisible }
+        let label = (toast?.contentView as? NSVisualEffectView)?.subviews.first as? NSTextField
+        try requireAnnotation(reply.code == .success && label?.stringValue == "MCP · " + expected,
+                              "MCP daemon sanitizes client before toast")
+    }
+    print("S9C3 MCP client control=1 empty=1 max_chars=40 dispatch=3")
 }
 
 @MainActor func measureS9Round(host: AppDelegate) async throws {
