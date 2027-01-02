@@ -81,19 +81,9 @@ void install_arp_remove(void)
     FreeLibrary(adv);
 }
 
-int uninstall_main(bool silent)
+static void uninstall_perform(const WCHAR *dir)
 {
-    WCHAR exe[MAX_PATH], dir[MAX_PATH], p[MAX_PATH], q[MAX_PATH];
-    if (!app_exe(exe, MAX_PATH))
-        return EXIT_FAIL;
-    lstrcpyW(dir, exe);
-    WCHAR *sl = wcsrchr(dir, L'\\');
-    if (!sl)
-        return EXIT_FAIL;
-    *sl = 0;
-    if (!silent &&
-        MessageBoxW(NULL, T(UNINST_CONFIRM), T(UNINST_TITLE), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
-        return EXIT_FAIL;
+    WCHAR p[MAX_PATH], q[MAX_PATH];
 
     /* the helper windows first (they could write the settings file again), then the
      * background process and its pins */
@@ -147,9 +137,32 @@ int uninstall_main(bool silent)
         while (FindNextFileW(fh, &fd));
         FindClose(fh);
     }
+}
 
-    if (!silent)
-        MessageBoxW(NULL, T(UNINST_DONE), T(UNINST_TITLE), MB_OK | MB_ICONINFORMATION);
+static void uninstall_perform_cb(void *ctx)
+{
+    uninstall_perform((const WCHAR *)ctx);
+}
+
+int uninstall_main(bool silent)
+{
+    WCHAR exe[MAX_PATH], dir[MAX_PATH];
+    if (!app_exe(exe, MAX_PATH))
+        return EXIT_FAIL;
+    lstrcpyW(dir, exe);
+    WCHAR *sl = wcsrchr(dir, L'\\');
+    if (!sl)
+        return EXIT_FAIL;
+    *sl = 0;
+
+    if (silent) {
+        uninstall_perform(dir);
+    } else {
+        Config cfg;
+        config_load(&cfg);
+        if (!uninstall_ui_run(cfg.theme, dir, uninstall_perform_cb, dir))
+            return EXIT_FAIL;
+    }
 
     /* This exe is still running: let a hidden cmd.exe delete it (and the then empty
      * folder) once we have exited. rmdir without /s never removes a non-empty folder. */

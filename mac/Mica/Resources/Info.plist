@@ -19,8 +19,8 @@
     </array>
     <key>CFBundleExecutable</key><string>Mica</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>2.3.5</string>
-    <key>CFBundleVersion</key><string>2.3.5</string>
+    <key>CFBundleShortVersionString</key><string>2.3.6</string>
+    <key>CFBundleVersion</key><string>2.3.6</string>
     <key>LSEnvironment</key>
     <dict><key>MallocLargeCache</key><string>0</string></dict>
     <key>LSMinimumSystemVersion</key><string>14.0</string>

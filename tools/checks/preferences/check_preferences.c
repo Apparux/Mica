@@ -1,6 +1,7 @@
 /* Exercise the real preferences controls against an isolated INI. The daemon lookup
  * only returns the test receiver, so checks and --preview never touch a user's instance. */
 #include "pref_test.h"
+#include "core/install.h"
 #include <dwmapi.h>
 
 HWND g_test_daemon;
@@ -113,7 +114,7 @@ void pt_render_window(HWND window, const WCHAR *name)
     HGDIOBJ old = SelectObject(dc, bitmap);
     ShowWindow(window, SW_SHOWNOACTIVATE);
     UpdateWindow(window);
-    if (g_pref_alert.conflicts)
+    if (g_pref_alert.standalone)
         SendMessageW(window, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT);
     else
         PrintWindow(window, dc, 2 /* PW_RENDERFULLCONTENT */);
@@ -173,6 +174,98 @@ static void check_hotkey_alert(int theme, const WCHAR *file)
     g_alert_file = NULL;
 }
 
+static int g_uninst_mode;
+static const WCHAR *g_uninst_done_file;
+
+static void mock_uninstall_cb(void *ctx)
+{
+    *(bool *)ctx = true;
+}
+
+static void CALLBACK pt_drive_uninstall_alert(HWND window, UINT message, UINT_PTR id, DWORD time)
+{
+    (void)window;
+    (void)message;
+    (void)time;
+    KillTimer(NULL, id);
+    HWND shown = FindWindowW(UNINSTALL_CLASS, NULL);
+    if (shown && GetWindowThreadProcessId(shown, NULL) != GetCurrentThreadId())
+        shown = NULL;
+    pt_check(shown != NULL, "Uninstall window missing");
+    if (!shown) {
+        PostQuitMessage(0);
+        return;
+    }
+    int state = -1, focus = -1;
+    bool keys = false;
+    RECT card = {0}, btn[2] = {0};
+    uninstall_ui_test_probe(&state, &focus, &keys, &card, btn);
+    if (state == UNINST_ST_BUSY) {
+        SetTimer(NULL, 0, 20, pt_drive_uninstall_alert);
+        return;
+    }
+    if (state == UNINST_ST_DONE) {
+        pt_check(card.bottom > card.top && btn[0].bottom > btn[0].top && btn[1].right == 0 &&
+                 btn[0].top > card.bottom,
+                 "Uninstall done layout invalid");
+        if (g_uninst_done_file) {
+            UpdateWindow(shown);
+            DwmFlush();
+            pt_render_window(shown, g_uninst_done_file);
+        }
+        SendMessageW(shown, WM_KEYDOWN, VK_RETURN, 0);
+        return;
+    }
+    pt_check(state == UNINST_ST_CONFIRM && focus == 1 && card.bottom > card.top &&
+             btn[1].left > 0 && btn[1].right < btn[0].left && btn[0].top > card.bottom,
+             "Uninstall confirm layout or safe default invalid");
+    if (g_alert_file) {
+        UpdateWindow(shown);
+        DwmFlush();
+        pt_render_window(shown, g_alert_file);
+    }
+    if (g_uninst_mode == 2) {
+        SendMessageW(shown, WM_KEYDOWN, VK_TAB, 0);
+        uninstall_ui_test_probe(&state, &focus, &keys, &card, btn);
+        pt_check(keys && focus == 0, "Uninstall confirm Tab focus failed");
+        SendMessageW(shown, WM_KEYDOWN, VK_RETURN, 0);
+        SetTimer(NULL, 0, 20, pt_drive_uninstall_alert);
+    } else {
+        SendMessageW(shown, WM_KEYDOWN, g_uninst_mode == 1 ? VK_ESCAPE : VK_RETURN, 0);
+    }
+}
+
+static void check_uninstall_alerts(int theme, const WCHAR *confirm_file, const WCHAR *done_file)
+{
+    static const WCHAR kDir[] = L"C:\\Users\\demo\\AppData\\Local\\Programs\\Mica";
+    bool ran = false;
+
+    g_uninst_mode = 0;
+    g_alert_file = confirm_file;
+    g_uninst_done_file = NULL;
+    SetTimer(NULL, 0, 50, pt_drive_uninstall_alert);
+    pt_check(!uninstall_ui_run(theme, kDir, mock_uninstall_cb, &ran) && !ran,
+             "Uninstall Enter should default to Cancel");
+
+    g_uninst_mode = 1;
+    g_alert_file = NULL;
+    ran = false;
+    SetTimer(NULL, 0, 30, pt_drive_uninstall_alert);
+    pt_check(!uninstall_ui_run(theme, kDir, mock_uninstall_cb, &ran) && !ran,
+             "Uninstall Esc should cancel");
+
+    g_uninst_mode = 2;
+    g_alert_file = NULL;
+    g_uninst_done_file = done_file;
+    ran = false;
+    SetTimer(NULL, 0, 30, pt_drive_uninstall_alert);
+    pt_check(uninstall_ui_run(theme, kDir, mock_uninstall_cb, &ran) && ran,
+             "Uninstall Tab+Enter should run uninstall and finish on Done");
+
+    g_alert_file = NULL;
+    g_uninst_done_file = NULL;
+}
+
 /* The start-up notice names a taken hotkey once, also over a later save of the preferences. */
 static void check_hotkeys_warned(void)
 {
@@ -204,6 +297,8 @@ static void run_render_mode(HINSTANCE inst)
     g_pref.portable = false;
     for (int theme = THEME_LIGHT; theme <= THEME_DARK; theme++) {
         check_hotkey_alert(theme, theme == THEME_LIGHT ? L"conflict-light.bmp" : L"conflict-dark.bmp");
+        check_uninstall_alerts(theme, theme == THEME_LIGHT ? L"uninstall-confirm-light.bmp" : L"uninstall-confirm-dark.bmp",
+                               theme == THEME_LIGHT ? L"uninstall-done-light.bmp" : L"uninstall-done-dark.bmp");
         config_defaults(&g_pref.cfg);
         g_pref.cfg.theme = theme;
         g_pref.saved = g_pref.cfg;
@@ -316,6 +411,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, WCHAR *cmd, int show)
     check_hotkey_alert(THEME_LIGHT, NULL);
     lang_choose(LG_DE);
     check_hotkey_alert(THEME_DARK, NULL);
+    lang_choose(LG_ZH_CN);
+    check_uninstall_alerts(THEME_LIGHT, NULL, NULL);
+    check_uninstall_alerts(THEME_DARK, NULL, NULL);
+    lang_choose(LG_DE);
+    check_uninstall_alerts(THEME_DARK, NULL, NULL);
+    lang_choose(LG_JA);
+    check_uninstall_alerts(THEME_LIGHT, NULL, NULL);
     lang_choose(LG_ZH_CN);
     WCHAR ini[MAX_PATH], stale[MAX_PATH];
     config_path(ini, COUNTOF(ini));

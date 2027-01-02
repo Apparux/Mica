@@ -37,7 +37,7 @@ set "SRC_TR_SHARED=src\translate\translate.c src\translate\translate_lang.c src\
 set "SRC_TR_GUI=src\translate\translate_ui.c src\translate\translate_picture.c src\translate\translate_picture_ui.c src\translate\translate_layout.c src\translate\line2para.c src\shared\text\para.c src\shared\text\para_style.c"
 set "SRC_SETTINGS=src\settings\settings.c src\settings\settings_commands.c src\settings\settings_style.c src\settings\settings_controls.c src\settings\settings_layout.c src\settings\settings_pages.c"
 set "SRC_SETTINGS=%SRC_SETTINGS% src\settings\settings_palette.c src\settings\settings_toolbar.c src\settings\settings_toolbar_ui.c src\settings\settings_translate.c src\settings\settings_fields.c src\settings\settings_dialogs.c src\settings\settings_workers.c"
-set "SRC_APP_DAEMON=src\app\main.c src\app\daemon_tray.c src\app\daemon_ipc_parse.c src\app\daemon_ipc.c src\app\daemon_capture.c src\app\uninstall.c"
+set "SRC_APP_DAEMON=src\app\main.c src\app\daemon_tray.c src\app\daemon_ipc_parse.c src\app\daemon_ipc.c src\app\daemon_capture.c src\app\uninstall.c src\app\uninstall_ui.c"
 set "SRC_APP_CLI=src\app\cli.c src\app\cli_inspect.c src\app\cli_ops.c src\translate\translate_cli.c"
 set "SRC_APP_SETUP=src\app\setup.c src\net\module_archive.c"
 

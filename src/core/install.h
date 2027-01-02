@@ -36,4 +36,11 @@ void install_arp_remove(void);
 /* setup.c: program file i (0 Mica.exe, 1 Mica.com) unpacked, for the caller to mem_free; NULL on failure */
 uint8_t *setup_file(int i, DWORD *size);
 
+#define UNINSTALL_CLASS L"Mica.uninstall"
+enum { UNINST_ST_CONFIRM = 0, UNINST_ST_BUSY = 1, UNINST_ST_DONE = 2 };
+
 int uninstall_main(bool silent); /* `Mica.exe --uninstall [/S]` */
+bool uninstall_ui_run(int theme, const WCHAR *dir, void (*on_uninstall)(void *ctx), void *ctx);
+#ifdef PREF_TEST
+void uninstall_ui_test_probe(int *state, int *focus, bool *keys, RECT *card, RECT btn[2]);
+#endif

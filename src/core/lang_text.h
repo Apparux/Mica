@@ -1480,6 +1480,12 @@ X(UNINST_DONE,
   "Mica 已卸载。", "Mica 已解除安裝。", "Mica was uninstalled.",
   "Mica をアンインストールしました。", "Mica가 제거되었습니다.", "Mica a été désinstallé.",
   "Mica wurde deinstalliert.", "Mica se ha desinstalado.")
+X(UNINST_BTN, "卸载", "解除安裝", "Uninstall", "アンインストール", "제거",
+  "Désinstaller", "Deinstallieren", "Desinstalar")
+X(UNINST_LOCATION, "安装位置", "安裝位置", "Install location", "インストール先", "설치 위치",
+  "Emplacement", "Installationsort", "Ubicación")
+X(UNINST_REMOVING, "正在卸载...", "正在解除安裝...", "Uninstalling...", "アンインストール中...", "제거 중...",
+  "Désinstallation...", "Deinstallation...", "Desinstalando...")
 
 /* ---- the comments at the top of Mica.ini (config.c) ---- */
 X(INI_1,

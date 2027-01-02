@@ -5,8 +5,8 @@
     <key>CFBundleIdentifier</key><string>io.github.dark-hxx.Mica.OCRService</string>
     <key>CFBundleExecutable</key><string>MicaOCRService</string>
     <key>CFBundlePackageType</key><string>XPC!</string>
-    <key>CFBundleVersion</key><string>2.3.5</string>
-    <key>CFBundleShortVersionString</key><string>2.3.5</string>
+    <key>CFBundleVersion</key><string>2.3.6</string>
+    <key>CFBundleShortVersionString</key><string>2.3.6</string>
     <key>LSEnvironment</key>
     <dict><key>MallocLargeCache</key><string>0</string></dict>
     <key>LSMinimumSystemVersion</key><string>14.0</string>

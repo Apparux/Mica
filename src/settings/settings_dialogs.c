@@ -1,5 +1,6 @@
 /* Secondary dialogs, hover/timed tips, and themed modal alerts for preferences. */
 #include "settings/settings_internal.h"
+#include "ui/ui_chrome.h"
 #include <dwmapi.h>
 #include <limits.h>
 #include <windowsx.h>
@@ -541,20 +542,116 @@ void pref_add_tip(HWND page, int field, const WCHAR *text)
         g_pref.subclass(control, hover_tip_proc, 5, (DWORD_PTR)text);
 }
 
-/* ---- an alert in the same look: the message beside the program's icon, then OK, and Cancel
- * when it asks. Modal to the preferences; returns IDOK or IDCANCEL. ---- */
+/* ---- an alert in Mica's native card + footer look (light, dark, high contrast);
+ * returns IDOK or IDCANCEL. ---- */
 PrefAlertState g_pref_alert;
+
+typedef struct {
+    uint32_t card, footer, sep, line, ink, muted;
+    uint32_t sec_bg, sec_hover, sec_down, sec_bdr, sec_bdr_hot;
+    uint32_t pri_bg, pri_hover, pri_down, pri_bdr, pri_bdr_hot, on_pri;
+    uint32_t focus_ring, sec_focus_ring;
+} AlertColors;
 
 static int alert_dip(HWND h, int value)
 {
     return pref_dip_for(g_pref_alert.dpi ? g_pref_alert.dpi : GetDpiForWindow(h), value);
 }
 
+static HFONT alert_font(UINT dpi, int size, int weight)
+{
+    LOGFONTW lf = {0};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfOutPrecision = OUT_DEFAULT_PRECIS;
+    lf.lfClipPrecision = CLIP_DEFAULT_PRECIS;
+    lf.lfQuality = CLEARTYPE_QUALITY;
+    lf.lfPitchAndFamily = DEFAULT_PITCH;
+    lstrcpynW(lf.lfFaceName, ui_font_face(), LF_FACESIZE);
+    lf.lfHeight = -pref_dip_for(dpi, size);
+    lf.lfWeight = weight;
+    return CreateFontIndirectW(&lf);
+}
+
+static void alert_fonts(PrefPopupFonts *f, UINT dpi)
+{
+    pref_popup_fonts_free(f);
+    f->title = alert_font(dpi, 15, FW_SEMIBOLD);
+    f->heading = alert_font(dpi, 13, FW_SEMIBOLD);
+    f->body = alert_font(dpi, 13, FW_NORMAL);
+    f->strong = alert_font(dpi, 13, FW_MEDIUM);
+    f->small = alert_font(dpi, 12, FW_NORMAL);
+}
+
+static void alert_colors(AlertColors *c)
+{
+    if (g_pref_style.high) {
+        c->card = c->footer = ui_sys_rgb(COLOR_WINDOW);
+        c->ink = c->muted = c->sep = c->line = ui_sys_rgb(COLOR_WINDOWTEXT);
+        c->sec_bg = c->sec_hover = c->sec_down = ui_sys_rgb(COLOR_BTNFACE);
+        c->pri_bg = c->pri_hover = c->pri_down = ui_sys_rgb(COLOR_HIGHLIGHT);
+        c->on_pri = ui_sys_rgb(COLOR_HIGHLIGHTTEXT);
+        c->sec_bdr = c->sec_bdr_hot = c->pri_bdr = c->pri_bdr_hot = c->focus_ring = c->sec_focus_ring = c->ink;
+    } else if (g_pref_style.dark) {
+        c->card = 0x1E293Bu;
+        c->footer = 0x151F30u;
+        c->sep = 0x2B3A52u;
+        c->line = 0x334155u;
+        c->ink = 0xF1F5F9u;
+        c->muted = 0x94A3B8u;
+        c->sec_bg = 0x253348u;
+        c->sec_hover = 0x2E3E56u;
+        c->sec_down = 0x1C283Au;
+        c->sec_bdr = 0x384963u;
+        c->sec_bdr_hot = 0x4B5F7Eu;
+        c->sec_focus_ring = 0x34D399u;
+        c->on_pri = 0xFFFFFFu;
+        c->pri_bg = 0x17A871u;
+        c->pri_hover = 0x1EB97Eu;
+        c->pri_down = 0x138B5Du;
+        c->pri_bdr = 0x24BE84u;
+        c->pri_bdr_hot = 0x34D399u;
+        c->focus_ring = 0x34D399u;
+    } else {
+        c->card = 0xFFFFFFu;
+        c->footer = 0xF8FAFCu;
+        c->sep = 0xE2E8F0u;
+        c->line = 0xCBD5E1u;
+        c->ink = 0x0F172Au;
+        c->muted = 0x64748Bu;
+        c->sec_bg = 0xFFFFFFu;
+        c->sec_hover = 0xF1F5F9u;
+        c->sec_down = 0xE2E8F0u;
+        c->sec_bdr = 0xCBD5E1u;
+        c->sec_bdr_hot = 0x94A3B8u;
+        c->sec_focus_ring = 0x15AC70u;
+        c->on_pri = 0xFFFFFFu;
+        c->pri_bg = 0x15AC70u;
+        c->pri_hover = 0x129863u;
+        c->pri_down = 0x0F8254u;
+        c->pri_bdr = 0x11915Eu;
+        c->pri_bdr_hot = 0x0E7D51u;
+        c->focus_ring = 0x15AC70u;
+    }
+}
+
 static const WCHAR *alert_label(int index)
 {
-    if (g_pref_alert.conflicts)
-        return index ? T(TR_CLOSE) : T(HK_WARN_EDIT);
-    return index ? T(TR_CANCEL) : T(OK_BTN);
+    if (index)
+        return g_pref_alert.cancel_label ? g_pref_alert.cancel_label : T(TR_CANCEL);
+    return g_pref_alert.ok_label ? g_pref_alert.ok_label : T(OK_BTN);
+}
+
+static void alert_apply_chrome(HWND o)
+{
+    AlertColors c;
+    alert_colors(&c);
+    DWORD round = 2; /* DWMWCP_ROUND */
+    bool rounded = SUCCEEDED(DwmSetWindowAttribute(o, 33, &round, sizeof round));
+    g_pref_alert.border = !rounded || g_pref_style.high;
+    BOOL dark = g_pref_style.dark;
+    DwmSetWindowAttribute(o, 20, &dark, sizeof dark);
+    COLORREF bcol = g_pref_style.high ? 0xFFFFFFFF : ui_cref(c.line);
+    DwmSetWindowAttribute(o, 34, &bcol, sizeof bcol);
 }
 
 static void alert_layout(HWND o, UINT dpi, const RECT *suggested)
@@ -565,7 +662,7 @@ static void alert_layout(HWND o, UINT dpi, const RECT *suggested)
         dpi = 96;
     if (g_pref_alert.dpi != dpi) {
         g_pref_alert.dpi = dpi;
-        pref_popup_fonts(&g_pref_alert.fonts, dpi);
+        alert_fonts(&g_pref_alert.fonts, dpi);
     }
 
     MONITORINFO mi = {sizeof mi};
@@ -582,71 +679,112 @@ static void alert_layout(HWND o, UINT dpi, const RECT *suggested)
 
     bool ask = g_pref_alert.ask;
     bool conflicts = g_pref_alert.conflicts != NULL;
-    int pad = alert_dip(o, 24), side = alert_dip(o, 40), gap = alert_dip(o, 16);
-    int bh = alert_dip(o, 32), bgap = alert_dip(o, 10);
+    bool has_title = g_pref_alert.title && g_pref_alert.title[0];
+    int pad_x = alert_dip(o, 20), body_top = alert_dip(o, 20), body_bot = alert_dip(o, 18);
+    int foot_pad_y = alert_dip(o, 12), bh = alert_dip(o, 30), bgap = alert_dip(o, 8);
     int work_w = MAXI(1, work.right - work.left), work_h = MAXI(1, work.bottom - work.top);
-    int width = MINI(alert_dip(o, conflicts ? 444 : 420), MAXI(alert_dip(o, 260), work_w - alert_dip(o, 32)));
+    int button[2] = {alert_dip(o, 68), alert_dip(o, 68)};
+    int title_1w = 0, body_1w = 0;
     HDC dc = GetDC(o);
-    HGDIOBJ old = SelectObject(dc, g_pref_alert.fonts.strong);
-    int button[2] = {0, 0}, need = 2 * pad + (ask ? bgap : 0);
-    for (int i = 0; i <= (int)ask; i++) {
-        RECT t = {0};
-        DrawTextW(dc, alert_label(i), -1, &t, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-        button[i] = MAXI(alert_dip(o, 88), t.right + alert_dip(o, 32));
-        need += button[i];
+    if (dc) {
+        HGDIOBJ old = SelectObject(dc, g_pref_alert.fonts.strong);
+        for (int i = 0; i <= (int)ask; i++) {
+            SelectObject(dc, i == 0 ? g_pref_alert.fonts.strong : g_pref_alert.fonts.body);
+            RECT t = {0};
+            DrawTextW(dc, alert_label(i), -1, &t, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            button[i] = MAXI(alert_dip(o, 68), t.right + alert_dip(o, 28));
+        }
+        if (has_title) {
+            RECT t1 = {0};
+            SelectObject(dc, g_pref_alert.fonts.title);
+            DrawTextW(dc, g_pref_alert.title, -1, &t1, DT_CALCRECT | DT_NOPREFIX);
+            title_1w = t1.right;
+        }
+        RECT b1 = {0};
+        SelectObject(dc, g_pref_alert.fonts.body);
+        DrawTextW(dc, g_pref_alert.text, -1, &b1, DT_CALCRECT | DT_NOPREFIX);
+        body_1w = b1.right;
+        SelectObject(dc, old);
     }
-    if (need > width)
-        width = MINI(need, work_w);
-    RECT body = {0, 0, MAXI(1, width - 2 * pad - side - gap), 0};
-    SelectObject(dc, g_pref_alert.fonts.body);
-    DrawTextW(dc, g_pref_alert.text, -1, &body, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-    SelectObject(dc, old);
-    ReleaseDC(o, dc);
 
-    int heading = conflicts ? alert_dip(o, 28) : 0;
-    int text_h = MAXI(body.bottom, alert_dip(o, 18)), block = MAXI(side, heading + text_h);
-    int height = pad + block + alert_dip(o, 24) + bh + pad;
-    g_pref_alert.icon = (RECT){pad, pad, pad + side, pad + side};
-    int body_top = pad + (conflicts ? heading : (block - text_h) / 2);
-    g_pref_alert.body = (RECT){pad + side + gap, body_top, width - pad, body_top + text_h};
+    int btn_row_w = pad_x * 2 + button[0] + (ask ? bgap + button[1] : 0);
+    int max_w = MAXI(alert_dip(o, 240), work_w - alert_dip(o, 32));
+    int width;
+    if (conflicts) {
+        width = MINI(MAXI(alert_dip(o, 400), btn_row_w), max_w);
+    } else {
+        int want_w = MINI(alert_dip(o, 380), pad_x * 2 + MAXI(title_1w, body_1w));
+        width = MINI(MAXI(alert_dip(o, 308), MAXI(btn_row_w, want_w)), max_w);
+    }
+
+    int text_w = MAXI(1, width - pad_x * 2);
+    int body_y = body_top;
+    RECT body = {0, 0, text_w, alert_dip(o, 18)};
+    g_pref_alert.title_rc = (RECT){0};
+    if (dc) {
+        HGDIOBJ old = SelectObject(dc, g_pref_alert.fonts.body);
+        if (has_title) {
+            RECT tr = {0, 0, text_w, 0};
+            SelectObject(dc, g_pref_alert.fonts.title);
+            DrawTextW(dc, g_pref_alert.title, -1, &tr, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+            int title_h = MAXI(tr.bottom, alert_dip(o, 20));
+            g_pref_alert.title_rc = (RECT){pad_x, body_top, width - pad_x, body_top + title_h};
+            body_y = body_top + title_h + alert_dip(o, 6);
+        }
+        SelectObject(dc, g_pref_alert.fonts.body);
+        DrawTextW(dc, g_pref_alert.text, -1, &body, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+        SelectObject(dc, old);
+        ReleaseDC(o, dc);
+    } else if (has_title) {
+        int title_h = alert_dip(o, 20);
+        g_pref_alert.title_rc = (RECT){pad_x, body_top, width - pad_x, body_top + title_h};
+        body_y = body_top + title_h + alert_dip(o, 6);
+    }
+
+    int text_h = MAXI(body.bottom, alert_dip(o, 18));
+    g_pref_alert.body = (RECT){pad_x, body_y, width - pad_x, body_y + text_h};
+    int content_bottom = g_pref_alert.body.bottom;
     if (conflicts) {
         int count = 0;
         for (int id = 1; id < HK_COUNT; id++)
             count += !!g_pref_alert.conflicts[id][0];
         if (count > 0) {
-            int available = work_h - height - 2 * gap;
-            int row = CLAMPI(available / count, alert_dip(o, 20), alert_dip(o, 40));
-            int start = pad + block + gap;
+            int list_gap = alert_dip(o, 12);
+            int fixed_h = content_bottom + list_gap + body_bot + 1 + foot_pad_y * 2 + bh;
+            int row = CLAMPI((work_h - fixed_h - alert_dip(o, 32)) / count, alert_dip(o, 22), alert_dip(o, 34));
             g_pref_alert.row_height = row;
-            g_pref_alert.list = (RECT){pad, start, width - pad, start + row * count};
-            height += gap + row * count;
+            g_pref_alert.list = (RECT){pad_x, content_bottom + list_gap, width - pad_x,
+                                       content_bottom + list_gap + row * count};
+            content_bottom = g_pref_alert.list.bottom;
         }
     }
-    int top = height - pad - bh, right = width - pad;
+    g_pref_alert.sep_y = content_bottom + body_bot;
+    int btn_y = g_pref_alert.sep_y + 1 + foot_pad_y;
+    int right = width - pad_x;
     for (int i = 0; i <= (int)ask; i++) {
-        g_pref_alert.button[i] = (RECT){right - button[i], top, right, top + bh};
+        g_pref_alert.button[i] = (RECT){right - button[i], btn_y, right, btn_y + bh};
         right -= button[i] + bgap;
     }
+    int height = btn_y + bh + foot_pad_y;
     int x = CLAMPI((anchor.left + anchor.right - width) / 2, work.left, MAXI(work.left, work.right - width));
     int y = CLAMPI((anchor.top + anchor.bottom - height) / 2, work.top, MAXI(work.top, work.bottom - height));
     SetWindowPos(o, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(o, NULL, FALSE);
 }
 
-static void alert_conflicts(HWND window, HDC dc)
+static void alert_conflicts(HWND window, HDC dc, const AlertColors *c)
 {
     RECT list = g_pref_alert.list;
     int inset = alert_dip(window, 12), row_height = g_pref_alert.row_height;
-    pref_px_round(list.left, list.top, list.right, list.bottom, alert_dip(window, 8), g_pref_style.field);
     for (int id = 1; id < HK_COUNT; id++) {
         const WCHAR *key = g_pref_alert.conflicts[id];
         if (!*key)
             continue;
         RECT row = {list.left + inset, list.top, list.right - inset, list.top + row_height};
-        SelectObject(dc, g_pref_alert.fonts.strong);
+        SelectObject(dc, g_pref_alert.fonts.heading);
         SIZE size = {0};
         GetTextExtentPoint32W(dc, key, lstrlenW(key), &size);
-        SetTextColor(dc, g_pref_style.ink);
+        SetTextColor(dc, ui_cref(c->ink));
         DrawTextW(dc, key, -1, &row, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         row.right -= size.cx + inset;
         SelectObject(dc, g_pref_alert.fonts.body);
@@ -670,68 +808,69 @@ static void alert_paint(HWND h, HDC target)
     GetClientRect(h, &r);
     if (r.right <= 0 || r.bottom <= 0)
         return;
-    BITMAPINFO bi = {.bmiHeader = {sizeof(BITMAPINFOHEADER), r.right, -r.bottom, 1, 32, BI_RGB}};
-    DWORD *bits = NULL;
-    HDC dc = CreateCompatibleDC(target);
-    HBITMAP bmp = dc ? CreateDIBSection(target, &bi, DIB_RGB_COLORS, (void **)&bits, NULL, 0) : NULL;
-    if (!bmp) {
-        if (dc)
-            DeleteDC(dc);
+    Img im = {0};
+    if (!img_create(&im, r.right, r.bottom))
         return;
-    }
-    HGDIOBJ old_bmp = SelectObject(dc, bmp), old_font = SelectObject(dc, g_pref_alert.fonts.body);
-    Pix saved = g_pref_style.pix;
-    g_pref_style.pix = (Pix){bits, r.right, r.bottom, 0, 0};
-    COLORREF bg = g_pref_style.card;
-    SetDCBrushColor(dc, bg);
-    FillRect(dc, &r, GetStockObject(DC_BRUSH));
-    int side = g_pref_alert.icon.right - g_pref_alert.icon.left;
-    HICON icon = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, side, side, 0);
-    if (icon) {
-        DrawIconEx(dc, g_pref_alert.icon.left, g_pref_alert.icon.top, icon, side, side, 0, NULL, DI_NORMAL);
-        DestroyIcon(icon);
-    }
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, g_pref_style.ink);
-    RECT body = g_pref_alert.body;
-    if (g_pref_alert.conflicts) {
-        RECT title = {body.left, g_pref_alert.icon.top, body.right, body.top};
-        SelectObject(dc, g_pref_alert.fonts.title);
-        DrawTextW(dc, T(HK_WARN_TITLE), -1, &title, DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(dc, g_pref_alert.fonts.body);
-        SetTextColor(dc, g_pref_style.high ? g_pref_style.ink : g_pref_style.muted);
-    }
-    DrawTextW(dc, g_pref_alert.text, -1, &body, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    Surf s = surf_img(&im, 0, 0);
+    AlertColors c;
+    alert_colors(&c);
+
+    d_fill(&s, (RECT){0, 0, r.right, g_pref_alert.sep_y}, c.card);
+    d_fill(&s, (RECT){0, g_pref_alert.sep_y, r.right, g_pref_alert.sep_y + 1}, c.sep);
+    d_fill(&s, (RECT){0, g_pref_alert.sep_y + 1, r.right, r.bottom}, c.footer);
     if (g_pref_alert.conflicts)
-        alert_conflicts(h, dc);
+        ui_round_box(&s, g_pref_alert.list, (float)alert_dip(h, 6), 1.f, c.footer, c.sep);
+
+    float rad = (float)alert_dip(h, 5);
+    float scale = (float)(g_pref_alert.dpi ? g_pref_alert.dpi : 96) / 96.f;
+    float ring_w = 1.5f * scale;
+    if (ring_w < 1.5f)
+        ring_w = 1.5f;
     for (int i = 0; i <= (int)g_pref_alert.ask; i++) {
         RECT b = g_pref_alert.button[i];
         bool primary = i == 0, lit = g_pref_alert.hot == i, pressed = lit && g_pref_alert.down == i;
-        COLORREF face = primary ? g_pref_style.accent : g_pref_style.field;
-        if (pressed)
-            face = pref_tone(face, g_pref_style.ink, primary ? 60 : 30);
-        else if (lit)
-            face = primary ? pref_tone(face, RGB(255, 255, 255), 30) : pref_tone(face, g_pref_style.ink, 14);
-        float rad = (float)alert_dip(h, 7);
-        pref_px_round((float)b.left, (float)b.top, (float)b.right, (float)b.bottom, rad, face);
-        if (g_pref_style.high && !primary)
-            pref_px_shape((float)b.left, (float)b.top, (float)b.right, (float)b.bottom, rad, 1.f, g_pref_style.ink);
+        uint32_t face = primary ? (pressed ? c.pri_down : lit ? c.pri_hover : c.pri_bg)
+                                : (pressed ? c.sec_down : lit ? c.sec_hover : c.sec_bg);
+        uint32_t bdr = primary ? (pressed ? c.pri_bg : lit ? c.pri_bdr_hot : c.pri_bdr)
+                               : (pressed ? c.sec_bdr : lit ? c.sec_bdr_hot : c.sec_bdr);
+        ui_round_box(&s, b, rad, 1.f, face, bdr);
         if (g_pref_alert.keys && g_pref_alert.focus == i) {
-            float g = (float)alert_dip(h, 3);
-            pref_px_shape(b.left - g, b.top - g, b.right + g, b.bottom + g, rad + g, MAXI(1.5f, alert_dip(h, 15) / 10.f),
-                          g_pref_style.high ? g_pref_style.ink : pref_tone(bg, g_pref_style.accent, 150));
+            RECT fr = b;
+            int pad_f = alert_dip(h, 2);
+            InflateRect(&fr, pad_f, pad_f);
+            ui_round_stroke(&s, fr, rad + (float)pad_f, ring_w, primary ? c.focus_ring : c.sec_focus_ring);
         }
-        SelectObject(dc, primary ? g_pref_alert.fonts.strong : g_pref_alert.fonts.body);
-        SetTextColor(dc, primary ? g_pref_style.on_accent : g_pref_style.ink);
-        DrawTextW(dc, alert_label(i), -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
+    if (g_pref_alert.border)
+        d_frame(&s, r, 1, c.line);
+
+    HGDIOBJ old_font = SelectObject(im.dc, g_pref_alert.fonts.body);
+    SetBkMode(im.dc, TRANSPARENT);
+    bool has_title = g_pref_alert.title && g_pref_alert.title[0];
+    if (has_title) {
+        RECT title = g_pref_alert.title_rc;
+        SelectObject(im.dc, g_pref_alert.fonts.title);
+        SetTextColor(im.dc, ui_cref(c.ink));
+        DrawTextW(im.dc, g_pref_alert.title, -1, &title, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    }
+    SelectObject(im.dc, g_pref_alert.fonts.body);
+    SetTextColor(im.dc, ui_cref((has_title && !g_pref_style.high) ? c.muted : c.ink));
+    RECT body = g_pref_alert.body;
+    DrawTextW(im.dc, g_pref_alert.text, -1, &body, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    if (g_pref_alert.conflicts)
+        alert_conflicts(h, im.dc, &c);
+    for (int i = 0; i <= (int)g_pref_alert.ask; i++) {
+        RECT b = g_pref_alert.button[i];
+        bool primary = i == 0;
+        SelectObject(im.dc, primary ? g_pref_alert.fonts.strong : g_pref_alert.fonts.body);
+        SetTextColor(im.dc, ui_cref(primary ? c.on_pri : c.ink));
+        DrawTextW(im.dc, alert_label(i), -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+
     GdiFlush();
-    BitBlt(target, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
-    g_pref_style.pix = saved;
-    SelectObject(dc, old_font);
-    SelectObject(dc, old_bmp);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+    BitBlt(target, 0, 0, r.right, r.bottom, im.dc, 0, 0, SRCCOPY);
+    SelectObject(im.dc, old_font);
+    img_destroy(&im);
 }
 
 static LRESULT CALLBACK alert_proc(HWND h, UINT m, WPARAM w, LPARAM l)
@@ -754,6 +893,23 @@ static LRESULT CALLBACK alert_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             EndPaint(h, &ps);
         return 0;
     }
+    case WM_SETCURSOR:
+        if (LOWORD(l) == HTCLIENT && (HWND)w == h) {
+            POINT p;
+            GetCursorPos(&p);
+            ScreenToClient(h, &p);
+            SetCursor(LoadCursorW(NULL, alert_hit(MAKELPARAM(p.x, p.y)) >= 0 ? IDC_HAND : IDC_ARROW));
+            return TRUE;
+        }
+        break;
+    case WM_SETTINGCHANGE:
+        if (g_pref_alert.standalone && (!l || !lstrcmpW((const WCHAR *)l, L"ImmersiveColorSet"))) {
+            pref_colors(g_pref_alert.theme);
+            alert_apply_chrome(h);
+            InvalidateRect(h, NULL, FALSE);
+            return 0;
+        }
+        break;
     case WM_MOUSEMOVE: {
         int hot = alert_hit(l);
         if (hot != g_pref_alert.hot) {
@@ -768,15 +924,21 @@ static LRESULT CALLBACK alert_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_pref_alert.hot = -1;
         InvalidateRect(h, NULL, FALSE);
         return 0;
-    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDOWN: {
+        bool had_keys = g_pref_alert.keys;
         g_pref_alert.down = alert_hit(l);
         g_pref_alert.keys = false;
         if (g_pref_alert.down >= 0) {
             g_pref_alert.focus = g_pref_alert.down;
             SetCapture(h);
+            InvalidateRect(h, NULL, FALSE);
+        } else {
+            if (had_keys)
+                InvalidateRect(h, NULL, FALSE);
+            SendMessageW(h, WM_NCLBUTTONDOWN, HTCAPTION, 0);
         }
-        InvalidateRect(h, NULL, FALSE);
         return 0;
+    }
     case WM_LBUTTONUP: {
         int was = g_pref_alert.down;
         g_pref_alert.down = -1;
@@ -810,7 +972,7 @@ static LRESULT CALLBACK alert_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProcW(h, m, w, l);
 }
 
-static HWND alert_create(HWND owner, RECT anchor, const WCHAR *text, bool ask)
+static HWND alert_create(HWND owner, RECT anchor, const WCHAR *caption, const WCHAR *text, bool ask, bool standalone)
 {
     HINSTANCE inst = GetModuleHandleW(NULL);
     WNDCLASSW wc = {CS_DROPSHADOW, alert_proc, 0, 0, inst, NULL, LoadCursorW(NULL, IDC_ARROW), NULL, NULL,
@@ -819,10 +981,12 @@ static HWND alert_create(HWND owner, RECT anchor, const WCHAR *text, bool ask)
     memset(&g_pref_alert, 0, sizeof g_pref_alert);
     g_pref_alert.owner = owner;
     g_pref_alert.ask = ask;
+    g_pref_alert.standalone = standalone;
     g_pref_alert.hot = g_pref_alert.down = -1;
     g_pref_alert.text = text;
-    return CreateWindowExW(0, PREF_ALERT_CLASS, T(SETTINGS_TITLE), WS_POPUP, (anchor.left + anchor.right) / 2,
-                           (anchor.top + anchor.bottom) / 2, 1, 1, owner, NULL, inst, NULL);
+    return CreateWindowExW(standalone ? WS_EX_APPWINDOW : 0, PREF_ALERT_CLASS, caption ? caption : T(SETTINGS_TITLE),
+                           WS_POPUP, (anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2, 1, 1, owner,
+                           NULL, inst, NULL);
 }
 
 static int alert_run(HWND o, HWND owner)
@@ -830,14 +994,30 @@ static int alert_run(HWND o, HWND owner)
     bool ask = g_pref_alert.ask;
     bool conflicts = g_pref_alert.conflicts != NULL;
     alert_layout(o, 0, NULL);
-    DWORD round = 2; /* DWMWCP_ROUND */
-    DwmSetWindowAttribute(o, 33, &round, sizeof round);
-    BOOL dark = g_pref_style.dark;
-    DwmSetWindowAttribute(o, 20, &dark, sizeof dark);
+    alert_apply_chrome(o);
+    HICON big_icon = NULL, small_icon = NULL;
+    if (g_pref_alert.standalone) {
+        HINSTANCE inst = GetModuleHandleW(NULL);
+        UINT dpi = g_pref_alert.dpi ? g_pref_alert.dpi : GetDpiForWindow(o);
+        if (!dpi)
+            dpi = 96;
+        big_icon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                     GetSystemMetricsForDpi(SM_CXICON, dpi),
+                                     GetSystemMetricsForDpi(SM_CYICON, dpi), 0);
+        small_icon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                       GetSystemMetricsForDpi(SM_CXSMICON, dpi),
+                                       GetSystemMetricsForDpi(SM_CYSMICON, dpi), 0);
+        if (big_icon)
+            SendMessageW(o, WM_SETICON, ICON_BIG, (LPARAM)big_icon);
+        if (small_icon)
+            SendMessageW(o, WM_SETICON, ICON_SMALL, (LPARAM)small_icon);
+    }
     if (owner)
         EnableWindow(owner, FALSE);
     ShowWindow(o, SW_SHOW);
-    MessageBeep(ask && !conflicts ? MB_ICONQUESTION : MB_ICONWARNING);
+    if (!owner)
+        SetForegroundWindow(o);
+    MessageBeep(g_pref_alert.beep ? g_pref_alert.beep : (ask && !conflicts ? MB_ICONQUESTION : MB_ICONWARNING));
     MSG msg;
     while (!g_pref_alert.result) {
         BOOL got = GetMessageW(&msg, NULL, 0, 0);
@@ -853,6 +1033,10 @@ static int alert_run(HWND o, HWND owner)
     if (owner)
         EnableWindow(owner, TRUE);
     DestroyWindow(o);
+    if (big_icon)
+        DestroyIcon(big_icon);
+    if (small_icon)
+        DestroyIcon(small_icon);
     pref_popup_fonts_free(&g_pref_alert.fonts);
     return g_pref_alert.result;
 }
@@ -862,21 +1046,46 @@ int pref_alert(const WCHAR *text, bool ask)
     pref_hide_tip();
     RECT anchor;
     GetWindowRect(g_pref.dlg, &anchor);
-    HWND window = alert_create(g_pref.dlg, anchor, text, ask);
+    HWND window = alert_create(g_pref.dlg, anchor, NULL, text, ask, false);
     if (!window)
         return MessageBoxW(g_pref.dlg, text, T(SETTINGS_TITLE), ask ? MB_OKCANCEL | MB_ICONQUESTION : MB_OK | MB_ICONWARNING);
     return alert_run(window, g_pref.dlg);
 }
 
-bool settings_hotkey_alert(int theme, const WCHAR keys[HK_COUNT][40])
+static int alert_run_standalone(int theme, const WCHAR *caption, const WCHAR *title, const WCHAR *text,
+                                const WCHAR *ok_label, const WCHAR *cancel_label, bool ask, UINT beep,
+                                const WCHAR (*conflicts)[40])
 {
     POINT cursor = {0};
     GetCursorPos(&cursor);
     MONITORINFO monitor = {sizeof monitor};
     if (!GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &monitor))
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &monitor.rcWork, 0);
-    HWND window = alert_create(NULL, monitor.rcWork, T(HK_WARN_HINT), true);
-    if (!window) {
+    HWND window = alert_create(NULL, monitor.rcWork, caption, text, ask, true);
+    if (!window)
+        return 0;
+    pref_colors(theme);
+    g_pref_alert.theme = theme;
+    g_pref_alert.title = title;
+    g_pref_alert.ok_label = ok_label;
+    g_pref_alert.cancel_label = cancel_label;
+    g_pref_alert.beep = beep;
+    g_pref_alert.conflicts = conflicts;
+    int result = alert_run(window, NULL);
+    g_pref_alert.conflicts = NULL;
+    g_pref_alert.title = NULL;
+    g_pref_alert.ok_label = NULL;
+    g_pref_alert.cancel_label = NULL;
+    g_pref_alert.standalone = false;
+    memset(&g_pref_style, 0, sizeof g_pref_style);
+    return result;
+}
+
+bool settings_hotkey_alert(int theme, const WCHAR keys[HK_COUNT][40])
+{
+    int result = alert_run_standalone(theme, T(HK_WARN_TITLE), T(HK_WARN_TITLE), T(HK_WARN_HINT),
+                                      T(HK_WARN_EDIT), T(TR_CLOSE), true, MB_ICONWARNING, keys);
+    if (!result) {
         Str message = {0};
         str_add(&message, T(HK_WARN_HINT));
         for (int id = 1; id < HK_COUNT; id++)
@@ -886,10 +1095,5 @@ bool settings_hotkey_alert(int theme, const WCHAR keys[HK_COUNT][40])
         str_free(&message);
         return false;
     }
-    pref_colors(theme);
-    g_pref_alert.conflicts = keys;
-    int result = alert_run(window, NULL);
-    g_pref_alert.conflicts = NULL;
-    memset(&g_pref_style, 0, sizeof g_pref_style);
     return result == IDOK;
 }
