@@ -64,7 +64,7 @@ import MicaCore
     try requireAnnotation(emptyTranslation.0 == CliExitCode.nothing.rawValue &&
                           emptyTranslationObject["message"] as? String == L10n.tr("TR_INPUT_ERROR"),
                           "PATH symlink loads localized CLI resources")
-    let pathSuite = "io.github.dark-hxx.Mica.path." + UUID().uuidString
+    let pathSuite = suite + ".path"
     let pathDefaults = UserDefaults(suiteName: pathSuite)!
     pathDefaults.set(false, forKey: "auto_update")
     pathDefaults.set(true, forKey: "mac_onboarding_shown")

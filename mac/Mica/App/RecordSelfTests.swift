@@ -964,7 +964,7 @@ private func playableMovie(_ url: URL) async throws -> CGImage {
             }
             RecordSessionController.releaseRecordingBuffers()
             if includeSettings {
-                try autoreleasepool { try exerciseRecordSettings(allPages: args.contains("--measure-s8")) }
+                try autoreleasepool { try exerciseRecordSettings(allPages: args.contains("--measure-s8") || args.contains("--measure-s9")) }
                 try await afterSettings?()
             }
             print("ROUND=\(round) mp4=15/30/60 audio=48k pause=PASS ripple=PASS gif=10/15 settings=\(includeSettings ? "PASS" : "SKIP")")

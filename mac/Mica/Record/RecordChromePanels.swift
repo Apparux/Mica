@@ -269,7 +269,7 @@ final class RecordCountdownPanel: RecordPanel {
 }
 
 enum RecordAction: Int {
-    case format, rate, audio, cursor, highlight, countdown, start, cancel, mute, pause, discard, stop
+    case format, rate, audio, cursor, highlight, countdown, start, cancel, mute, pause, discard, stop, hdr
 }
 
 final class RecordBarPanel: RecordPanel {
@@ -341,6 +341,19 @@ final class RecordBarPanel: RecordPanel {
             controls[action] = button
             append(button, width: 32)
         }
+        let hdr = config.hdr && request.supportsHDR
+        if request.supportsHDR && (state == .ready || state.live) {
+            let badge = NSButton(title: hdr ? "HDR" : "SDR", target: self, action: #selector(pressControl))
+            badge.bezelStyle = .rounded
+            badge.isBordered = state == .ready
+            badge.tag = RecordAction.hdr.rawValue
+            badge.isEnabled = state == .ready
+            badge.toolTip = L10n.tr("MAC_REC_HDR")
+            badge.setAccessibilityLabel(badge.toolTip)
+            badge.setAccessibilityValue(badge.title)
+            controls[.hdr] = badge
+            append(badge, width: max(state.live ? 42 : 60, badge.fittingSize.width))
+        }
         status.textColor = .labelColor
         if state == .ready {
             dimensions(request)
@@ -354,7 +367,8 @@ final class RecordBarPanel: RecordPanel {
             }
             x += 4
             control(.cursor, IC_CURSOR, "REC_CURSOR", selected: config.cursor)
-            control(.highlight, nil, "REC_CLICK_FX", selected: config.cursor && config.clickFX)
+            control(.highlight, nil, "REC_CLICK_FX", selected: config.cursor && config.clickFX && !hdr)
+            if hdr { controls[.highlight]?.isEnabled = false }
             control(.countdown, nil, "REC_COUNTDOWN", selected: config.countdown > 0)
             x += 6
             control(.start, IC_REC, "REC_START", "  ↩", selected: true, color: .systemRed)

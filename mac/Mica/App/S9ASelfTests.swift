@@ -324,7 +324,7 @@ import MicaCore
     }
     try checkSelectionRecall()
     try checkTopRow()
-    try requireAnnotation(defaults.object(forKey: "rec_hide_bar") == nil, "lazy bar setting")
+    try requireAnnotation(defaults.persistentDomain(forName: suite)?["rec_hide_bar"] == nil, "lazy bar setting")
     RecordConfig.current = RecordConfig(directory: dir.path, countdown: 0, hideBar: true)
     let initial = try recordingRequest(.mp4)
     let fixture = try recordFrame()

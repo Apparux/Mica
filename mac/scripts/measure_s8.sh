@@ -12,33 +12,7 @@ cleanup_s8() {
     done
 }
 trap cleanup_s8 EXIT
-mkdir -p "$blank/MacOS"
-cat > "$blank_dir/BlankMenuApp.swift" <<'SWIFT'
-import AppKit
-@MainActor final class Delegate: NSObject, NSApplicationDelegate {
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        let icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Blank")
-        icon?.isTemplate = true
-        item.button?.image = icon
-    }
-}
-MainActor.assumeIsolated {
-    let app = NSApplication.shared
-    app.setActivationPolicy(.accessory)
-    let delegate = Delegate()
-    app.delegate = delegate
-    withExtendedLifetime(delegate) { app.run() }
-}
-SWIFT
-cat > "$blank/Info.plist" <<'PLIST'
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>BlankMenuApp</string><key>CFBundleIdentifier</key><string>io.github.dark-hxx.Mica.BlankMenuApp</string>
-<key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/>
-</dict></plist>
-PLIST
-swiftc -O -swift-version 5 -target arm64-apple-macos14.0 "$blank_dir/BlankMenuApp.swift" -o "$blank/MacOS/BlankMenuApp"
-codesign --force --sign - "$blank_dir/BlankMenuApp.app"
+build_blank_menu
 python3 -u - "$dir" <<'PY' | tee "$dir/summary.txt"
 import json, os, plistlib, re, statistics, subprocess as sp, sys, time
 from contextlib import contextmanager

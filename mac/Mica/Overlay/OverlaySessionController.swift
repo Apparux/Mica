@@ -1432,11 +1432,12 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         beginDialog(hide: true)
         do {
             let crop = try output(selection)
-            let saved = try onSave(crop.image, naming(for: selection))
+            let image = try MicaSurface.exportImage(crop.image, hdr: AppConfig.shared.hdrOutput)
+            let saved = try onSave(image, naming(for: selection))
             if saved {
                 recordCaptureHistory(selection)
                 lastSelection = selection
-                onShelfOutput?(crop.image)
+                onShelfOutput?(image)
             }
             endDialog(finish: saved)
         } catch {
@@ -1454,11 +1455,12 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                 onSelectionOutput(crop.image, nil, selection.origin)
                 return teardown()
             }
-            try MicaSurface.copyToPasteboard(crop.image, pointSize: crop.pointSize, to: pasteboard ?? .general)
+            let image = try MicaSurface.exportImage(crop.image, hdr: AppConfig.shared.hdrOutput)
+            try MicaSurface.copyToPasteboard(image, pointSize: crop.pointSize, to: pasteboard ?? .general)
             recordCaptureHistory(selection)
             lastSelection = selection
-            onShelfOutput?(crop.image)
-            if AppConfig.shared.defaults.bool(forKey: "also_save") { onAutoSave?(crop.image, naming(for: selection)) }
+            onShelfOutput?(image)
+            if AppConfig.shared.defaults.bool(forKey: "also_save") { onAutoSave?(image, naming(for: selection)) }
             teardown()
         } catch {
             beginDialog()
@@ -1480,7 +1482,8 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
             let scale = editor?.scale ?? DisplayGeometry.scale(for: rect, in: snapshots)
             let crop = try output(rect)
             if AppConfig.shared.defaults.bool(forKey: "also_save") {
-                onAutoSave?(crop.image, naming(for: rect))
+                let image = try MicaSurface.exportImage(crop.image, hdr: AppConfig.shared.hdrOutput)
+                onAutoSave?(image, naming(for: rect))
             }
             let pinCG: CGImage
             if crop.image.alphaInfo == .first {

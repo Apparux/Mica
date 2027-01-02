@@ -164,7 +164,7 @@ import os
         }
 
         let wantsHDR = hdrOutput ?? AppConfig.shared.hdrOutput
-        let cursorHDR = wantsHDR && cursor.supportsHDR
+        let cursorHDR = cursor.shouldCaptureHDR(preference: wantsHDR)
         let primary = topology.displays[cursor.displayID]!
         let excepted = exceptedWindows
         // Keep click-through pins in the frozen image, but snap to the window underneath.
@@ -204,7 +204,7 @@ import os
                     // Keep secondary capture requests out of the cursor display's WindowServer transaction.
                     for other in screens where other != cursor {
                         let display = topology.displays[other.displayID]!
-                        let hdr = wantsHDR && other.supportsHDR
+                        let hdr = other.shouldCaptureHDR(preference: wantsHDR)
                         group.addTask {
                             .image(display.displayID, try await Self.freeze(display, excluding: topology.excluded,
                                                                             excepting: excepted, hdr: hdr))

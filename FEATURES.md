@@ -11,14 +11,17 @@
 | 顶部贴图架 | 支持 | 支持 |
 | OCR 与隐私截图 | Windows OCR / PP-OCR | Vision OCR / 隐私遮挡 |
 | 文本与图片翻译 | 支持 | 支持 |
-| MP4 / GIF 录屏 | 支持 | 支持 |
+| MP4 / GIF 录屏 | 支持 | 支持，兼容显示器可选 10-bit HEVC HDR |
+| HDR 截图与贴图 | 不适用 | 16-bit BT.2020 PQ PNG、双格式剪贴板与 EDR 贴图 |
 | 取色器 | 支持 | 支持 |
 | 屏幕标尺与十字线 | 支持 | 支持 |
 | 工具栏定制 | 支持 | 支持 |
 | 首选项与检查更新提示 | 支持 | 支持 |
-| AI Agent 与命令行 | 支持 | 支持 |
+| AI Agent 与命令行 | 支持 | 支持，内置 [`mica mcp`](docs/agent-cli.md#本地-mcp-服务) |
 
 ## 📸 截图与标注
+
+macOS 15 及以上版本在兼容屏幕上按选区检测高光。**首选项 → 截屏** 可开启 HDR 输出。含高光的选区可保存为 16 位 BT.2020 PQ PNG，复制时同时提供 HDR PNG 和 SDR TIFF。普通选区和 JPEG 按 SDR 输出。贴图在旋转、翻转、继续标注、合并和历史恢复时保留高光。
 
 | 功能 | Windows | macOS |
 | --- | --- | --- |
@@ -96,6 +99,8 @@ macOS 通过独立的 XPC 服务调用系统 Vision。Windows 可安装 PP-OCR �
 - 服务密钥使用当前 Windows 用户的 DPAPI 加密保存。详细配置见 [翻译说明](docs/translation.md) 和 [段落模型说明](docs/line2para.md)。
 
 ## 🎬 录屏
+
+macOS 15 及以上版本可在 **首选项 → 录屏** 开启 HDR 视频，在兼容显示器的 MP4 准备栏可切换本次录制模式。HDR 录制使用 10 位 HEVC，自动停用点击波纹。启动失败时改用 SDR H.264 并恢复点击设置，录制栏显示实际模式。
 
 Windows 与 macOS 均支持选区录屏。macOS 使用 ScreenCaptureKit 和 AVFoundation，录制时排除本应用的浮窗与控制条。系统音频与麦克风可单独选择或混录。首次选择麦克风时会请求权限。录屏目录和截图目录均留空时，文件保存到 `~/Downloads/Mica/Recordings`，不可写时回退到“影片”。
 

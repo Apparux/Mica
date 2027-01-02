@@ -28,6 +28,7 @@ struct RecordConfig: Equatable {
     var clickFX = false
     var audio = RecordAudioMode.off
     var hideBar = false
+    var hdr = false
 
     static let videoRates = [15, 30, 60]
     static let gifRates = [10, 15]
@@ -40,7 +41,8 @@ struct RecordConfig: Equatable {
 
     private var values: [String: Any] {
         ["rec_dir": directory, "rec_fps": fps, "rec_gif_fps": gifFPS, "rec_countdown": countdown,
-         "rec_cursor": cursor, "rec_click_fx": clickFX, "rec_audio": audio.rawValue, "rec_hide_bar": hideBar]
+         "rec_cursor": cursor, "rec_click_fx": clickFX, "rec_audio": audio.rawValue, "rec_hide_bar": hideBar,
+         "rec_hdr": hdr]
     }
 
     @MainActor static var current: Self {
@@ -52,7 +54,7 @@ struct RecordConfig: Equatable {
                         countdown: defaults.integer(forKey: "rec_countdown") == 0 ? 0 : 3,
                         cursor: defaults.bool(forKey: "rec_cursor"), clickFX: defaults.bool(forKey: "rec_click_fx"),
                         audio: RecordAudioMode(rawValue: defaults.string(forKey: "rec_audio")!) ?? .off,
-                        hideBar: defaults.bool(forKey: "rec_hide_bar"))
+                        hideBar: defaults.bool(forKey: "rec_hide_bar"), hdr: defaults.bool(forKey: "rec_hdr"))
         }
         set {
             for (key, value) in newValue.values { defaults.set(value, forKey: key) }
@@ -69,6 +71,9 @@ struct RecordRequest {
     private(set) var pixels: CGRect
     var width: Int { Int(pixels.width) }
     var height: Int { Int(pixels.height) }
+    @MainActor var supportsHDR: Bool {
+        format == .mp4 && NSScreen.screens.contains { $0.displayID == displayID && $0.supportsHDR }
+    }
     var sourceRect: CGRect {
         CGRect(x: pixels.minX / scale, y: pixels.minY / scale, width: pixels.width / scale, height: pixels.height / scale)
     }

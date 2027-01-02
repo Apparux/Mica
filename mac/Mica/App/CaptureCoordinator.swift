@@ -85,18 +85,19 @@ import os
 
     @objc private func updateDisplays() {
         displayLayoutChanged(NSScreen.screens)
-        capturer.warmUpTopologyIfPermitted()
     }
 
     func displayLayoutChanged(_ screens: [NSScreen]) {
         let frames = Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, $0.frame) })
         let newScales = Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, $0.backingScaleFactor) })
-        if frames != layout || newScales != scales { recording?.interrupt() }
+        guard frames != layout || newScales != scales else { return }
+        recording?.interrupt()
         scales = newScales
         if isScrollActive && frames != layout { scroll?.close() }
         if capture != nil && frames != layout { session.teardown() }
         if countdown.secondsRemaining > 0 && frames != layout { countdown.cancel() }
         layout = frames
+        capturer.warmUpTopologyIfPermitted()
     }
 
     private func startRecording(_ request: RecordRequest) {
@@ -283,7 +284,8 @@ import os
                 let (snapshot, window) = try await capturer.captureCursorScreen(screen, at: point, geometry: geometry,
                                                                                 visiblePinWindowIDs: pinIDs)
                 let name = FileNaming(defaults: AppConfig.shared.defaults, window: window, date: date)
-                savePNG(snapshot.cgImage, name: name, notifyOn: screen)
+                let image = try MicaSurface.exportImage(snapshot.cgImage, hdr: AppConfig.shared.hdrOutput)
+                savePNG(image, name: name, notifyOn: screen)
             } catch {
                 QuickToastPanel.show(on: screen, saved: nil)
                 refreshCaptureFilter()

@@ -8,6 +8,17 @@ extension NSScreen {
             maximumPotentialExtendedDynamicRangeColorComponentValue > 1
     }
 
+    func shouldCaptureHDR(preference: Bool) -> Bool {
+        guard #available(macOS 15, *) else { return false }
+        return Self.shouldCaptureHDR(current: maximumExtendedDynamicRangeColorComponentValue,
+                                     potential: maximumPotentialExtendedDynamicRangeColorComponentValue,
+                                     preference: preference)
+    }
+
+    static func shouldCaptureHDR(current: CGFloat, potential: CGFloat, preference: Bool) -> Bool {
+        current > 1 || (preference && potential > 1)
+    }
+
     var displayID: CGDirectDisplayID {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber).uint32Value
     }

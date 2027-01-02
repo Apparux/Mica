@@ -37,8 +37,8 @@ extension Notification.Name {
     private init() {
         if let suite = Self.defaultsSuite {
             defaults = UserDefaults(suiteName: suite)!
-        } else if Bundle.main.bundleIdentifier == nil {
-            defaults = UserDefaults(suiteName: AppBundle.bundleID) ?? .standard
+        } else if Bundle.main.bundleIdentifier != AppBundle.bundleID {
+            defaults = UserDefaults(suiteName: AppBundle.bundleID)!
         } else {
             defaults = .standard
         }

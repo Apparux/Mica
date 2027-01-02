@@ -1,6 +1,18 @@
 import Foundation
 
 @MainActor enum CliConfig {
+    static var mcpEnabled: Bool {
+        get { AppConfig.shared.defaults.object(forKey: "mcp_enabled") as? Bool ?? true }
+        set { AppConfig.shared.defaults.set(newValue, forKey: "mcp_enabled") }
+    }
+
+    static var mcpConfiguration: String {
+        let server: [String: Any] = ["command": AppBundle.executableURL.path, "args": ["mcp"]]
+        let data = try! JSONSerialization.data(withJSONObject: ["mcpServers": ["mica": server]],
+                                               options: [.withoutEscapingSlashes, .sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }
+
     static var cliCapture: Bool {
         get { AppConfig.shared.defaults.object(forKey: "cli_capture") as? Bool ?? true }
         set { AppConfig.shared.defaults.set(newValue, forKey: "cli_capture") }

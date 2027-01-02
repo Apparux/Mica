@@ -129,17 +129,20 @@ import MicaCore
     var monitor: Any?
     var stopping = false
 
-    init(_ cmd: CliCommand, request: RecordRequest, config: RecordConfig) throws {
+    init(_ cmd: CliCommand, request: RecordRequest, config: RecordConfig) async throws {
         self.request = request
         self.config = config
         synchronous = cmd.has("duration")
-        engine = try RecordCaptureEngine(request:request,config:config,url:cmd.destination(request.format.rawValue))
+        engine = try await RecordCaptureEngine.launch(request: request, config: config,
+                                                        url: cmd.destination(request.format.rawValue)) {
+            try await $0.start()
+        }
     }
 
     func reply(_ result: RecordResult? = nil) -> CliReply {
         let milliseconds = Int((result?.duration ?? engine.duration)*1000)
         let data: [String:Any] = ["mode":synchronous ? "sync" : "async","state":result == nil ? "recording" : "stopped",
-            "file":engine.url.path,"format":request.format.rawValue,"fps":config.fps,"audio":config.audio != .off,
+            "file":engine.url.path,"format":request.format.rawValue,"hdr":engine.isHDR,"fps":config.fps,"audio":config.audio != .off,
             "width":request.width,"height":request.height,"pid":getpid(),"elapsed_ms":milliseconds,
             "duration_ms":milliseconds,"size_bytes":result?.bytes ?? 0]
         return CliReply(data,text:engine.url.path)
@@ -152,25 +155,21 @@ extension AppDelegate {
         guard cmd.count("duration","start") == 1, cmd.count("cursor","no-cursor") <= 1,
               let format = RecordFormat(rawValue:cmd["format"] ?? "mp4"),
               let audio = RecordAudioMode(rawValue:cmd["audio"] == "sys" ? "system" : cmd["audio"] ?? "off"),
-              format != .gif || audio == .off,
+              format != .gif || (audio == .off && !cmd.has("hdr")),
               let request = RecordRequest(format:format,selection:target.area,screens:target.screens,geometry:target.geometry) else { throw CliReply.usage }
         let rate = try cmd.number("fps",5...60,default:format == .gif ? 15 : 30)
-        let config = RecordConfig(fps:rate,gifFPS:rate,countdown:0,cursor:!cmd.has("no-cursor"),clickFX:cmd.has("click-fx"),audio:audio)
+        let config = RecordConfig(fps:rate,gifFPS:rate,countdown:0,cursor:!cmd.has("no-cursor"),clickFX:cmd.has("click-fx"),audio:audio,
+                                  hdr: cmd.has("hdr") || RecordConfig.current.hdr)
         if audio.microphone && PermissionState.microphoneStatus != .authorized {
             throw CliReply.error(.failure,"microphone","Microphone access required")
         }
-        let recording = try CliRecording(cmd,request:request,config:config)
+        let recording = try await CliRecording(cmd,request:request,config:config)
         recording.engine.onInterrupt = { [weak self, weak recording] in
             guard let self, self.cliRecording === recording else { return }
             Task { _ = try? await self.endCliRecording() }
         }
-        do { try await recording.engine.start() }
-        catch {
-            _ = try? await recording.engine.finish(save:false,at:RecordCaptureEngine.now)
-            throw error
-        }
         cliRecording = recording
-        if config.clickFX && config.cursor {
+        if !recording.engine.isHDR && config.clickFX && config.cursor {
             recording.monitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak recording] event in
                 if let position = event.cgEvent?.location { recording?.engine.click(position,right:event.type == .rightMouseDown) }
             }

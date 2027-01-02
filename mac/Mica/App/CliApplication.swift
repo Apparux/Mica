@@ -8,6 +8,14 @@ import MicaCore
         do { command = try CliCommand(input) }
         catch { CliReply.usage.finish(json: input.contains("--json")) }
         let job = Task { @MainActor in
+            if command.name == "mcp" && !command.has("help") {
+                do {
+                    try await CliMcpServer(execute: execute).run(Array(input.dropFirst()))
+                    exit(0)
+                } catch {
+                    CliReply.usage.finish(json: false)
+                }
+            }
             let result = await execute(command)
             result.finish(json: command.has("json"))
         }

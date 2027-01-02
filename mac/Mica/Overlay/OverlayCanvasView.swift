@@ -25,6 +25,7 @@ final class OverlayCanvasView: NSView {
     private let text = NSTextField(labelWithString: "")
     var labelFrame: CGRect { label.isHidden ? .null : label.frame }
     private var labelClickable = false
+    private var backgroundEDR = false
     private var magnifier: MagnifierView?
     private weak var capsule: NSView?
     private var qrSelection = CGRect.zero
@@ -204,7 +205,10 @@ final class OverlayCanvasView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         background.frame = bounds
-        background.setEDR(snapshot.isHDR)
+        if backgroundEDR != snapshot.isHDR {
+            background.setEDR(snapshot.isHDR)
+            backgroundEDR = snapshot.isHDR
+        }
         background.contents = snapshot.cgImage
         for shape in [shade, border, handles] {
             shape.frame = bounds
@@ -226,7 +230,10 @@ final class OverlayCanvasView: NSView {
         magnifier?.removeFromSuperview()
         magnifier = nil
         session = nil
-        background.setEDR(false)
+        if backgroundEDR {
+            background.setEDR(false)
+            backgroundEDR = false
+        }
         background.contents = nil
         layer?.contents = nil
         for shape in [shade, border, handles] { shape.path = nil }

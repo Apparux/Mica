@@ -316,6 +316,7 @@ import MicaCore
         if !hasClickThroughPins { dismissHint() }
         if pins.isEmpty {
             DrawQueue.sync { DrawQueue.releaseScratch() }
+            DispatchQueue.main.async { MemoryReclaim.flushDeferred() }
         }
         onStateChanged?()
     }

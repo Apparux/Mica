@@ -14,11 +14,28 @@ mica capture --full --monitor 1 --max-width 1280 --temp --once --json
 mica ocr --image "$HOME/Desktop/example.png" --json
 mica scroll --rect 120,100,800,600 --steps 8 --temp --json
 mica update --json
+mica capture --full --monitor 1 --hdr --temp --json
+mica record --rect 120,100,800,600 --duration 5 --hdr --temp --json
+mica pin --merge grid --json
 ```
+
+在 macOS 15 及以上版本，`--hdr` 仅覆盖本次操作。高光截图可输出 16 位 BT.2020 PQ PNG。MP4 录屏使用 10 位 HEVC，无法启动时切回 H.264。返回的 `hdr` 字段表示实际录制模式。
 
 退出码 3 表示未运行。采集需授予屏幕录制权限，关闭无交互采集后可改用 `--wait`。自动滚动还需「系统设置 → 隐私与安全性 → 辅助功能」授权，权限不足返回 1 和 `scroll_input_failed`。发生目标变化、拼接丢失或无进展时不保存残图。离线图片处理不受采集开关影响。macOS 的 OCR 使用内嵌 Vision 服务。运行 `mica help` 查看当前平台可用参数。
 
 macOS 自动滚动通过系统级滚轮事件输入，鼠标指针须位于目标窗口可见内容中，`--scroll-at` 须指向同一窗口可滚动区域。先把指针移入目标内容区，再启动命令。
+
+### 本地 MCP 服务
+
+同一个 `mica` 可执行文件通过标准输入输出提供 JSON-RPC 2.0 服务，无需监听端口。客户端可从「首选项 → AI Agent」复制配置，也可运行 `mica mcp config`、`mica mcp tools` 或 `mica mcp`。
+
+`mica mcp` 支持 `initialize`、`notifications/initialized`、`ping`、`tools/list` 与 `tools/call`，提供状态、显示器、窗口、截图、OCR、隐私遮挡、标注、贴图、长截图、录屏和翻译工具。设置中的「允许本地 MCP 调用」默认开启。截图等无交互采集同时受「允许命令行无交互采集」开关约束。在线翻译工具调用必须显式传入 `allow_network: true`。`mica_capture` 设置 `inline: true` 时返回 PNG，Base64 输出上限为 32 MiB。守护进程执行调用时会显示客户端名。
+
+客户端以每行一个 JSON 对象发送请求。握手完成后可用 `tools/list` 查询 11 个工具及其参数。以下请求截取 640 × 480 点的区域。
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mica_capture","arguments":{"rect":"0,0,640,480","inline":true}}}
+```
 
 ## Windows 安装与配置
 

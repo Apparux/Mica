@@ -1,5 +1,6 @@
 #if MICA_SELF_TEST
 import AppKit
+import AVFoundation
 import MicaCore
 
 @available(macOS 15, *)
@@ -15,15 +16,27 @@ func s9cFixture() throws -> CGImage {
 
 @MainActor func checkS9C1() throws {
     guard #available(macOS 15, *) else { throw CocoaError(.featureUnsupported) }
+    try requireAnnotation(!NSScreen.shouldCaptureHDR(current: 1, potential: 16, preference: false) &&
+                          NSScreen.shouldCaptureHDR(current: 4, potential: 1, preference: false) &&
+                          NSScreen.shouldCaptureHDR(current: 1, potential: 16, preference: true),
+                          "active HDR auto-capture and opt-in potential headroom")
     let image = try s9cFixture()
     let white = image.cropping(to: CGRect(x: 0, y: 0, width: 64, height: 65))!
     let peak = MicaSurface.calculateHeadroom(image)
     let local = MicaSurface.calculateHeadroom(white)
+    let standard = try MicaSurface.exportImage(image, hdr: false)
+    let high = try MicaSurface.exportImage(image, hdr: true)
+    try requireAnnotation(standard.bitsPerComponent == 8 && MicaSurface.hasHighlights(high),
+                          "default SDR export and HDR override")
     let mapped = MicaSurface.copyToOwnedImg(image)!
     let sdr = MicaSurface.copyToOwnedImg(white)!
     let gray = mapped.img.raw.px[0] & 255
     let bright = mapped.img.raw.px[90] & 255
     let neutral = sdr.img.raw.px[0] & 255
+    let untagged = MicaSurface.linearCanvas(64, 65)!
+    untagged.draw(white, in: CGRect(x: 0, y: 0, width: 64, height: 65))
+    let preview = MicaSurface.copyToOwnedImg(untagged.makeImage()!)!
+    try requireAnnotation(preview.img.raw.px[0] == 0xffffffff, "untagged linear reference white")
     print("S9C1 peak=\(peak) white=\(local) mapped=\(gray),\(bright) reference=\(neutral)")
     try requireAnnotation(peak > 3.9 && local <= 1.005 && MicaSurface.scanHeadroom(image) > 3.9 &&
                           MicaSurface.scanHeadroom(white) <= 1.005 && neutral >= 254 && gray < bright,
@@ -55,6 +68,7 @@ func s9cFixture() throws -> CGImage {
     }
     print("S9C1 composite=\(MicaSurface.calculateHeadroom(decorated)) EDR=parked")
 }
+
 @MainActor func checkS9C2() async throws {
     guard #available(macOS 15, *) else { throw CocoaError(.featureUnsupported) }
     let image = try s9cFixture()
@@ -117,5 +131,252 @@ func s9cFixture() throws -> CGImage {
                           !fds.isEmpty && fds.allSatisfy { fcntl($0, F_GETFD) == -1 } &&
                           store.openTemporaryFiles == 0 && store.diskByteUsage == 0, "EDR and recall cleanup")
     print("S9C2 PNG=\(pq.bitsPerComponent) PQ peak=\(MicaSurface.calculateHeadroom(pq)) TIFF=\(sdr.bitsPerComponent) transforms=4 editor=1 merge=1 fd=0")
+}
+
+@MainActor private func checkHDRMovie(_ url: URL) async throws {
+    let asset = AVURLAsset(url: url)
+    let track = try await asset.loadTracks(withMediaType: .video).first!
+    let desc = try await track.load(.formatDescriptions).first!
+    let tags = CMFormatDescriptionGetExtensions(desc) as! [String: Any]
+    let primaries = tags[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String
+    let transfer = tags[kCMFormatDescriptionExtension_TransferFunction as String] as? String
+    let matrix = tags[kCMFormatDescriptionExtension_YCbCrMatrix as String] as? String
+    let atoms = tags[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms as String] as? [String: Data]
+    let hevc = atoms?["hvcC"]
+    let depth = hevc.flatMap { $0.count > 18 ? 8 + Int($0[17] & 7) : nil }
+    print("S9C3 HEVC depth=\(depth ?? 0) primaries=\(primaries ?? "-") transfer=\(transfer ?? "-") matrix=\(matrix ?? "-")")
+    try requireAnnotation(CMFormatDescriptionGetMediaSubType(desc) == kCMVideoCodecType_HEVC && depth == 10 &&
+                          primaries == AVVideoColorPrimaries_ITU_R_2020 &&
+                          transfer == AVVideoTransferFunction_SMPTE_ST_2084_PQ &&
+                          matrix == AVVideoYCbCrMatrix_ITU_R_2020, "HEVC Main10 BT.2020 PQ")
+    _ = try await AVAssetImageGenerator(asset: asset).image(at: .zero)
+}
+
+@MainActor private func checkRecordingHDR(desktop: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".noindex")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    let board = NSPasteboard.withUniqueName()
+    let original = RecordConfig.current
+    defer {
+        RecordToastPanel.current?.close()
+        RecordConfig.current = original
+        board.releaseGlobally()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    let url = directory.appendingPathComponent("synthetic.mp4")
+    let writer = try RecordMp4Writer(url: url, width: 192, height: 108, fps: 30, audio: false, isHDR: true)
+    var buffer: CVPixelBuffer?
+    let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:] as NSDictionary] as CFDictionary
+    guard CVPixelBufferCreate(nil, 192, 108, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+                              attributes, &buffer) == kCVReturnSuccess, let buffer,
+          CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw AnnotationFailure(check: "x420") }
+    for plane in 0..<2 {
+        let count = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane) * CVPixelBufferGetHeightOfPlane(buffer, plane) / 2
+        let values = CVPixelBufferGetBaseAddressOfPlane(buffer, plane)!.assumingMemoryBound(to: UInt16.self)
+        values.update(repeating: plane == 0 ? 768 << 6 : 512 << 6, count: count)
+    }
+    CVPixelBufferUnlockBaseAddress(buffer, [])
+    for (key, value) in [(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020),
+                         (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ),
+                         (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020)] {
+        CVBufferSetAttachment(buffer, key, value, .shouldPropagate)
+    }
+    try requireAnnotation(try writer.append(buffer, at: .zero), "first 10-bit sample")
+    let saved = try await writer.finish(at: CMTime(value: 1, timescale: 2))
+    try requireAnnotation(saved != nil, "HDR movie saved")
+    try await checkHDRMovie(url)
+    let request = try recordingRequest(.mp4)
+    let sdr = try recordFrame()
+    RecordConfig.current = RecordConfig(directory: directory.path, countdown: 0, clickFX: true, hdr: true)
+    for badFrame in [false, true] {
+        var attempts = [Bool]()
+        var messages = [String]()
+        let callbacks = RecordSessionCallbacks(pasteboard: board, onState: { _ in }, onEnd: { _ in },
+                                               showMessage: { messages.append($0) })
+        let session = RecordSessionController(request: request, callbacks: callbacks) { candidate in
+            attempts.append(candidate.isHDR)
+            if candidate.isHDR && !badFrame { throw CocoaError(.featureUnsupported) }
+            candidate.video.sync { candidate.receive(sdr, at: RecordCaptureEngine.now) }
+        }
+        session.start()
+        session.perform(.start)
+        try await waitRecord("SDR fallback") { session.engine?.hasFrame == true || session.ended }
+        let badge = session.bar.controls[.hdr]
+        try requireAnnotation(attempts == (request.supportsHDR ? [true, false] : [false]) &&
+                              (!request.supportsHDR || badge?.title == "SDR") &&
+                              !session.config.hdr && session.config.clickFX && RecordConfig.current.hdr,
+                              "fallback, badge, click preference")
+        session.perform(.discard)
+        try await waitRecord("discard SDR") { session.ended }
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        try requireAnnotation(files == ["synthetic.mp4"] && messages.isEmpty, "no partial movie or alert")
+        print("S9C3 fallback HDR attempts=\(attempts) invalidFrame=\(badFrame) SDR clickFX=1 rec_hdr=1")
+    }
+    let protected = directory.appendingPathComponent("existing.mp4")
+    let originalBytes = Data("keep existing output".utf8)
+    try originalBytes.write(to: protected)
+    let failedWriter = try RecordMp4Writer(url: protected, width: 192, height: 108, fps: 30,
+                                           audio: false, isHDR: true)
+    do {
+        _ = try failedWriter.append(sdr, at: RecordCaptureEngine.now)
+        throw AnnotationFailure(check: "invalid HDR frame accepted")
+    } catch is CocoaError {
+        failedWriter.cancel()
+    }
+    let remains = try Data(contentsOf: protected)
+    let leftovers = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+    try requireAnnotation(remains == originalBytes && leftovers == ["existing.mp4", "synthetic.mp4"],
+                          "failed recording preserves target and cleans staging")
+    print("S9C3 output target preserved=1 staging=noindex-clean")
+    if desktop && request.supportsHDR {
+        let live = try await RecordCaptureEngine.launch(request: request, config: RecordConfig.current,
+                                                        url: directory.appendingPathComponent("live.mp4")) {
+            try await $0.start()
+        }
+        let result = try await live.finish(save: true, at: RecordCaptureEngine.now)
+        try requireAnnotation(result != nil, "live recording")
+        if live.isHDR { try await checkHDRMovie(live.url) }
+        print("S9C3 SCStream live HDR=\(live.isHDR)")
+    }
+}
+
+
+@MainActor private func checkMCP(stress: Bool, desktop: Bool) async throws {
+    typealias Object = [String: Any]
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".noindex")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let suite = stress ? AppConfig.defaultsSuite! : AppConfig.defaultsSuite! + ".mcp"
+    try FileManager.default.createSymbolicLink(at: directory.appendingPathComponent("mica"),
+                                              withDestinationURL: AppBundle.executableURL)
+    func run(_ args: [String], _ messages: [Object] = []) throws -> [Object] {
+        try autoreleasepool {
+            let process = Process()
+            let input = Pipe(), output = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            process.currentDirectoryURL = URL(fileURLWithPath: "/tmp", isDirectory: true)
+            process.arguments = ["mica", "--defaults-suite", suite] + args
+            process.environment = ProcessInfo.processInfo.environment.merging(["PATH": directory.path + ":/usr/bin:/bin"]) { _, new in new }
+            process.standardInput = input
+            process.standardOutput = output
+            try process.run()
+            for packet in messages {
+                var data = try JSONSerialization.data(withJSONObject: packet)
+                data.append(10)
+                try input.fileHandleForWriting.write(contentsOf: data)
+            }
+            try input.fileHandleForWriting.close()
+            let result = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            try requireAnnotation(process.terminationStatus == 0, "MCP process \(args)")
+            return try result.split(separator: 10).map { try JSONSerialization.jsonObject(with: Data($0)) as! Object }
+        }
+    }
+    func packet(_ id: Int, _ method: String, _ params: Object = [:]) -> Object {
+        ["jsonrpc":"2.0", "id":id, "method":method, "params":params]
+    }
+    func call(_ id: Int, _ name: String, _ args: Object = [:]) -> Object {
+        packet(id, "tools/call", ["name":"mica_" + name, "arguments":args])
+    }
+    let version = stress ? "2024-11-05" : "2025-11-25"
+    let hello = packet(1, "initialize", ["protocolVersion":version, "clientInfo":["name":"Mica QA", "version":"1"]])
+    let initialized: Object = ["jsonrpc":"2.0", "method":"notifications/initialized"]
+    let request = [hello, initialized, packet(2, "ping"), call(3, "monitors")]
+    let replies = try run(["mcp"], request)
+    let results = replies.compactMap { $0["result"] as? Object }
+    try requireAnnotation(replies.compactMap { $0["id"] as? Int } == [1,2,3] && results.count == 3 &&
+                          results[0]["protocolVersion"] as? String == version && results[1].isEmpty &&
+                          results[2]["isError"] as? Bool == false, "PATH symlink stdio JSON-RPC round trip")
+    if stress { return }
+    let defaults = UserDefaults(suiteName: suite)!
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        defaults.synchronize()
+        try? FileManager.default.removeItem(at: FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/\(suite).plist"))
+    }
+    let config = try run(["mcp","config"]).first?["mcpServers"] as? [String: Object]
+    let tools = try run(["mcp","tools"]).first?["tools"] as? [Object]
+    try requireAnnotation(config?["mica"]?["command"] as? String == AppBundle.executableURL.path &&
+                          tools?.count == 11, "MCP configuration and tools")
+    defaults.set(false, forKey: "cli_capture")
+    defaults.synchronize()
+    let capture = call(8, "capture", ["rect":"0,0,64,64", "inline":true])
+    let packets = [hello, initialized, packet(4,"tools/list"), call(5,"status"),
+                   call(6,"translate",["text":"text"]), call(7,"translate",["text":"text","allow_network":1]), capture]
+    let reply = try run(["mcp"], packets).compactMap { $0["result"] as? Object }
+    let listed = reply[1]["tools"] as? [Object]
+    try requireAnnotation(reply.count == 6 && listed?.count == 11 && reply[2]["isError"] as? Bool == false &&
+                          reply.suffix(3).allSatisfy { $0["isError"] as? Bool == true }, "MCP CLI and network gates")
+    defaults.set(false, forKey: "mcp_enabled")
+    defaults.synchronize()
+    let disabled = try run(["mcp"], [hello, initialized, call(9,"status")]).last?["error"] as? Object
+    try requireAnnotation(disabled?["code"] as? Int == -32001, "MCP disabled")
+    print("S9C3 MCP PATH initialize initialized ping tools/list=11 tools/call=OK capture=denied network=denied disabled=OK")
+    if desktop {
+        defaults.set(true, forKey: "mcp_enabled")
+        defaults.set(true, forKey: "cli_capture")
+        defaults.set(false, forKey: "auto_update")
+        defaults.set(true, forKey: "mac_onboarding_shown")
+        defaults.synchronize()
+        let daemon = Process()
+        daemon.executableURL = AppBundle.executableURL
+        daemon.arguments = ["--defaults-suite", suite, "-mica-once"]
+        try daemon.run()
+        defer {
+            if daemon.isRunning { daemon.terminate() }
+            daemon.waitUntilExit()
+        }
+        let socket = CliIpcTransport.socketPath(suite: suite)
+        try await waitRecord("isolated MCP daemon") { FileManager.default.fileExists(atPath: socket) }
+        let inline = try run(["mcp"], [hello, initialized, capture]).last?["result"] as? Object
+        let item = (inline?["content"] as? [Object])?.first
+        guard let encoded = item?["data"] as? String, let png = Data(base64Encoded: encoded) else {
+            throw AnnotationFailure(check: "MCP inline \(String(describing: item?["text"]))")
+        }
+        try requireAnnotation(encoded.utf8.count <= 32 * 1024 * 1024 &&
+                              png.starts(with: [137,80,78,71,13,10,26,10]), "inline PNG")
+        daemon.waitUntilExit()
+        print("S9C3 MCP inline PNG Base64=\(encoded.utf8.count)")
+    }
+}
+
+@MainActor func checkS9C3(desktop: Bool) async throws {
+    try await checkRecordingHDR(desktop: desktop)
+    try await checkMCP(stress: false, desktop: desktop)
+}
+
+@MainActor func measureS9Round(host: AppDelegate) async throws {
+    try await measureS8Round()
+    guard #available(macOS 15, *) else { throw CocoaError(.featureUnsupported) }
+    let store = PinRecallStore.shared
+    store.clear()
+    await store.drain()
+    OcrConfig.shared.qrDetect = false
+    OcrConfig.shared.pinLiveText = false
+    try autoreleasepool {
+        let manager = host.ensurePinManager()
+        defer { manager.closeAll(preservingEdits: false) }
+        let hdr = try s9cFixture()
+        guard let sdr = MicaSurface.sdrImage(hdr), manager.addImage(hdr) != nil, manager.addImage(sdr) != nil,
+              let merged = manager.mergePins(layout: PIN_MERGE_GRID, makeKey: false), let high = merged.hdrCGImage
+        else { throw AnnotationFailure(check: "stress HDR merge") }
+        let png = try MicaSurface.encodeHDRPNG(high)
+        let standardURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".noindex")
+        try MicaSurface.writeImage(sdr, format: .png, to: standardURL)
+        defer { try? FileManager.default.removeItem(at: standardURL) }
+        let standard = try Data(contentsOf: standardURL)
+        try requireAnnotation(png[24] == 16 && standard[24] == 8, "HDR and SDR export")
+    }
+    try await checkMCP(stress: true, desktop: false)
+    await store.drain()
+    let descriptors = await store.descriptors()
+    store.clear()
+    await store.drain()
+    try requireAnnotation(!descriptors.isEmpty && descriptors.allSatisfy { fcntl($0, F_GETFD) == -1 } &&
+                          store.openTemporaryFiles == 0 && store.diskByteUsage == 0 && store.memoryByteUsage == 0,
+                          "recall cleanup")
+    MemoryReclaim.flushDeferred()
+    print("S9_ROUND SDR=8 HDR=16 merge=1 fd=0 MCP=1")
 }
 #endif

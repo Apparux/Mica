@@ -10,7 +10,7 @@ struct AgentInstallation {
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
          localBin: URL = URL(fileURLWithPath: "/usr/local/bin"),
-         executable: URL = Bundle.main.executableURL!,
+         executable: URL = AppBundle.executableURL,
          path: String = ProcessInfo.processInfo.environment["PATH"] ?? "") {
         self.home = home
         self.localBin = localBin
@@ -63,6 +63,7 @@ struct AgentInstallation {
 
 final class AgentSettingsView: SettingsPage {
     private let installation = AgentInstallation()
+    private lazy var mcp = option(title("MAC_MCP_ALLOW"), action: #selector(change))
     private lazy var capture = option(title("C_CLI_CAPTURE"), action: #selector(change))
     private lazy var link = actionButton("", action: #selector(toggleLink))
     private let status = NSTextField(labelWithString: "")
@@ -73,6 +74,7 @@ final class AgentSettingsView: SettingsPage {
     override init() {
         super.init()
         addArrangedSubview(capture)
+        row(mcp, actionButton(title("MAC_MCP_COPY"), action: #selector(copyMCP)))
         separator()
         row(NSTextField(labelWithString: title("AG_CLI_HEAD")), link)
         addArrangedSubview(status)
@@ -92,6 +94,7 @@ final class AgentSettingsView: SettingsPage {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func refresh() {
+        mcp.state = CliConfig.mcpEnabled ? .on : .off
         capture.state = CliConfig.cliCapture ? .on : .off
         let file = installation.link
         let directory = file.deletingLastPathComponent().path
@@ -107,7 +110,13 @@ final class AgentSettingsView: SettingsPage {
         change()
     }
 
+    @objc private func copyMCP() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(CliConfig.mcpConfiguration, forType: .string)
+    }
+
     @objc private func change() {
+        if CliConfig.mcpEnabled != (mcp.state == .on) { CliConfig.mcpEnabled = mcp.state == .on }
         if CliConfig.cliCapture != (capture.state == .on) { CliConfig.cliCapture = capture.state == .on }
         install.isEnabled = clients.contains { $0.state == .on }
         remove.isEnabled = install.isEnabled
@@ -127,6 +136,7 @@ final class AgentSettingsView: SettingsPage {
 
     override func resetPage() {
         config.defaults.removeObject(forKey: "cli_capture")
+        config.defaults.removeObject(forKey: "mcp_enabled")
         for button in clients { button.state = .off }
         refresh()
     }

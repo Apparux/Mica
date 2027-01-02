@@ -40,6 +40,10 @@ extension AppDelegate {
     }
 
     func dispatchCli(_ cmd: CliCommand) async throws -> CliReply {
+        if let client = cmd.mcpClient {
+            guard CliConfig.mcpEnabled else { throw CliReply.error(.forbidden, "mcp", "MCP disabled") }
+            OcrToastPanel.show("MCP · " + client, near: CGRect(origin: NSEvent.mouseLocation, size: .zero))
+        }
         switch cmd.name {
         case "update": return try await CliApplication.checkUpdate(host: self)
         case "status": return CliEntry.status(running: true)
@@ -245,8 +249,13 @@ extension AppDelegate {
         }
         let image = try cmd.scaled(rendered)
         let url = cmd.count("out","temp") > 0 || cmd.count("clip","pin") == 0 ? cmd.destination() : nil
-        if let url { try CliCommand.save(image, at: url) }
-        if cmd.has("clip") { try MicaSurface.copyToPasteboard(image, pointSize: CGSize(width: image.width,height: image.height), to: cliBoard) }
+        if url != nil || cmd.has("clip") {
+            let output = try MicaSurface.exportImage(image, hdr: cmd.has("hdr") || AppConfig.shared.hdrOutput)
+            if let url { try CliCommand.save(output, at: url) }
+            if cmd.has("clip") {
+                try MicaSurface.copyToPasteboard(output, pointSize: CGSize(width: image.width, height: image.height), to: cliBoard)
+            }
+        }
         if cmd.has("pin"), ensurePinManager().addImage(image) == nil { throw CocoaError(.fileReadTooLarge) }
         return CliReply(["file":url?.path as Any,"saved":url != nil,"pinned":cmd.has("pin"),"clipboard":cmd.has("clip"),
                          "x":Int(frame.1.x),"y":Int(frame.1.y),"width":image.width,"height":image.height,

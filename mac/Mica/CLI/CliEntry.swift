@@ -3,22 +3,23 @@ import MicaCore
 
 struct CliCommand {
     static let usage = [
-        "help": "[COMMAND]", "version": "", "status": "", "quit": "", "exit": "",
+        "mcp": "[config|tools]", "help": "[COMMAND]", "version": "", "status": "", "quit": "", "exit": "",
         "monitors": "", "windows": "[--filter WORD]",
         "annotate": "--image FILE [--spec FILE | --ops JSON | --stdin] [--beautify PRESET] [--beautify-pad PAD] [--beautify-frame FRAME] [--out PATH | --temp]",
         "ocr": "[--copy | --image FILE | SOURCE] [--tab] [--once]",
         "privacy": "(--image FILE | SOURCE) [--whole-line] [--blur] [--out PATH | --temp] [--once]",
         "translate": "(--text TEXT | --clipboard | --stdin | --image FILE | --list | --window | --capture) [--from LANG] [--to LANG] [--service ID]",
         "start": "[--hotkey KEY] [--ACTION-hotkey KEY]", "settings": "[PAGE]",
-        "capture": "[SOURCE] [--delay S] [--out PATH | --temp] [--clip] [--pin] [--max-width PX] [--beautify PRESET] [--beautify-pad PAD] [--beautify-frame FRAME] [--privacy [--privacy-line] [--blur]] [--once]",
+        "capture": "[SOURCE] [--hdr] [--delay S] [--out PATH | --temp] [--clip] [--pin] [--max-width PX] [--beautify PRESET] [--beautify-pad PAD] [--beautify-frame FRAME] [--privacy [--privacy-line] [--blur]] [--once]",
         "clipboard": "[--save PATH | --temp | --text] [--once]",
         "pin": "[FILE [--pos X,Y] | --list | --close ID|all | --merge horizontal|vertical|grid] [--once]",
         "pick": "[--wait [--timeout S]] [--once]", "ruler": "[--hide | --cross | --cross-hide]",
-        "record": "(--duration S | --start | --status | --stop) [SOURCE] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both] [--cursor | --no-cursor] [--click-fx] [--out PATH | --temp]",
+        "record": "(--duration S | --start | --status | --stop) [SOURCE] [--hdr] [--format mp4|gif] [--fps N] [--audio off|sys|mic|both] [--cursor | --no-cursor] [--click-fx] [--out PATH | --temp]",
         "scroll": "SOURCE [--steps N] [--wheel N] [--delay MS] [--max-height PX] [--max-width PX] [--timeout S] [--scroll-at X,Y] [--horizontal] [--out PATH | --temp]",
         "update": "[--install]"
     ]
 
+    var mcpClient: String?
     let name: String
     let argv: [String]
     let cwd: String
@@ -45,7 +46,7 @@ struct CliCommand {
                 continue
             }
             if !token.hasPrefix("--") {
-                guard ["help","settings","pin"].contains(name), argument == nil else { throw CliReply.usage }
+                guard ["help","settings","pin","mcp"].contains(name), argument == nil else { throw CliReply.usage }
                 argument = token
                 continue
             }

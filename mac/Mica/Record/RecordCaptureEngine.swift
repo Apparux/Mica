@@ -6,6 +6,7 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     private var request: RecordRequest
     var currentRequest: RecordRequest { video.sync { request } }
     private let config: RecordConfig
+    var isHDR: Bool { mp4?.isHDR == true }
     private let fps: Int
     private let mp4: RecordMp4Writer?
     private let gif: RecordGifEncoder?
@@ -19,6 +20,7 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     private var closing = false
     private var interrupted = false
     let url: URL
+    var workingURL: URL { mp4?.workingURL ?? url }
     var onInterrupt: (@MainActor () -> Void)?
     var onMicrophoneUnavailable: (@MainActor () -> Void)?
 
@@ -28,7 +30,8 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         self.url = url
         fps = request.format == .mp4 ? config.fps : config.gifFPS
         mp4 = request.format == .mp4
-            ? try RecordMp4Writer(url: url, width: request.width, height: request.height, fps: fps, audio: config.audio != .off)
+            ? try RecordMp4Writer(url: url, width: request.width, height: request.height, fps: fps,
+                                  audio: config.audio != .off, isHDR: config.hdr)
             : nil
         gif = request.format == .gif
             ? try RecordGifEncoder(url: url, width: request.width, height: request.height, fps: fps)
@@ -49,13 +52,26 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func configuration(cursor: Bool) -> SCStreamConfiguration {
         let request = currentRequest
-        let settings = SCStreamConfiguration()
+        let settings: SCStreamConfiguration
+        if #available(macOS 26, *), isHDR {
+            settings = SCStreamConfiguration(preset: .captureHDRRecordingPreservedSDRHDR10)
+        } else {
+            settings = SCStreamConfiguration()
+            if #available(macOS 15, *), isHDR {
+                settings.captureDynamicRange = .hdrCanonicalDisplay
+                settings.pixelFormat = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+                settings.colorSpaceName = CGColorSpace.itur_2100_PQ
+                settings.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_2020
+            }
+        }
         settings.sourceRect = request.sourceRect
         settings.width = request.width
         settings.height = request.height
         settings.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fps))
-        settings.pixelFormat = kCVPixelFormatType_32BGRA
-        settings.colorSpaceName = CGColorSpace.sRGB
+        if !isHDR {
+            settings.pixelFormat = kCVPixelFormatType_32BGRA
+            settings.colorSpaceName = CGColorSpace.sRGB
+        }
         settings.queueDepth = 4
         settings.showsCursor = cursor
         settings.capturesAudio = mp4 != nil && config.audio.systemAudio
@@ -64,6 +80,42 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         settings.channelCount = 2
         return settings
     }
+
+    @MainActor static func launch(request: RecordRequest, config: RecordConfig, url: URL,
+                                  microphoneUnavailable: (@MainActor () -> Void)? = nil,
+                                  connect: (RecordCaptureEngine) async throws -> Void) async throws -> RecordCaptureEngine {
+        func attempt(_ settings: RecordConfig) async throws -> RecordCaptureEngine {
+            let candidate = try RecordCaptureEngine(request: request, config: settings, url: url)
+            candidate.onMicrophoneUnavailable = microphoneUnavailable
+            do {
+                try await connect(candidate)
+                if candidate.isHDR {
+                    let deadline = ContinuousClock.now + .seconds(3)
+                    while !candidate.hasFrame {
+                        guard ContinuousClock.now < deadline, !candidate.didInterrupt else {
+                            throw CocoaError(.featureUnsupported)
+                        }
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                }
+                try Task.checkCancellation()
+                guard !candidate.didInterrupt else { throw CocoaError(.fileReadUnknown) }
+                return candidate
+            } catch {
+                _ = try await candidate.finish(save: false, at: now)
+                throw error
+            }
+        }
+        if config.hdr && request.supportsHDR {
+            do { return try await attempt(config) }
+            catch { try Task.checkCancellation() }
+        }
+        var standard = config
+        standard.hdr = false
+        return try await attempt(standard)
+    }
+
+    var didInterrupt: Bool { video.sync { interrupted } }
 
     func start() async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
@@ -199,6 +251,7 @@ final class RecordCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func click(_ position: CGPoint, right: Bool) {
+        guard !isHDR else { return }
         let time = Self.now
         video.async { [weak self] in
             guard let self, !self.closing, !self.timeline.paused, self.request.selection.contains(position) else { return }

@@ -45,8 +45,9 @@
 | --- | --- |
 | **📸 Capture &amp; Annotate** | Smart region, window &amp; UI control snapping (including dark-mode panels and wheel nesting); curved arrows, 2× supersampled text, transparent numbered callouts, highlighters, brush mosaic, and full undo / redo |
 | **🎨 Screenshot Beautify** | **10 mesh backdrops**, **7 frame styles** (macOS window, browser, stacked cards, MacBook Pro Space Black / Silver) and 3 padding presets (compact by default), with true 32bpp alpha PNG output |
-| **📌 Pins, Scroll &amp; QR** | Always-on-top image pins (also text on Windows) with **in-place annotation / 90° rotation / flips / click-through**, manual or automatic long-scroll stitching and QR decoding; both platforms support the top-edge pin shelf |
+| **📌 Pins, Scroll &amp; QR** | Always-on-top image and text pins with **in-place annotation / 90° rotation / flips / click-through**, manual or automatic long-scroll stitching and QR decoding; both platforms support the top-edge pin shelf |
 | **🔤 Local OCR &amp; Privacy** | Windows supports PP-OCRv6 and translation. macOS uses Vision OCR and supports privacy masking and translation. |
+| **🌈 Native HDR** | On macOS 15+ with a compatible HDR display, screenshots can preserve highlights in 16-bit BT.2020 PQ PNG. The clipboard offers HDR PNG and SDR TIFF together. Pins retain EDR highlights, and HDR recording uses 10-bit HEVC when enabled. SDR remains the default |
 | **🎬 Recording &amp; Measurement** | Region **MP4 (H.264)** &amp; delta-compressed **GIF** recording with cursor and click ripples. MP4 supports system audio and mic input. Both platforms have a color picker. Both include a screen ruler and crosshairs. |
 | **🤖 AI Agent &amp; CLI** | `Mica.com` and `mica` expose monitor/window listing, targeted capture, auto-scroll, privacy redaction, batch annotation, recording, headless local OCR with bounding boxes, and clipboard/pin control — plus one-click `PATH` &amp; Skill setup in **Settings → AI Agent** |
 
@@ -106,7 +107,7 @@ When the macOS release is published, download `Mica-macOS-arm64.dmg` from Releas
 
 Grant **Screen Recording** when macOS prompts during the first capture or recording. Automatic scrolling and window-control snapping need **Accessibility** access. Grant microphone access only when recording microphone audio. Ordinary screenshots do not require Accessibility access.
 
-macOS supports capture, annotation, beautification, desktop pins, QR decoding, long capture, Vision OCR and privacy masking, MP4 / GIF recording, color picking, eight-language preferences and GitHub update notifications. It also includes the pin shelf, translation, a screen ruler, toolbar customization and AI Agent settings. Ad-hoc builds offer manual downloads. Signed builds can verify and install updates.
+macOS supports capture, annotation, beautification, desktop pins, QR decoding, long capture, Vision OCR and privacy masking, MP4 / GIF recording, color picking, eight-language preferences and GitHub update notifications. It also includes the pin shelf, translation, a screen ruler, toolbar customization, native HDR and AI Agent settings. `mica mcp` provides local MCP tools, and online translation requires explicit permission. Ad-hoc builds offer manual downloads. Signed builds can verify and install updates.
 
 | macOS shortcut | Action | With a selection | Action |
 | --- | --- | --- | --- |

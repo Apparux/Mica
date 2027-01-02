@@ -6,6 +6,7 @@ enum CliIpcTransport {
     struct Request: Codable {
         let arguments: [String]
         let cwd: String
+        var mcpClient: String?
     }
 
     static func socketPath(suite: String? = nil) -> String {
@@ -104,7 +105,7 @@ enum CliIpcTransport {
         defer { close(fd) }
         guard acceptsCurrentUser(fd) else { throw POSIXError(.EPERM) }
         configure(fd, timeout: 3750)
-        try send(Request(arguments: command.argv, cwd: command.cwd), to: fd)
+        try send(Request(arguments: command.argv, cwd: command.cwd, mcpClient: command.mcpClient), to: fd)
         return try receive(CliReply.self, on: fd, limit: 16 << 20)
     }
 
@@ -158,7 +159,8 @@ enum CliIpcTransport {
                     let result: CliReply
                     do {
                         let packet = try receive(Request.self, on: client, limit: 256 << 10)
-                        let command = try CliCommand(packet.arguments, cwd: packet.cwd)
+                        var command = try CliCommand(packet.arguments, cwd: packet.cwd)
+                        command.mcpClient = packet.mcpClient
                         commandName = command.name
                         result = try await handle(command)
                     } catch let reply as CliReply { result = reply }

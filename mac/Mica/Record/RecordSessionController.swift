@@ -84,7 +84,7 @@ import Carbon
 
     private func updateStats() {
         guard let engine else { return }
-        let bytes = (try? engine.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        let bytes = (try? engine.workingURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         bar.update(duration: engine.duration, bytes: bytes)
     }
 
@@ -115,6 +115,7 @@ import Carbon
         case .rate: config.gifFPS = RecordConfig.gifRates[index]
         case .audio: config.audio = RecordAudioMode.allCases[index]
         case .cursor: config.cursor.toggle()
+        case .hdr where request.supportsHDR: config.hdr.toggle()
         case .highlight: config.clickFX.toggle()
         case .countdown: config.countdown = config.countdown == 0 ? 3 : 0
         default: return
@@ -145,7 +146,9 @@ import Carbon
         frame.stopTracking()
         launch = Task { [self] in
             defer { launch = nil }
-            RecordConfig.current = config
+            var preferences = config
+            preferences.hdr = RecordConfig.current.hdr
+            RecordConfig.current = preferences
             if request.format == .mp4 && config.audio.microphone {
                 let status = PermissionState.microphoneStatus
                 let granted = status == .notDetermined ? await PermissionState.requestMicrophoneAccess() : status == .authorized
@@ -157,14 +160,16 @@ import Carbon
                 let name = FileNaming(defaults: AppConfig.shared.defaults, window: nil)
                 let url = try FileNaming.resolveUniqueFileURL(dir: name.recordingDirectory(), baseName: name.baseName,
                                                                ext: request.format.rawValue)
-                let engine = try RecordCaptureEngine(request: request, config: config, url: url)
-                engine.onInterrupt = { [weak self] in self?.interrupt() }
-                engine.onMicrophoneUnavailable = { [weak self] in self?.microphoneUnavailable() }
+                let engine = try await RecordCaptureEngine.launch(
+                    request: request, config: config, url: url,
+                    microphoneUnavailable: { [weak self] in self?.microphoneUnavailable() }, connect: connect)
                 self.engine = engine
+                guard !Task.isCancelled else { return }
+                engine.onInterrupt = { [weak self] in self?.interrupt() }
+                config.hdr = engine.isHDR
                 transition(.recording)
                 bar.place(near: area, in: screen.visibleFrame)
-                try await connect(engine)
-                guard !Task.isCancelled else { return }
+                if engine.didInterrupt { return interrupt() }
                 trackClicks()
                 timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated {
@@ -245,7 +250,7 @@ import Carbon
     private func trackClicks() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        guard config.cursor && config.clickFX else { return }
+        guard !config.hdr && config.cursor && config.clickFX else { return }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self, state == .recording, let point = event.cgEvent?.location else { return }
             engine?.click(point, right: event.type == .rightMouseDown)

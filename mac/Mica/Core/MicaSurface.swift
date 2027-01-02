@@ -250,11 +250,25 @@ enum MicaSurface {
 
     static func encodeHDRPNG(_ image: CGImage) throws -> Data {
         let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-        guard hasHighlights(image), let space = CGColorSpace(name: CGColorSpace.itur_2100_PQ),
+        guard #available(macOS 15, *), hasHighlights(image),
+              let space = CGColorSpace(name: CGColorSpace.itur_2100_PQ),
               let pq = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 16,
                                  bytesPerRow: image.width * 8, space: space, bitmapInfo: info)
         else { throw CocoaError(.fileWriteUnknown) }
-        pq.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        if let data = image.dataProvider?.data, let sourceSpace = image.colorSpace,
+           let converter = CGColorConversionInfo(src: sourceSpace, dst: space) {
+            let source = CGColorBufferFormat(version: 0, bitmapInfo: image.bitmapInfo,
+                                             bitsPerComponent: image.bitsPerComponent,
+                                             bitsPerPixel: image.bitsPerPixel, bytesPerRow: image.bytesPerRow)
+            let destination = CGColorBufferFormat(version: 0, bitmapInfo: CGBitmapInfo(rawValue: info), bitsPerComponent: 16,
+                                                  bitsPerPixel: 64, bytesPerRow: pq.bytesPerRow)
+            guard withExtendedLifetime(data, {
+                converter.convert(width: image.width, height: image.height, to: pq.data!, format: destination,
+                                  from: CFDataGetBytePtr(data)!, format: source, options: nil)
+            }) else { throw CocoaError(.fileWriteUnknown) }
+        } else {
+            pq.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
         guard let output = pq.makeImage() else { throw CocoaError(.fileWriteUnknown) }
         let data = try encoded(output, format: .png)
         guard data.count > 24, data[24] == 16 else { throw CocoaError(.fileWriteUnknown) }
@@ -418,15 +432,22 @@ enum MicaSurface {
             originScale = snapDisplayScale(CGFloat(outW) / logical.width)
         }
 
+        var extendedP3: CGImage?
         if #available(macOS 15, *), extended(cgImage) {
             guard let linear = linearCanvas(outW, outH) else { return nil }
             orient(linear)
             let bounds = CGRect(x: 0, y: 0, width: srcW, height: srcH)
             linear.draw(cgImage, in: bounds)
-            guard let image = linear.makeImage(), let mapped = copyToOwnedImg(image) else { return nil }
-            return (mapped.img, mapped.colorSpace, originScale)
+            guard let image = linear.makeImage() else { return nil }
+            if cgImage.colorSpace?.name != CGColorSpace.extendedDisplayP3 || cgImage.contentHeadroom != 1 {
+                guard let mapped = copyToOwnedImg(image) else { return nil }
+                return (mapped.img, mapped.colorSpace, originScale)
+            }
+            // Keep the original white-matted P3 preview for SDR-tagged extended gamut TIFFs.
+            if hasHighlights(image) { extendedP3 = image }
         }
         guard let result = OwnedImg(width: outW, height: outH) else { return nil }
+        result.hdrCGImage = extendedP3
         memset(result.raw.px, 0xFF, outW * outH * 4)
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         func bitmapContext(_ space: CGColorSpace) -> CGContext? {

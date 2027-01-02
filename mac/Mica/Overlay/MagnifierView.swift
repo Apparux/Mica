@@ -13,7 +13,7 @@ extension AppConfig {
 extension DisplaySnapshot {
     final class Pixels {
         let image: CGImage
-        private lazy var storage: (data: CFData, stride: Int, red: Int, blue: Int) = {
+        private lazy var storage: (data: CFData, stride: Int, red: Int, blue: Int)? = {
             let validAlpha: [CGImageAlphaInfo] = [
                 .first, .premultipliedFirst, .noneSkipFirst,
                 .last, .premultipliedLast, .noneSkipLast
@@ -30,19 +30,7 @@ extension DisplaySnapshot {
                 let red = first ? 1 : 0
                 return (raw, image.bytesPerRow, little ? 3 - red : red, little ? 1 - red : red + 2)
             }
-            let space = MicaSurface.extended(image) ? CGColorSpace(name: CGColorSpace.displayP3)! :
-                (image.colorSpace?.model == .rgb ? image.colorSpace : nil)
-                ?? CGColorSpace(name: CGColorSpace.sRGB)!
-            let stride = image.width * 4
-            var buffer = Data(count: image.height * stride)
-            buffer.withUnsafeMutableBytes { ptr in
-                let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
-                let context = CGContext(data: ptr.baseAddress, width: image.width, height: image.height,
-                                        bitsPerComponent: 8, bytesPerRow: stride, space: space, bitmapInfo: info)!
-                context.interpolationQuality = .none
-                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            }
-            return (buffer as CFData, stride, 2, 0)
+            return nil
         }()
 
         init(_ image: CGImage) {
@@ -50,7 +38,17 @@ extension DisplaySnapshot {
         }
 
         func color(x: Int, y: Int, hex: Bool) -> String {
-            let s = storage
+            guard let s = storage else {
+                let crop = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!
+                let space = MicaSurface.extended(image) ? CGColorSpace(name: CGColorSpace.displayP3)! :
+                    (image.colorSpace?.model == .rgb ? image.colorSpace : nil) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+                let sample = MicaSurface.copyToOwnedImg(crop, in: space)!
+                let pixel = withExtendedLifetime(sample) { sample.raw.px.pointee }
+                let red = UInt8((pixel >> 16) & 0xff)
+                let green = UInt8((pixel >> 8) & 0xff)
+                let blue = UInt8(pixel & 0xff)
+                return hex ? String(format: "#%02X%02X%02X", red, green, blue) : "\(red), \(green), \(blue)"
+            }
             let bytes = CFDataGetBytePtr(s.data) + y * s.stride + x * 4
             let red = bytes[s.red]
             let green = bytes[(s.red + s.blue) / 2]

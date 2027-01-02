@@ -54,9 +54,10 @@ extension MicaSurface {
     static func drawToneMapped(_ crop: CGImage, in context: CGContext, rect: CGRect) -> Bool {
         let peak = calculateHeadroom(crop)
         guard peak > 1.005 else {
-            if crop.contentHeadroom > 0 { return context.draw(crop, in: rect, by: .none, options: nil) }
-            context.draw(crop, in: rect)
-            return true
+            // Quartz rejects explicit tone mapping for untagged linear canvases.
+            guard let white = crop.contentHeadroom == 0 ? CGImageCreateCopyWithContentHeadroom(1, crop) : crop
+            else { return false }
+            return context.draw(white, in: rect, by: .none, options: nil)
         }
         guard let tagged = CGImageCreateCopyWithContentHeadroom(peak, crop) else { return false }
         return context.draw(tagged, in: rect, by: .referenceWhiteBased, options: nil)
@@ -72,6 +73,12 @@ extension MicaSurface {
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(rect)
         return drawToneMapped(crop, in: context, rect: rect) ? output : nil
+    }
+
+    static func exportImage(_ image: CGImage, hdr: Bool) throws -> CGImage {
+        if hdr { return image }
+        guard let standard = sdrImage(image) else { throw CocoaError(.fileWriteUnknown) }
+        return standard
     }
 
     static func sdrImage(_ image: CGImage) -> CGImage? {

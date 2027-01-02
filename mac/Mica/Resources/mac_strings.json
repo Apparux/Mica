@@ -1,4 +1,18 @@
 {
+    "MAC_REC_HDR": [
+        "在兼容显示器上录制 HDR 视频（10 位 HEVC）", "在相容顯示器上錄製 HDR 影片（10 位元 HEVC）",
+        "Record HDR on compatible displays (10-bit HEVC)", "対応画面で HDR 録画（10 ビット HEVC）",
+        "지원 화면에서 HDR 녹화(10비트 HEVC)", "Enregistrer en HDR sur écran compatible (HEVC 10 bits)",
+        "HDR auf kompatiblen Displays aufnehmen (10-Bit-HEVC)", "Grabar HDR en pantallas compatibles (HEVC de 10 bits)"
+    ],
+    "MAC_MCP_ALLOW": [
+        "允许本地 MCP 调用", "允許本機 MCP 呼叫", "Allow local MCP calls", "ローカル MCP 呼び出しを許可",
+        "로컬 MCP 호출 허용", "Autoriser les appels MCP locaux", "Lokale MCP-Aufrufe erlauben", "Permitir llamadas MCP locales"
+    ],
+    "MAC_MCP_COPY": [
+        "复制 MCP 配置", "複製 MCP 設定", "Copy MCP config", "MCP 設定をコピー", "MCP 구성 복사",
+        "Copier la config. MCP", "MCP-Konfiguration kopieren", "Copiar configuración MCP"
+    ],
     "MAC_HDR_OUTPUT": [
         "复制和保存 PNG 时保留 HDR 高光", "複製和儲存 PNG 時保留 HDR 高光", "Keep HDR highlights when copying or saving PNGs",
         "コピーと PNG 保存時に HDR の輝度を保持", "복사 및 PNG 저장 시 HDR 하이라이트 유지",

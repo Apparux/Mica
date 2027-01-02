@@ -55,14 +55,14 @@ bash mac/scripts/build_app.sh
 bash mac/scripts/package_dmg.sh
 ```
 
-应用标识为 `io.github.dark-hxx.Mica`，`LSUIElement` 为 `YES`。主程序只通过内嵌的 `MicaOCRService` 调用 Vision。构建输出位于 `build/mac/`，不包含 `MicaProbes`。在具备屏幕录制权限的双屏 Mac 上，可继续运行 `bash mac/scripts/measure_s7.sh`，结果写入 `build/s7-metrics/summary.txt`。
+应用标识为 `io.github.dark-hxx.Mica`，`LSUIElement` 为 `YES`。主程序只通过内嵌的 `MicaOCRService` 调用 Vision。构建输出位于 `build/mac/`，不包含 `MicaProbes`。在具备屏幕录制权限的双屏 Mac 上，可继续运行 `bash mac/scripts/measure_s9.sh`，结果写入 `build/s9-metrics/summary.txt`。
 
 默认构建和 DMG 均使用不含自检的正式版。打包时检查二进制符号与字符串，并确认正式版拒绝自检参数。自检用独立 SwiftPM 构建目录和 `MICA_SELF_TEST` 编译条件。以下命令在隔离偏好下运行自检，退出时注销并删除临时应用。
 
 ```sh
 (
     set -eu
-    suite="io.github.dark-hxx.Mica.s8b.$$"
+    suite="io.github.dark-hxx.Mica.s9.$$"
     app=build/mac/selftest.noindex/Mica.app
     cleanup() {
         /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
@@ -72,13 +72,17 @@ bash mac/scripts/package_dmg.sh
     }
     trap cleanup EXIT
     bash mac/scripts/build_app.sh --selftest
-    "$app/Contents/MacOS/Mica" --defaults-suite "$suite" --self-test s8b
+    "$app/Contents/MacOS/Mica" --defaults-suite "$suite" --self-test s9
 )
 ```
 
-现有 Swift 包按 `Capture`、`Overlay`、`Annotate`、`Pin`、`OCR`、`Scroll`、`Record`、`Hotkeys`、`Settings`、`Ruler`、`Shelf`、`Translate` 十二个平级功能目录组织。各目录通过 `Core/` 约定接口，由 `App/` 组装，功能目录之间不互相引用。
+现有 Swift 包按 `Capture`、`Overlay`、`Annotate`、`Pin`、`OCR`、`Scroll`、`Record`、`Hotkeys`、`Settings`、`Ruler`、`Shelf`、`Translate`、`CLI` 十三个平级功能目录组织。各目录通过 `Core/` 约定接口，由 `App/` 组装，功能目录之间不互相引用。
 
-在上面的隔离命令末尾追加 `--desktop` 可测截图翻译的菜单、快捷键、工具栏和识别面板，需要屏幕录制权限。自检使用隔离剪贴板和离线翻译响应，文字识别仍经 XPC 调用系统 Vision。
+在上面的 `--self-test s9` 后追加 `--desktop` 可验证双屏定格、录屏平移、真实 SCStream 和 MCP 内联截图，需要屏幕录制权限。自检使用隔离偏好和临时剪贴板。
+
+macOS 15+ 在屏幕已有扩展亮度、或启用 HDR 输出且屏幕具备扩展亮度时请求 HDR 截图。先裁选区再计算峰值，超过 1.005 才按参考白映射。标注和多贴图在半精度线性画布上合成。只有含高光的内容开启 EDR，停放、关闭或换回 SDR 时复位。`hdr_output` 和 `rec_hdr` 默认关闭，录制器只把通过色彩附件检查的 10 位帧交给 HEVC 编码器，启动失败后重试 SDR。
+
+`mica mcp` 使用标准输入输出，复用 CLI 解析和同用户 IPC。AI Agent 页可关闭默认开启的 `mcp_enabled` 或复制配置。采集和翻译门禁见[命令行指南](agent-cli.md#本地-mcp-服务)。
 
 项目使用 Swift 5 语言模式。共用代码有一个全局的 `scroll_state`，Swift 6 模式可能把直接访问它判为并发错误。
 
@@ -235,7 +239,7 @@ Mac 画笔识别通过 `anno_recognize_stroke` 将单笔转换为线条、闭合
 
 应用内更新只从 GitHub 的 HTTPS 资产地址下载，DMG 上限 32 MiB。临时签名包引导手动下载，固定自签名包核对叶证书指纹，Developer ID 包核对 Apple 签名要求、团队与公证。检查主包和 OCR XPC 后，在原目录暂存新版，待主程序退出再替换，失败时恢复旧包。自动安装需启用检查与安装、无活跃会话且键鼠空闲至少 10 秒。
 
-运行 `bash mac/scripts/package_dmg.sh` 后用 `python3 tools/pack/gen_homebrew_cask.py --check` 生成 `build/mac/mica.rb`。配方绑定该 DMG 的 SHA-256，正式公证前仅用于个人 Tap 评估。终局回归用 `bash mac/scripts/measure_s8.sh`，原始采样与摘要位于 `build/s8-metrics/`。
+运行 `bash mac/scripts/package_dmg.sh` 后用 `python3 tools/pack/gen_homebrew_cask.py --check` 生成 `build/mac/mica.rb`。配方绑定该 DMG 的 SHA-256，正式公证前仅用于个人 Tap 评估。终局回归用 `bash mac/scripts/measure_s9.sh`，原始采样与摘要位于 `build/s9-metrics/`。
 
 | 功能 | 参照 |
 | --- | --- |

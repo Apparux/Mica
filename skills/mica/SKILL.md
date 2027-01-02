@@ -16,6 +16,8 @@ Screen capture needs Screen Recording permission. Automated scrolling also needs
 On `scroll_input_failed` ask the user to grant access in System Settings or use a single screenshot.
 For automated scrolling, place the pointer inside the visible target window and use `--scroll-at` for a scrollable point in that same window.
 File OCR uses the bundled Vision service. `mica update --json` checks the macOS release.
+On macOS 15+ use `--hdr` with `mica capture` for a PQ PNG or `mica record` for a 10-bit HEVC MP4. Check the recording reply’s `hdr` flag for SDR fallback. Merge visible pins with `mica pin --merge grid`.
+Use `mica mcp config` to configure the built-in stdio MCP server. MCP capture follows the same `cli_capture` preference. Only pass `allow_network: true` when the user authorizes online translation. Inline capture images are limited to 32 MiB Base64.
 
 ## Windows
 
