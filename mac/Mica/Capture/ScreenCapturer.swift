@@ -95,7 +95,7 @@ import os
     }
 
     private nonisolated static func freeze(_ display: SCDisplay, excluding apps: [SCRunningApplication],
-                                           excepting windows: [SCWindow] = []) async throws -> CGImage {
+                                           excepting windows: [SCWindow], hdr: Bool) async throws -> CGImage {
         let filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: windows)
         if #available(macOS 14.2, *) { filter.includeMenuBar = true }
         let width = Int(Float(display.width) * filter.pointPixelScale)
@@ -105,13 +105,18 @@ import os
             config.width = width
             config.height = height
             config.showsCursor = false
-            config.displayIntent = .local
-            config.dynamicRange = .sdr
+            config.displayIntent = hdr ? .canonical : .local
+            config.dynamicRange = hdr ? .hdr : .sdr
             let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: config)
-            guard let image = output.sdrImage else { throw CocoaError(.fileReadUnknown) }
+            guard let image = output.hdrImage ?? output.sdrImage else { throw CocoaError(.fileReadUnknown) }
             return image
         }
-        let config = SCStreamConfiguration()
+        let config: SCStreamConfiguration
+        if #available(macOS 15, *), hdr {
+            config = SCStreamConfiguration(preset: .captureHDRScreenshotCanonicalDisplay)
+        } else {
+            config = SCStreamConfiguration()
+        }
         config.width = width
         config.height = height
         config.showsCursor = false
@@ -120,6 +125,7 @@ import os
 
     func capture(interval: OSSignpostIntervalState, geometry: DisplayGeometry, screens: [NSScreen],
                  cursor: NSScreen, visiblePinWindowIDs: Set<CGWindowID> = [],
+                 hdrOutput: Bool? = nil,
                  present: (DisplaySnapshot) -> Void,
                  candidates: ([WindowCandidate]) -> Void) async throws {
         let poster = Self.poster
@@ -157,6 +163,8 @@ import os
             case windows([WindowCandidate])
         }
 
+        let wantsHDR = hdrOutput ?? AppConfig.shared.hdrOutput
+        let cursorHDR = wantsHDR && cursor.supportsHDR
         let primary = topology.displays[cursor.displayID]!
         let excepted = exceptedWindows
         // Keep click-through pins in the frozen image, but snap to the window underneath.
@@ -168,7 +176,7 @@ import os
                 let timing = poster.beginInterval("CursorCapture")
                 defer { poster.endInterval("CursorCapture", timing) }
                 return .image(primary.displayID, try await Self.freeze(primary, excluding: topology.excluded,
-                                                                       excepting: excepted))
+                                                                       excepting: excepted, hdr: cursorHDR))
             }
             group.addTask { .windows(Self.windows(includingSelfWindowIDs: pinWindowIDs)) }
             for try await result in group {
@@ -182,7 +190,7 @@ import os
                                                    quartzFrame: geometry.toQuartz(screen.frame),
                                                    safeTopInset: screen.safeAreaInsets.top,
                                                    scale: screen.backingScaleFactor, colorSpace: screen.colorSpace,
-                                                   cgImage: image)
+                                                   cgImage: image, isHDR: MicaSurface.hasHighlights(image))
                     if presented {
                         present(snapshot)
                         continue
@@ -196,9 +204,10 @@ import os
                     // Keep secondary capture requests out of the cursor display's WindowServer transaction.
                     for other in screens where other != cursor {
                         let display = topology.displays[other.displayID]!
+                        let hdr = wantsHDR && other.supportsHDR
                         group.addTask {
                             .image(display.displayID, try await Self.freeze(display, excluding: topology.excluded,
-                                                                            excepting: excepted))
+                                                                            excepting: excepted, hdr: hdr))
                         }
                     }
                 }

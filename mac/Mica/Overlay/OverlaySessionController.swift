@@ -658,6 +658,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
 
     private func frozen(_ area: CGRect, scale: CGFloat, colorSpace: CGColorSpace) -> OwnedImg? {
         let width = Int((area.width * scale).rounded()), height = Int((area.height * scale).rounded())
+        if snapshots.contains(where: { $0.isHDR && $0.quartzFrame.intersects(area) }) {
+            guard let crop = MicaSurface.cropSelection(area, from: snapshots, at: scale) else { return nil }
+            return MicaSurface.copyToOwnedImg(crop.image, in: colorSpace)
+        }
         let format = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let base = OwnedImg(width: width, height: height),
               let context = CGContext(data: base.raw.px, width: width, height: height, bitsPerComponent: 8,
@@ -879,7 +883,13 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         let rect = selection ?? highlight
         let scale = editor?.scale ?? DisplayGeometry.scale(for: rect, in: snapshots)
         let displayScale = replay?.scale ?? scale
-        let dimensions = "\(Int((rect.width * displayScale).rounded())) × \(Int((rect.height * displayScale).rounded()))"
+        let hdr = snapshots.contains { screen in
+            let part = screen.quartzFrame.intersection(rect)
+            guard screen.isHDR, !part.isEmpty, let crop = screen.cgImage.cropping(to: screen.pixels(part).rect)
+            else { return false }
+            return MicaSurface.hasHighlights(crop)
+        }
+        let dimensions = "\(Int((rect.width * displayScale).rounded())) × \(Int((rect.height * displayScale).rounded()))" + (hdr ? "  HDR" : "")
         let visible = snapshots.filter { !$0.quartzFrame.intersection(rect).isEmpty }
         let start = visible.min {
             DisplayGeometry.distanceSquared(rect.origin, $0.quartzFrame) < DisplayGeometry.distanceSquared(rect.origin, $1.quartzFrame)
@@ -908,7 +918,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                 if screen.displayID == end?.displayID { controlsCanvas = canvas }
                 canvas.mount(editor, rect: local, controls: screen.displayID == end?.displayID,
                              safeTop: screen.safeTopInset)
-                canvas.annotationLayer?.isHidden = isSampling
+                canvas.annotationLayer?.isHidden = isSampling || (hdr && !editor.hasMarks && !editor.isDrawing && !editor.hasSelection)
             }
         }
         if editing {

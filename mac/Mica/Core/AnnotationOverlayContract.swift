@@ -78,5 +78,6 @@ struct AnnotationDesktop {
     func exportOwnedImage() -> OwnedImg?
     func exportEditsOnClose() -> OwnedImg?
     func exportImage() -> CGImage?
+    func compositeHDR(crop: CGImage) -> CGImage?
     func teardown()
 }

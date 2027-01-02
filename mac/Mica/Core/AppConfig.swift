@@ -94,6 +94,11 @@ extension Notification.Name {
         set { set(newValue, for: "mac_onboarding_shown") }
     }
 
+    var hdrOutput: Bool {
+        get { defaults.bool(forKey: "hdr_output") }
+        set { set(newValue, for: "hdr_output") }
+    }
+
     var captureHistory: Bool {
         get { defaults.object(forKey: "capture_history") as? Bool ?? false }
         set { set(newValue, for: "capture_history") }

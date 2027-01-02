@@ -30,7 +30,8 @@ extension DisplaySnapshot {
                 let red = first ? 1 : 0
                 return (raw, image.bytesPerRow, little ? 3 - red : red, little ? 1 - red : red + 2)
             }
-            let space = (image.colorSpace?.model == .rgb ? image.colorSpace : nil)
+            let space = MicaSurface.extended(image) ? CGColorSpace(name: CGColorSpace.displayP3)! :
+                (image.colorSpace?.model == .rgb ? image.colorSpace : nil)
                 ?? CGColorSpace(name: CGColorSpace.sRGB)!
             let stride = image.width * 4
             var buffer = Data(count: image.height * stride)

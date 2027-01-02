@@ -2,6 +2,12 @@ import AppKit
 import MicaCore
 
 extension NSScreen {
+    var supportsHDR: Bool {
+        guard #available(macOS 15, *) else { return false }
+        return maximumExtendedDynamicRangeColorComponentValue > 1 ||
+            maximumPotentialExtendedDynamicRangeColorComponentValue > 1
+    }
+
     var displayID: CGDirectDisplayID {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber).uint32Value
     }
@@ -73,6 +79,7 @@ struct DisplaySnapshot {
     let scale: CGFloat
     let colorSpace: NSColorSpace?
     let cgImage: CGImage
+    var isHDR = false
 
     func pixels(_ selection: CGRect) -> DisplayPx {
         let local = selection.offsetBy(dx: -quartzFrame.minX, dy: -quartzFrame.minY)

@@ -5,7 +5,7 @@ final class OverlayCanvasView: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private let background = CALayer()
+    let background = CALayer()
     private let shade = CAShapeLayer()
     private let border = CAShapeLayer()
     private let handles = CAShapeLayer()
@@ -204,6 +204,7 @@ final class OverlayCanvasView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         background.frame = bounds
+        background.setEDR(snapshot.isHDR)
         background.contents = snapshot.cgImage
         for shape in [shade, border, handles] {
             shape.frame = bounds
@@ -225,6 +226,7 @@ final class OverlayCanvasView: NSView {
         magnifier?.removeFromSuperview()
         magnifier = nil
         session = nil
+        background.setEDR(false)
         background.contents = nil
         layer?.contents = nil
         for shape in [shade, border, handles] { shape.path = nil }

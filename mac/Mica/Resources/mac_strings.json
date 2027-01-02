@@ -1,4 +1,10 @@
 {
+    "MAC_HDR_OUTPUT": [
+        "复制和保存 PNG 时保留 HDR 高光", "複製和儲存 PNG 時保留 HDR 高光", "Keep HDR highlights when copying or saving PNGs",
+        "コピーと PNG 保存時に HDR の輝度を保持", "복사 및 PNG 저장 시 HDR 하이라이트 유지",
+        "Conserver le HDR pour la copie et les PNG", "HDR beim Kopieren und Speichern als PNG erhalten",
+        "Conservar HDR al copiar y guardar PNG"
+    ],
     "MAC_SC_RESTORE": [
         "恢复上次选区",
         "恢復上次選取範圍",

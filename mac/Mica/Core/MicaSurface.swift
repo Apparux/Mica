@@ -46,12 +46,14 @@ enum MicaSurface {
     }
 
     static func copyToOwnedImg(_ image: CGImage) -> (img: OwnedImg, colorSpace: CGColorSpace)? {
-        let space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = extended(image) ? CGColorSpace(name: CGColorSpace.displayP3)! :
+            image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard let img = copyToOwnedImg(image, in: space) else { return nil }
         return (img, space)
     }
 
     static func copyToOwnedImg(_ image: CGImage, in space: CGColorSpace) -> OwnedImg? {
+        if extended(image) { return makeToneMappedOwnedImg(image, targetSpace: space) }
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let result = OwnedImg(width: image.width, height: image.height),
               let context = CGContext(data: result.raw.px, width: image.width, height: image.height,
@@ -176,22 +178,24 @@ enum MicaSurface {
                            alphaInfo: .noneSkipFirst)
     }
 
-    static func cropSelection(_ quartzSel: CGRect, from snapshots: [DisplaySnapshot])
+    static func cropSelection(_ quartzSel: CGRect, from snapshots: [DisplaySnapshot], at targetScale: CGFloat? = nil)
         -> (image: CGImage, pointSize: CGSize)? {
         let screens = snapshots.filter { !$0.quartzFrame.intersection(quartzSel).isEmpty }
         guard let first = screens.first else { return nil }
-        if first.quartzFrame.contains(quartzSel) {
+        if first.quartzFrame.contains(quartzSel) && targetScale == nil {
             let pixels = first.pixels(quartzSel).rect
             guard let image = first.cgImage.cropping(to: pixels) else { return nil }
             return (image, CGSize(width: pixels.width / first.scale, height: pixels.height / first.scale))
         }
 
-        let scale = DisplayGeometry.scale(for: quartzSel, in: screens)
+        let scale = targetScale ?? DisplayGeometry.scale(for: quartzSel, in: screens)
         let wide = screens.contains { $0.cgImage.colorSpace?.name != CGColorSpace.sRGB }
         let space = CGColorSpace(name: wide ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!
         let width = Int((quartzSel.width * scale).rounded())
         let height = Int((quartzSel.height * scale).rounded())
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+        let hdr = screens.contains { extended($0.cgImage) }
+        guard let context = hdr ? linearCanvas(width, height) :
+            CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return nil }
         context.setFillColor(CGColor(gray: 0, alpha: 1))
@@ -205,7 +209,8 @@ enum MicaSurface {
             let factor = scale / screen.scale
             let x = (screen.quartzFrame.minX - quartzSel.minX) * scale + clip.minX * factor
             let y = (quartzSel.maxY - screen.quartzFrame.minY) * scale - clip.maxY * factor
-            context.draw(image, in: CGRect(x: x, y: y, width: clip.width * factor, height: clip.height * factor))
+            let target = CGRect(x: x, y: y, width: clip.width * factor, height: clip.height * factor)
+            context.draw(image, in: target)
         }
         guard let image = context.makeImage() else { return nil }
         return (image, quartzSel.size)

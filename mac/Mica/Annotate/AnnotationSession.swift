@@ -200,6 +200,7 @@ import MicaCore
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for preview in previews {
+            if isDrawing || hasMarks { preview.layer.isHidden = false }
             if pixels { preview.display(ioSurface!, canvas: canvasRect, visible: visible) }
             preview.decorate(isEditingText ? nil : selected, quick: quick, visible: visible, tester: tester)
         }
@@ -1060,6 +1061,76 @@ import MicaCore
         if let textEditor, textEditor.hasMarkedText() { textEditor.cancelOperation(nil) }
         guard commitTextEdit(), hasMarks else { return nil }
         return committedImg.copy()
+    }
+
+    func compositeHDR(crop: CGImage) -> CGImage? {
+        guard #available(macOS 15, *) else { return nil }
+        let rect = selectionRect
+        let width = Int(rect.right - rect.left), height = Int(rect.bottom - rect.top)
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        guard let canvas = MicaSurface.linearCanvas(width, height) else { return nil }
+        canvas.draw(crop, in: bounds)
+        if hasMarks {
+            guard let marks = annotationOverlay(rect, width: width, height: height) else { return nil }
+            canvas.draw(marks, in: bounds)
+        }
+        guard isBeautifyEnabled else { return canvas.makeImage() }
+        guard let image = canvas.makeImage() else { return nil }
+        return MicaSurface.beautifyHDR(image, prefs: config.beautifyPrefs, space: colorSpace)
+    }
+
+    // Recover coverage from the opaque shared rasterizer, even for a white mark on white.
+    // Sampling tools must replace every covered pixel, including flat or clipped highlights.
+    private func annotationOverlay(_ rect: RECT, width: Int, height: Int) -> CGImage? {
+        guard let black = OwnedImg(width: width, height: height),
+              let white = OwnedImg(width: width, height: height) else { return nil }
+        let count = width * height
+        memset(black.raw.px, 0, count * 4)
+        memset(white.raw.px, 255, count * 4)
+        DrawQueue.sync {
+            black.withSurf(ox: rect.left, oy: rect.top) { dark in
+                white.withSurf(ox: rect.left, oy: rect.top) { light in
+                    renderer.replay(history.annotations, on: dark)
+                    renderer.replay(history.annotations, on: light)
+                }
+            }
+        }
+        for i in 0..<count {
+            let background = Int(white.raw.px[i] & 255) - Int(black.raw.px[i] & 255)
+            let alpha = UInt32(clamping: min(255, 255 - background))
+            black.raw.px[i] = (black.raw.px[i] & 0xffffff) | (alpha << 24)
+        }
+        let samplers = history.annotations.filter { $0.raw.tool == T_MOSAIC || $0.raw.tool == T_LENS }
+        if !samplers.isEmpty {
+            memset(white.raw.px, 0, count * 4)
+            DrawQueue.sync {
+                white.withSurf(ox: rect.left, oy: rect.top) { mask in
+                    for item in samplers {
+                        let a = item.raw
+                        if a.tool == T_MOSAIC && a.fill == MOSAIC_BRUSH {
+                            guard let solid = OwnedImg(width: width, height: height) else {
+                                d_fill(&mask, AnnotationRenderer.bounds(item), 0xffffff)
+                                continue
+                            }
+                            memset(solid.raw.px, 255, count * 4)
+                            solid.withSurf(ox: rect.left, oy: rect.top) {
+                                d_mosaic_brush(&mask, &$0, a.pt, a.npt, a.size)
+                            }
+                            continue
+                        }
+                        d_fill(&mask, AnnotationRenderer.box(a), 0xffffff)
+                    }
+                }
+            }
+            for y in 0..<height {
+                let offset = (Int(rect.top - canvasRect.top) + y) * Int(canvasRect.right - canvasRect.left)
+                    + Int(rect.left - canvasRect.left)
+                for x in 0..<width where white.raw.px[y * width + x] != 0 {
+                    black.raw.px[y * width + x] = committedImg.raw.px[offset + x] | 0xff000000
+                }
+            }
+        }
+        return MicaSurface.makeCGImage(from: black, colorSpace: colorSpace, alphaInfo: .premultipliedFirst)
     }
 
     func exportImage() -> CGImage? {
