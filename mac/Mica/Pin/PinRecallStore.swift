@@ -169,8 +169,9 @@ struct PinRecallImage {
     }
 
     func rememberClosedPin(_ pin: PinWindowController) {
-        _ = record(pin.img, colorSpace: pin.colorSpace, frame: pin.imageFrame,
-                   originScale: pin.originScale, zoom: pin.zoom, sourceText: pin.sourceText, group: .closed)
+        _ = record(pin.img, colorSpace: pin.colorSpace, frame: pin.expandedState?.frame ?? pin.imageFrame,
+                   originScale: pin.originScale, zoom: pin.expandedState?.zoom ?? pin.zoom,
+                   sourceText: pin.sourceText, group: .closed)
     }
 
     func adjacent(to id: UInt64?, in group: PinRecallGroup = .capture, older: Bool,

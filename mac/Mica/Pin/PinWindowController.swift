@@ -71,6 +71,7 @@ final class PinPanel: NSPanel {
     private(set) var editorController: PinEditorController?
     private struct RecallOriginal {
         let id: UInt64?
+        let group: PinRecallGroup
         let img: OwnedImg
         let colorSpace: CGColorSpace
         let originScale: CGFloat
@@ -108,7 +109,7 @@ final class PinPanel: NSPanel {
     private var lastShadowSize = CGSize.zero
     private var borderOverride: Bool?
     private var shadowOverride: Bool?
-    private var expandedState: (frame: CGRect, zoom: Float)?
+    private(set) var expandedState: (frame: CGRect, zoom: Float)?
 
     var hasActiveMips: Bool {
         mips.0.px != nil || mips.1.px != nil || mips.2.px != nil
@@ -717,6 +718,7 @@ final class PinPanel: NSPanel {
         settledCGImage = nil
         let rotated = transform == .clockwise || transform == .counterclockwise
         img = transformed
+        commitRecallPage()
         baseCGImage = image
         if !rotated { scanCodes() }
         syncLiveText(delay: 300)
@@ -841,10 +843,15 @@ final class PinPanel: NSPanel {
     }
 
     @discardableResult
-    func handleRecallShortcut(_ code: Int, flags: NSEvent.ModifierFlags) -> Bool {
+    func handleRecallShortcut(_ event: NSEvent) -> Bool {
         guard !isEditing, !contentView.isSelectingText, panel.isKeyWindow || contentView.isHovered else { return false }
-        let modifiers = flags.intersection([.command, .control, .option, .shift])
-        if code == kVK_Escape && modifiers.isEmpty { escape(); return true }
+        let code = Int(event.keyCode)
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if code == kVK_Escape && modifiers.isEmpty {
+            guard recallOriginal != nil else { return false }
+            if !event.isARepeat { restoreRecallOriginal() }
+            return true
+        }
         let older = (modifiers == .option && code == kVK_UpArrow) ||
             (panel.isKeyWindow && modifiers.isEmpty && (code == kVK_PageUp || code == kVK_ANSI_Comma))
         let newer = (modifiers == .option && code == kVK_DownArrow) ||
@@ -866,7 +873,7 @@ final class PinPanel: NSPanel {
     private func showRecallImage(_ item: PinRecallImage) {
         guard let rendered = MicaSurface.makeCGImage(from: item.image, colorSpace: item.colorSpace) else { return }
         if recallOriginal == nil {
-            recallOriginal = RecallOriginal(id: recallID, img: img, colorSpace: colorSpace,
+            recallOriginal = RecallOriginal(id: recallID, group: recallGroup, img: img, colorSpace: colorSpace,
                                             originScale: originScale, baseCGImage: baseCGImage,
                                             frame: imageFrame, zoom: zoom, sourceText: sourceText)
         }
@@ -889,11 +896,18 @@ final class PinPanel: NSPanel {
         let frame = imageFrame
         let width = max(8, CGFloat(img.raw.w) / originScale * CGFloat(zoom))
         let height = max(8, CGFloat(img.raw.h) / originScale * CGFloat(zoom))
-        setImageFrame(CGRect(x: frame.minX, y: frame.minY, width: width, height: height), display: true)
+        setImageFrame(CGRect(x: frame.minX, y: frame.maxY - height, width: width, height: height), display: true)
         scanCodes()
         syncLiveText(delay: 0)
         settleZoomNow()
         contentView.flashHUD("\(item.ordinal)/\(item.total)")
+    }
+
+    private func commitRecallPage() {
+        recallGeneration += 1
+        recallLoading = false
+        recallOriginal = nil
+        recallCurrentID = nil
     }
 
     @discardableResult
@@ -912,7 +926,7 @@ final class PinPanel: NSPanel {
         colorSpace = original.colorSpace
         originScale = original.originScale
         sourceText = original.sourceText
-        recallGroup = .capture
+        recallGroup = original.group
         baseCGImage = original.baseCGImage
         zoom = original.zoom
         wheelTarget = original.zoom
@@ -1089,6 +1103,7 @@ final class PinPanel: NSPanel {
             settledCGImage = nil
             resetLiveText()
             img = image
+            commitRecallPage()
             baseCGImage = rendered
             scanCodes()
         }
@@ -1324,7 +1339,7 @@ final class PinPanel: NSPanel {
         let code = Int(event.keyCode)
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
 
-        if handleRecallShortcut(code, flags: flags) { return true }
+        if handleRecallShortcut(event) { return true }
 
         if code == kVK_Space && flags.isEmpty {
             if !event.isARepeat { beginEditing() }

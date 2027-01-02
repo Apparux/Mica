@@ -83,7 +83,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     private var historyLoading = false
     private var historyLive: (snapshots: [DisplaySnapshot], selection: CGRect?, origin: CGPoint,
                               editor: AnnotationSessionControlling?)?
-    private var replay: OverlayHistoryReplay?
+    private var replayScene: Data?
 
 #if MICA_SELF_TEST
     var s9bHistoryIndex: Int { historyIndex }
@@ -203,7 +203,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         historyPath = nil
         historyIndex = -1
         historyLoading = false
-        replay = nil
+        replayScene = nil
         for panel in panels.values { panel.park() }
         if hadEditor { CATransaction.flush() }
         snapshots.removeAll()
@@ -315,7 +315,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
     }
 
     private var highlight: CGRect {
-        if replay != nil { return display(at: pointer).quartzFrame }
+        if historyIndex >= 0 { return display(at: pointer).quartzFrame }
         if let snapSession { return aligned(snapSession.highlight(at: pointer, on: display(at: pointer))) }
         if let hit = window(at: pointer) {
             return aligned(hit.intersection(desktop))
@@ -383,12 +383,12 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
                 self.historyLive = (self.snapshots, self.selection, self.editorOrigin, self.editor)
             }
             self.discardEditor(preserving: entering)
-            self.replay = replay
+            self.replayScene = replay.scene
             self.historyIndex = self.historyIDs.firstIndex(of: replay.id)!
             self.snapshots = replay.snapshots
             self.selection = replay.selection
             for snapshot in replay.snapshots { self.panels[snapshot.displayID]?.canvas.show(snapshot) }
-            self.render()
+            self.render(replay: replay)
         }
     }
 
@@ -404,7 +404,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         selection = original.selection
         historyLive = nil
         historyIndex = -1
-        replay = nil
+        replayScene = nil
         editor = original.editor
         editorOrigin = original.origin
         if editor != nil { observeEditorConfig() }
@@ -419,37 +419,40 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         let annotations = editor?.historyAnnotations(origin: editorOrigin, scale: scale, layoutScale: layoutScale) ?? []
         guard let scene = OverlayHistoryStore.scene(selection: area, scale: scale,
                                                                      annotations: annotations, snapshots: snapshots),
-              replay?.scene != scene else { return }
+              replayScene != scene else { return }
         historyStore.record(snapshots: snapshots, scene: scene, savePath: AppConfig.shared.defaults.string(forKey: "save_dir")!)
     }
 
-    private func edit(_ rect: CGRect, scale: CGFloat) {
+    private func edit(_ rect: CGRect, scale: CGFloat, replay: OverlayHistoryReplay?) {
         guard let crop = MicaSurface.cropSelection(rect, from: snapshots),
               let base = MicaSurface.copyToOwnedImg(crop.image) else {
             teardown()
             NSApp.presentError(CocoaError(.fileReadUnknown))
             return
         }
+        let editorScale = replay?.scale ?? scale
         let editor: AnnotationSessionControlling?
-        if let replay {
+        if historyIndex >= 0 {
             let liveOnly: Set<ToolbarItem> = [.long, .rec, .gif]
             let replayToolbar = ToolbarSnapshot(main: toolbar.main.filter { !liveOnly.contains($0) },
                                                 more: toolbar.more.filter { !liveOnly.contains($0) },
                                                 keys: toolbar.keys.filter { !liveOnly.contains($0.key) },
                                                 picture: toolbar.picture)
-            let image = replay.scale == scale ? base.img : frozen(rect, scale: replay.scale, colorSpace: base.colorSpace)
-            let offsetX = (rect.minX * replay.scale).rounded()
-            let offsetY = (rect.minY * replay.scale).rounded()
-            let annotations = replay.annotations.compactMap { item -> OwnedAnno? in
+            let image = editorScale == scale ? base.img : frozen(rect, scale: editorScale, colorSpace: base.colorSpace)
+            let offsetX = (rect.minX * editorScale).rounded()
+            let offsetY = (rect.minY * editorScale).rounded()
+            let layoutScale = snapshots.map(\.scale).max()!
+            let saved = replay?.annotations ?? []
+            let annotations = saved.compactMap { item -> OwnedAnno? in
                 guard let copy = item.clone() else { return nil }
                 for index in 0..<Int(copy.raw.npt) {
-                    copy.raw.pt[index].x = Int32((CGFloat(copy.raw.pt[index].x) * scale / snapshots.map(\.scale).max()! - offsetX).rounded())
-                    copy.raw.pt[index].y = Int32((CGFloat(copy.raw.pt[index].y) * scale / snapshots.map(\.scale).max()! - offsetY).rounded())
+                    copy.raw.pt[index].x = Int32((CGFloat(copy.raw.pt[index].x) * editorScale / layoutScale - offsetX).rounded())
+                    copy.raw.pt[index].y = Int32((CGFloat(copy.raw.pt[index].y) * editorScale / layoutScale - offsetY).rounded())
                 }
                 return copy
             }
-            editor = annotations.count == replay.annotations.count
-                ? image.flatMap { makeReplayEditor?($0, base.colorSpace, replay.scale, replayToolbar, annotations) } : nil
+            editor = annotations.count == saved.count
+                ? image.flatMap { makeReplayEditor?($0, base.colorSpace, editorScale, replayToolbar, annotations) } : nil
         } else {
             editor = makeEditor?(base.img, base.colorSpace, scale, toolbar)
         }
@@ -466,10 +469,10 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         editorOrigin = rect.origin
         let space = base.colorSpace
         editor.attach(AnnotationDesktop(initial: rect, bounds: desktop, frozen: { [weak self] area in
-            self?.frozen(area, scale: scale, colorSpace: space)
+            self?.frozen(area, scale: editorScale, colorSpace: space)
         }, windowAt: { [weak self] point in
             guard let self, let clip = self.selection else { return nil }
-            if self.replay != nil { return nil }
+            if self.historyIndex >= 0 { return nil }
             if let snapSession = self.snapSession { return snapSession.queryRect(at: point, clip: clip) }
             return self.window(at: point)
         }))
@@ -869,13 +872,14 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         editor.cursor(at: editorPoint, flags: flags, edges: sides).set()
     }
 
-    private func render() {
+    private func render(replay: OverlayHistoryReplay? = nil) {
         defer { if !snapshots.isEmpty { updateMagnifier() } }
         if mode == .colorPicker { return }
         if selection == nil && editor != nil { discardEditor() }
         let rect = selection ?? highlight
         let scale = editor?.scale ?? DisplayGeometry.scale(for: rect, in: snapshots)
-        let dimensions = "\(Int((rect.width * scale).rounded())) × \(Int((rect.height * scale).rounded()))"
+        let displayScale = replay?.scale ?? scale
+        let dimensions = "\(Int((rect.width * displayScale).rounded())) × \(Int((rect.height * displayScale).rounded()))"
         let visible = snapshots.filter { !$0.quartzFrame.intersection(rect).isEmpty }
         let start = visible.min {
             DisplayGeometry.distanceSquared(rect.origin, $0.quartzFrame) < DisplayGeometry.distanceSquared(rect.origin, $1.quartzFrame)
@@ -887,7 +891,7 @@ enum OverlayMode { case selection, copyOnSelect, colorPicker, ruler }
         let editing = selection != nil && !selecting
         if editing { editor?.setSelection(rect, final: drag == nil) }
         if editing && drag == nil && editor == nil {
-            edit(rect, scale: scale)
+            edit(rect, scale: scale, replay: replay)
             if editor == nil { return }
         }
         if editing {

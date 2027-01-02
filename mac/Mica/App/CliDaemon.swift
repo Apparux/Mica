@@ -135,7 +135,7 @@ extension AppDelegate {
                 guard target == "all" || Int(target) != nil else { throw CliReply.usage }
                 let matches = manager.pins.filter { target == "all" || String($0.panel.windowNumber) == target }
                 guard !matches.isEmpty || target == "all" else { throw CliReply.error(.nothing,"no_pin","No such pin") }
-                for pin in matches { pin.closePin(autoShelf: false) }
+                for pin in matches { pin.closePin(preservingEdits: false, autoShelf: false) }
                 var data = ["closed":matches.count]
                 data["id"] = Int(target)
                 return CliReply(data)

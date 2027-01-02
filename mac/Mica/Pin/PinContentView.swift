@@ -238,7 +238,7 @@ private final class PinHUDContainerView: NSView {
     }
 
     override func selectAll(_ sender: Any?) {
-        guard OcrConfig.shared.pinLiveText else { return }
+        guard controller?.isCollapsed == false, OcrConfig.shared.pinLiveText else { return }
         selectingText = false
         controller?.liveText.selectAll()
         refreshHighlight()

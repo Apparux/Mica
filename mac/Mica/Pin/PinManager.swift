@@ -75,7 +75,7 @@ import MicaCore
         recallMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self,
                   let pin = self.pins.first(where: { $0.contentView.isHovered && !$0.panel.isKeyWindow }),
-                  pin.handleRecallShortcut(Int(event.keyCode), flags: event.modifierFlags) else { return event }
+                  pin.handleRecallShortcut(event) else { return event }
             return nil
         }
     }

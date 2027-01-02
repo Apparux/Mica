@@ -354,6 +354,51 @@ import MicaCore
     board.clearContents()
     board.setString(String(repeating: "🍎", count: 10_001), forType: .string)
     try requireAnnotation(manager.pinFromPasteboard(board, beepOnEmpty: false, makeKey: false) == nil, "20k UTF-16 limit")
+
+    manager.closeAll(preservingEdits: false)
+    let recall = PinRecallStore.shared
+    recall.clear()
+    await recall.drain()
+    var shelfCalls = 0
+    manager.onManualClose = { _ in shelfCalls += 1 }
+    func mark(_ pin: PinWindowController) throws {
+        pin.beginEditing()
+        guard let editor = pin.editorController?.editor as? AnnotationSession else {
+            throw AnnotationFailure(check: "mount pin editor")
+        }
+        editor.selectTool(T_LINE)
+        pinMouse(pin, .leftMouseDown, 20, 20)
+        pinMouse(pin, .leftMouseDragged, 60, 40)
+        pinMouse(pin, .leftMouseUp, 100, 60)
+        try requireAnnotation(editor.hasMarks && !editor.isDrawing, "completed pin annotation")
+    }
+    let originalPin = try sample(0, 0, 128, 80, blue)
+    originalPin.closePin(preservingEdits: false)
+    let editingPin = try sample(0, 0, 128, 80, green)
+    editingPin.panel.makeKeyAndOrderFront(nil)
+    try requireAnnotation(key(editingPin, kVK_UpArrow, .option), "page before continuing annotation")
+    await recall.drain()
+    try requireAnnotation(editingPin.img.raw.px[0] == blue, "editing the previous capture")
+    try mark(editingPin)
+    try requireAnnotation(key(editingPin, kVK_Return) && !editingPin.isEditing, "commit recalled annotation")
+    let written = editingPin.img
+    try requireAnnotation(written.raw.px[0] == blue &&
+                          memcmp(written.raw.px, originalPin.img.raw.px, 128 * 80 * 4) != 0 &&
+                          key(editingPin, kVK_Escape) && editingPin.isClosed && editingPin.img === written,
+                          "P1-2 Escape keeps the annotated page on close")
+    print("S9B2 P1-2 annotation_written=1 escape_kept_edit=1")
+
+    let cliPin = try sample(0, 0, 128, 80, red)
+    try mark(cliPin)
+    let countBeforeClose = recall.count
+    let shelfBeforeClose = shelfCalls
+    let reply = try await delegate.dispatchCli(CliCommand(["pin", "--close", String(cliPin.panel.windowNumber)]))
+    await recall.drain()
+    try requireAnnotation(reply.code == .success && cliPin.isClosed && !cliPin.isEditing && manager.count == 0 &&
+                          recall.count == countBeforeClose && shelfCalls == shelfBeforeClose,
+                          "P1-5 CLI close discards edits without replacement, recall or shelf")
+    print("S9B2 P1-5 pins=\(manager.count) recall_delta=\(recall.count - countBeforeClose) shelf_delta=\(shelfCalls - shelfBeforeClose)")
+    recall.finish()
     print("S9B2 merge=horizontal,vertical,grid subset=2 hidden=excluded P3=1 cli=3 border=0 shadow=0 amber=1 thumbnail=96 nudge=1,10 scale=\(scale) text=2x exact_copy=1")
 }
 
@@ -468,6 +513,72 @@ import MicaCore
     }
     try requireAnnotation(replaySession.s9bSnapshotPixel == current.raw.px[0] && replaySession.s9bHistoryIndex == -1,
                           "period restores current frozen frame")
+    replaySession.teardown()
+
+    let geometry = DisplayGeometry(screens: NSScreen.screens)
+    let screens = [1, 2].map { factor in
+        let bounds = CGRect(x: (factor - 1) * 320, y: 0, width: 320, height: 240)
+        let pixels = OwnedImg(width: 320 * factor, height: 240 * factor)!
+        pixels.raw.px.update(repeating: 0xFF112233, count: 320 * 240 * factor * factor)
+        return DisplaySnapshot(displayID: CGDirectDisplayID(factor), appKitFrame: geometry.toAppKit(bounds),
+                               quartzFrame: bounds, safeTopInset: 0, scale: CGFloat(factor),
+                               colorSpace: NSColorSpace(cgColorSpace: colorSpace),
+                               cgImage: MicaSurface.makeCGImage(from: pixels, colorSpace: colorSpace)!)
+    }
+    let area = CGRect(x: 20, y: 30, width: 160, height: 100)
+    let line = OwnedAnno()
+    line.raw.tool = T_LINE
+    line.raw.size = 2
+    try requireAnnotation(line.setPoints([POINT(x: 80, y: 100), POINT(x: 300, y: 220)]), "layout pixel coordinates")
+    let mixed = OverlayHistoryStore.scene(selection: area, scale: 2, annotations: [line], snapshots: screens)!
+    history.record(snapshots: screens, scene: mixed, savePath: directory.path)
+    let mixedIDs = await withCheckedContinuation { continuation in
+        history.newestIDs(savePath: directory.path) { continuation.resume(returning: $0) }
+    }
+    replaySession.s9bInstallHistoryTest(snapshots: screens, selection: area, ids: mixedIDs, savePath: directory.path)
+    pressHistory(kVK_ANSI_Comma)
+    for _ in 0..<100 {
+        if replaySession.s9bHistoryIndex == 0 { break }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    guard let editor = replaySession.editor as? AnnotationSession,
+          let mark = editor.history.annotations.first, let points = mark.raw.pt, mark.raw.npt == 2 else {
+        throw AnnotationFailure(check: "P0-2 mixed DPI replay line")
+    }
+    try requireAnnotation(DisplayGeometry.scale(for: area, in: screens) == 1 && editor.scale == 2 &&
+                          points[0].x == 40 && points[0].y == 40 && points[1].x == 260 && points[1].y == 160,
+                          "P0-2 stored scale restores both line endpoints")
+    editor.updateFrozenImage()
+    guard let frozen = editor.liveTextSource?.0, let canvas = editor.exportOwnedImage() else {
+        throw AnnotationFailure(check: "P0-2 refresh replay pixels")
+    }
+    try requireAnnotation(frozen.raw.w == 320 && frozen.raw.h == 200 && canvas.raw.w == frozen.raw.w &&
+                          canvas.raw.h == frozen.raw.h && frozen.raw.px[0] == 0xFF112233,
+                          "P0-2 frozen and rendered pixels use the replay scale")
+    print("S9B3 P0-2 display=1x editor=\(editor.scale)x line=40,40-260,160 frozen=\(frozen.raw.w)x\(frozen.raw.h)")
+
+    replaySession.rightClick()
+    try requireAnnotation(replaySession.editor == nil, "clear replay selection")
+    func mouse(_ type: NSEvent.EventType, _ point: CGPoint) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: geometry.toAppKit(QuartzPt(point: point)).point,
+                           modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                           eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+    replaySession.down(mouse(.leftMouseDown, CGPoint(x: 50, y: 50)))
+    replaySession.up(mouse(.leftMouseUp, CGPoint(x: 290, y: 210)))
+    guard let reselected = replaySession.editor as? AnnotationSession else {
+        throw AnnotationFailure(check: "P1-4 new selection on history screen")
+    }
+    let toolbar = reselected.toolbar.snapshot
+    let liveOnly: Set<ToolbarItem> = [.long, .rec, .gif]
+    replaySession.performOnSelection(.selection(.record(.mp4)))
+    replaySession.performOnSelection(.longCapture)
+    try requireAnnotation(reselected.history.selection == CGRect(x: 50, y: 50, width: 240, height: 160) &&
+                          !reselected.hasMarks && replaySession.s9bHistoryIndex == 0 && recordCalls == 0 &&
+                          liveOnly.isDisjoint(with: toolbar.main + toolbar.more) && liveOnly.isDisjoint(with: toolbar.keys.keys),
+                          "P1-4 reselect skips old marks and keeps recording and long capture disabled")
+    print("S9B3 P1-4 reselected_marks=\(reselected.history.annotations.count) live_actions=\(recordCalls) toolbar_filtered=1")
+    replaySession.teardown()
 
     let recall = PinRecallStore.shared
     recall.clear()
@@ -496,30 +607,86 @@ import MicaCore
                           "first recall page skips its source pin and stays in capture group")
     let firstCaptureOrdinal = previous!.ordinal
     let manager = PinManager { LiveTextSession() }
+    defer { manager.closeAll(preservingEdits: false) }
     let pagingPin = manager.addCapturePin(img: secondImage, colorSpace: colorSpace, originScale: 1,
                                           frame: frame, initialZoom: 1.25, recordRecall: false)!
     NSApp.activate(ignoringOtherApps: true)
-    pagingPin.panel.makeKeyAndOrderFront(nil)
     pagingPin.recallID = second
-    try requireAnnotation(pagingPin.panel.isKeyWindow, "pin recall test has a key window")
-    let paged = pagingPin.handleRecallShortcut(kVK_UpArrow, flags: .option)
-    for _ in 0..<100 {
-        if pagingPin.img.raw.px[0] == source.raw.px[0] { break }
-        try await Task.sleep(for: .milliseconds(5))
+    let expanded = CGRect(x: 150, y: 150, width: 120, height: 72)
+    let thumbnail = manager.addCapturePin(img: OwnedImg(width: 160, height: 96)!, colorSpace: colorSpace,
+                                          originScale: 1, frame: expanded, initialZoom: 0.75, recordRecall: false)!
+    let hover = NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 1, y: 1), modifierFlags: [], timestamp: 0,
+                                  windowNumber: pagingPin.panel.windowNumber, context: nil, eventNumber: 1,
+                                  clickCount: 0, pressure: 0)!
+    let escape = qualityKey(thumbnail.panel, kVK_Escape)
+    pagingPin.contentView.mouseMoved(with: hover)
+    try requireAnnotation(thumbnail.panel.isKeyWindow && !pagingPin.panel.isKeyWindow && pagingPin.contentView.isHovered &&
+                          !pagingPin.handleRecallShortcut(escape) && !pagingPin.isClosed,
+                          "P0-1 unrelated hovered pin passes Escape through")
+    try requireAnnotation(pagingPin.handleRecallShortcut(qualityKey(thumbnail.panel, kVK_UpArrow, .option)),
+                          "page hovered pin")
+    await recall.drain()
+    pagingPin.contentView.mouseMoved(with: hover)
+    try requireAnnotation(pagingPin.img.raw.px[0] == source.raw.px[0] && !pagingPin.panel.isKeyWindow &&
+                          pagingPin.imageFrame.minX == frame.minX && pagingPin.imageFrame.maxY == frame.maxY,
+                          "hovered page skips its source and keeps the visual top left")
+    try requireAnnotation(pagingPin.handleRecallShortcut(escape) && !pagingPin.isClosed &&
+                          pagingPin.img === secondImage && pagingPin.zoom == 1.25 && pagingPin.imageFrame == frame,
+                          "P0-1 hovered Escape restores only the original pin")
+    pagingPin.panel.makeKeyAndOrderFront(nil)
+    func pageBack(_ pin: PinWindowController) async throws {
+        try requireAnnotation(pin.panel.isKeyWindow && pin.handleKeyDown(qualityKey(pin.panel, kVK_UpArrow, .option)),
+                              "focused Option-Up")
+        await recall.drain()
     }
-    try requireAnnotation(paged && pagingPin.img.raw.px[0] == source.raw.px[0],
-                          "Option-Up pages a hovered or focused pin to the previous capture")
-    try requireAnnotation(pagingPin.handleRecallShortcut(kVK_Escape, flags: []) &&
-                          pagingPin.img.raw.px[0] == secondImage.raw.px[0] && pagingPin.zoom == 1.25 &&
-                          pagingPin.imageFrame.origin == frame.origin,
-                          "Escape restores original pin pixels, position and zoom")
-    pagingPin.closePin(preservingEdits: false, autoShelf: false)
-    let restored = await withCheckedContinuation { continuation in
-        recall.restoreLastClosed(into: manager) { continuation.resume(returning: $0) }
+    try await pageBack(pagingPin)
+    let repeated = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                    windowNumber: pagingPin.panel.windowNumber, context: nil, characters: "\u{1b}",
+                                    charactersIgnoringModifiers: "\u{1b}", isARepeat: true, keyCode: UInt16(kVK_Escape))!
+    try requireAnnotation(pagingPin.handleKeyDown(repeated) && pagingPin.img.raw.px[0] == source.raw.px[0] &&
+                          pagingPin.handleKeyDown(qualityKey(pagingPin.panel, kVK_Escape)) &&
+                          pagingPin.handleKeyDown(repeated) && pagingPin.img === secondImage && !pagingPin.isClosed,
+                          "P0-1 repeat neither restores the page nor closes the restored pin")
+    print("S9B3 P0-1 hover_passthrough=1 hover_restore=1 repeat_closed=0 top_left_fixed=1")
+
+    func restoreClosed() async throws -> PinWindowController {
+        let pin = await withCheckedContinuation { continuation in
+            recall.restoreLastClosed(into: manager) { continuation.resume(returning: $0) }
+        }
+        guard let pin else { throw AnnotationFailure(check: "restore last closed pin") }
+        return pin
     }
-    try requireAnnotation(restored?.recallID == closed && restored?.sourceText == "closed source" && restored?.zoom == 0.5 &&
-                          restored?.imageFrame.origin == frame.origin, "restore closed pin in place with original text and zoom")
-    restored?.closePin(preservingEdits: false, autoShelf: false)
+    thumbnail.toggleThumbnail()
+    try requireAnnotation(thumbnail.isCollapsed && thumbnail.imageFrame.size == CGSize(width: 96, height: 96),
+                          "close collapsed thumbnail")
+    thumbnail.closePin()
+    await recall.drain()
+    let reopened = try await restoreClosed()
+    try requireAnnotation(!reopened.isCollapsed && reopened.imageFrame == expanded && reopened.zoom == 0.75,
+                          "P1-1 restore expanded geometry after closing thumbnail")
+    print("S9B3 P1-1 thumbnail=96x96 restored=\(reopened.imageFrame.size) zoom=\(reopened.zoom)")
+    try await pageBack(reopened)
+    try requireAnnotation(reopened.sourceText == "closed source" &&
+                          reopened.handleKeyDown(qualityKey(reopened.panel, kVK_Escape)) &&
+                          reopened.recallGroup == .closed && reopened.imageFrame == expanded,
+                          "P1-3 Escape restores the closed group")
+    try await pageBack(reopened)
+    try requireAnnotation(reopened.sourceText == "closed source", "P1-3 paging again stays in closed history")
+    print("S9B3 P1-3 restored_group=closed second_page=closed")
+    reopened.closePin(preservingEdits: false)
+    let restored = try await restoreClosed()
+    try requireAnnotation(restored.recallID == closed && restored.sourceText == "closed source" && restored.zoom == 0.5 &&
+                          restored.imageFrame.origin == frame.origin, "restore closed pin in place with original text and zoom")
+    restored.closePin(preservingEdits: false)
+    pagingPin.panel.makeKeyAndOrderFront(nil)
+    try await pageBack(pagingPin)
+    pagingPin.applyTransform(.horizontal)
+    pagingPin.closePin()
+    let flipped = try await restoreClosed()
+    try requireAnnotation(flipped.img.raw.px[0] == source.raw.px[3] && flipped.img.raw.px[3] == source.raw.px[0],
+                          "P1-2 close retains the horizontally flipped page")
+    flipped.closePin(preservingEdits: false)
+    print("S9B3 P1-2 horizontal_flip_restored=1")
     var lastCapture: UInt64 = 0
     for _ in 0..<22 {
         lastCapture = recall.record(source, colorSpace: colorSpace, frame: frame, originScale: 1, zoom: 1,
